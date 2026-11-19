@@ -4,21 +4,86 @@
 //
 // Copyright (c) 2026 langbiantianya
 
-// 本文件放进度相关的纯计算。节流状态（上次采样时间与字节数）留在
-// Run 的作用域内——它被多个分片 goroutine 并发访问，靠 CAS 串行化。
+// 本文件放进度相关的纯计算。速度由滑动窗口（speedMeter）给出：引擎按
+// 固定节拍采样累计字节数，窗口内的字节增量除以时间跨度即为平均速度。
 package engine
 
 import (
+	"sync"
 	"time"
 )
 
-// speed 计算两次采样之间的平均速度（字节/秒）。
+// speedMeter 用滑动窗口计算平均速度。
 //
-// elapsed 非正时返回 0：节流窗口还没走完（或时钟回拨）时不能除零，
-// 也不能报一个负速度给 UI。
-func speed(delta int64, elapsed time.Duration) float64 {
+// 引擎按固定节拍采样累计字节数；速度取最近 window 个采样点内的字节
+// 增量除以时间跨度。相比"相邻两次采样的瞬时差分"，滑动窗口能压掉
+// 单次抖动（例如分片交接时的瞬时掉速），让界面上的速度曲线平稳。
+type speedMeter struct {
+	mu      sync.Mutex
+	samples []speedSample
+	window  int
+}
+
+// speedSample 是一个采样点：采样时刻与当时的累计字节数。
+type speedSample struct {
+	at    time.Time
+	bytes int64
+}
+
+// newSpeedMeter 构造一个保留最近 window 个采样点的测速器。
+// window 小于 1 时按 1 处理。
+func newSpeedMeter(window int) *speedMeter {
+	if window < 1 {
+		window = 1
+	}
+	return &speedMeter{window: window}
+}
+
+// sample 记录一个采样点并返回窗口内的平均速度（字节/秒）。
+//
+// 速度 = 窗口内"最后一次字节增长"所覆盖的字节数 ÷ 该增长所用的时间：
+// 增长之后到 now 之间是空闲期，不计入时间跨度——否则停摆的下载会被算成
+// 一个被稀释的假速度。窗口内没有新字节时返回 0，如实反映"此刻没有数据
+// 到达"，而不是保留上一次的陈旧读数。
+func (m *speedMeter) sample(now time.Time, total int64) float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.samples = append(m.samples, speedSample{at: now, bytes: total})
+	if len(m.samples) > m.window {
+		m.samples = m.samples[len(m.samples)-m.window:]
+	}
+	// 从后往前找最后一次字节增长的位置。
+	active := -1
+	for i := len(m.samples) - 1; i > 0; i-- {
+		if m.samples[i].bytes > m.samples[i-1].bytes {
+			active = i
+			break
+		}
+	}
+	if active <= 0 {
+		// 窗口内没有任何字节增长：下载停摆（或字节计数被重置）。
+		return 0
+	}
+	first := m.samples[0]
+	elapsed := m.samples[active].at.Sub(first.at)
 	if elapsed <= 0 {
 		return 0
 	}
+	if now.Sub(m.samples[active].at) > elapsed {
+		// 空闲期已经比字节增长本身还长：下载早已停摆，报 0 而不是陈旧读数。
+		return 0
+	}
+	delta := m.samples[active].bytes - first.bytes
+	if delta < 0 {
+		// 字节计数被重置（流式回退）：不能报负速度。
+		return 0
+	}
 	return float64(delta) / elapsed.Seconds()
+}
+
+// reset 清空采样窗口。引擎在切换到流式下载时调用。
+func (m *speedMeter) reset() {
+	m.mu.Lock()
+	m.samples = m.samples[:0]
+	m.mu.Unlock()
 }

@@ -164,9 +164,9 @@ func (r *taskRow) build() {
 
 func (r *taskRow) onProgress(ev api.Event) {
 	r.task = ev.Task
-	if ev.SpeedBPS > 0 {
-		r.curSpeed = ev.SpeedBPS
-	}
+	// 进度事件带的就是当前速度，可能为 0（此刻没有数据到达）。
+	// 旧实现用 `if ev.SpeedBPS > 0` 过滤，导致下载停摆时界面仍显示旧速度。
+	r.curSpeed = ev.SpeedBPS
 	r.refresh()
 }
 

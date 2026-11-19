@@ -63,6 +63,9 @@ type Options struct {
 	// SegmentLimit 是每个并发线程允许规划的分片数上限；0 使用默认值 16。
 	// 它限制向服务器发起的请求总数，避免超大文件产生过多分片。
 	SegmentLimit int
+	// SpeedWindow 是速度滑动窗口；0 表示默认 4×ProgressEvery。
+	// 窗口越长速度曲线越平滑，但对突发变化的反应越迟钝。
+	SpeedWindow time.Duration
 }
 
 func (o *Options) defaults() {
@@ -74,6 +77,9 @@ func (o *Options) defaults() {
 	}
 	if o.ProgressEvery <= 0 {
 		o.ProgressEvery = 250 * time.Millisecond
+	}
+	if o.SpeedWindow <= 0 {
+		o.SpeedWindow = 4 * o.ProgressEvery
 	}
 	if o.MaxRetries <= 0 {
 		o.MaxRetries = maxChunkRetries
@@ -156,16 +162,15 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 	j.log.Info("starting download", "total", j.total, "range", useRange, "maxChunks", j.chunkCount)
 	j.mu.Unlock()
 
-	// bytesDone 是本次会话累计写入的字节；resumedBytes 是会话开始前磁盘上
+	// bytesDone 是本次会话累计写入的字节；resumed 是会话开始前磁盘上
 	// 已有的字节数。Progress 上报的是两者之和，因此断点续传时 UI 不会回退。
 	var (
-		bytesDone   atomic.Int64
-		chunksDone  atomic.Int32
-		lastTickAt  atomic.Int64
-		lastTickVal atomic.Int64
+		bytesDone  atomic.Int64
+		chunksDone atomic.Int32
+		activeIdx  atomic.Int32
+		resumed    atomic.Int64
 	)
-	lastTickAt.Store(time.Now().UnixNano())
-	resumedBytes := j.resumedBytes()
+	resumed.Store(j.resumedBytes())
 	j.mu.Lock()
 	for i := range j.chunks {
 		if j.chunks[i].progress > j.chunks[i].end {
@@ -174,37 +179,31 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 	}
 	j.mu.Unlock()
 
-	emit := func(activeIdx int) {
-		now := time.Now().UnixNano()
-		prev := lastTickAt.Load()
-		if now-prev < int64(j.opts.ProgressEvery) {
-			return
+	// 进度与速度由独立节拍驱动：即使这一拍没有任何字节到达，也照常
+	// 上报（速度如实为 0），避免界面保留上一次的陈旧读数。
+	meter := newSpeedMeter(int(j.opts.SpeedWindow / j.opts.ProgressEvery))
+	stopProgress := make(chan struct{})
+	var progressWG sync.WaitGroup
+	progressWG.Add(1)
+	go func() {
+		defer progressWG.Done()
+		ticker := time.NewTicker(j.opts.ProgressEvery)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopProgress:
+				return
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				j.reportProgress(now, &bytesDone, &chunksDone, &activeIdx, meter, &resumed)
+			}
 		}
-		// 进度回调由多个分片 goroutine 并发触发，CAS 保证只有一个越过
-		// 节流窗口（同时消除节流状态本身的数据竞争）。
-		if !lastTickAt.CompareAndSwap(prev, now) {
-			return
-		}
-		cur := bytesDone.Load()
-		diff := cur - lastTickVal.Load()
-		if diff < 0 {
-			// Range 不可用时会把本次会话已写入但即将被全量覆盖的
-			// 计数清零，速度不能显示成负数。
-			diff = 0
-		}
-		lastTickVal.Store(cur)
-		bps := speed(diff, time.Duration(now-prev))
-		if j.opts.Progress != nil {
-			j.opts.Progress(Progress{
-				TaskID:           j.opts.TaskID,
-				TotalSize:        j.total,
-				DownloadedBytes:  cur + resumedBytes,
-				SpeedBPS:         bps,
-				CompletedChunks:  int(chunksDone.Load()),
-				ActiveChunkIndex: activeIdx,
-			})
-		}
-	}
+	}()
+	defer func() {
+		close(stopProgress)
+		progressWG.Wait()
+	}()
 
 	j.mu.Lock()
 	isStreaming := j.total <= 0 || !useRange || (len(j.chunks) == 1 && j.chunks[0].end == -1)
@@ -232,9 +231,8 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 
 		bytesDone.Store(0)
 		chunksDone.Store(0)
-		resumedBytes = 0
-		lastTickAt.Store(time.Now().UnixNano())
-		lastTickVal.Store(0)
+		resumed.Store(0)
+		meter.reset()
 		if err := j.dest.Truncate(0); err != nil {
 			return fmt.Errorf("engine: truncate before streaming restart: %w", err)
 		}
@@ -243,7 +241,7 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 		if j.opts.OnPlanChanged != nil {
 			j.opts.OnPlanChanged([]int64{plan[0], plan[1]})
 		}
-		stopErr := downloadFallbackWithRetry(ctx, j, j.streamingChunk(), &bytesDone, emit, 0)
+		stopErr := downloadFallbackWithRetry(ctx, j, j.streamingChunk(), &bytesDone)
 		if j.opts.Progress != nil {
 			total := j.total
 			completedChunks := 0
@@ -256,7 +254,7 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 			j.opts.Progress(Progress{
 				TaskID:          j.opts.TaskID,
 				TotalSize:       total,
-				DownloadedBytes: bytesDone.Load() + resumedBytes,
+				DownloadedBytes: bytesDone.Load() + resumed.Load(),
 				CompletedChunks: completedChunks,
 			})
 		}
@@ -303,7 +301,7 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 				j.opts.Progress(Progress{
 					TaskID:          j.opts.TaskID,
 					TotalSize:       j.total,
-					DownloadedBytes: bytesDone.Load() + resumedBytes,
+					DownloadedBytes: bytesDone.Load() + resumed.Load(),
 					CompletedChunks: int(chunksDone.Load()),
 				})
 			}
@@ -325,7 +323,7 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 				go func(idx int) {
 					defer wg.Done()
 					// results 容量足够，worker 永不阻塞。
-					results <- j.downloadChunk(roundCtx, idx, &bytesDone, &chunksDone, emit)
+					results <- j.downloadChunk(roundCtx, idx, &bytesDone, &chunksDone)
 				}(idx)
 			}
 			if inflight == 0 {
@@ -416,6 +414,24 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 			return waitErr
 		}
 	}
+}
+
+// reportProgress 采样一次进度并上报：速度取滑动窗口平均，
+// 字节数为本次会话写入量加上会话开始前磁盘上已有的量。
+func (j *Job) reportProgress(now time.Time, bytesDone *atomic.Int64, chunksDone *atomic.Int32,
+	activeIdx *atomic.Int32, meter *speedMeter, resumed *atomic.Int64) {
+	if j.opts.Progress == nil {
+		return
+	}
+	cur := bytesDone.Load()
+	j.opts.Progress(Progress{
+		TaskID:           j.opts.TaskID,
+		TotalSize:        j.total,
+		DownloadedBytes:  cur + resumed.Load(),
+		SpeedBPS:         meter.sample(now, cur),
+		CompletedChunks:  int(chunksDone.Load()),
+		ActiveChunkIndex: int(activeIdx.Load()),
+	})
 }
 
 // streamingChunk 返回流式路径当前使用的那个分片。
