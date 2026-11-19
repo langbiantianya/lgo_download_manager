@@ -55,7 +55,9 @@ n = min(n, maxConc * 16)             // 上限：请求数不超过每线程 16 
 
 - **每片大小 ≥ MinChunkSize**（因为 `n ≤ n0`）。默认 10 MiB。
 - **分片数是并发数的倍数** → 每个 worker 拿到相同数量的片 → 尾部仍然满并发，不需要动态拆段。
-- 1 GiB / 4 线程：100 片 × 10.24 MiB（今天：16 片 × 64 MiB）。
+- 1 GiB / 4 线程：`floor(1024/10)=102` → 向下取到 4 的倍数得 100 → 再受
+  `并发数 × 16 = 64` 上限约束得 **64 片 × 16 MiB**（今天：16 片 × 64 MiB）。
+  上限的作用是限制向服务器发起的请求总数，示例值必须连上限一起算。
 - `total < MinChunkSize` 的小文件分支、`ChunkSizes` 显式指定分支、legacy resume 分支**保持原样**。
 
 ### D2 预取流水线（`internal/protocol` + `internal/engine`）

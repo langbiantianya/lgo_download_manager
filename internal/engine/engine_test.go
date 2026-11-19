@@ -434,13 +434,17 @@ func TestReplanPreservesWorkStealingChunksAndProgress(t *testing.T) {
 // 片数是并发数的倍数（尾部仍然满并发）、片数不超过每线程上限。
 func TestSegmentCount(t *testing.T) {
 	const mib = int64(1 << 20)
+	// 推导说明（片数 = floor(total/min) → 向下取到并发数的倍数 → 受
+	// 每线程上限 maxConc*limit 封顶）：
+	//   1 GiB/10 MiB/4 线程：102 → 100 → 受上限 4×16=64 约束得 64。
+	//   1 GiB/1 MiB/4 线程：1024 → 1024 → 受上限 64 约束得 64。
 	cases := []struct {
 		name            string
 		total, minChunk int64
 		maxConc, limit  int
 		want            int
 	}{
-		{"1GiB/10MiB/4线程", 1024 * mib, 10 * mib, 4, 16, 64},
+		{"1GiB/10MiB/4线程-上限生效", 1024 * mib, 10 * mib, 4, 16, 64},
 		{"100MiB/10MiB/4线程", 100 * mib, 10 * mib, 4, 16, 8},
 		{"40MiB/10MiB/4线程", 40 * mib, 10 * mib, 4, 16, 4},
 		{"30MiB/10MiB/4线程-文件太小", 30 * mib, 10 * mib, 4, 16, 3},

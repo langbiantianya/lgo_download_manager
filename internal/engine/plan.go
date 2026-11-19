@@ -133,11 +133,15 @@ func (j *Job) planLocked() {
 	// 文件大于等于 MinChunkSize：每片至少 MinChunkSize，
 	// 片数取并发数的倍数（尾部满并发），并受 SegmentLimit 上限约束。
 	maxConc := max(j.chunkCount, 1)
-	ceilN := int((j.total + j.opts.MinChunkSize - 1) / j.opts.MinChunkSize)
 	var n int
 	if len(j.opts.ResumeFrom) > 0 {
 		// 兼容旧版本任务：历史 ChunkProgress 是按 ChunkCount 个等分块
 		// 记录的。此时保持旧切分，避免把偏移套到另一套边界上。
+		// ceil 用除法+余数计算，避免 total 接近 MaxInt64 时加法溢出。
+		ceilN := int(j.total / j.opts.MinChunkSize)
+		if j.total%j.opts.MinChunkSize != 0 {
+			ceilN++
+		}
 		n = min(ceilN, maxConc)
 	} else {
 		n = segmentCount(j.total, j.opts.MinChunkSize, maxConc, j.opts.SegmentLimit)

@@ -19,7 +19,8 @@
 | `total ≤ 0` | 单个全流式 chunk：`{start:0, end:-1}` |
 | `total < 1 MiB` | 单 chunk：`{start:0, end:total-1}`，忽略 `ResumeFrom` |
 | `1 MiB ≤ total < MinChunkSize` | 按 `ChunkCount` 等分，忽略 `MinChunkSize` |
-| `total ≥ MinChunkSize` | 按 `ceil(total/MinChunkSize)` 分片，`ChunkCount` 限制上限 |
+| `total ≥ MinChunkSize` | 按不小于 `MinChunkSize` 的细粒度分片，片数向下取整到并发数的倍数，受每线程 `SegmentLimit`（默认 16）封顶 |
+| `total ≥ MinChunkSize` 且带 `ResumeFrom`（legacy 续传） | 保持旧的等分切分：`min(ceil(total/MinChunkSize), ChunkCount)` |
 
 ---
 
@@ -135,16 +136,16 @@
 
 ### TestPlanFileAboveMinChunkSize ✅
 
-**场景**：`total ≥ MinChunkSize` 时，每个 chunk 至少为 `MinChunkSize`，由 `ChunkCount` 限制最大并发数。
+**场景**：`total ≥ MinChunkSize` 时，每个 chunk 至少为 `MinChunkSize`，片数取并发数的倍数（尾部满并发），并受每线程 `SegmentLimit`（默认 16）封顶。
 
 | 子测试 | `total` | `MinChunkSize` | `ChunkCount` | 预期 chunks | 说明 |
 |---|---|---|---|---|---|
-| `10MiB_min3MiB_chunk4` | `10 MiB` | `3 MiB` | `4` | 4 | `ceil(10/3)=4` 不受限 |
-| `10MiB_min2MiB_chunk4_cap` | `10 MiB` | `2 MiB` | `4` | 4 | `ceil(10/2)=5` 被 cap 为 `4` |
-| `9MiB_min3MiB_chunk10` | `9 MiB` | `3 MiB` | `10` | 3 | `ceil(9/3)=3` 不受限 |
-| `8MiB_min2MiB_exact` | `8 MiB` | `2 MiB` | `4` | 4 | `ceil(8/2)=4` 恰好整除 |
-| `20MiB_min1MiB_chunk4_cap` | `20 MiB` | `1 MiB` | `4` | 4 | `ceil(20/1)=20` 被 cap 为 `4` |
-| `4MiB_min4MiB_oneChunk` | `4 MiB` | `4 MiB` | `8` | 1 | `ceil(4/4)=1` 单 chunk |
+| `10MiB_min3MiB_chunk4` | `10 MiB` | `3 MiB` | `4` | 3 | `floor(10/3)=3` 不足 4 线程，铺不满并发 |
+| `10MiB_min2MiB_chunk4_cap` | `10 MiB` | `2 MiB` | `4` | 4 | `floor(10/2)=5` 向下取到 4 的倍数 |
+| `9MiB_min3MiB_chunk10` | `9 MiB` | `3 MiB` | `10` | 3 | `floor(9/3)=3` 不足 10 线程，铺不满并发 |
+| `8MiB_min2MiB_exact` | `8 MiB` | `2 MiB` | `4` | 4 | `floor(8/2)=4` 恰好是并发数的倍数 |
+| `20MiB_min1MiB_chunk4_cap` | `20 MiB` | `1 MiB` | `4` | 20 | `floor(20/1)=20`，未触及并发数 × 16 的上限 |
+| `4MiB_min4MiB_oneChunk` | `4 MiB` | `4 MiB` | `8` | 1 | `floor(4/4)=1` 单 chunk |
 
 **共同验证点**：首尾相接，无间隙无重叠，覆盖完整文件。
 
@@ -215,7 +216,7 @@
 | 预期 chunks | 1 |
 | 预期 chunk | `{start:0, end:4MiB-1}` |
 
-**验证点**：`ceil(4/4)=1`。
+**验证点**：`floor(4/4)=1`。
 
 ---
 
@@ -229,7 +230,7 @@
 | `MinChunkSize` | `8 MiB` |
 | `ChunkCount` | `16` |
 
-**验证点**：`ceil(1GiB/8MiB) = 128`，被 `ChunkCount=16` 限制为 16 个 chunk。
+**验证点**：`floor(1GiB/8MiB) = 128`，是并发数 16 的倍数，且未触及 `16 × 16 = 256` 的上限。
 
 ---
 
