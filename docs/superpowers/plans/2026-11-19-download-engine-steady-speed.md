@@ -112,7 +112,7 @@ func TestPlanFineGrainedChunks(t *testing.T) {
 	for _, c := range chunks {
 		size := c.End - c.Start + 1
 		if size < 4*mib {
-			t.Fatalf("分片 %d 大小=%d, 小于 MinChunkSize=%d", c.Index, size, 4*mib)
+			t.Fatalf("分片 %d 大小=%d, 小于 MinChunkSize=%d", c.Idx, size, 4*mib)
 		}
 	}
 }
