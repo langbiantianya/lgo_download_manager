@@ -18,6 +18,43 @@ func (j *Job) plan() {
 	j.planLocked()
 }
 
+// segmentCount 根据总大小、最小分片大小与最大并发数计算逻辑分片数。
+//
+// 规则：
+//   - 片数不超过 total/minChunkSize，保证每一片都不小于 minChunkSize；
+//   - 片数向下取整到 maxConc 的倍数，使每个 worker 拿到相同数量的片，
+//     下载尾部仍然保持满并发（不需要动态拆段）；
+//   - 片数不超过 maxConc*limit，避免请求数随文件大小失控。
+//
+// 文件小到片数不足 maxConc 时返回实际片数：此时并发本来就铺不满。
+func segmentCount(total, minChunkSize int64, maxConc, limit int) int {
+	if maxConc < 1 {
+		maxConc = 1
+	}
+	if limit < 1 {
+		limit = 1
+	}
+	if minChunkSize < 1 {
+		minChunkSize = 1
+	}
+	if total <= 0 {
+		return 1
+	}
+	n := int(total / minChunkSize)
+	if n < 1 {
+		n = 1
+	}
+	if n < maxConc {
+		return n
+	}
+	// 向下取整到并发的倍数：尾部也保持满并发。
+	n = (n / maxConc) * maxConc
+	if maxAllowed := maxConc * limit; n > maxAllowed {
+		n = maxAllowed
+	}
+	return n
+}
+
 // planLocked 是 plan 的主体，调用方须持有 j.mu。
 
 func (j *Job) planLocked() {
@@ -93,22 +130,17 @@ func (j *Job) planLocked() {
 		return
 	}
 
-	// 文件大于等于 MinChunkSize：每个 chunk 至少 MinChunkSize，
-	// 由 ChunkCount 限制最大并发数。
-	n := int(j.total / j.opts.MinChunkSize)
-	if j.total%j.opts.MinChunkSize != 0 {
-		n++
-	}
-	logicalLimit := max(j.chunkCount, 1) * workStealingPartsPerWorker
-	// 兼容旧版本任务：没有持久化 ChunkRanges 时，历史 ChunkProgress
-	// 是按 ChunkCount 个等分块记录的。此时保持旧切分，避免把偏移套到
-	// 另一套边界上；新任务以及已有范围快照仍使用可在 worker 间偷取的
-	// 细粒度逻辑切片。
+	// 文件大于等于 MinChunkSize：每片至少 MinChunkSize，
+	// 片数取并发数的倍数（尾部满并发），并受 SegmentLimit 上限约束。
+	maxConc := max(j.chunkCount, 1)
+	ceilN := int((j.total + j.opts.MinChunkSize - 1) / j.opts.MinChunkSize)
+	var n int
 	if len(j.opts.ResumeFrom) > 0 {
-		logicalLimit = max(j.chunkCount, 1)
-	}
-	if n > logicalLimit {
-		n = logicalLimit
+		// 兼容旧版本任务：历史 ChunkProgress 是按 ChunkCount 个等分块
+		// 记录的。此时保持旧切分，避免把偏移套到另一套边界上。
+		n = min(ceilN, maxConc)
+	} else {
+		n = segmentCount(j.total, j.opts.MinChunkSize, maxConc, j.opts.SegmentLimit)
 	}
 	if n < 1 {
 		n = 1

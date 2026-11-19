@@ -60,6 +60,9 @@ type Options struct {
 	// 业务侧应传 internal/logging.L() 以统一进入 lgdm 日志系统。
 	// 留空时静默,不向任何 handler 写。
 	Logger *slog.Logger
+	// SegmentLimit 是每个并发线程允许规划的分片数上限；0 使用默认值 16。
+	// 它限制向服务器发起的请求总数，避免超大文件产生过多分片。
+	SegmentLimit int
 }
 
 func (o *Options) defaults() {
@@ -74,6 +77,9 @@ func (o *Options) defaults() {
 	}
 	if o.MaxRetries <= 0 {
 		o.MaxRetries = maxChunkRetries
+	}
+	if o.SegmentLimit <= 0 {
+		o.SegmentLimit = 16
 	}
 }
 
@@ -97,12 +103,6 @@ type Job struct {
 }
 
 const oneMiB = 1 << 20
-
-// workStealingPartsPerWorker 为每个并发 worker 规划多个逻辑切片。
-// 单个连接变慢时，先完成的 worker 会直接领取后续切片，而不是陪慢连接
-// 等同一个大区间。实际并发仍由 ChunkCount 限制。
-
-const workStealingPartsPerWorker = 4
 
 type chunk struct {
 	idx      int
