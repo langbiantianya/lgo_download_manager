@@ -7,6 +7,7 @@
 
 	let platform = $state(getPlatformName());
 	let maxUrlLength = $state(0);
+	let cleared = $state(false);
 
 	$effect(() => {
 		getConfig().then((config) => {
@@ -16,6 +17,8 @@
 
 	async function clearLog() {
 		await clearRecent();
+		cleared = true;
+		setTimeout(() => (cleared = false), 1500);
 	}
 </script>
 
@@ -32,10 +35,15 @@
 		<dt>{i18nGetMessage('ipcFrameLimit')}</dt>
 		<dd>{MAX_FRAME_LEN}</dd>
 	</dl>
-	<button
-		onclick={clearLog}
-		class="self-start rounded bg-neutral-700 px-3 py-1 text-xs hover:bg-neutral-600"
-	>
-		{i18nGetMessage('clearInterceptionLog')}
-	</button>
+	<div class="flex items-center gap-2">
+		<button
+			onclick={clearLog}
+			class="rounded bg-neutral-700 px-3 py-1 text-xs hover:bg-neutral-600"
+		>
+			{i18nGetMessage('clearInterceptionLog')}
+		</button>
+		{#if cleared}
+			<span class="text-green-400">{i18nGetMessage('cleared')}</span>
+		{/if}
+	</div>
 </section>

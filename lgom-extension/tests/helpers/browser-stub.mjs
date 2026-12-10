@@ -28,11 +28,11 @@ function makeStorage(store) {
 			for (const [k, v] of Object.entries(obj)) store.set(k, v);
 		},
 		/**
-		 * @param {string} key
+		 * @param {string | string[]} key
 		 * @returns {Promise<void>}
 		 */
 		async remove(key) {
-			store.delete(key);
+			for (const k of Array.isArray(key) ? key : [key]) store.delete(k);
 		}
 	};
 }
@@ -69,6 +69,8 @@ export function createBrowserStub(options = {}) {
 
 	/** @type {Array<(item: any) => Promise<void> | void>} */
 	const downloadListeners = [];
+	/** @type {Array<(details: any) => void>} */
+	const headerListeners = [];
 
 	const api = {
 		storage: {
@@ -77,7 +79,8 @@ export function createBrowserStub(options = {}) {
 		},
 		runtime: {
 			/** @param {string} path */
-			getURL: (path) => `${origin}/${path}`
+			getURL: (path) => `${origin}/${path}`,
+			openOptionsPage: async () => {}
 		},
 		i18n: {
 			/** @param {string} key */
@@ -101,7 +104,10 @@ export function createBrowserStub(options = {}) {
 		},
 		webRequest: {
 			onBeforeSendHeaders: {
-				addListener: () => {}
+				/** @param {(details: any) => void} fn */
+				addListener: (fn) => {
+					headerListeners.push(fn);
+				}
 			}
 		},
 		tabs: {
@@ -147,6 +153,15 @@ export function createBrowserStub(options = {}) {
 		async emitDownload(item) {
 			for (const listener of downloadListeners) await listener(item);
 		},
+		/**
+		 * 触发一次 onBeforeSendHeaders，模拟浏览器发出请求。请求头缓存是
+		 * 在下载事件之前观察请求得来的，测交接里的 Cookie/UA 必须先把这一步
+		 * 跑掉。
+		 * @param {{ url: string, requestHeaders?: Array<{name: string, value?: string}> }} details
+		 */
+		emitRequestHeaders(details) {
+			for (const listener of headerListeners) listener(details);
+		},
 		/** 清空存储与调用记录，供下一个用例复用。 */
 		reset() {
 			local.clear();
@@ -182,10 +197,10 @@ export function installFetchStub(handler) {
  * 一个「客户端在跑」的 fetch 桩：/ping 回 app id，/download 回 ok。
  * 记录收到的 URL 与请求头，供断言使用。
  *
- * @returns {{ handler: (url: string, init: RequestInit) => Promise<Response>, requests: {url: string, headers: Record<string, string>}[], restore: () => void }}
+ * @returns {{ handler: (url: string, init: RequestInit) => Promise<Response>, requests: {url: string, headers: Record<string, string>, body: any}[], restore: () => void }}
  */
 export function installLiveClientStub() {
-	/** @type {{url: string, headers: Record<string, string>}[]} */
+	/** @type {{url: string, headers: Record<string, string>, body: any}[]} */
 	const requests = [];
 
 	const handler = async (url, init) => {
@@ -194,7 +209,7 @@ export function installLiveClientStub() {
 		if (raw) {
 			for (const [k, v] of new Headers(raw).entries()) headers[k.toLowerCase()] = v;
 		}
-		requests.push({ url, headers });
+		requests.push({ url, headers, body: parseBody(init?.body) });
 
 		if (url.endsWith('/ping')) {
 			return new Response(
@@ -232,4 +247,17 @@ export function installDeadClientStub() {
 	};
 	const restore = installFetchStub(handler);
 	return { requests, restore };
+}
+
+/**
+ * @param {unknown} body
+ * @returns {any}
+ */
+function parseBody(body) {
+	if (typeof body !== 'string') return body ?? null;
+	try {
+		return JSON.parse(body);
+	} catch {
+		return body;
+	}
 }

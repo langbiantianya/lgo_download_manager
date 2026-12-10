@@ -4,6 +4,7 @@
 
 	let enabled = $state(true);
 	let saving = $state(false);
+	let failed = $state(false);
 
 	$effect(() => {
 		getConfig().then((config) => {
@@ -11,11 +12,23 @@
 		});
 	});
 
-	async function toggle() {
+	/**
+	 * The checkbox has already moved by the time this runs, so the stored value
+	 * is what decides: on a failed write the box goes back to the value that is
+	 * actually saved instead of showing a state nobody persisted.
+	 *
+	 * @param {Event} event
+	 */
+	async function toggle(event) {
+		const next = /** @type {HTMLInputElement} */ (event.currentTarget).checked;
 		saving = true;
+		failed = false;
+		enabled = next;
 		try {
-			enabled = !enabled;
-			await setConfig({ enabled });
+			await setConfig({ enabled: next });
+		} catch {
+			enabled = !next;
+			failed = true;
 		} finally {
 			saving = false;
 		}
@@ -33,4 +46,7 @@
 			class="h-4 w-4 accent-green-500"
 		/>
 	</label>
+	{#if failed}
+		<p class="mt-1 text-xs text-red-400" role="alert">{i18nGetMessage('saveFailed')}</p>
+	{/if}
 </section>

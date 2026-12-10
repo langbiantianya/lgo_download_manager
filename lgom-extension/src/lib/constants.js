@@ -96,8 +96,14 @@ export const HEADER_CACHE_TTL = 120_000;
 /** Upper bound for the in-memory header cache before pruning kicks in. */
 export const HEADER_CACHE_LIMIT = 1000;
 
-/** storage.session key holding the header-cache snapshot. */
+/** Prefix of the storage.session keys mirroring one cached header set each.
+ * The URL is appended, so a flush writes only the entries that changed. */
 export const HEADER_CACHE_KEY = 'lgom_header_cache';
+
+/** Coalescing window for header-cache writes (ms). Each flush writes only the
+ * URLs seen since the previous one, but a page load fires many requests and a
+ * storage round-trip per request is not worth it. */
+export const HEADER_FLUSH_DELAY = 250;
 
 /**
  * storage.session key recording when the extension started observing downloads

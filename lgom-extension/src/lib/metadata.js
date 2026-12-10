@@ -53,6 +53,27 @@ export function shouldIntercept(url, config) {
 }
 
 /**
+ * Whether `pattern` compiles as a regular expression.
+ *
+ * Matching deliberately does *not* depend on this: {@link shouldIntercept} falls
+ * back to substring matching for a pattern that does not compile, so a typo in
+ * a rule degrades instead of silently dropping every download. The options page
+ * uses this to mark such a rule as "matched as a substring", which is the part
+ * the user could not see before.
+ *
+ * @param {string} pattern
+ * @returns {boolean}
+ */
+export function isValidPattern(pattern) {
+	try {
+		new RegExp(pattern);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
  * @param {string} url
  * @param {string} pattern
  * @returns {boolean}

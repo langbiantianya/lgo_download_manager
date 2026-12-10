@@ -5,6 +5,9 @@
 	"extensionDescription": {
 		"message": "拦截浏览器下载并转发到 LGOM 桌面客户端。"
 	},
+	"openSettings": {
+		"message": "设置"
+	},
 	"loading": {
 		"message": "加载中…"
 	},
@@ -31,6 +34,12 @@
 	},
 	"desktopClientHint": {
 		"message": "桌面端通过本机回环端口接收交接；未连接时退到 lgom:// URL 标签页。"
+	},
+	"refresh": {
+		"message": "刷新"
+	},
+	"refreshHint": {
+		"message": "重新检测桌面端是否在回环端口上监听。"
 	},
 	"portConnected": {
 		"message": "已连接（端口 $PORT$）",
@@ -65,6 +74,9 @@
 	"skipped": {
 		"message": "已跳过"
 	},
+	"failed": {
+		"message": "失败"
+	},
 	"protocol": {
 		"message": "协议"
 	},
@@ -79,6 +91,9 @@
 	},
 	"saved": {
 		"message": "已保存"
+	},
+	"saveFailed": {
+		"message": "保存失败，请重试"
 	},
 	"handoffDescription": {
 		"message": "交接先走本地端口，客户端没在运行时回退到 $URL$ 协议",
@@ -119,6 +134,18 @@
 	"noPatterns": {
 		"message": "暂无规则"
 	},
+	"duplicatePattern": {
+		"message": "这条规则已经在列表里了"
+	},
+	"substringMatch": {
+		"message": "子串"
+	},
+	"invalidPatternHint": {
+		"message": "这不是合法的正则表达式，这条规则按普通子串匹配。"
+	},
+	"unsavedChanges": {
+		"message": "有未保存的改动"
+	},
 	"about": {
 		"message": "关于"
 	},
@@ -142,5 +169,8 @@
 	},
 	"clearInterceptionLog": {
 		"message": "清除拦截日志"
+	},
+	"cleared": {
+		"message": "已清除"
 	}
 }

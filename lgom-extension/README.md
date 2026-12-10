@@ -153,6 +153,13 @@ Chrome manifest 中用 `key` 固定（CI 用的是 `CHROME_EXTENSION_KEY` 对应
    缓存到内存 `Map`，并以 250 ms 防抖写入 `storage.session` 镜像。
    两个主机都会在空闲时清除后台上下文，因此仅靠内存 Map 不够；
    Chrome 需要 `extraHeaders` 才能获取 `Cookie`/`User-Agent`。
+
+   镜像按 URL 各占一个键（`lgom_header_cache:<url>`），一次 flush 只写
+   这段时间里变过的条目，而不是整张快照——浏览时每个请求都要落盘，写整张
+   快照的代价随缓存规模线性增长。条目总额超过上限时按最旧优先淘汰，
+   内存与镜像一起清。实现见 `src/lib/header-cache.js`（两个平台共用，
+   只有 `extraInfoSpec` 不同）。
+
 2. `downloads.onCreated` 事件触发。如拦截已禁用或 URL 不匹配当前过滤模式，
    则不处理。
    Chrome / Firefox 启动或恢复下载队列时，可能再次为上次未完成的下载触发
@@ -184,6 +191,10 @@ Chrome manifest 中用 `key` 固定（CI 用的是 `CHROME_EXTENSION_KEY` 对应
 
 更早版本写入的 `forwarded` / `forwarded-native`（当时静默通道是原生消息主机）
 读出来仍按「主机」显示，方便对照旧日志。
+
+弹窗把 `ok: false` 的条目分成两种：`reason` 为 `skipped`（规则主动放过）
+显示「已跳过」，其余显示「失败」，鼠标悬停在状态上能看到 worker 记下的原始
+错误文本（`failed: …`），而不是一律显示「已跳过」。列表还带本机时间。
 
 ## 本地端口通道
 
@@ -241,7 +252,8 @@ Chrome manifest 中用 `key` 固定（CI 用的是 `CHROME_EXTENSION_KEY` 对应
 排障：
 
 - 弹窗里「桌面端连接」显示端口号 → 端口通道可用；显示「未运行」→ 客户端没跑
-  （或端口被防火墙 / 安全软件挡住）。
+  （或端口被防火墙 / 安全软件挡住）。旁边的「刷新」会重新探测一遍，客户端是
+  在弹窗打开之后才启动的，不用关掉弹窗再开。
 - 扩展控制台（`chrome://extensions` → 服务工作进程 / `about:debugging` →
   检查）里出现 `local port hand-off failed (…)` → 客户端在，但拒了这条请求：
   多为来源不是扩展、或业务进程弹不出对话框。
@@ -310,9 +322,13 @@ LGOM IPC 帧限制内（`MAX_FRAME_LEN`，64 KiB）。
 拦截除匹配项外的所有。
 
 存储键：`lgom_config`（`storage.local`）、`lgom_recent`
-（`storage.local`）、`lgom_header_cache` 和
+（`storage.local`）、`lgom_header_cache:<url>`（每个 URL 一条镜像）和
 `lgom_download_session_started_at`（`storage.session`）。后者在当前浏览器
 会话内区分新下载与浏览器启动时恢复的旧下载。
+
+`lgom_recent` 与 `lgom_config` 都是「读整份 → 改一个字段 → 写回」，所以
+两边的写入都过 `src/lib/serial-queue.js` 排队：否则一次并发下载只留得下
+最后一条日志，弹窗开关和选项页同时保存也会互相覆盖。
 
 ## 权限
 
@@ -355,11 +371,13 @@ LGOM IPC 帧限制内（`MAX_FRAME_LEN`，64 KiB）。
 | `src/lib/metadata.js`                | `normalizeMetadata`、`shouldIntercept`                             |
 | `src/lib/storage.js`                 | 配置加载/保存                                                      |
 | `src/lib/recent.js`                  | 最近拦截日志                                                       |
-| `src/platform/chrome/`               | MV3 manifest、模块 Service Worker、请求头缓存、协议触发器          |
+| `src/lib/serial-queue.js`            | 把同一存储键的读-改-写排成队，避免并发丢失更新                     |
+| `src/lib/header-cache.js`            | 请求头缓存：内存 Map + 按 URL 增量镜像到 `storage.session`         |
+| `src/platform/chrome/`               | MV3 manifest、模块 Service Worker、请求头缓存的注册、协议触发器    |
 | `src/platform/chrome/handoff-tab.js` | `lgom://` 回退：复用单个转发标签页                                 |
-| `src/platform/firefox/`              | MV3 事件页面、请求头缓存、协议触发器                               |
+| `src/platform/firefox/`              | MV3 事件页面、请求头缓存的注册、协议触发器                         |
 | `src/handoff/`                       | 转发标签页承载的扩展页（Chrome 回退通道可见的那个页面）            |
-| `src/popup/`                         | 工具栏弹窗（状态、主开关、最近列表）                               |
+| `src/popup/`                         | 工具栏弹窗（状态与端口刷新、主开关、最近列表、选项页入口）         |
 | `src/options/`                       | 选项页（协议、过滤规则、关于）                                     |
 | `src/static/`                        | 图标和 `_locales` 直接复制到构建输出                               |
 | `src/types.d.ts`                     | 环境 `chrome`/`browser` 声明（不使用 `@types/chrome`）             |
@@ -382,15 +400,17 @@ npm test
 接上），浏览器 API 由 `tests/helpers/browser-stub.mjs` 打桩，因此整套测试
 不需要真实浏览器、不碰网络、也不依赖桌面客户端。
 
-| 文件                              | 覆盖                                                              |
-| --------------------------------- | ----------------------------------------------------------------- |
-| `tests/url-builder.test.mjs`      | `lgom://` URL 的构造与预算降级、JSON 正文、请求头提取与逐跳头剥离 |
-| `tests/metadata.test.mjs`         | 元数据归一化（文件名/UA/Cookie/Referer）、三种过滤模式            |
-| `tests/channels.test.mjs`         | 通道 → `reason` / 弹窗徽标的映射（含历史 reason）                 |
-| `tests/local-port.test.mjs`       | 端口通道：发现、端口缓存、交接成功/被拒/不可达、5xx 忘记端口      |
-| `tests/platform-chrome.test.mjs`  | Chrome 拦截流程：端口通道、回退标签页、开关关闭、白名单跳过       |
-| `tests/platform-firefox.test.mjs` | Firefox 拦截流程：端口通道、回退标签页、标签页用后即关            |
-| `tests/manifest.test.mjs`         | manifest 权限与后台形态、i18n 键对齐、扩展与 Go 侧的端口候选契约  |
+| 文件                              | 覆盖                                                                    |
+| --------------------------------- | ----------------------------------------------------------------------- |
+| `tests/url-builder.test.mjs`      | `lgom://` URL 的构造与预算降级、JSON 正文、请求头提取与逐跳头剥离       |
+| `tests/metadata.test.mjs`         | 元数据归一化（文件名/UA/Cookie/Referer）、三种过滤模式                  |
+| `tests/channels.test.mjs`         | 通道 → `reason` / 弹窗徽标的映射（含历史 reason）                       |
+| `tests/local-port.test.mjs`       | 端口通道：发现、端口缓存、交接成功/被拒/不可达、5xx 忘记端口            |
+| `tests/platform-chrome.test.mjs`  | Chrome 拦截流程：端口通道、回退标签页、开关关闭、白名单跳过、请求头透传 |
+| `tests/persistence.test.mjs`      | 最近日志与配置的并发写入（读-改-写排队）                                |
+| `tests/header-cache.test.mjs`     | 请求头缓存：命中、镜像回读、TTL、超上限淘汰                             |
+| `tests/platform-firefox.test.mjs` | Firefox 拦截流程：端口通道、回退标签页、标签页用后即关                  |
+| `tests/manifest.test.mjs`         | manifest 权限与后台形态、i18n 键对齐、扩展与 Go 侧的端口候选契约        |
 
 两条通道的判定靠打桩的 `fetch` 切换（客户端在跑 / 没在跑），不依赖真实端口。
 

@@ -19,6 +19,19 @@ export function i18nGetMessage(key, subs) {
 }
 
 /**
+ * Open the extension's options page.
+ *
+ * `runtime.openOptionsPage` is missing from the `chrome` typings this project
+ * ships with, so it is reached through a narrow cast rather than dropped.
+ */
+export function openOptionsPage() {
+	const runtime = /** @type {{ openOptionsPage?: () => void } | undefined} */ (
+		/** @type {unknown} */ (browser.runtime)
+	);
+	runtime?.openOptionsPage?.();
+}
+
+/**
  * @returns {string} 'chrome' | 'firefox' | 'unknown'
  */
 export function getPlatformName() {

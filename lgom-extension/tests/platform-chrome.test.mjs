@@ -105,6 +105,37 @@ describe('Chrome 平台的拦截流程', () => {
 		}
 	});
 
+	it('请求头里的 Cookie 与 UA 跟着下载一起交给客户端', async () => {
+		const stub = await createFlow('chrome');
+		const client = installLiveClientStub();
+
+		try {
+			stub.reset();
+			// 拦截发生在下载事件里，Cookie 只有 webRequest 看得到。
+			stub.emitRequestHeaders({
+				url: URL_UNDER_TEST,
+				requestHeaders: [
+					{ name: 'Cookie', value: 'sid=abc' },
+					{ name: 'User-Agent', value: 'UA/1.0' }
+				]
+			});
+
+			await stub.emitDownload({
+				id: 9,
+				url: URL_UNDER_TEST,
+				filename: FILE_NAME,
+				startTime: new Date().toISOString()
+			});
+
+			const post = client.requests.find((request) => request.url.endsWith('/download'));
+			assert.ok(post, '应该有一次 /download 请求');
+			assert.equal(post.body.cookies, 'sid=abc');
+			assert.equal(post.body.ua, 'UA/1.0');
+		} finally {
+			client.restore();
+		}
+	});
+
 	it('URL 不在白名单里时跳过', async () => {
 		const stub = await createFlow('chrome');
 		const client = installLiveClientStub();

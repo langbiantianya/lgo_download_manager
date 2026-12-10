@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { normalizeMetadata, shouldIntercept } from '../src/lib/metadata.js';
+import { isValidPattern, normalizeMetadata, shouldIntercept } from '../src/lib/metadata.js';
 
 const FALLBACK_UA = 'fallback-ua/1.0';
 
@@ -188,6 +188,13 @@ describe('shouldIntercept', () => {
 
 		assert.equal(shouldIntercept(url, config), false);
 		assert.equal(shouldIntercept('https://example.com/a.html', config), true);
+	});
+
+	it('isValidPattern 只判断能不能编译成正则', () => {
+		assert.equal(isValidPattern('\\.zip$'), true);
+		// 普通子串本身就是合法正则，不算「坏规则」。
+		assert.equal(isValidPattern('example.com'), true);
+		assert.equal(isValidPattern('[unclosed'), false);
 	});
 
 	it('无效正则降级为子字符串匹配', () => {

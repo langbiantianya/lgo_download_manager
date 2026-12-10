@@ -5,6 +5,9 @@
 	"extensionDescription": {
 		"message": "Intercepts browser downloads and forwards them to the LGOM desktop client."
 	},
+	"openSettings": {
+		"message": "settings"
+	},
 	"loading": {
 		"message": "loading…"
 	},
@@ -31,6 +34,12 @@
 	},
 	"desktopClientHint": {
 		"message": "The desktop client is reached over its loopback port. When it is not connected, downloads fall back to the lgom:// URL."
+	},
+	"refresh": {
+		"message": "refresh"
+	},
+	"refreshHint": {
+		"message": "Check again whether the desktop client is listening on its loopback port."
 	},
 	"portConnected": {
 		"message": "connected (port $PORT$)",
@@ -65,6 +74,9 @@
 	"skipped": {
 		"message": "skipped"
 	},
+	"failed": {
+		"message": "failed"
+	},
 	"protocol": {
 		"message": "protocol"
 	},
@@ -79,6 +91,9 @@
 	},
 	"saved": {
 		"message": "saved"
+	},
+	"saveFailed": {
+		"message": "could not save the change; try again"
 	},
 	"handoffDescription": {
 		"message": "hand-offs go over the local port first and fall back to $URL$ while the client is not running",
@@ -119,6 +134,18 @@
 	"noPatterns": {
 		"message": "no patterns"
 	},
+	"duplicatePattern": {
+		"message": "that pattern is already in the list"
+	},
+	"substringMatch": {
+		"message": "substring"
+	},
+	"invalidPatternHint": {
+		"message": "Not a valid regular expression, so this rule matches as a plain substring."
+	},
+	"unsavedChanges": {
+		"message": "unsaved changes"
+	},
 	"about": {
 		"message": "about"
 	},
@@ -142,5 +169,8 @@
 	},
 	"clearInterceptionLog": {
 		"message": "clear interception log"
+	},
+	"cleared": {
+		"message": "cleared"
 	}
 }
