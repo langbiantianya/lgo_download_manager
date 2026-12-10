@@ -75,7 +75,8 @@ func TestSegmentCount(t *testing.T) {
 		maxConc, limit             int
 		want                       int
 	}{
-		{"1GiB/10MiB/4线程", 1024 * mib, 10 * mib, 4, 16, 100},
+		// floor(1024/10)=102 → 向下取到 4 的倍数得 100 → 受 上限 4×16=64 约束。
+		{"1GiB/10MiB/4线程", 1024 * mib, 10 * mib, 4, 16, 64},
 		{"100MiB/10MiB/4线程", 100 * mib, 10 * mib, 4, 16, 8},
 		{"40MiB/10MiB/4线程", 40 * mib, 10 * mib, 4, 16, 4},
 		{"30MiB/10MiB/4线程-文件太小", 30 * mib, 10 * mib, 4, 16, 3},
@@ -111,7 +112,7 @@ func TestPlanFineGrainedChunks(t *testing.T) {
 	for _, c := range chunks {
 		size := c.End - c.Start + 1
 		if size < 4*mib {
-			t.Fatalf("分片 %d 大小=%d, 小于 MinChunkSize=%d", c.Index, size, 4*mib)
+			t.Fatalf("分片 %d 大小=%d, 小于 MinChunkSize=%d", c.Idx, size, 4*mib)
 		}
 	}
 }

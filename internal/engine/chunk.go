@@ -21,7 +21,7 @@ import (
 	"lgo_download_manager/internal/protocol"
 )
 
-func (j *Job) downloadChunk(ctx context.Context, idx int, bytesDone *atomic.Int64, chunksDone *atomic.Int32, emit func(int)) error {
+func (j *Job) downloadChunk(ctx context.Context, idx int, bytesDone *atomic.Int64, chunksDone *atomic.Int32) error {
 	j.mu.Lock()
 	if idx >= len(j.chunks) {
 		j.mu.Unlock()
@@ -51,7 +51,6 @@ func (j *Job) downloadChunk(ctx context.Context, idx int, bytesDone *atomic.Int6
 			}
 			bytesDone.Add(int64(n))
 			atomic.AddInt64(&c.progress, int64(n))
-			emit(idx)
 		})
 		cancel()
 		if throttleErr != nil {
@@ -89,7 +88,7 @@ func (j *Job) downloadChunk(ctx context.Context, idx int, bytesDone *atomic.Int6
 	}
 }
 
-func downloadFallbackWithRetry(ctx context.Context, j *Job, c *chunk, bytesDone *atomic.Int64, emit func(int), chunkIdx int) error {
+func downloadFallbackWithRetry(ctx context.Context, j *Job, c *chunk, bytesDone *atomic.Int64) error {
 	backoff := 500 * time.Millisecond
 	consecutiveFails := 0
 	for {
@@ -106,7 +105,6 @@ func downloadFallbackWithRetry(ctx context.Context, j *Job, c *chunk, bytesDone 
 			}
 			bytesDone.Add(int64(n))
 			atomic.AddInt64(&c.progress, int64(n))
-			emit(chunkIdx)
 		})
 		readCancel()
 		if throttleErr != nil {

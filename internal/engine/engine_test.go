@@ -239,30 +239,30 @@ func TestPlanFileAboveMinChunkSize(t *testing.T) {
 		wantChunks int
 	}{
 		{
-			// 10 MiB / 3 MiB min = ceil(3.33) = 4，ChunkCount=4 不限制
+			// 10 MiB / 3 MiB min = floor(3.33) = 3 片，不足 4 线程，
+			// 文件太小铺不满并发。
 			name: "10MiB_min3MiB_chunk4", total: 10 * oneMiB, minChunk: 3 * oneMiB, chunkCount: 4,
+			wantChunks: 3,
+		},
+		{
+			// 10 MiB / 2 MiB min = 5 片，向下取整到并发数 4 的倍数 = 4 片。
+			name: "10MiB_min2MiB_chunk4_cap", total: 10 * oneMiB, minChunk: 2 * oneMiB, chunkCount: 4,
 			wantChunks: 4,
 		},
 		{
-			// 10 MiB / 2 MiB min = 5；每个 worker 可偷取 4 个逻辑切片，
-			// 因此 5 个自然切片全部保留。
-			name: "10MiB_min2MiB_chunk4_cap", total: 10 * oneMiB, minChunk: 2 * oneMiB, chunkCount: 4,
-			wantChunks: 5,
-		},
-		{
-			// 9 MiB / 3 MiB min = 3，ChunkCount=10 不限制
+			// 9 MiB / 3 MiB min = 3 片，不足 10 线程，文件太小铺不满并发。
 			name: "9MiB_min3MiB_chunk10", total: 9 * oneMiB, minChunk: 3 * oneMiB, chunkCount: 10,
 			wantChunks: 3,
 		},
 		{
-			// 8 MiB / 2 MiB min = 4，恰好整除
+			// 8 MiB / 2 MiB min = 4 片，恰好是并发数 4 的倍数。
 			name: "8MiB_min2MiB_exact", total: 8 * oneMiB, minChunk: 2 * oneMiB, chunkCount: 4,
 			wantChunks: 4,
 		},
 		{
-			// 20 MiB / 1 MiB min = 20；最多 4 workers × 4 个逻辑切片。
+			// 20 MiB / 1 MiB min = 20 片，未触及并发数 × 16 的上限。
 			name: "20MiB_min1MiB_chunk4_cap", total: 20 * oneMiB, minChunk: 1 * oneMiB, chunkCount: 4,
-			wantChunks: 16,
+			wantChunks: 20,
 		},
 		{
 			// 单 chunk：文件等于 MinChunkSize
@@ -388,9 +388,9 @@ func TestPlanLargeFile(t *testing.T) {
 	const giB = int64(1 << 30)
 	job := makeJob(giB, Options{MinChunkSize: 8 << 20, ChunkCount: 16})
 	cs := chunksOf(job)
-	// 1 GiB / 8 MiB = 128；16 workers × 4 个可偷取切片 = 64。
-	if len(cs) != 64 {
-		t.Fatalf("got %d chunks, want 64", len(cs))
+	// 1 GiB / 8 MiB = 128 片，未触及并发数 16 × 上限 16 = 256。
+	if len(cs) != 128 {
+		t.Fatalf("got %d chunks, want 128", len(cs))
 	}
 	if cs[0].Start != 0 {
 		t.Fatalf("first start=%d, want 0", cs[0].Start)
@@ -403,8 +403,8 @@ func TestPlanLargeFile(t *testing.T) {
 func TestReplanPreservesWorkStealingChunksAndProgress(t *testing.T) {
 	job := makeJob(20*oneMiB, Options{MinChunkSize: oneMiB, ChunkCount: 4})
 	before := chunksOf(job)
-	if len(before) != 16 {
-		t.Fatalf("initial chunks = %d, want 16", len(before))
+	if len(before) != 20 {
+		t.Fatalf("initial chunks = %d, want 20", len(before))
 	}
 	job.mu.Lock()
 	atomic.StoreInt64(&job.chunks[3].progress, job.chunks[3].start+12345)
@@ -423,6 +423,78 @@ func TestReplanPreservesWorkStealingChunksAndProgress(t *testing.T) {
 			t.Fatalf("chunk %d moved from [%d,%d] to [%d,%d]", i,
 				before[i].Start, before[i].End, after[i].Start, after[i].End)
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 细粒度分片规划
+// ---------------------------------------------------------------------------
+
+// TestSegmentCount 覆盖分片数的计算规则：每片不小于最小分片大小、
+// 片数是并发数的倍数（尾部仍然满并发）、片数不超过每线程上限。
+func TestSegmentCount(t *testing.T) {
+	const mib = int64(1 << 20)
+	// 推导说明（片数 = floor(total/min) → 向下取到并发数的倍数 → 受
+	// 每线程上限 maxConc*limit 封顶）：
+	//   1 GiB/10 MiB/4 线程：102 → 100 → 受上限 4×16=64 约束得 64。
+	//   1 GiB/1 MiB/4 线程：1024 → 1024 → 受上限 64 约束得 64。
+	cases := []struct {
+		name            string
+		total, minChunk int64
+		maxConc, limit  int
+		want            int
+	}{
+		{"1GiB/10MiB/4线程-上限生效", 1024 * mib, 10 * mib, 4, 16, 64},
+		{"100MiB/10MiB/4线程", 100 * mib, 10 * mib, 4, 16, 8},
+		{"40MiB/10MiB/4线程", 40 * mib, 10 * mib, 4, 16, 4},
+		{"30MiB/10MiB/4线程-文件太小", 30 * mib, 10 * mib, 4, 16, 3},
+		{"1GiB/1MiB/4线程-触发上限", 1024 * mib, mib, 4, 16, 64},
+		{"1GiB/1MiB/4线程-自定义上限", 1024 * mib, mib, 4, 32, 128},
+		{"零大小", 0, 10 * mib, 4, 16, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := segmentCount(tc.total, tc.minChunk, tc.maxConc, tc.limit); got != tc.want {
+				t.Fatalf("segmentCount(%d,%d,%d,%d)=%d, want %d",
+					tc.total, tc.minChunk, tc.maxConc, tc.limit, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestPlanFineGrainedChunks 验证大文件被切成细粒度分片，且片数是并发数的倍数。
+func TestPlanFineGrainedChunks(t *testing.T) {
+	const mib = int64(1 << 20)
+	total := int64(256 * mib)
+	j := makeJob(total, Options{
+		ChunkCount:   4,
+		MinChunkSize: 4 * mib,
+	})
+	chunks := chunksOf(j)
+	if len(chunks) != 64 {
+		t.Fatalf("分片数=%d, want 64", len(chunks))
+	}
+	if len(chunks)%4 != 0 {
+		t.Fatalf("分片数=%d 不是并发数 4 的倍数", len(chunks))
+	}
+	for _, c := range chunks {
+		size := c.End - c.Start + 1
+		if size < 4*mib {
+			t.Fatalf("分片 %d 大小=%d, 小于 MinChunkSize=%d", c.Idx, size, 4*mib)
+		}
+	}
+}
+
+// TestPlanSegmentLimitCapsChunkCount 验证分片数受 SegmentLimit 上限约束。
+func TestPlanSegmentLimitCapsChunkCount(t *testing.T) {
+	const mib = int64(1 << 20)
+	j := makeJob(1024*mib, Options{
+		ChunkCount:   4,
+		MinChunkSize: mib,
+		SegmentLimit: 8,
+	})
+	if got := len(chunksOf(j)); got != 32 {
+		t.Fatalf("分片数=%d, want 32（并发数 4 × 上限 8）", got)
 	}
 }
 

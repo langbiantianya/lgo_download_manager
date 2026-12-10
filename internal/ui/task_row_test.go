@@ -122,6 +122,29 @@ func TestDelete_CancelKeepsTask(t *testing.T) {
 	}
 }
 
+// TestTaskRowOnProgressAcceptsZeroSpeed 验证进度事件上报 0 速度时，
+// 界面不再保留上一次的旧速度读数。
+func TestTaskRowOnProgressAcceptsZeroSpeed(t *testing.T) {
+	test.NewApp()
+	defer test.NewApp()
+
+	task := &api.Task{
+		ID: "t1", URL: "https://example.com/a.bin", SavePath: "/tmp/a.bin",
+		Status: api.StatusDownloading, TotalSize: 100, Downloaded: 10,
+	}
+	row := newTaskRow(task)
+	row.bind(task, nopClient{})
+	row.curSpeed = 12345
+	row.onProgress(api.Event{
+		Why:      "progress",
+		Task:     task,
+		SpeedBPS: 0,
+	})
+	if row.curSpeed != 0 {
+		t.Fatalf("curSpeed=%v, want 0", row.curSpeed)
+	}
+}
+
 // TestShowConfirm_NoWindowDoesNothing 防御:没有窗口可挂时不能 panic,
 // 也不能执行确认动作——「没法问」的时候直接动手比悄悄删掉任务更糟。
 func TestShowConfirm_NoWindowDoesNothing(t *testing.T) {
