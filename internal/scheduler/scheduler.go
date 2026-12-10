@@ -143,6 +143,12 @@ type runningJob struct {
 	dirty        atomic.Bool
 	status       store.Status
 	lastSnapshot engine.Progress // 用于追赶式刷新
+
+	// bufMu/chunkBuf 是进度采样复用的分片进度暂存区：引擎每 250ms
+	// 回调一次，复用缓冲避免每次都分配快照与数组。chunkBuf 只在
+	// markProgress 里使用，因此不需要和 dirtyMu 一起持有。
+	bufMu    sync.Mutex
+	chunkBuf []int64
 	// resetProgressOnFail 让摘要不匹配的收尾忽略引擎“所有分片已完成”
 	// 快照，改用调用方已清零的进度，确保下一次 Start 从头下载。
 	resetProgressOnFail bool
@@ -1400,9 +1406,12 @@ func (s *Scheduler) markProgress(taskID string, p engine.Progress) {
 	if !ok || rj == nil || rj.job == nil {
 		return
 	}
-	// 先取引擎的权威分片快照，再进 dirtyMu：锁序要求持 dirtyMu 时
-	// 不得调用引擎方法（engine.Chunks() 会取引擎自身的锁）。
-	cs := rj.job.Chunks()
+	// 先取引擎的权威分片进度，再进 dirtyMu：锁序要求持 dirtyMu 时
+	// 不得调用引擎方法。这里复用暂存区，避免每拍分配快照结构体。
+	rj.bufMu.Lock()
+	buf := rj.job.ChunkProgress(rj.chunkBuf)
+	rj.chunkBuf = buf
+	rj.bufMu.Unlock()
 	notify := s.hasSubscribers()
 
 	rj.dirtyMu.Lock()
@@ -1416,8 +1425,10 @@ func (s *Scheduler) markProgress(taskID string, p engine.Progress) {
 	rj.task.Status = store.TaskStatus.Downloading
 	// 将 engine 的每个 chunk 偏移回写到 task,这样下次 flushAll
 	// 之前若发生快速 Pause,也能通过 rj.task 看到最新值。
-	if cp := chunkProgressFrom(cs); cp != nil {
-		rj.task.ChunkProgress = cp
+	// 复用 task 自己的数组（容量足够时零分配）；对外发布的快照都是
+	// Clone 出来的深拷贝，因此就地改写不会把旧事件改掉。
+	if len(buf) > 0 {
+		rj.task.ChunkProgress = append(rj.task.ChunkProgress[:0], buf...)
 	}
 	var snapshot *store.Task
 	if notify {

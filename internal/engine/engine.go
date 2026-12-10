@@ -66,6 +66,13 @@ type Options struct {
 	// SpeedWindow 是速度滑动窗口；0 表示默认 4×ProgressEvery。
 	// 窗口越长速度曲线越平滑，但对突发变化的反应越迟钝。
 	SpeedWindow time.Duration
+	// Prefetch 决定是否启用分片预取。nil 表示启用（默认）；显式设为
+	// false 可关闭预取，退回「每片一个请求、串行交接」的行为。
+	//
+	// 预取会在下载当前分片时并行发起下一分片的请求，代价是服务器侧
+	// 同时可见的连接数约为线程数的两倍；限制单客户端并发连接数的
+	// 服务器上可以关掉它。不支持预取的驱动（FTP）自动忽略该开关。
+	Prefetch *bool
 }
 
 func (o *Options) defaults() {
@@ -273,16 +280,14 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 		return runStreaming(progress)
 	}
 
-	// ---- 分片路径：worker 池 ----
+	// ---- 分片路径：worker 池 + 预取流水线 ----
 	//
-	// 以温和的并行度起步（最多 4 路），避免大分片场景前半程完全串行；
-	// 出现非终态失败时立即减半，成功后再逐步恢复。
-	//
-	// 关键：重新规划必须在所有在跑的分片退出之后进行。此前实现收到第一个
-	// 错误就立刻重规划并重启分片，旧 goroutine 仍在写同一区间，导致重复
-	// 下载与 bytesDone 重复计数。
+	// 并发从第一秒起跑满：细粒度分片保证每个 worker 都有活干，预取保证
+	// 分片交接时没有速度空档。出现非终态失败时立即停止派发新分片并减半，
+	// 等本轮所有 worker 退出后再重新规划——旧 goroutine 仍在写同一区间
+	// 时重规划会造成重复下载与 bytesDone 重复计数。
 	maxConc := j.chunkConcurrencyLimit()
-	target := min(4, maxConc)
+	target := maxConc
 	backoff := time.Second
 	rounds := 0
 
@@ -294,8 +299,8 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 			return errJobStopped
 		}
 
-		queue := j.unfinishedIndexes()
-		if len(queue) == 0 {
+		q := &segmentQueue{items: j.unfinishedIndexes()}
+		if len(q.items) == 0 {
 			// 全部完成：补一次速度归零的终态进度。
 			if j.opts.Progress != nil {
 				j.opts.Progress(Progress{
@@ -308,59 +313,41 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 			return nil
 		}
 
-		roundCtx, roundCancel := context.WithCancel(ctx)
-		results := make(chan error, len(queue))
-		var wg sync.WaitGroup
-		inflight := 0
-		var lastErr error
+		// 只有剩余分片多于 worker 数时才值得预取：否则预取会从其它
+		// worker 手里抢走唯一一片活，把并发压成串行。
+		prefetch := j.prefetchEnabled() && len(q.items) > target
 
-		for {
-			for inflight < target && len(queue) > 0 {
-				idx := queue[0]
-				queue = queue[1:]
-				inflight++
-				wg.Add(1)
-				go func(idx int) {
-					defer wg.Done()
-					// results 容量足够，worker 永不阻塞。
-					results <- j.downloadChunk(roundCtx, idx, &bytesDone, &chunksDone)
-				}(idx)
-			}
-			if inflight == 0 {
-				break
-			}
+		roundCtx, roundCancel := context.WithCancel(ctx)
+		results := make(chan error, target)
+		var wg sync.WaitGroup
+		for i := 0; i < target; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				// results 容量足够，worker 永不阻塞。
+				results <- j.segmentWorker(roundCtx, q, prefetch, &bytesDone, &chunksDone, &activeIdx)
+			}()
+		}
+
+		var lastErr error
+		for i := 0; i < target; i++ {
 			err := <-results
-			inflight--
 			if err == nil {
-				// 成功完成一路：允许再开一路（保守增长）。
-				if target < maxConc {
-					target++
-				}
 				continue
 			}
-			lastErr = err
-			if !protocol.IsTerminal(err) {
-				// 非终态错误不应打断其它健康分片。停止派发新分片，
-				// 让已在途请求完成并保留其进度，随后再统一重规划。
-				for inflight > 0 {
-					drainErr := <-results
-					inflight--
-					if drainErr == nil {
-						if target < maxConc {
-							target++
-						}
-						continue
-					}
-					if protocol.IsTerminal(drainErr) {
-						lastErr = drainErr
-						roundCancel()
-					}
-				}
+			if lastErr == nil {
+				lastErr = err
 			}
-			break
+			if protocol.IsTerminal(err) {
+				roundCancel()
+				continue
+			}
+			// 非终态错误不打断其它健康分片：停止派发新分片，让在途的
+			// 分片跑完并保留进度，随后统一重规划。
+			q.halt()
 		}
 		roundCancel()
-		// 等本轮所有分片真正退出，之后才能安全地重新规划。
+		// 等本轮所有 worker 真正退出，之后才能安全地重新规划。
 		wg.Wait()
 
 		if err := ctx.Err(); err != nil {

@@ -60,8 +60,19 @@ func newWebDAVDriver(raw string, auth AuthOptions) (ProtocolDriver, error) {
 	return &webdavDriver{httpBase: base}, nil
 }
 
-// Probe 发起 PROPFIND Depth:0 请求并读取 getcontentlength。
+// Probe 探测 WebDAV 资源。默认使用 HTTP/1.1；服务器只接受 HTTP/2 时
+// 切换到 h2 传输后重试一次。
 func (d *webdavDriver) Probe(ctx context.Context) (*DriverCapabilities, error) {
+	caps, err := d.probeOnce(ctx)
+	if err != nil && isHTTP2OnlyError(err) {
+		d.enableHTTP2Fallback()
+		caps, err = d.probeOnce(ctx)
+	}
+	return caps, err
+}
+
+// probeOnce 发起 PROPFIND Depth:0 请求并读取 getcontentlength。
+func (d *webdavDriver) probeOnce(ctx context.Context) (*DriverCapabilities, error) {
 	body := strings.NewReader(`<?xml version="1.0" encoding="utf-8"?>` +
 		`<propfind xmlns="DAV:"><prop><getcontentlength xmlns="DAV:"/>` +
 		`<getetag xmlns="DAV:"/><getlastmodified xmlns="DAV:"/>` +

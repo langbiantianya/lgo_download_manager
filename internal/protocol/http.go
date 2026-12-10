@@ -8,6 +8,8 @@ package protocol
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -33,6 +35,9 @@ const (
 // bodyStallTimeout 可在测试中缩短；生产环境允许 60 秒完全没有新字节，
 // 足以容忍慢速链路和代理抖动，同时避免半开连接永久占用分片。
 var bodyStallTimeout = defaultBodyStallTimeout
+
+// tlsClientConfig 允许测试注入受信 CA。生产环境为 nil，使用系统根证书。
+var tlsClientConfig *tls.Config
 
 // bufPool 复用 chunkSize 大小的读缓冲。每个 DownloadChunk /
 // DownloadFallback（以及引擎的每一次重试）都需要一块这样的缓冲，
@@ -73,6 +78,14 @@ type httpBase struct {
 	etag         string
 	lastModified string
 	probeTimeout time.Duration
+
+	// h2Client/h2Transport 是 HTTP/2 回退：只有探测发现服务器只接受 h2
+	// 时才会创建并切换，之后所有请求（含分片下载）都走它。
+	h2Client    *http.Client
+	h2Transport *transportLease
+	// h2Once 用指针持有：httpBase 会被按值嵌入到具体驱动里，
+	// 直接放 sync.Once 会让整个结构体不可复制（go vet copylocks）。
+	h2Once *sync.Once
 }
 
 type transportKey struct {
@@ -80,6 +93,10 @@ type transportKey struct {
 	proxyURL    string
 	proxyBypass string
 	proxyPACURL string
+	// http2 区分「只走 HTTP/1.1」与「允许 HTTP/2」两种传输。两者的连接
+	// 池必须分开：h1 请求不能复用 h2 连接，否则多路复用会把全部分片
+	// 挤进同一条 TCP 连接、共享一个拥塞窗口。
+	http2 bool
 }
 
 type pooledTransport struct {
@@ -105,7 +122,7 @@ var (
 	transportPool   = make(map[transportKey]*pooledTransport)
 )
 
-func newHTTPTransport(auth AuthOptions) *http.Transport {
+func newHTTPTransport(auth AuthOptions, allowHTTP2 bool) *http.Transport {
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	return &http.Transport{
 		Proxy:                 proxyFunc(auth),
@@ -117,22 +134,26 @@ func newHTTPTransport(auth AuthOptions) *http.Transport {
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second,
-		// 自定义 DialContext 会让 Transport 保守地关闭 HTTP/2 自动协商；
-		// 显式开启后可复用同一 HTTPS 连接承载多个分片请求。
-		ForceAttemptHTTP2: true,
+		// 自定义 DialContext 会让 Transport 保守地关闭 HTTP/2 自动协商，
+		// 因此这里显式控制。默认只走 HTTP/1.1：HTTP/2 会把全部分片多路
+		// 复用到同一条 TCP 连接上，共享一个拥塞窗口并叠加队头阻塞，聚合
+		// 速率受限且抖动明显。服务器只接受 h2 时探测阶段会切换到 h2。
+		ForceAttemptHTTP2: allowHTTP2,
 		// 下载必须保存服务器提供的原始字节，不能让 Transport 自动解压
 		// gzip/br 响应，否则 Range 偏移和 Content-Length 都会失真。
 		DisableCompression: true,
+		TLSClientConfig:    tlsClientConfig,
 	}
 }
 
-func acquireHTTPTransport(rawAuth AuthOptions) (*http.Transport, *transportLease) {
+func acquireHTTPTransport(rawAuth AuthOptions, allowHTTP2 bool) (*http.Transport, *transportLease) {
 	auth := effectiveAuth(rawAuth)
 	key := transportKey{
 		proxyMode:   auth.ProxyMode,
 		proxyURL:    strings.TrimSpace(auth.ProxyURL),
 		proxyBypass: strings.TrimSpace(auth.ProxyBypass),
 		proxyPACURL: strings.TrimSpace(auth.ProxyAutoConfigURL),
+		http2:       allowHTTP2,
 	}
 	now := time.Now()
 
@@ -140,7 +161,7 @@ func acquireHTTPTransport(rawAuth AuthOptions) (*http.Transport, *transportLease
 	defer transportPoolMu.Unlock()
 	entry := transportPool[key]
 	if entry == nil {
-		entry = &pooledTransport{tr: newHTTPTransport(auth)}
+		entry = &pooledTransport{tr: newHTTPTransport(auth, allowHTTP2)}
 		transportPool[key] = entry
 	}
 	entry.refs++
@@ -203,7 +224,7 @@ func newHTTPBase(kind, raw string, auth AuthOptions) (httpBase, error) {
 	if raw == "" {
 		return httpBase{}, fmt.Errorf("%s: empty url", kind)
 	}
-	tr, lease := acquireHTTPTransport(auth)
+	tr, lease := acquireHTTPTransport(auth, false)
 	return httpBase{
 		kind:         kind,
 		url:          raw,
@@ -211,6 +232,7 @@ func newHTTPBase(kind, raw string, auth AuthOptions) (httpBase, error) {
 		cli:          &http.Client{Transport: tr, Timeout: 0},
 		transport:    lease,
 		probeTimeout: defaultProbeRequestTTL,
+		h2Once:       &sync.Once{},
 	}, nil
 }
 
@@ -325,6 +347,51 @@ func parseRetryAfter(value string, now time.Time) time.Duration {
 	return when.Sub(now)
 }
 
+// newRangeRequest 构造一个带 Range 头的 GET 请求。
+func (d *httpBase) newRangeRequest(ctx context.Context, start, end int64) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("%s chunk build: %w", d.kind, err)
+	}
+	d.decorate(req)
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
+	d.applyIfRange(req)
+	return req, nil
+}
+
+// chunkResponse 发起请求并校验它确实是对应区间的 206 响应。
+// 校验失败时响应体已被关闭，调用方拿到的只有错误。
+func (d *httpBase) chunkResponse(req *http.Request, start, end int64) (*http.Response, error) {
+	resp, err := d.cli.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%s chunk do: %w", d.kind, err)
+	}
+	if resp.StatusCode == http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("%s chunk: %w", d.kind, ErrRangeUnavailable)
+	}
+	if resp.StatusCode != http.StatusPartialContent {
+		resp.Body.Close()
+		return nil, newHTTPStatusError(d.kind+" chunk", resp)
+	}
+	if !d.responseValidatorsMatch(resp) {
+		resp.Body.Close()
+		return nil, fmt.Errorf("%s chunk: resource validator changed: %w", d.kind, ErrRangeUnavailable)
+	}
+	rangeStart, rangeEnd, _, ok := parseContentRange(resp.Header.Get("Content-Range"))
+	if !ok || rangeStart != start || rangeEnd != end {
+		resp.Body.Close()
+		return nil, fmt.Errorf("%s chunk: invalid Content-Range %q for requested [%d,%d]",
+			d.kind, resp.Header.Get("Content-Range"), start, end)
+	}
+	expected := end - start + 1
+	if resp.ContentLength >= 0 && resp.ContentLength != expected {
+		resp.Body.Close()
+		return nil, fmt.Errorf("%s chunk: Content-Length %d, want %d", d.kind, resp.ContentLength, expected)
+	}
+	return resp, nil
+}
+
 // DownloadChunk 以 "Range: bytes=start-end" 发起 GET，
 // 并将响应体从 `start` 偏移处开始写入 file。每次 Read 后，
 // 都会以本次追加的字节数调用 onData（便于实时进度展示）。
@@ -332,42 +399,20 @@ func (d *httpBase) DownloadChunk(ctx context.Context, start, end int64, file *os
 	if start < 0 || end < start {
 		return fmt.Errorf("%s chunk: invalid range [%d,%d]", d.kind, start, end)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.url, nil)
+	req, err := d.newRangeRequest(ctx, start, end)
 	if err != nil {
-		return fmt.Errorf("%s chunk build: %w", d.kind, err)
+		return err
 	}
-	d.decorate(req)
-	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
-	d.applyIfRange(req)
-
-	resp, err := d.cli.Do(req)
+	resp, err := d.chunkResponse(req, start, end)
 	if err != nil {
-		return fmt.Errorf("%s chunk do: %w", d.kind, err)
+		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusOK {
-		return fmt.Errorf("%s chunk: %w", d.kind, ErrRangeUnavailable)
-	}
-	if resp.StatusCode != http.StatusPartialContent {
-		return newHTTPStatusError(d.kind+" chunk", resp)
-	}
-	if !d.responseValidatorsMatch(resp) {
-		return fmt.Errorf("%s chunk: resource validator changed: %w", d.kind, ErrRangeUnavailable)
-	}
-	rangeStart, rangeEnd, _, ok := parseContentRange(resp.Header.Get("Content-Range"))
-	if !ok || rangeStart != start || rangeEnd != end {
-		return fmt.Errorf("%s chunk: invalid Content-Range %q for requested [%d,%d]",
-			d.kind, resp.Header.Get("Content-Range"), start, end)
-	}
-	expected := end - start + 1
-	if resp.ContentLength >= 0 && resp.ContentLength != expected {
-		return fmt.Errorf("%s chunk: Content-Length %d, want %d", d.kind, resp.ContentLength, expected)
-	}
 
-	off := start
+	expected := end - start + 1
 	body := newBodyStallGuard(ctx, resp.Body, bodyStallTimeout)
 	defer body.Close()
-	n, err := copyResponseBody(body, file, off, expected, onData)
+	n, err := CopyRangeBody(body, file, start, expected, onData)
 	if err != nil {
 		return fmt.Errorf("%s chunk read: %w", d.kind, err)
 	}
@@ -375,6 +420,25 @@ func (d *httpBase) DownloadChunk(ctx context.Context, start, end int64, file *os
 		return fmt.Errorf("%s chunk: wrote %d bytes, want %d: %w", d.kind, n, expected, ErrUnexpectedEOF)
 	}
 	return nil
+}
+
+// OpenChunk 实现 ChunkStreamer：打开区间响应流但不读取，供引擎预取。
+//
+// 预取的价值在于「响应头与连接建立」这一段延迟被当前分片的传输时间
+// 掩盖；因此这里不做任何读取，读完与关闭都交给调用方。
+func (d *httpBase) OpenChunk(ctx context.Context, start, end int64) (io.ReadCloser, error) {
+	if start < 0 || end < start {
+		return nil, fmt.Errorf("%s chunk: invalid range [%d,%d]", d.kind, start, end)
+	}
+	req, err := d.newRangeRequest(ctx, start, end)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := d.chunkResponse(req, start, end)
+	if err != nil {
+		return nil, err
+	}
+	return newBodyStallGuard(ctx, resp.Body, bodyStallTimeout), nil
 }
 
 // DownloadFallback 是针对不支持 Range 的服务器的单流回退方案，
@@ -422,7 +486,7 @@ func (d *httpBase) DownloadFallback(ctx context.Context, offset int64, file *os.
 
 	body := newBodyStallGuard(ctx, resp.Body, bodyStallTimeout)
 	defer body.Close()
-	n, err := copyResponseBody(body, file, writeOffset, -1, onData)
+	n, err := CopyRangeBody(body, file, writeOffset, -1, onData)
 	if err != nil {
 		return fmt.Errorf("%s fallback read: %w", d.kind, err)
 	}
@@ -432,9 +496,12 @@ func (d *httpBase) DownloadFallback(ctx context.Context, offset int64, file *os.
 	return nil
 }
 
-// copyResponseBody 从 off 开始写响应体；limit < 0 表示不限长度。
+// CopyRangeBody 从 off 开始写响应体；limit < 0 表示不限长度。
 // 对分片路径，必须只读取本分片剩余字节，绝不能越过 end 写入相邻分片。
-func copyResponseBody(r io.Reader, file *os.File, off, limit int64, onData func(int)) (int64, error) {
+//
+// 导出给引擎的预取路径使用：预取流由驱动打开后，由引擎负责把它写到
+// 目标文件的对应偏移。
+func CopyRangeBody(r io.Reader, file *os.File, off, limit int64, onData func(int)) (int64, error) {
 	bufp := getBuf()
 	defer putBuf(bufp)
 	buf := *bufp
@@ -468,40 +535,60 @@ func copyResponseBody(r io.Reader, file *os.File, off, limit int64, onData func(
 }
 
 // bodyStallGuard 同时监听响应体空闲时长和调用方 context。Read 阻塞时
-// 无法靠循环里的 select 检查定时器，因此定时器触发后会取消请求并关闭
-// body，把阻塞 Read 唤醒；任何成功读到的字节都会重置计时器。
+// 无法靠循环里的 select 检查定时器，因此定时器触发后会关闭 body，把
+// 阻塞 Read 唤醒；任何成功读到的字节都会重置计时器。
+//
+// 计时器惰性武装：首次 Read 之前不计时。预取打开的响应流可能要先等
+// 当前分片读完（这段时间不属于「网络停摆」），构造即计时会把它误杀。
 type bodyStallGuard struct {
 	body    io.ReadCloser
 	cancel  context.CancelFunc
-	timer   *time.Timer
 	timeout time.Duration
 	stalled atomic.Bool
 	reading atomic.Bool
+
+	mu    sync.Mutex
+	timer *time.Timer
 }
 
 func newBodyStallGuard(parent context.Context, body io.ReadCloser, timeout time.Duration) *bodyStallGuard {
 	_, cancel := context.WithCancel(parent)
-	g := &bodyStallGuard{body: body, cancel: cancel, timeout: timeout}
-	if timeout > 0 {
-		g.timer = time.AfterFunc(timeout, func() {
-			// 数据处理、磁盘写入和限速等待不属于“网络响应停滞”。
-			// 定时器在调用方处理上一块数据时到期，只放弃这一轮计时；
-			// 下一次 Read 会重新启动。
-			if !g.reading.CompareAndSwap(true, false) {
-				return
-			}
-			g.stalled.Store(true)
-			cancel()
-			_ = body.Close()
-		})
+	return &bodyStallGuard{body: body, cancel: cancel, timeout: timeout}
+}
+
+// arm 惰性启动或重置停滞计时器。
+func (g *bodyStallGuard) arm() {
+	if g.timeout <= 0 || g.stalled.Load() {
+		return
 	}
-	return g
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.stalled.Load() {
+		return
+	}
+	if g.timer == nil {
+		g.timer = time.AfterFunc(g.timeout, g.onStall)
+		return
+	}
+	g.timer.Reset(g.timeout)
+}
+
+// onStall 在计时器到期时关闭响应体，唤醒阻塞中的 Read。
+//
+// 数据处理、磁盘写入和限速等待不属于「网络响应停滞」：若到期时调用方
+// 正在处理上一块数据（reading 为 false），只放弃这一轮计时，下一次
+// Read 会重新武装。
+func (g *bodyStallGuard) onStall() {
+	if !g.reading.CompareAndSwap(true, false) {
+		return
+	}
+	g.stalled.Store(true)
+	g.cancel()
+	_ = g.body.Close()
 }
 
 func (g *bodyStallGuard) Read(p []byte) (int, error) {
-	if g.timer != nil && !g.stalled.Load() {
-		g.timer.Reset(g.timeout)
-	}
+	g.arm()
 	g.reading.Store(true)
 	n, err := g.body.Read(p)
 	g.reading.Store(false)
@@ -512,17 +599,60 @@ func (g *bodyStallGuard) Read(p []byte) (int, error) {
 }
 
 func (g *bodyStallGuard) Close() error {
+	g.mu.Lock()
 	if g.timer != nil {
 		g.timer.Stop()
 	}
+	g.mu.Unlock()
 	g.cancel()
 	return g.body.Close()
 }
 
-// Close 归还共享 Transport 引用。可以重复调用。
+// enableHTTP2Fallback 切换到 HTTP/2 传输。只有探测阶段确认服务器只
+// 接受 HTTP/2 时才调用；调用之后所有请求（包括分片下载）都走 h2。
+func (d *httpBase) enableHTTP2Fallback() {
+	if d.h2Once == nil {
+		d.h2Once = &sync.Once{}
+	}
+	d.h2Once.Do(func() {
+		tr, lease := acquireHTTPTransport(d.auth, true)
+		d.h2Transport = lease
+		d.h2Client = &http.Client{Transport: tr, Timeout: 0}
+	})
+	if d.h2Client != nil {
+		d.cli = d.h2Client
+	}
+}
+
+// Close 归还共享 Transport 引用（h1 与可能存在的 h2 各一份）。
+// 可以重复调用。
 func (d *httpBase) Close() error {
 	releaseHTTPTransport(d.transport)
+	releaseHTTPTransport(d.h2Transport)
 	return nil
+}
+
+// isHTTP2OnlyError 判断错误是否表示服务器只接受 HTTP/2。
+//
+// 常见形态：HTTP/1.1 请求打到 h2-only 端口时回包不可解析
+// （"malformed HTTP response ... PRI * HTTP/2.0"）、TLS ALPN 协商不上
+// （"no application protocol"），或直接返回 505。
+func isHTTP2OnlyError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var se *StatusError
+	if errors.As(err, &se) && se.Code == http.StatusHTTPVersionNotSupported {
+		return true
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "no application protocol") {
+		return true
+	}
+	if strings.Contains(msg, "malformed HTTP response") && strings.Contains(msg, "HTTP/2") {
+		return true
+	}
+	return false
 }
 
 // httpDriver 为 HTTP 与 HTTPS 实现 ProtocolDriver：用 HEAD（失败时
@@ -540,9 +670,19 @@ func newHTTPDriver(raw string, auth AuthOptions) (ProtocolDriver, error) {
 	return &httpDriver{httpBase: base}, nil
 }
 
-// Probe 发起 HEAD 请求（失败时回退为 1 字节的 Range GET）以探测
-// 文件大小以及服务器是否支持字节区间（Range）。
+// Probe 探测资源能力。默认使用 HTTP/1.1（每个分片独立 TCP 连接）；
+// 若服务器只接受 HTTP/2，则切换到 h2 传输后重试一次。
 func (d *httpDriver) Probe(ctx context.Context) (*DriverCapabilities, error) {
+	caps, err := d.probeOnce(ctx)
+	if err != nil && isHTTP2OnlyError(err) {
+		d.enableHTTP2Fallback()
+		caps, err = d.probeOnce(ctx)
+	}
+	return caps, err
+}
+
+// probeOnce 是 Probe 的单次探测实现。
+func (d *httpDriver) probeOnce(ctx context.Context) (*DriverCapabilities, error) {
 	headCtx := ctx
 	cancelHead := func() {}
 	if d.probeTimeout > 0 {

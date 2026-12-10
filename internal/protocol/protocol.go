@@ -349,3 +349,15 @@ type ProtocolDriver interface {
 	// Close 释放所有池化的连接与资源。
 	Close() error
 }
+
+// ChunkStreamer 是 ProtocolDriver 的可选能力：打开一个字节区间的响应流
+// 但不读取。引擎用它实现「预取」——在读取当前分片的同时把下一个分片的
+// 请求发出去，等当前分片读完后，下一个分片的响应头早已到达，字节可以
+// 直接开流，分片交接处不再有速度空档。
+//
+// 未实现该接口的驱动（例如 FTP）自动退回同步下载路径，行为不变。
+type ChunkStreamer interface {
+	// OpenChunk 打开 [start, end] 区间的响应流。返回的 ReadCloser
+	// 由调用方负责关闭；关闭会同时中止底层请求。
+	OpenChunk(ctx context.Context, start, end int64) (io.ReadCloser, error)
+}

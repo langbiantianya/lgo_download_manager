@@ -273,3 +273,27 @@ type ChunkSnapshot struct {
 	End      int64
 	Progress int64
 }
+
+// ChunkProgress 把各分片已完成的字节数（相对分片起点）写入 dst，
+// 必要时扩容后返回。
+//
+// 与 Chunks() 不同，它不分配任何快照结构体：调度器每 250ms 采样一次
+// 分片进度，复用同一块缓冲区即可，避免为运行中的每个任务持续制造
+// 8 字节 × 分片数 的堆对象。
+func (j *Job) ChunkProgress(dst []int64) []int64 {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if cap(dst) < len(j.chunks) {
+		dst = make([]int64, len(j.chunks))
+	}
+	dst = dst[:len(j.chunks)]
+	for i := range j.chunks {
+		c := &j.chunks[i]
+		d := atomic.LoadInt64(&c.progress) - c.start
+		if d < 0 {
+			d = 0
+		}
+		dst[i] = d
+	}
+	return dst
+}

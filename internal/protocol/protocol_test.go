@@ -2231,3 +2231,194 @@ func parseRangeFromHeader(h string, total int) (start, end int64) {
 
 // 本包不再需要 TestMain：FTP 的 live 测试自带 Go 测试服务器，
 // 无需预先准备 Python/pyftpdlib 虚拟环境。
+
+// ---------------------------------------------------------------------------
+// ChunkStreamer：引擎预取用的「先开流、后读」能力
+// ---------------------------------------------------------------------------
+
+// TestHTTPOpenChunkReturnsRangeBytes 验证 OpenChunk 返回的流只含请求区间
+// 内的字节，且不会把整个文件读进来。
+func TestHTTPOpenChunkReturnsRangeBytes(t *testing.T) {
+	const size = 1024
+	payload := make([]byte, size)
+	for i := range payload {
+		payload[i] = byte(i % 251)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var start, end int
+		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+		w.Header().Set("Content-Length", strconv.Itoa(end-start+1))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(payload[start : end+1])
+	}))
+	defer srv.Close()
+
+	drv, err := New(srv.URL, ProtoHTTP, Auth{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	defer drv.Close()
+
+	streamer, ok := drv.(ChunkStreamer)
+	if !ok {
+		t.Fatal("http 驱动必须实现 ChunkStreamer")
+	}
+	body, err := streamer.OpenChunk(context.Background(), 100, 199)
+	if err != nil {
+		t.Fatalf("OpenChunk: %v", err)
+	}
+	defer body.Close()
+	got, err := io.ReadAll(body)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if !bytes.Equal(got, payload[100:200]) {
+		t.Fatalf("区间字节不匹配: got %d bytes, want %d", len(got), 200-100)
+	}
+}
+
+// TestHTTPOpenChunkRejectsFullResponse 验证服务端忽略 Range 返回 200 时，
+// OpenChunk 报 ErrRangeUnavailable（引擎据此退回流式下载）。
+func TestHTTPOpenChunkRejectsFullResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "16")
+		_, _ = w.Write(make([]byte, 16))
+	}))
+	defer srv.Close()
+
+	drv, err := New(srv.URL, ProtoHTTP, Auth{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	defer drv.Close()
+
+	streamer := drv.(ChunkStreamer)
+	body, err := streamer.OpenChunk(context.Background(), 0, 15)
+	if err == nil {
+		body.Close()
+		t.Fatal("期望 ErrRangeUnavailable，实际没有报错")
+	}
+	if !errors.Is(err, ErrRangeUnavailable) {
+		t.Fatalf("err=%v, want ErrRangeUnavailable", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// HTTP/1.1 优先与 h2-only 自动回退
+// ---------------------------------------------------------------------------
+
+// TestNewHTTPTransportHTTP2Flag 验证传输的 HTTP/2 开关受参数控制。
+func TestNewHTTPTransportHTTP2Flag(t *testing.T) {
+	if tr := newHTTPTransport(AuthOptions{}, false); tr.ForceAttemptHTTP2 {
+		t.Fatal("allowHTTP2=false 时不应尝试 HTTP/2")
+	}
+	if tr := newHTTPTransport(AuthOptions{}, true); !tr.ForceAttemptHTTP2 {
+		t.Fatal("allowHTTP2=true 时应尝试 HTTP/2")
+	}
+}
+
+// TestIsHTTP2OnlyError 验证协议不兼容错误的分类。
+func TestIsHTTP2OnlyError(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"普通网络错误", errors.New("connection refused"), false},
+		{"h2 preface", errors.New(`http probe do: net/http: HTTP/1.x transport connection broken: malformed HTTP response "PRI * HTTP/2.0"`), true},
+		{"ALPN 不匹配", errors.New("http probe do: tls: no application protocol"), true},
+		{"505", NewStatusErrorWithRetryAfter(505, errors.New("version not supported"), 0), true},
+		{"404", NewStatusError(404, errors.New("not found")), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isHTTP2OnlyError(tc.err); got != tc.want {
+				t.Fatalf("isHTTP2OnlyError(%v)=%v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestTransportPoolSeparatesHTTP1AndHTTP2 验证 h1 与 h2 使用不同的连接池：
+// 混用会把分片塞进同一条多路复用连接。
+func TestTransportPoolSeparatesHTTP1AndHTTP2(t *testing.T) {
+	tr1, lease1 := acquireHTTPTransport(AuthOptions{}, false)
+	defer releaseHTTPTransport(lease1)
+	tr2, lease2 := acquireHTTPTransport(AuthOptions{}, true)
+	defer releaseHTTPTransport(lease2)
+	if tr1 == tr2 {
+		t.Fatal("h1 与 h2 不应共用同一个 Transport")
+	}
+}
+
+// TestHTTPProbeRetriesAfterHTTP2OnlyError 验证探测遇到「只接受 HTTP/2」
+// 类错误时会切换到 h2 传输并重试一次（这里用 505 触发分类，重试同样
+// 失败，但请求次数证明回退确实发生过）。
+func TestHTTPProbeRetriesAfterHTTP2OnlyError(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusHTTPVersionNotSupported)
+	}))
+	defer srv.Close()
+
+	drv, err := New(srv.URL, ProtoHTTP, Auth{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	defer drv.Close()
+
+	if _, err := drv.Probe(context.Background()); err == nil {
+		t.Fatal("服务器始终返回 505，探测不应成功")
+	}
+	if got := requests.Load(); got < 2 {
+		t.Fatalf("请求次数=%d, want ≥2（应切换到 h2 后重试一次）", got)
+	}
+}
+
+// TestBodyStallGuardArmsOnFirstRead 验证停滞计时器惰性武装：预取打开的
+// 流可能要等当前分片读完才开始读，这段等待不能被误判成网络停摆。
+func TestBodyStallGuardArmsOnFirstRead(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	g := newBodyStallGuard(context.Background(), pr, 30*time.Millisecond)
+	defer g.Close()
+
+	// 构造后不读：即使超过超时时间也不能判定停滞。
+	time.Sleep(80 * time.Millisecond)
+	if g.stalled.Load() {
+		t.Fatal("首次 Read 之前就判定为停滞")
+	}
+
+	go func() { _, _ = pw.Write([]byte("x")) }()
+	buf := make([]byte, 4)
+	if n, err := g.Read(buf); err != nil || n != 1 {
+		t.Fatalf("Read = (%d, %v), want (1, nil)", n, err)
+	}
+
+	// 读到数据后再发起一次会阻塞的 Read：这才是「服务端不再发字节」
+	// 的真实形态，计时器应当在此刻生效并唤醒这次 Read。
+	readDone := make(chan struct{})
+	go func() {
+		_, _ = g.Read(buf)
+		close(readDone)
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if g.stalled.Load() {
+			select {
+			case <-readDone:
+			case <-time.After(2 * time.Second):
+				t.Fatal("停滞判定后阻塞的 Read 没有被唤醒")
+			}
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("读取阻塞后没有触发停滞判定")
+}

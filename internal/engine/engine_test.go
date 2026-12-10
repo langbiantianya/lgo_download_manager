@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -624,6 +625,161 @@ func TestChunkedDownload(t *testing.T) {
 	progMu.Unlock()
 	if gotBytes != size {
 		t.Fatalf("last progress DownloadedBytes=%d, want %d", gotBytes, size)
+	}
+}
+
+// recordingStreamer 包一层驱动，统计 OpenChunk（预取）被调用的次数。
+type recordingStreamer struct {
+	protocol.ProtocolDriver
+	streamer protocol.ChunkStreamer
+	opens    atomic.Int32
+}
+
+func (r *recordingStreamer) OpenChunk(ctx context.Context, start, end int64) (io.ReadCloser, error) {
+	r.opens.Add(1)
+	return r.streamer.OpenChunk(ctx, start, end)
+}
+
+// runPrefetchCase 用给定开关跑一次完整下载，返回预取次数与内容是否一致。
+func runPrefetchCase(t *testing.T, prefetch bool) (int32, bool) {
+	t.Helper()
+	const size = 2 * 1024 * 1024
+	payload := make([]byte, size)
+	if _, err := rand.Read(payload); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start, end, err := parseRange(r.Header.Get("Range"), size)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+		w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(payload[start : end+1])
+	}))
+	defer srv.Close()
+
+	destPath := filepath.Join(t.TempDir(), "out.bin")
+	dest, err := prealloc.Preallocate(destPath, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dest.Close()
+	base, err := protocol.New(srv.URL, protocol.ProtoHTTP, protocol.Auth{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+	drv := &recordingStreamer{ProtocolDriver: base, streamer: base.(protocol.ChunkStreamer)}
+
+	job := NewJob(drv, size, dest, Options{
+		ChunkCount:   4,
+		MinChunkSize: 64 * 1024,
+		Prefetch:     &prefetch,
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := job.Run(ctx, true); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	got, err := os.ReadFile(destPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return drv.opens.Load(), bytes.Equal(got, payload)
+}
+
+// TestPrefetchSwitch 验证预取开关：默认（true）走「先开流」的流水线，
+// 显式关闭后完全退回驱动同步下载路径，内容仍然正确。
+func TestPrefetchSwitch(t *testing.T) {
+	opensOn, okOn := runPrefetchCase(t, true)
+	if !okOn {
+		t.Fatal("开启预取后内容不一致")
+	}
+	if opensOn == 0 {
+		t.Fatal("开启预取后没有调用 OpenChunk")
+	}
+
+	opensOff, okOff := runPrefetchCase(t, false)
+	if !okOff {
+		t.Fatal("关闭预取后内容不一致")
+	}
+	if opensOff != 0 {
+		t.Fatalf("关闭预取后 OpenChunk 被调用 %d 次，want 0", opensOff)
+	}
+}
+
+// TestChunkedDownloadKeepsConcurrencyBusy 验证分片交接期间并发不会塌到 1：
+// 服务器记录同时在处理中的请求数，全程应至少出现过 2 路并发。
+func TestChunkedDownloadKeepsConcurrencyBusy(t *testing.T) {
+	const size = 2 * 1024 * 1024
+	payload := make([]byte, size)
+	var (
+		mu       sync.Mutex
+		inFlight int
+		maxSeen  int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start, end, err := parseRange(r.Header.Get("Range"), size)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		inFlight++
+		if inFlight > maxSeen {
+			maxSeen = inFlight
+		}
+		mu.Unlock()
+		defer func() {
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+		}()
+
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+		w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+		w.WriteHeader(http.StatusPartialContent)
+		for off := start; off <= end; off += 64 * 1024 {
+			last := min(off+64*1024-1, end)
+			_, _ = w.Write(payload[off : last+1])
+			time.Sleep(time.Millisecond)
+		}
+	}))
+	defer srv.Close()
+
+	destPath := filepath.Join(t.TempDir(), "out.bin")
+	dest, err := prealloc.Preallocate(destPath, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dest.Close()
+	driver, err := protocol.New(srv.URL, protocol.ProtoHTTP, protocol.Auth{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+
+	job := NewJob(driver, size, dest, Options{ChunkCount: 4, MinChunkSize: 64 * 1024})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := job.Run(ctx, true); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	got, err := os.ReadFile(destPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatal("下载内容不匹配")
+	}
+	mu.Lock()
+	seen := maxSeen
+	mu.Unlock()
+	if seen < 2 {
+		t.Fatalf("观察到的最大并发=%d, want ≥2（分片交接不应让并发塌到 1）", seen)
 	}
 }
 
