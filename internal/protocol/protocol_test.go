@@ -556,31 +556,11 @@ func TestProxyFuncSystemFallsBackToSysproxy(t *testing.T) {
 }
 
 func TestProxyFuncSystemEnvTakesPrecedence(t *testing.T) {
-	// 当 HTTP_PROXY 已设置时必须优先于 sysproxy 探测。
-	// 同时覆盖大小写。x/net v0.47.0 的 httpproxy.FromEnvironment 用的是
-	// getEnvAny("HTTP_PROXY", "http_proxy")——**大写优先**，与 Go 标准库的
-	// http.ProxyFromEnvironment 一致。
-	//
-	// 注意 x/net v0.58.0 起改成了小写优先（getEnvAny("http_proxy",
-	// "HTTP_PROXY")），与标准库相反。本仓库把 x/net 钉在 v0.47.0 就是为了
-	// 保持与标准库一致；升级 x/net 时这条注释与相关测试都要一起看。
-	for _, name := range []string{
-		"HTTP_PROXY", "http_proxy",
-		"HTTPS_PROXY", "https_proxy",
-		"ALL_PROXY", "all_proxy",
-		"NO_PROXY", "no_proxy",
-	} {
-		os.Unsetenv(name)
-	}
-	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9999")
-	t.Setenv("http_proxy", "http://127.0.0.1:9999")
-	InvalidateSystemProxyCache()
-
-	// 直接探针：先确认 http.ProxyFromEnvironment 在此环境下能返回 9999。
-	probeReq := httptest.NewRequest("GET", "http://example.com/file", nil)
-	if u, err := http.ProxyFromEnvironment(probeReq); err != nil || u == nil || u.Host != "127.0.0.1:9999" {
-		t.Skipf("test environment makes env precedence ambiguous: probe=%v err=%v", u, err)
-	}
+	// 当大小写变量同时存在时，HTTP_PROXY 必须优先，与环境变量无关的
+	// 系统代理探测也不能覆盖它。
+	clearProxyEnvironment(t)
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:7890")
+	t.Setenv("http_proxy", "http://127.0.0.1:7897")
 
 	fn := proxyFunc(AuthOptions{ProxyMode: ProxyModeSystem})
 	req := httptest.NewRequest("GET", "http://example.com/file", nil)
@@ -588,8 +568,46 @@ func TestProxyFuncSystemEnvTakesPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("proxyFunc: %v", err)
 	}
-	if got == nil || got.Host != "127.0.0.1:9999" {
-		t.Errorf("env should win, got %v", got)
+	if got == nil || got.Host != "127.0.0.1:7890" {
+		t.Errorf("uppercase HTTP_PROXY should win, got %v", got)
+	}
+}
+
+// TestEnvironmentProxyConfigUsesUppercasePrecedence 覆盖所有代理环境变量
+// 的大小写优先级。项目显式构造 x/net 配置，不能随上游 FromEnvironment
+// 的默认顺序变化而改变用户代理。
+func TestEnvironmentProxyConfigUsesUppercasePrecedence(t *testing.T) {
+	clearProxyEnvironment(t)
+	t.Setenv("HTTP_PROXY", "http://uppercase-http:1001")
+	t.Setenv("http_proxy", "http://lowercase-http:1002")
+	t.Setenv("HTTPS_PROXY", "http://uppercase-https:2001")
+	t.Setenv("https_proxy", "http://lowercase-https:2002")
+	t.Setenv("ALL_PROXY", "socks5://uppercase-all:3001")
+	t.Setenv("all_proxy", "socks5://lowercase-all:3002")
+	t.Setenv("NO_PROXY", "uppercase.example")
+	t.Setenv("no_proxy", "lowercase.example")
+
+	cfg := environmentProxyConfig()
+	if cfg.HTTPProxy != "http://uppercase-http:1001" {
+		t.Errorf("HTTPProxy = %q, want uppercase value", cfg.HTTPProxy)
+	}
+	if cfg.HTTPSProxy != "http://uppercase-https:2001" {
+		t.Errorf("HTTPSProxy = %q, want uppercase value", cfg.HTTPSProxy)
+	}
+	if cfg.NoProxy != "uppercase.example" {
+		t.Errorf("NoProxy = %q, want uppercase value", cfg.NoProxy)
+	}
+
+	t.Setenv("HTTP_PROXY", "")
+	t.Setenv("http_proxy", "")
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("https_proxy", "")
+	cfg = environmentProxyConfig()
+	if cfg.HTTPProxy != "socks5://uppercase-all:3001" {
+		t.Errorf("ALL_PROXY fallback = %q, want uppercase value", cfg.HTTPProxy)
+	}
+	if cfg.HTTPSProxy != "socks5://uppercase-all:3001" {
+		t.Errorf("ALL_PROXY HTTPS fallback = %q, want uppercase value", cfg.HTTPSProxy)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"slices"
 	"sync"
 
 	"fyne.io/fyne/v2"
@@ -71,11 +72,19 @@ func (m *pieceMosaic) content() fyne.CanvasObject { return m.raster }
 
 // update 用一次分片采样刷新热力图。
 func (m *pieceMosaic) update(buckets []uint8) {
+	palette := currentPiecePalette()
 	m.mu.Lock()
-	m.buckets = append(m.buckets[:0], buckets...)
-	m.palette = currentPiecePalette()
+	changed := !slices.Equal(m.buckets, buckets) || m.palette != palette
+	if changed {
+		m.buckets = append(m.buckets[:0], buckets...)
+		m.palette = palette
+	}
 	m.mu.Unlock()
-	m.raster.Refresh()
+	// BT 详情每秒轮询一次，但完成中的分片通常不会每秒变化。数据与主题
+	// 都没变时跳过位图重建，避免无意义地重新生成整幅热力图。
+	if changed {
+		m.raster.Refresh()
+	}
 }
 
 // snapshot 复制一份当前的分片数据与配色,供绘制线程使用。
@@ -98,7 +107,8 @@ func (m *pieceMosaic) generate(w, h int) image.Image {
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	buckets, pal := m.snapshot()
 	// 底色:和输入框背景一致,没下载的部分融进面板里。
-	draw.Draw(img, img.Bounds(), &image.Uniform{C: pal.bg}, image.Point{}, draw.Src)
+	fill := &image.Uniform{C: pal.bg}
+	draw.Draw(img, img.Bounds(), fill, image.Point{}, draw.Src)
 	if len(buckets) == 0 || w <= 0 || h <= 0 {
 		return img
 	}
@@ -133,8 +143,8 @@ func (m *pieceMosaic) generate(w, h int) image.Image {
 		if tw <= 0 {
 			continue
 		}
-		c := heatColor(pal, float64(b)/255)
-		draw.Draw(img, image.Rect(x, y, x+tw, y+tile), &image.Uniform{C: c}, image.Point{}, draw.Src)
+		fill.C = heatColor(pal, float64(b)/255)
+		draw.Draw(img, image.Rect(x, y, x+tw, y+tile), fill, image.Point{}, draw.Src)
 	}
 	return img
 }

@@ -124,6 +124,21 @@ func TestPieceMosaicKeepsBucketCount(t *testing.T) {
 	}
 }
 
+// TestPieceMosaicShrinksBucketSnapshot 校验新的采样比旧采样短时不会残留
+// 上一次的尾部桶——元数据或采样粒度变化后，旧分片不能继续画在图上。
+func TestPieceMosaicShrinksBucketSnapshot(t *testing.T) {
+	test.NewApp()
+	defer test.NewApp()
+
+	m := newPieceMosaic()
+	m.update([]uint8{1, 2, 3, 4, 5})
+	m.update([]uint8{9, 8})
+	got, _ := m.snapshot()
+	if len(got) != 2 || got[0] != 9 || got[1] != 8 {
+		t.Fatalf("buckets = %v, want [9 8]", got)
+	}
+}
+
 // TestPieceGridFitsHeight 校验格子会按可用高度收缩,不会画到画布外面
 // 去——分片多的时候格子必须变小,而不是溢出。
 func TestPieceGridFitsHeight(t *testing.T) {

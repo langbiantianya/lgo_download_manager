@@ -309,18 +309,37 @@ func InvalidateSystemProxyCache() {
 // 支持的 ALL_PROXY。每次都重新读取，避免 http.ProxyFromEnvironment
 // 的进程级缓存让运行中修改的环境变量失效。
 func environmentProxyConfig() *httpproxy.Config {
-	cfg := httpproxy.FromEnvironment()
-	all := strings.TrimSpace(os.Getenv("ALL_PROXY"))
-	if all == "" {
-		all = strings.TrimSpace(os.Getenv("all_proxy"))
+	httpProxy := firstProxyEnv("HTTP_PROXY", "http_proxy")
+	httpsProxy := firstProxyEnv("HTTPS_PROXY", "https_proxy")
+	noProxy := firstProxyEnv("NO_PROXY", "no_proxy")
+	allProxy := strings.TrimSpace(os.Getenv("ALL_PROXY"))
+	if allProxy == "" {
+		allProxy = strings.TrimSpace(os.Getenv("all_proxy"))
 	}
-	if cfg.HTTPProxy == "" {
-		cfg.HTTPProxy = all
+	if httpProxy == "" {
+		httpProxy = allProxy
 	}
-	if cfg.HTTPSProxy == "" {
-		cfg.HTTPSProxy = all
+	if httpsProxy == "" {
+		httpsProxy = allProxy
 	}
-	return cfg
+	return &httpproxy.Config{
+		HTTPProxy:  httpProxy,
+		HTTPSProxy: httpsProxy,
+		NoProxy:    noProxy,
+		CGI:        os.Getenv("REQUEST_METHOD") != "",
+	}
+}
+
+// firstProxyEnv 保持 http.ProxyFromEnvironment 的大写优先语义。新版
+// httpproxy.FromEnvironment 改为小写优先，因此这里显式读取，避免系统里
+// 同时存在两套变量时，应用与 Go 标准库得到不同代理。
+func firstProxyEnv(names ...string) string {
+	for _, name := range names {
+		if value := os.Getenv(name); value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func environmentProxyForScheme(cfg *httpproxy.Config, scheme string) string {

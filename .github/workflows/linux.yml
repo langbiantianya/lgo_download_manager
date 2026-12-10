@@ -28,7 +28,7 @@ jobs:
       - name: setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.6'
+          go-version: '1.27.4'
           cache: true
 
       # 跨平台编译检查。internal/ui 依赖 Fyne 的 OpenGL 绑定(需要 cgo),
@@ -79,7 +79,7 @@ jobs:
       - name: setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.6'
+          go-version: '1.27.4'
           cache: true
 
       # `go test ./...` 会编到 internal/ui，它是 cgo 包（Fyne 的 OpenGL 绑定），
@@ -147,7 +147,7 @@ jobs:
       - name: setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.6'
+          go-version: '1.27.4'
           cache: true
 
       # 工具链**钉版本**，不用 @latest。
@@ -189,7 +189,7 @@ jobs:
       - name: setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.6'
+          go-version: '1.27.4'
           cache: true
 
       # 只装原生构建需要的东西:flatpak / flatpak-builder / 宿主 gcc。
@@ -242,7 +242,7 @@ jobs:
       - name: setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.6'
+          go-version: '1.27.4'
           cache: true
 
       - name: install flatpak toolchain
