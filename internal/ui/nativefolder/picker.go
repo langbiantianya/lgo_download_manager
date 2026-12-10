@@ -15,7 +15,7 @@
 // only the shared contract.
 package nativefolder
 
-import "lgo_download_manager/internal/ilocale"
+import "lgo_download_manager/locales"
 
 // pickerTitle 是原生目录选择器的窗口标题。
 //
@@ -23,7 +23,7 @@ import "lgo_download_manager/internal/ilocale"
 // 英文/日文/俄文之后,系统弹出的原生对话框仍然顶着中文标题。标题现在
 // 跟着界面语言走。
 func pickerTitle() string {
-	return ilocale.T("picker.title")
+	return locales.PickerTitle()
 }
 
 // ErrCancelled is returned when the user dismisses the dialog without

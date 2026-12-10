@@ -10,44 +10,43 @@ import (
 	"strings"
 	"sync"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/data/binding"
-	"fyne.io/fyne/v2/widget"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/rpc"
+	"lgo_download_manager/locales"
 )
 
 // taskList 是右侧显示下载队列的面板。
+//
+// mygo 版与 Fyne 版的结构差别：这里不再持有控件，只持有**状态**。
+// 条目集合放在 items 信号里（ui.List 跟着它），每行的可变字段放在
+// rowMap 里的 taskRowSignals 里（见 task_row.go）。视图函数 view() 只在
+// 窗口显示时跑一次。
 type taskList struct {
 	svc     rpc.Client
-	filter  binding.String
-	searchQ binding.String
+	filter  *ui.Signal[string]
+	searchQ *ui.Signal[string]
 
-	// fyne 控件
-	list       *widget.List
-	panel      *fyne.Container
-	headerRow  *fyne.Container
-	emptyLabel *widget.Label
+	// items 是 ui.List 跟随的条目信号。只在集合/顺序真的变化时才 Set：
+	// 进度事件只改对应行的信号，不碰它，避免整表重建。
+	items *ui.Signal[[]*api.Task]
 
-	// 表头三列标签引用:applyLanguage 就地 SetText 重译,不重建 widget
-	// (重建会丢掉 buildHeader 里的分隔线,也带来无谓的重排)。
-	headerName   *widget.Label
-	headerSize   *widget.Label
-	headerStatus *widget.Label
+	// 表头与空状态的文案放在信号里，切换语言时只写信号。
+	headerName   *ui.Signal[string]
+	headerSize   *ui.Signal[string]
+	headerStatus *ui.Signal[string]
+	emptyText    *ui.Signal[string]
+	showEmpty    *ui.Signal[bool]
 
-	// rowMap 将 taskID 映射到活动的 taskRow，以便 O(1) 地派发事件。
+	// rowMap 将 taskID 映射到该行的信号容器，以便 O(1) 地派发事件。
+	// ui.List 的行视图可能被重建，但信号容器按任务 ID 复用，状态不丢。
 	rowMu  sync.Mutex
-	rowMap map[string]*taskRow
-	// rowTask 是 rowMap 的反向索引。Fyne 复用行控件时可直接找到旧
-	// taskID 并删除映射，避免为了修复陈旧 ID 扫描整个 rowMap。
-	rowTask map[*taskRow]string
+	rowMap map[string]*taskRowSignals
 
-	// cacheMu 保护过滤结果缓存。Length()/UpdateItem()/空状态判断都会
-	// 查询过滤结果，没有缓存时每个事件、每一个可见行都要走一次
-	// svc.List（阻塞调用，最长 30s 超时）。
+	// cacheMu 保护过滤结果缓存。空状态判断、事件打补丁都会查询过滤结果，
+	// 没有缓存时每一步都要走一次 svc.List（阻塞调用，最长 30s 超时）。
 	cacheMu    sync.Mutex
 	cache      []*api.Task
 	cacheKey   string
@@ -59,61 +58,102 @@ type taskList struct {
 	cacheGen uint64
 
 	// 后台取数的单飞状态：fetching 表示已有一个取数协程在跑，
-	// fetchWant 是最近一次请求的过滤键，fetchKey 是正在取数的键。
-	// 取值期间过滤条件可能又变了，取完一轮后若 fetchWant 已不同，
-	// 直接接着取最新的一轮，避免为中间的每一次变化各起一个协程。
+	// fetchWant 是最近一次请求的过滤键。
 	fetching  bool
 	fetchWant string
 
-	// closed 在窗口关闭后置位：后台取数不再切回 Fyne 线程刷新，
-	// 避免应用退出后还往已销毁的界面写数据。
+	// closed 在窗口关闭后置位：后台取数不再发布结果，避免应用退出后
+	// 还往已销毁的界面写数据。
 	closed bool
-
-	// uiMu 串行化列表控件的整体刷新。生产环境里这些调用都在 Fyne 线程上，
-	// 但后台取数完成后经 fyne.Do 派发的刷新仍可能与一次显式 refresh 交叠
-	// （测试驱动更是直接在调用方协程上执行 fyne.Do），用它兜底。
-	uiMu sync.Mutex
 }
 
-func newTaskList(svc rpc.Client, filter binding.String) *taskList {
-	tl := &taskList{
-		svc:     svc,
-		filter:  filter,
-		searchQ: binding.NewString(),
-		rowMap:  map[string]*taskRow{},
-		rowTask: map[*taskRow]string{},
+// newTaskList 只建立状态，不创建任何元素（元素必须由视图函数创建）。
+func newTaskList(svc rpc.Client, filter *ui.Signal[string]) *taskList {
+	return &taskList{
+		svc:          svc,
+		filter:       filter,
+		searchQ:      ui.NewSignal(""),
+		items:        ui.NewSignalFunc([]*api.Task(nil), nil),
+		headerName:   ui.NewSignal(""),
+		headerSize:   ui.NewSignal(""),
+		headerStatus: ui.NewSignal(""),
+		emptyText:    ui.NewSignal(""),
+		showEmpty:    ui.NewSignal(false),
+		rowMap:       map[string]*taskRowSignals{},
 	}
-	tl.panel = tl.build()
-	return tl
 }
 
-func (tl *taskList) container() *fyne.Container { return tl.panel }
+// view 组装任务列表面板：表头行 + 虚拟化列表 + 空状态。
+// 必须在一个视图函数里调用。
+func (tl *taskList) view() {
+	ui.Column().Style(s.Of(s.Gap(0), s.Grow(1), s.Width(s.Fill))).Children(func() {
+		// 表头
+		ui.Row().Style(s.Of(s.Gap(8), s.Padding(s.Pad(8, 12)))).Children(func() {
+			ui.Text(func() string { return tl.headerName.Get() }).
+				Style(s.Of(s.Grow(1), s.FontWeight(s.Bold)))
+			ui.Text(func() string { return tl.headerSize.Get() }).
+				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true)))
+			ui.Text(func() string { return tl.headerStatus.Get() }).
+				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true)))
+		})
+		ui.Divider()
+		// 列表与空状态二选一：取数还没回来时不显示空状态，避免闪一下
+		// 「暂无任务」。
+		ui.Show(func() bool { return tl.showEmpty.Get() }, func() {
+			ui.Row().Style(s.Of(s.Grow(1), s.Justify(s.Center), s.Align(s.Center))).Children(func() {
+				ui.Text(func() string { return tl.emptyText.Get() }).
+					Style(s.TextColor(s.Palette.TextMuted))
+			})
+		}, func() {
+			ui.List(tl.items, func(t *api.Task) string { return t.ID }, func(t *api.Task, _ ui.ListRow) {
+				buildTaskRow(tl.rowFor(t))
+			}).Style(s.Grow(1))
+		})
+	})
+}
+
+// rowFor 返回该任务的行状态容器，没有就建一个。
+//
+// 它由 ui.List 的行回调调用，处在"只能读不能写"的上下文里：所以这里**不写
+// 任何信号**，新行直接用算好的初始值构造（见 newTaskRowSignals）。后续的
+// 更新一律由 onEvent 在事件处理器里做。
+func (tl *taskList) rowFor(t *api.Task) *taskRowSignals {
+	tl.rowMu.Lock()
+	defer tl.rowMu.Unlock()
+	if row, ok := tl.rowMap[t.ID]; ok {
+		return row
+	}
+	row := newTaskRowSignals(t, tl.svc)
+	tl.rowMap[t.ID] = row
+	return row
+}
+
+// rowOf 只查询已有行，不创建。
+func (tl *taskList) rowOf(taskID string) (*taskRowSignals, bool) {
+	tl.rowMu.Lock()
+	row, ok := tl.rowMap[taskID]
+	tl.rowMu.Unlock()
+	return row, ok
+}
 
 // filterKey 返回过滤条件的组合键：状态筛选 + 排序 + 搜索文本。
-// 三者任一变化都必须重新向后端取数。
 func (tl *taskList) filterKey() string {
-	fv, _ := tl.filter.Get()
-	sv, _ := tl.searchQ.Get()
-	return string(fv) + "\x00" + string(GlobalSettings.TaskSort) + "\x00" + sv
+	return tl.filter.Peek() + "\x00" + string(GlobalSettings.TaskSort) + "\x00" + tl.searchQ.Peek()
 }
 
 // syncListFetch 让 filtered() 就地取数，仅供测试使用。
-//
-// Fyne 的测试驱动会在调用方协程上直接执行 fyne.Do，后台刷新因此会与
-// 测试线程的布局、读取交叠（-race 下必然报错）。测试默认打开它以保证
-// 确定性；需要验证异步行为的用例会显式关掉。生产环境始终为 false。
+// 生产环境始终为 false。
 var syncListFetch bool
 
 // filtered 返回当前过滤条件下的任务快照。
 //
 // 结果被缓存：状态过滤由业务侧（SQL）完成，搜索框匹配 URL 或保存路径，
-// 在内存里完成。只有过滤条件本身变化，或集合发生变化（added/deleted、
-// 状态筛选下的归属变化）时才会重新调用 svc.List。
+// 在内存里完成。只有过滤条件本身变化，或集合发生变化时才会重新调用
+// svc.List。
 //
-// 关键约束：这个方法会在 Fyne 的渲染回调（widget.List 的 Length 与
-// UpdateItem）里被调用，而 svc.List 是一次阻塞往返（最长 30s）。因此
-// 这里只读缓存，绝不在 UI 线程上等 RPC：缓存过期就先用上一次的快照
-// 顶着，同时在后台取数，取完再切回 UI 线程刷新列表。
+// 关键约束：svc.List 是一次阻塞往返（最长 30s），所以这里只读缓存，
+// 绝不在渲染路径上等 RPC：缓存过期就先用上一次的快照顶着，同时在后台
+// 取数，取完再发布新条目。
 func (tl *taskList) filtered() []*api.Task {
 	key := tl.filterKey()
 	if syncListFetch {
@@ -126,8 +166,7 @@ func (tl *taskList) filtered() []*api.Task {
 		if valid {
 			return tasks
 		}
-		// 过滤键没变但缓存过期（例如刚 added/deleted）：先显示旧快照，
-		// 避免列表在数据回来之前闪成空白。
+		// 过滤键没变但缓存过期：先显示旧快照，避免列表在数据回来之前闪成空白。
 		tl.fetchAsync(key)
 		return tasks
 	}
@@ -155,8 +194,7 @@ func (tl *taskList) loadSync(key string) []*api.Task {
 	return tasks
 }
 
-// fetchAsync 在后台按 key 取数。单飞 + 最新键优先：同一时刻最多一个
-// 取数协程；取数期间又来了新的键，本轮结束后接着取最新的那一轮。
+// fetchAsync 在后台按 key 取数。单飞 + 最新键优先。
 func (tl *taskList) fetchAsync(key string) {
 	tl.cacheMu.Lock()
 	tl.fetchWant = key
@@ -170,7 +208,7 @@ func (tl *taskList) fetchAsync(key string) {
 	go tl.fetchLoop()
 }
 
-// fetchLoop 是后台取数协程：取一轮、写回缓存、在 UI 线程刷新，
+// fetchLoop 是后台取数协程：取一轮、写回缓存、发布条目，
 // 直到没有更新的请求为止。
 func (tl *taskList) fetchLoop() {
 	for {
@@ -199,20 +237,11 @@ func (tl *taskList) fetchLoop() {
 		tl.cacheMu.Unlock()
 
 		if !closed && !stale {
-			tl.postReload()
+			tl.publish()
 		}
-
 		if stale && !closed {
 			continue
 		}
-		if closed {
-			tl.cacheMu.Lock()
-			tl.fetching = false
-			tl.cacheMu.Unlock()
-			return
-		}
-		// 收尾放在刷新之后：fetching 为 false 时，列表已经按新数据重绘过，
-		// 测试与调用方可以据此判断「这一轮真的结束了」。
 		tl.cacheMu.Lock()
 		tl.fetching = false
 		tl.cacheMu.Unlock()
@@ -221,7 +250,6 @@ func (tl *taskList) fetchLoop() {
 }
 
 // load 按过滤键取一次任务列表：状态过滤交给业务侧，搜索在本地完成。
-// 取数失败时返回 nil，界面保持「无数据」而不是陈旧结果。
 func (tl *taskList) load(key string) []*api.Task {
 	filterVal, sortVal, searchVal := splitFilterKey(key)
 	tasks, err := tl.svc.List(api.StatusFilter(filterVal), api.TaskSort(sortVal))
@@ -240,24 +268,17 @@ func splitFilterKey(key string) (filter, sort, search string) {
 	return parts[0], parts[1], parts[2]
 }
 
-// postReload 在后台取数完成后切回 Fyne 线程刷新列表。
-// 列表还没构造时（单元测试里的部分构造）直接跳过。
-func (tl *taskList) postReload() {
-	if tl.list == nil {
-		return
-	}
+// publish 把当前快照写进 items 信号，ui.List 据此重建变更的行。
+// 只在集合/顺序变化时调用；进度事件不走这里。
+func (tl *taskList) publish() {
 	tl.cacheMu.Lock()
 	closed := tl.closed
 	tl.cacheMu.Unlock()
 	if closed {
 		return
 	}
-	fyne.Do(func() {
-		tl.uiMu.Lock()
-		tl.list.Refresh()
-		tl.refreshEmptyState()
-		tl.uiMu.Unlock()
-	})
+	tl.items.Set(tl.filtered())
+	tl.refreshEmptyState()
 }
 
 // stop 停止后台取数，窗口关闭时调用。
@@ -289,7 +310,6 @@ func matchesSearch(t *api.Task, needle string) bool {
 }
 
 // invalidate 标记过滤缓存失效：下一次 filtered() 重新向后端取数。
-// 递增版本，让正在飞行中的取数结果作废并重取。
 func (tl *taskList) invalidate() {
 	tl.cacheMu.Lock()
 	tl.cacheValid = false
@@ -298,7 +318,6 @@ func (tl *taskList) invalidate() {
 }
 
 // patchProgress 把进度事件就地写进缓存，不递增版本。
-//
 // 进度事件每个 tick 都会来，而且下一拍就会自愈：为了它作废一次在飞的
 // 取数只会让界面反复重取。
 func (tl *taskList) patchProgress(t *api.Task) bool {
@@ -311,13 +330,12 @@ func (tl *taskList) patchStatus(t *api.Task) bool {
 	return tl.patch(t, true)
 }
 
-// patch 用事件携带的任务快照就地更新缓存，避免为一次变化重跑整表查询。
+// patch 用事件携带的任务快照就地更新缓存。
 // 返回 true 表示缓存的归属/顺序需要后端重新确认（调用方应 invalidate）。
 func (tl *taskList) patch(t *api.Task, touchVersion bool) bool {
-	sv, _ := tl.searchQ.Get()
-	needle := strings.ToLower(sv)
-	fv, _ := tl.filter.Get()
-	statusFiltered := fv != "" && fv != string(api.FilterAll)
+	needle := strings.ToLower(tl.searchQ.Peek())
+	fv := tl.filter.Peek()
+	statusFiltered := fv != "" && api.StatusFilter(fv) != api.FilterAll
 
 	tl.cacheMu.Lock()
 	defer tl.cacheMu.Unlock()
@@ -325,7 +343,6 @@ func (tl *taskList) patch(t *api.Task, touchVersion bool) bool {
 		tl.cacheGen++
 	}
 	if !tl.cacheValid {
-		// 还没有缓存，下一次 filtered() 会整体取数。
 		return false
 	}
 	for i, cur := range tl.cache {
@@ -338,178 +355,78 @@ func (tl *taskList) patch(t *api.Task, touchVersion bool) bool {
 			return true
 		}
 		if needle != "" && !matchesSearch(t, needle) {
-			// 搜索条件不再匹配：就地移除即可，无需重查。
 			tl.cache = append(tl.cache[:i], tl.cache[i+1:]...)
 			return false
 		}
 		tl.cache[i] = t
 		return false
 	}
-	// 不在缓存中：若它应当出现，其在排序中的位置只能由后端给出。
 	return !statusFiltered && (needle == "" || matchesSearch(t, needle))
 }
 
-// build 组装任务列表面板：表头行加可滚动列表。
-func (tl *taskList) build() *fyne.Container {
-	tl.list = widget.NewList(
-		func() int { return len(tl.filtered()) },
-		func() fyne.CanvasObject { return newTaskRow(nil) },
-		func(id widget.ListItemID, obj fyne.CanvasObject) {
-			tasks := tl.filtered()
-			if int(id) >= len(tasks) {
-				return
-			}
-			row := obj.(*taskRow)
-			row.bind(tasks[int(id)], tl.svc)
-			tl.bindRow(row, tasks[int(id)].ID)
-		},
-	)
-	tl.list.OnSelected = func(id widget.ListItemID) { tl.list.Unselect(id) }
-
-	tl.emptyLabel = widget.NewLabel("")
-	tl.emptyLabel.Alignment = fyne.TextAlignCenter
-	tl.emptyLabel.Importance = widget.LowImportance
-	tl.emptyLabel.SetText(ilocale.T("taskList.empty"))
-	tl.headerRow = tl.buildHeader()
-
-	listWithHeader := container.NewBorder(tl.headerRow, nil, nil, nil, tl.list)
-	emptyLabel := container.NewCenter(container.NewMax(tl.emptyLabel))
-	content := container.NewStack(listWithHeader, emptyLabel)
-	tl.refreshEmptyState()
-	return content
-}
-
-// applyLanguage 在语言切换时刷新 taskList 的可变字符串:表头三列与
-// 空状态标签。表头标签持有引用后直接 SetText——不重建 widget,
-// 避免额外的布局/重绘,也避免误删 buildHeader 里的分隔线。
-//
-// taskRow 自身的状态/速度/ETA 等文案在 bind/refresh 时写入;这里把
-// rowState 标脏,强制下一轮 refresh 走完整路径覆盖所有翻译字段。
+// applyLanguage 在语言切换时刷新表头与空状态文案。
 func (tl *taskList) applyLanguage() {
-	if tl.emptyLabel != nil {
-		tl.emptyLabel.SetText(tl.emptyText())
-	}
-	if tl.headerName != nil {
-		tl.headerName.SetText(ilocale.T("taskList.header.name"))
-		tl.headerSize.SetText(ilocale.T("taskList.header.size"))
-		tl.headerStatus.SetText(ilocale.T("taskList.header.status"))
-	}
-	tl.rowMu.Lock()
-	for _, row := range tl.rowMap {
-		row.st.valid = false
-	}
-	tl.rowMu.Unlock()
+	tl.headerName.Set(locales.TaskListHeaderName())
+	tl.headerSize.Set(locales.TaskListHeaderSize())
+	tl.headerStatus.Set(locales.TaskListHeaderStatus())
+	tl.emptyText.Set(tl.emptyTextNow())
+}
+
+func (tl *taskList) setSearch(v string) {
+	tl.searchQ.Set(v)
 	tl.refresh()
 }
 
-// buildHeader 在列表行上方渲染列标题。
-func (tl *taskList) buildHeader() *fyne.Container {
-	return container.NewVBox(
-		tl.buildHeaderRow(),
-		widget.NewSeparator(),
-	)
-}
-
-// buildHeaderRow 渲染表头的标题行(不含底部分隔线),同时把三个标签
-// 存进 taskList,供 applyLanguage 就地改名。
-func (tl *taskList) buildHeaderRow() fyne.CanvasObject {
-	nameLbl := widget.NewLabelWithStyle(ilocale.T("taskList.header.name"), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	sizeLbl := widget.NewLabelWithStyle(ilocale.T("taskList.header.size"), fyne.TextAlignTrailing, fyne.TextStyle{Bold: true})
-	statusLbl := widget.NewLabelWithStyle(ilocale.T("taskList.header.status"), fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
-	tl.headerName, tl.headerSize, tl.headerStatus = nameLbl, sizeLbl, statusLbl
-	name := container.NewGridWrap(fyne.NewSize(320, 28), nameLbl)
-	row := container.NewBorder(nil, nil, nil, container.NewHBox(sizeLbl, statusLbl), name)
-	return row
-}
-
-// bindRow 在 rowMap 中以 taskID 注册 row。
-func (tl *taskList) bindRow(row *taskRow, taskID string) {
-	tl.rowMu.Lock()
-	if tl.rowMap == nil {
-		tl.rowMap = map[string]*taskRow{}
-	}
-	if tl.rowTask == nil {
-		tl.rowTask = map[*taskRow]string{}
-	}
-	// Fyne 会复用已滚出视口的 row 对象。反向索引让旧 ID 清理保持 O(1)，
-	// 防止旧任务的 progress 事件刷新已经绑定到新任务的行。
-	if oldID, ok := tl.rowTask[row]; ok && oldID != taskID {
-		delete(tl.rowMap, oldID)
-	}
-	tl.rowMap[taskID] = row
-	tl.rowTask[row] = taskID
-	tl.rowMu.Unlock()
-}
-
-func (tl *taskList) setSearch(s string) {
-	_ = tl.searchQ.Set(s)
-	tl.refresh()
-}
-
-// refresh 在过滤条件或集合变化后重绘列表。数据本身由后台取数协程
-// 补齐（filtered 只读缓存），这里不等待 RPC。
+// refresh 在过滤条件或集合变化后重新发布条目。
 func (tl *taskList) refresh() {
-	tl.filtered() // 必要时派发后台取数
-	tl.uiMu.Lock()
-	tl.list.Refresh()
-	tl.refreshEmptyState()
-	tl.uiMu.Unlock()
+	tl.publish()
 }
 
 // refreshEmptyState 只在「当前过滤条件确实已加载完成且结果为空」时
 // 显示空状态：取数还没返回就显示空状态，会先闪一下「暂无任务」。
 func (tl *taskList) refreshEmptyState() {
-	if tl.emptyLabel == nil {
-		return
-	}
 	key := tl.filterKey()
 	tl.cacheMu.Lock()
 	ready := tl.cacheValid && tl.cacheKey == key
 	empty := len(tl.cache) == 0
 	tl.cacheMu.Unlock()
 	if !ready || !empty {
-		tl.emptyLabel.Hide()
+		tl.showEmpty.Set(false)
 		return
 	}
-	tl.emptyLabel.SetText(tl.emptyText())
-	tl.emptyLabel.Show()
+	tl.emptyText.Set(tl.emptyTextNow())
+	tl.showEmpty.Set(true)
 }
 
-// emptyText 根据当前是否处于搜索/状态筛选选择空状态措辞：
+// emptyTextNow 根据当前是否处于搜索/状态筛选选择空状态措辞：
 // 有筛选条件却一个任务都没有，意思不是「还没有任务」。
-func (tl *taskList) emptyText() string {
-	fv, _ := tl.filter.Get()
-	sv, _ := tl.searchQ.Get()
-	if strings.TrimSpace(sv) != "" || (fv != "" && fv != string(api.FilterAll)) {
-		return ilocale.T("taskList.emptyFiltered")
+func (tl *taskList) emptyTextNow() string {
+	search := strings.TrimSpace(tl.searchQ.Peek())
+	fv := tl.filter.Peek()
+	filtered := fv != "" && api.StatusFilter(fv) != api.FilterAll
+	if search != "" || filtered {
+		return locales.TaskListEmptyFiltered()
 	}
-	return ilocale.T("taskList.empty")
+	return locales.TaskListEmpty()
 }
 
 // onEvent 把事件反应到列表与对应的行上。
 //
 // 事件已经携带任务快照，因此非集合类事件只需就地打补丁：progress 事件
-// 只更新对应行，状态事件就地替换缓存快照后再刷新可见行，两者都不再触发
-// svc.List。只有集合真正变化（added/deleted、状态筛选下的归属变化）才
-// 重新向后端取数。
-//
-// 状态事件到达时，若 row 持有匹配的乐观覆盖，则清掉它，让 refresh 重新按
-// 真实 status 渲染（进度事件不清覆盖，以避免乐观闪烁）。
+// 只更新对应行的信号，状态事件就地替换缓存快照后再发布，两者都不再触发
+// svc.List。只有集合真正变化才重新向后端取数。
 func (tl *taskList) onEvent(ev api.Event) {
 	if ev.Task == nil {
-		// 集合变化事件（deleted 不带任务快照）：必须重新取数。
 		tl.invalidate()
 		tl.refresh()
 		return
 	}
 
-	tl.rowMu.Lock()
-	row, ok := tl.rowMap[ev.Task.ID]
-	tl.rowMu.Unlock()
+	row, ok := tl.rowOf(ev.Task.ID)
 
 	if ev.Why == "progress" {
-		// 进度事件只影响该行的进度显示：就地打补丁后直接派发，
-		// 不触碰列表本身。
+		// 进度事件只影响该行的进度显示：写该行的信号即可，
+		// 不触碰 items，避免整表重建。
 		tl.patchProgress(ev.Task)
 		if ok {
 			row.onProgress(ev)
@@ -517,6 +434,8 @@ func (tl *taskList) onEvent(ev api.Event) {
 		return
 	}
 
+	// 状态事件到达时，若行持有匹配的乐观覆盖，则清掉它，
+	// 让 refresh 重新按真实 status 渲染（进度事件不清覆盖，避免乐观闪烁）。
 	if ok && row.optimisticStatus != nil && *row.optimisticStatus == ev.Task.Status {
 		row.optimisticStatus = nil
 	}
@@ -524,17 +443,17 @@ func (tl *taskList) onEvent(ev api.Event) {
 		tl.invalidate()
 	}
 	tl.refresh()
+	if ok {
+		row.task = ev.Task
+		row.refresh()
+	}
 }
 
-// setOptimistic 给定任务 ID 立刻设置其 row 的乐观状态并刷新。
-// 真实事件(status 与乐观值一致)由 onEvent 清掉,这里只负责「立即看见」。
+// setOptimistic 给定任务 ID 立刻设置其行的乐观状态并刷新。
 func (tl *taskList) setOptimistic(taskID string, st api.Status) {
-	tl.rowMu.Lock()
-	row, ok := tl.rowMap[taskID]
-	tl.rowMu.Unlock()
+	row, ok := tl.rowOf(taskID)
 	if !ok {
 		return
 	}
-	row.optimisticStatus = &st
-	row.Refresh()
+	row.setOptimistic(&st)
 }

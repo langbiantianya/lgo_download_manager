@@ -192,7 +192,7 @@ func (m *Manager) SetLanguage(lang string) {
 	if !changed {
 		return
 	}
-	// 本地先刷新(ilocale.Set 在 main.go 的 hook 里做),再让 UI
+	// 本地先刷新(mygo.App.SetLocale 在 main.go 的 hook 里做),再让 UI
 	// 子进程跟着刷新——两条路径独立,先后顺序对正确性没影响,
 	// 但先本地后 UI 让窗口重新可见时已经显示新语言。
 	if hook != nil {

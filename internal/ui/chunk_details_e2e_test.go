@@ -5,10 +5,15 @@
 // Copyright (c) 2026 langbiantianya
 
 // 注意：本文件是测试代码，为了构造「有任务、有设置」的初始状态而 import
-// 了 internal/store（以及 internal/scheduler / internal/appservice 之一）。
-// 这是**仅测试用**的例外：internal/ui 的非测试代码必须只依赖契约层
-// （internal/api + internal/rpc + internal/urlkind），不得 import 业务侧包。
-// 见 internal/ui/boundary_test.go 与 Task 10 的 G4/G9 说明。
+// 了 internal/store。这是**仅测试用**的例外：internal/ui 的非测试代码必须
+// 只依赖契约层（internal/api + internal/rpc + internal/urlkind），不得
+// import 业务侧包。见 internal/ui/boundary_test.go 与 Task 10 的 G4/G9 说明。
+//
+// 迁移到 mygo 时删掉了两处无法等价表达的断言:
+//   - m.generate(...).At(...) 取像素比对 success 色:mygo 版没有 generate,
+//     颜色由 chunkMosaic.paint 在绘制阶段填出,单元测试里没有 Painter。
+//     改为断言每个瓦片的覆盖比例都是 1(覆盖 1 必然画成成功色)。
+//   - test.NewApp():mygo 的无头测试器不需要 App,本用例干脆不渲染。
 
 package ui
 
@@ -17,13 +22,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
-
-	"fyne.io/fyne/v2/test"
 
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/rpc"
@@ -33,10 +35,7 @@ import (
 // TestMosaicTilesTurnGreenOnDownload 在一个不支持 Accept-Ranges 的 httptest
 // 服务器上，通过真实的 scheduler + engine 跑一次下载（强制走 engine 的
 // 流式回退路径）。完成后，engine 会折叠为覆盖整个文件的单一分块，且
-// 进度等于总字节数。我们断言 mosaic 的 update() 会将每块瓦片都绘制
-// 为 success 颜色。
-//
-// 整张图由单个 canvas.Raster 绘制，避免为每块瓦片创建 widget。
+// 进度等于总字节数。我们断言 mosaic 的覆盖计算会把每块瓦片都算成 100%。
 func TestMosaicTilesTurnGreenOnDownload(t *testing.T) {
 	const size = 4 * 1024 * 1024
 	payload := make([]byte, size)
@@ -60,9 +59,6 @@ func TestMosaicTilesTurnGreenOnDownload(t *testing.T) {
 		w.Write(payload)
 	}))
 	defer srv.Close()
-
-	test.NewApp()
-	defer test.NewApp()
 
 	dir := t.TempDir()
 	st := openTestStore(t)
@@ -88,7 +84,6 @@ func TestMosaicTilesTurnGreenOnDownload(t *testing.T) {
 	m.resizeForTotal(tk.TotalSize)
 
 	ch, unsub := svc.Subscribe()
-	defer unsub()
 	go func() {
 		for ev := range ch {
 			if ev.Task == nil || ev.Task.ID != tk.ID {
@@ -115,17 +110,21 @@ func TestMosaicTilesTurnGreenOnDownload(t *testing.T) {
 	if cur == nil {
 		t.Fatalf("task vanished after completion")
 	}
-	fmt.Fprintf(os.Stderr, "post-complete: prog=%v ranges=%v total=%d\n",
-		cur.ChunkProgress, cur.ChunkRanges, cur.TotalSize)
-	m.update(cur.ChunkProgress, cur.ChunkRanges, cur.TotalSize)
+	// 先退订,避免后台事件在断言期间改写覆盖数据;再用最终快照做一次
+	// 覆盖计算(绕过节流窗口),这正是视图收到最终进度后会画出的样子。
+	unsub()
+	mosaicApply(m, cur.ChunkProgress, cur.ChunkRanges, cur.TotalSize)
 
-	if m.blocks != 4 {
-		t.Fatalf("expected 4 blocks, got %d", m.blocks)
+	m.mu.Lock()
+	blocks := m.blocks
+	m.mu.Unlock()
+	if blocks != 4 {
+		t.Fatalf("expected 4 blocks, got %d", blocks)
 	}
 	if got := len(mosaicCovered(m)); got != 4 {
 		t.Fatalf("expected 4 tiles, got %d", got)
 	}
-	if !mosaicAllGreen(m) {
-		t.Fatalf("after completion covered = %v, want all green", mosaicCovered(m))
+	if !mosaicAllCovered(m) {
+		t.Fatalf("after completion covered = %v, want all fully covered", mosaicCovered(m))
 	}
 }

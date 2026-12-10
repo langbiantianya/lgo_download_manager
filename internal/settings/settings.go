@@ -16,16 +16,33 @@ import (
 	"net"
 	"strings"
 
+	"github.com/egoist/mygo/i18n"
+
 	"lgo_download_manager/internal/autostart"
 	"lgo_download_manager/internal/downloaddir"
-	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/protocol"
 	"lgo_download_manager/internal/rpc"
 	"lgo_download_manager/internal/store"
+	"lgo_download_manager/locales"
 )
 
 const mib = int64(1 << 20)
+
+// normalizeLanguage 把持久化的语言标签按 mygo i18n 的 CLDR 距离折到
+// locales 目录里真实存在的一种语言(zh-TW → zh-Hant、en-US → en、
+// zh-CN → zh-Hans)。
+//
+// 空值、非法标签、以及匹配不到的语言都返回 "",mygo 把它解释为
+// 「跟随系统语言」:mygo.App.Locale 在运行时按用户读得最好的语言从目录
+// 里挑一门。所以这里不需要自己去读 OS 语言——那正是以前 jeandeaual/go-locale
+// 在做、现在由 mygo 接管的事。
+func normalizeLanguage(tag string) string {
+	if strings.TrimSpace(tag) == "" {
+		return ""
+	}
+	return i18n.Match([]string{tag}, locales.Catalog.Languages())
+}
 
 // pickBTPort 可在测试中替换,避免依赖沙箱是否允许监听回环端口。
 var pickBTPort = pickAvailableBTPort
@@ -82,18 +99,11 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 	if persisted.BTMaxConcurrent <= 0 {
 		persisted.BTMaxConcurrent = store.DefaultBTMaxConcurrent
 	}
-	// Language 兜底:
-	//   - 持久化值非空 → Normalize 折叠一次,无效标签 → 默认 zh-Hans;
-	//   - 持久化值为空 → 用 OS 语言作为偏好(走 jeandeaual/go-locale);
-	//   - OS 语言读不到 / 不在 Supported → 落到默认 zh-Hans。
-	// Normalize 还会顺手把过期/未知标签替换成默认值,旧用户升级后不会
-	// 因 db 里残留的非法值而崩溃。首次运行也会在这里赋值并落盘,见下方
-	// firstRun 分支的 Save。
-	if persisted.Language == "" {
-		persisted.Language = ilocale.SystemLanguage()
-	} else {
-		persisted.Language = ilocale.Normalize(persisted.Language)
-	}
+	// Language 归一:非空值折叠到目录里的一种语言,空值/非法值/匹配不到
+	// 的都归一成 "「跟随系统」"(mygo.App.SetLocale 对 "" 就是这么解释的)。
+	// 归一还顺手把过期/未知标签替换成有效值,旧用户升级后不会因 db 里
+	// 残留的非法值而崩溃——mygo.App.SetLocale 对非法标签是会 panic 的。
+	persisted.Language = normalizeLanguage(persisted.Language)
 	// 连接协议归一:只认 grpc / http,其余(含空值)落到 grpc——那是改动前
 	// 的默认行为。放在这里而不是 store 层:UI 与库里的值都可能不合规,
 	// 归一逻辑只该有一处。

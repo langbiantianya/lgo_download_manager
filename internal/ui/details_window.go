@@ -9,7 +9,7 @@ package ui
 import (
 	"sync"
 
-	"fyne.io/fyne/v2"
+	"github.com/egoist/mygo"
 )
 
 // detailsWindows 记录每个任务已经打开的「任务详情」窗口。
@@ -21,11 +21,11 @@ import (
 // 不同任务各自一个窗口，不受这条限制。
 var detailsWindows = struct {
 	mu sync.Mutex
-	m  map[string]fyne.Window
-}{m: make(map[string]fyne.Window)}
+	m  map[string]*mygo.Window
+}{m: make(map[string]*mygo.Window)}
 
-// focusExistingDetails 如果该任务已经开着详情窗口，把它置前（请求焦点）
-// 并返回 true——调用方据此知道「不用再开一个」。
+// focusExistingDetails 如果该任务已经开着详情窗口，把它置前并返回 true
+// ——调用方据此知道「不用再开一个」。
 func focusExistingDetails(taskID string) bool {
 	detailsWindows.mu.Lock()
 	w := detailsWindows.m[taskID]
@@ -33,7 +33,8 @@ func focusExistingDetails(taskID string) bool {
 	if w == nil {
 		return false
 	}
-	w.RequestFocus()
+	w.Show()
+	w.Focus()
 	return true
 }
 
@@ -42,12 +43,12 @@ func focusExistingDetails(taskID string) bool {
 // onClose（可为 nil）在窗口关闭时先被调用——BT 面板用它停轮询，HTTP 面板
 // 用它退订业务事件流；随后窗口才从表里摘掉，这样「再点一次详情」立刻
 // 能重新开一个。
-func registerDetailsWindow(taskID string, w fyne.Window, onClose func()) {
+func registerDetailsWindow(taskID string, w *mygo.Window, onClose func()) {
 	detailsWindows.mu.Lock()
 	detailsWindows.m[taskID] = w
 	detailsWindows.mu.Unlock()
 
-	w.SetOnClosed(func() {
+	w.OnClosed(func() {
 		if onClose != nil {
 			onClose()
 		}

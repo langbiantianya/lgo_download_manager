@@ -8,7 +8,6 @@ package ui
 
 import (
 	"encoding/json"
-	"fmt"
 	"image"
 	"image/color"
 	"math"
@@ -17,30 +16,29 @@ import (
 	"sync"
 	"time"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/canvas"
-	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/theme"
-	"fyne.io/fyne/v2/widget"
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/rpc"
+
+	"lgo_download_manager/locales"
 )
 
 // blockSize 是马赛克中使用的固定可视分块大小（1 MiB）。
 const blockSize int64 = 1 << 20
 
-// maxTiles 限制马赛克中的瓦片数量，避免为超大文件渲染成千上万个 widget。
+// maxTiles 限制马赛克中的瓦片数量，避免为超大文件绘制成千上万个方格。
 // 1024 ≈ 在默认比例下显示 1 GiB；更大的文件会将多个 MiB 合并到一块瓦片中。
 const maxTiles = 1024
 
-// tileSize 是每个马赛克瓦片的边长（以 point 为单位）。
+// tileSize 是每个马赛克瓦片的边长（以 DIP 为单位）。
 // 小方块会排列成一面瓦片墙。
 const tileSize = 12
 
 // chunkMosaicColumns keeps the raster layout stable across redraws. The actual
-// canvas width determines the tile pixel size on high-DPI displays.
+// width determines the tile size on high-DPI displays.
 const chunkMosaicColumns = 46
 
 // mosaicThrottle 是两次瓦片重建之间的最小间隔。进度事件远密于此，
@@ -49,25 +47,22 @@ const mosaicThrottle = 400 * time.Millisecond
 
 // chunkMosaic 将文件渲染为一面由小方块组成的瓦片墙。
 // 每个瓦片代表 blockSize 字节（对于超大文件可能更多，
-// 以保证 widget 数量不超过 maxTiles）。已完成的范围将
+// 以保证瓦片数量不超过 maxTiles）。已完成的范围将
 // 瓦片染为绿色；部分完成的范围使用主题的主色；空白范围
-// 使用输入框背景色。
+// 使用面板的背景色。
 //
-// 整面墙由一张 canvas.Raster 绘制。BT 详情页已经采用同样的方案；
-// 它避免了为最多 1024 个瓦片分别创建 Rectangle、renderer 与纹理对象。
+// mygo 没有 Fyne 的 canvas.Raster：整面墙由 ui.Box().Draw 一次画出，
+// 绘制代码在元素画布里直接填矩形。数据变化时只递增 rev 信号，一个
+// ui.Effect 读取它并调用 Repaint——不会为最多 1024 个瓦片分别创建元素。
 type chunkMosaic struct {
-	raster  *canvas.Raster
-	taskID  string
 	total   int64
 	blockSz int64
 	blocks  int
 	covered []float64
 	palette chunkMosaicPalette
 
-	// mu 串行化全部内部状态与 widget 树变更。
-	// update/resizeForTotal 会被事件派发 goroutine 与窗口自身并发调用
-	// （测试与关闭路径直接调用，不经过 fyne.Do），没有这把锁就会
-	// 并发改写覆盖数据并踩到 Fyne 的绘制缓存。
+	// mu 串行化全部内部状态：update/resizeForTotal 会被事件派发与视图
+	// 建立并发调用，绘制函数也在主线程上读同一份数据。
 	mu sync.Mutex
 
 	// seq 每次 update() 递增；补渲染捕获自己的值，若期间已有更新的
@@ -88,12 +83,22 @@ type chunkMosaic struct {
 	pendingRanges []int64
 	pendingTotal  int64
 	flushTimer    *time.Timer
+
+	// rev 是重绘信号：覆盖数据变化后递增，视图里的 Effect 读到就重画。
+	rev *ui.Signal[uint64]
+	// height 是瓦片墙的高度（DIP），行数变化时跟着变。
+	height *ui.Signal[float32]
+	// el 是绘制瓦片墙的元素，由 content 建立。
+	el ui.Element
+	// post 把一次重建投递到主线程（真实窗口里是 *mygo.Window.Update）；
+	// 直接构造马赛克的测试走同步执行。
+	post func(func())
 }
 
 type chunkMosaicPalette struct {
-	empty   color.NRGBA
-	primary color.NRGBA
-	success color.NRGBA
+	empty   s.Color
+	primary s.Color
+	success s.Color
 }
 
 // showChunkDetails 打开一个窗口，展示任务的下载进度。
@@ -107,7 +112,7 @@ type chunkMosaicPalette struct {
 //
 // 返回值是本次新建的 BT 面板(非 BT 任务、或者窗口已存在时为 nil),
 // 供测试断言渲染内容。
-func showChunkDetails(t *api.Task, svc rpc.Client, parent fyne.Window) *btDetailsPanel {
+func showChunkDetails(t *api.Task, svc rpc.Client, parent *mygo.Window) *btDetailsPanel {
 	if isBittorrentTask(t) {
 		return showBTDetails(t, svc, parent)
 	}
@@ -116,47 +121,48 @@ func showChunkDetails(t *api.Task, svc rpc.Client, parent fyne.Window) *btDetail
 		return nil
 	}
 	name := taskName(t)
-	titleStr := ilocale.TF("details.title", fmt.Sprintf("任务详情: %s", name), map[string]any{"Name": name})
-
-	urlLabel := widget.NewLabel(ilocale.TF("details.url", "URL: "+t.URL, map[string]any{"URL": t.URL}))
-	urlLabel.Wrapping = fyne.TextWrapWord
-	protoLabel := widget.NewLabel(ilocale.TF("details.protocol", fmt.Sprintf("协议: %s", t.Protocol), map[string]any{"Protocol": t.Protocol}))
-	pathLabel := widget.NewLabel(ilocale.TF("details.path", "路径: "+t.SavePath, map[string]any{"Path": t.SavePath}))
-	sizeLabel := widget.NewLabel(ilocale.TF("details.total", fmt.Sprintf("总计: %s", taskSizeText(t.TotalSize)), map[string]any{"Size": taskSizeText(t.TotalSize)}))
-	uaLabel := widget.NewLabel(uaForTask(t))
-	createdAtLabel := widget.NewLabel(ilocale.TF("details.createdAt", "添加时间: "+formatTime(t.CreatedAt), map[string]any{"Time": formatTime(t.CreatedAt)}))
-	completedAtLabel := widget.NewLabel(ilocale.TF("details.completedAt", "下载完成时间: "+formatTime(t.CompletedAt), map[string]any{"Time": formatTime(t.CompletedAt)}))
+	titleStr := locales.DetailsTitle(name)
 
 	mosaic := newChunkMosaic(t.ID)
 	mosaic.resizeForTotal(t.TotalSize)
 	mosaic.update(t.ChunkProgress, t.ChunkRanges, t.TotalSize)
 
-	header := container.NewVBox(
-		widget.NewLabel(titleStr),
-		widget.NewSeparator(),
-		urlLabel,
-		protoLabel,
-		pathLabel,
-		sizeLabel,
-		uaLabel,
-		createdAtLabel,
-		completedAtLabel,
-		widget.NewSeparator(),
-		widget.NewLabel(ilocale.T("details.section.chunks")),
-	)
-	content := container.NewVBox(header, mosaic.content())
-	scroll := container.NewScroll(content)
-	scroll.SetMinSize(fyne.NewSize(560, 360))
-
-	w := fyne.CurrentApp().NewWindow(titleStr)
-	w.SetContent(scroll)
-	w.Resize(fyne.NewSize(640, 460))
+	w := mygo.NewWindow(mygo.WindowOptions{
+		Title:     titleStr,
+		Width:     640,
+		Height:    460,
+		MinWidth:  560,
+		MinHeight: 360,
+		Parent:    parent,
+		Content: ui.View(func() {
+			ui.Column().Style(s.Of(s.Gap(8), s.Padding(12))).Children(func() {
+				ui.ScrollView().Style(s.Grow(1)).Children(func() {
+					ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
+						ui.Text(titleStr).Style(s.Of(s.FontSize(16), s.FontWeight(s.Bold)))
+						ui.Divider()
+						ui.Text(locales.DetailsUrl(t.URL))
+						ui.Text(locales.DetailsProtocol(t.Protocol))
+						ui.Text(locales.DetailsPath(t.SavePath))
+						ui.Text(locales.DetailsTotal(taskSizeText(t.TotalSize)))
+						ui.Text(uaForTask(t))
+						ui.Text(locales.DetailsCreatedAt(formatTime(t.CreatedAt)))
+						ui.Text(locales.DetailsCompletedAt(formatTime(t.CompletedAt)))
+						ui.Divider()
+						ui.Text(locales.DetailsSectionChunks()).Style(s.FontWeight(s.Bold))
+						mosaic.content()
+					})
+				})
+			})
+		}),
+	})
+	// 节流窗口结束后的补渲染同样要回到主线程。
+	mosaic.post = w.Update
 	w.Show()
 
-	// 先订阅业务事件流拿到 unsub，再登记窗口（登记时会挂上 SetOnClosed），
+	// 先订阅业务事件流拿到 unsub，再登记窗口（登记时会挂上 OnClosed），
 	// 保证窗口关闭时取消订阅。
 	ch, unsub := svc.Subscribe()
-	events := newUIEventPump(fyne.Do, func(ev api.Event) {
+	events := newUIEventPump(w.Update, func(ev api.Event) {
 		mosaic.update(ev.Task.ChunkProgress, ev.Task.ChunkRanges, ev.Task.TotalSize)
 	})
 	registerDetailsWindow(t.ID, w, func() {
@@ -177,18 +183,74 @@ func showChunkDetails(t *api.Task, svc rpc.Client, parent fyne.Window) *btDetail
 // newChunkMosaic 创建一个空马赛克；resizeForTotal 会在知道文件大小后
 // 分配瓦片网格。
 func newChunkMosaic(taskID string) *chunkMosaic {
-	m := &chunkMosaic{
-		taskID:  taskID,
+	return &chunkMosaic{
 		palette: currentChunkMosaicPalette(),
+		rev:     ui.NewSignal(uint64(0)),
+		height:  ui.NewSignal(float32(tileSize)),
+		post:    func(f func()) { f() },
 	}
-	m.raster = canvas.NewRaster(m.generate)
-	m.raster.SetMinSize(fyne.NewSize(560, tileSize))
-	return m
 }
 
-func (m *chunkMosaic) content() fyne.CanvasObject { return m.raster }
+// content 返回马赛克元素：一个整面绘制的方块，高度跟随 rows 信号。
+func (m *chunkMosaic) content() ui.Element {
+	el := ui.Box().Ref(&m.el).Style(s.Dynamic(func() s.Attr {
+		return s.Of(s.Width(s.Fill), s.MinWidth(320), s.Height(m.height.Get()))
+	}))
+	el.Draw(func(p *ui.Painter, r ui.Rect) { m.paint(p, r) })
+	// 覆盖数据变了就重画；绘制本身不订阅信号，所以用 Effect 显式转发。
+	ui.Effect(func() {
+		m.rev.Get()
+		m.el.Repaint()
+	})
+	return el
+}
 
-// resizeForTotal 根据文件大小重建分片覆盖数据与最小显示高度。
+// paint 把当前覆盖比例画成一格格的方块。r 是元素在窗口里的盒子（DIP）。
+func (m *chunkMosaic) paint(p *ui.Painter, r ui.Rect) {
+	m.mu.Lock()
+	covered := append([]float64(nil), m.covered...)
+	pal := m.palette
+	m.mu.Unlock()
+
+	p.Fill(r, pal.empty, 0)
+	if len(covered) == 0 || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	// 瓦片按 560 DIP 的设计宽度定义，实际宽度不同就等比缩放。
+	scale := float64(r.W) / 560
+	if scale < 1 {
+		scale = 1
+	}
+	cell := float32(math.Round(float64(tileSize) * scale))
+	if cell < 2 {
+		cell = 2
+	}
+	gap := float32(math.Round(scale))
+	if gap < 1 {
+		gap = 1
+	}
+	tile := cell - gap
+
+	for i, frac := range covered {
+		col := i % chunkMosaicColumns
+		row := i / chunkMosaicColumns
+		x := r.X + float32(col)*cell
+		y := r.Y + float32(row)*cell
+		if x+tile > r.X+r.W || y+tile > r.Y+r.H {
+			break
+		}
+		fill := pal.empty
+		switch {
+		case frac >= 1:
+			fill = pal.success
+		case frac > 0:
+			fill = pal.primary
+		}
+		p.Fill(ui.Rect{X: x, Y: y, W: tile, H: tile}, fill, 0)
+	}
+}
+
+// resizeForTotal 根据文件大小重建分片覆盖数据与显示高度。
 func (m *chunkMosaic) resizeForTotal(total int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -204,8 +266,8 @@ func (m *chunkMosaic) resizeLocked(total int64) {
 		m.blocks = 0
 		m.blockSz = 0
 		m.covered = nil
-		m.raster.SetMinSize(fyne.NewSize(560, tileSize))
-		m.raster.Refresh()
+		m.height.Set(float32(tileSize))
+		m.bumpLocked()
 		return
 	}
 	blocks := int(total / blockSize)
@@ -224,8 +286,17 @@ func (m *chunkMosaic) resizeLocked(total int64) {
 	m.total = total
 	m.blocks = blocks
 	m.covered = make([]float64, blocks)
-	m.updateMinSizeLocked()
-	m.raster.Refresh()
+	rows := (blocks + chunkMosaicColumns - 1) / chunkMosaicColumns
+	if rows <= 0 {
+		rows = 1
+	}
+	m.height.Set(float32(rows * tileSize))
+	m.bumpLocked()
+}
+
+// bumpLocked 递增重绘信号。调用者必须持有 m.mu。
+func (m *chunkMosaic) bumpLocked() {
+	m.rev.Set(m.rev.Peek() + 1)
 }
 
 // update 根据给定的分块布局和进度重绘整张瓦片图。
@@ -276,8 +347,8 @@ func (m *chunkMosaic) flushPending() {
 	m.pending = false
 	m.mu.Unlock()
 
-	// 定时器回调不在 Fyne 事件线程上，widget 树的改动必须回到事件线程。
-	fyne.Do(func() {
+	// 定时器回调不在主线程上；重建与信号写入必须回到主线程。
+	m.post(func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if m.seq != seq || m.pending {
@@ -290,9 +361,6 @@ func (m *chunkMosaic) flushPending() {
 
 // applyLocked 用给定的分块布局和进度重建瓦片。调用者必须持有 m.mu。
 func (m *chunkMosaic) applyLocked(chunkProgress, chunkRanges []int64, totalSize int64) {
-	// 算法与之前相同：遍历每个分块的范围，确定每个瓦片字节范围内
-	// 被覆盖的比例。
-	//
 	// chunkProgress 是每个分块自起始位置的偏移；chunkRanges 是成对的
 	// [start0,end0,start1,end1,...]，end 为闭区间。
 	m.appliedAt = time.Now()
@@ -316,7 +384,7 @@ func (m *chunkMosaic) applyLocked(chunkProgress, chunkRanges []int64, totalSize 
 		threads := len(progress)
 		if threads == 0 {
 			m.covered = make([]float64, m.blocks)
-			m.raster.Refresh()
+			m.bumpLocked()
 			return
 		}
 		base := totalSize / int64(threads)
@@ -344,7 +412,7 @@ func (m *chunkMosaic) applyLocked(chunkProgress, chunkRanges []int64, totalSize 
 		if tileEnd > totalSize {
 			tileEnd = totalSize
 		}
-		tileSize := tileEnd - tileStart
+		tileLen := tileEnd - tileStart
 		var coveredBytes int64
 		for i := 0; i+1 < len(ranges); i += 2 {
 			cStart := ranges[i]
@@ -369,8 +437,8 @@ func (m *chunkMosaic) applyLocked(chunkProgress, chunkRanges []int64, totalSize 
 			}
 		}
 		var frac float64
-		if tileSize > 0 {
-			frac = float64(coveredBytes) / float64(tileSize)
+		if tileLen > 0 {
+			frac = float64(coveredBytes) / float64(tileLen)
 			if frac > 1 {
 				frac = 1
 			}
@@ -378,71 +446,7 @@ func (m *chunkMosaic) applyLocked(chunkProgress, chunkRanges []int64, totalSize 
 		covered[b] = frac
 	}
 
-	m.raster.Refresh()
-}
-
-func (m *chunkMosaic) updateMinSizeLocked() {
-	rows := (m.blocks + chunkMosaicColumns - 1) / chunkMosaicColumns
-	if rows <= 0 {
-		rows = 1
-	}
-	height := rows * tileSize
-	m.raster.SetMinSize(fyne.NewSize(560, float32(height)))
-}
-
-// generate paints all tiles into one bitmap. This runs on Fyne's draw thread,
-// so it only reads the palette snapshot prepared on the event thread.
-func (m *chunkMosaic) generate(w, h int) image.Image {
-	if w < 0 {
-		w = 0
-	}
-	if h < 0 {
-		h = 0
-	}
-	img := image.NewNRGBA(image.Rect(0, 0, w, h))
-
-	m.mu.Lock()
-	covered := append([]float64(nil), m.covered...)
-	palette := m.palette
-	m.mu.Unlock()
-
-	fillNRGBA(img, img.Bounds(), palette.empty)
-	if len(covered) == 0 || w <= 0 || h <= 0 {
-		return img
-	}
-
-	scale := float64(w) / 560
-	if scale < 1 {
-		scale = 1
-	}
-	cell := int(math.Round(tileSize * scale))
-	if cell < 2 {
-		cell = 2
-	}
-	gap := int(math.Round(scale))
-	if gap < 1 {
-		gap = 1
-	}
-	tile := cell - gap
-
-	for i, frac := range covered {
-		col := i % chunkMosaicColumns
-		row := i / chunkMosaicColumns
-		x := col * cell
-		y := row * cell
-		if x+tile > w || y+tile > h {
-			break
-		}
-		fill := palette.empty
-		switch {
-		case frac >= 1:
-			fill = palette.success
-		case frac > 0:
-			fill = palette.primary
-		}
-		fillNRGBA(img, image.Rect(x, y, x+tile, y+tile), fill)
-	}
-	return img
+	m.bumpLocked()
 }
 
 func fillNRGBA(img *image.NRGBA, rect image.Rectangle, c color.NRGBA) {
@@ -459,13 +463,12 @@ func fillNRGBA(img *image.NRGBA, rect image.Rectangle, c color.NRGBA) {
 	}
 }
 
+// currentChunkMosaicPalette 取当前主题下的三个颜色。
 func currentChunkMosaicPalette() chunkMosaicPalette {
-	variant := fyne.CurrentApp().Settings().ThemeVariant()
-	th := fyne.CurrentApp().Settings().Theme()
 	return chunkMosaicPalette{
-		empty:   color.NRGBAModel.Convert(th.Color(theme.ColorNameInputBackground, variant)).(color.NRGBA),
-		primary: color.NRGBAModel.Convert(th.Color(theme.ColorNamePrimary, variant)).(color.NRGBA),
-		success: color.NRGBAModel.Convert(th.Color(theme.ColorNameSuccess, variant)).(color.NRGBA),
+		empty:   s.Palette.Surface,
+		primary: s.Palette.Accent,
+		success: s.Palette.Success,
 	}
 }
 
@@ -486,15 +489,15 @@ func max64(a, b int64) int64 {
 // uaForTask 返回应用于该任务下载的 User-Agent 字符串。
 func uaForTask(t *api.Task) string {
 	if t.AuthData == "" {
-		return ilocale.T("details.ua.default")
+		return locales.DetailsUaDefault()
 	}
 	var a struct {
 		UserAgent string `json:"UserAgent"`
 	}
 	if err := json.Unmarshal([]byte(t.AuthData), &a); err == nil && a.UserAgent != "" {
-		return ilocale.TF("details.ua.used", "UA: "+a.UserAgent, map[string]any{"UA": a.UserAgent})
+		return locales.DetailsUaUsed(a.UserAgent)
 	}
-	return ilocale.T("details.ua.default")
+	return locales.DetailsUaDefault()
 }
 
 // taskName 返回任务保存路径中的文件名部分。

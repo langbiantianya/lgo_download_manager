@@ -21,7 +21,7 @@
 #
 # 依赖:
 #   flatpak、flatpak-builder,以及每个目标架构的 SDK/runtime:
-#     flatpak install --user --arch=<架构> flathub org.freedesktop.Sdk//26.08 org.freedesktop.Platform//26.08
+#     flatpak install --user --arch=<架构> flathub org.gnome.Sdk//51 org.gnome.Platform//51
 #   (runtime / sdk / 版本号都取自 manifest,换 runtime 时这条命令跟着换)
 #   跨架构出包(例如在 x86_64 上出 aarch64)还要:
 #     1. 本机能执行该架构的构建步骤:  sudo dnf install -y qemu-user-static
@@ -470,15 +470,6 @@ for arch in "${ARCHES[@]}"; do
         log_ok "复用已有二进制 $BIN_PATH、$UI_BIN_PATH"
     else
         require_cmd go "Flatpak 包里的二进制要在宿主机上编好(沙箱内未必能访问 module proxy)"
-        real_cc="$(resolve_cc "$arch")"
-        real_cxx="$(resolve_cxx "$real_cc")"
-        # prepare_toolchain 回显两行:CC 包装脚本、CXX 包装脚本。
-        toolchains="$(prepare_toolchain "$arch" "$real_cc" "$real_cxx")"
-        cc="$(printf '%s\n' "$toolchains" | sed -n 1p)"
-        cxx="$(printf '%s\n' "$toolchains" | sed -n 2p)"
-        [[ -x "$cc" && -x "$cxx" ]] || die "编译器包装脚本没生成成功:$toolchains"
-        pkg_libdir="$(pkgconfig_libdirs "${BUILD_ROOT}/sysroot")"
-        [[ -n "$pkg_libdir" ]] || die "${arch} 的 SDK 里没有 pkgconfig 目录,无法解析 X11/GL 依赖"
 
         COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
         DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -488,22 +479,14 @@ for arch in "${ARCHES[@]}"; do
         LDFLAGS+=" -X lgo_download_manager/internal/version.Date=${DATE}"
         UI_LDFLAGS="-s -w"
 
-        log_step "go build → bin/${BIN_NAME}-${arch}, bin/${UI_BIN_NAME}-${arch}(CC=$(basename "$real_cc"),CXX=$(basename "$real_cxx"),sysroot=${BUILD_ROOT}/sysroot)"
+        log_step "go build → bin/${BIN_NAME}-${arch}, bin/${UI_BIN_NAME}-${arch}(CGO_ENABLED=0, 纯 Go)"
         mkdir -p "${REPO_ROOT}/bin"
-        # PKG_CONFIG_SYSROOT_DIR/PKG_CONFIG_LIBDIR 让 pkg-config 只在 sysroot 里找,
-        # 并把 -I/-L 前缀改写成 sysroot 下的路径;PKG_CONFIG_PATH 清空,避免宿主的
-        # .pc 混进来。GOOS/GOARCH/CGO_ENABLED 显式给出:跨架构时这是唯一来源。
-        #
-        # CXX 指向 C++ 版包装脚本:BT 的 uTP 是 C++ 源码,Go 用 CXX 编 .cpp 并
-        # 作为整个二进制的外部链接器,而 C++ 头文件与 libstdc++ 必须来自目标
-        # runtime 的 SDK(不是宿主)—— 否则编出来的二进制可能要求比 runtime
-        # 更新的 libstdc++,在沙箱里起不来。
+        # 纯 Go 构建：cgo 关闭后既不需要目标 runtime 的 SDK 当 sysroot，
+        # 也不需要 CC/CXX 包装脚本与 libatomic_asneeded 垫片；跨架构只靠
+        # GOARCH 就够了。
         (
             cd "$REPO_ROOT"
-            export GOOS=linux GOARCH="$(goarch_of "$arch")" CGO_ENABLED=1 CC="$cc" CXX="$cxx"
-            export PKG_CONFIG_SYSROOT_DIR="${BUILD_ROOT}/sysroot"
-            export PKG_CONFIG_LIBDIR="$pkg_libdir"
-            export PKG_CONFIG_PATH=
+            export GOOS=linux GOARCH="$(goarch_of "$arch")" CGO_ENABLED=0
             go build -trimpath -ldflags "$LDFLAGS" -o "$BIN_PATH" .
             go build -trimpath -ldflags "$UI_LDFLAGS" -o "$UI_BIN_PATH" ./cmd/lgdm-ui
         )

@@ -35,7 +35,7 @@
 #
 # 依赖:
 #   flatpak、flatpak-builder,以及宿主架构的 SDK/runtime:
-#     flatpak install --user --arch=<架构> flathub org.freedesktop.Sdk//26.08 org.freedesktop.Platform//26.08
+#     flatpak install --user --arch=<架构> flathub org.gnome.Sdk//51 org.gnome.Platform//51
 #   (runtime / sdk / 版本号都取自 manifest,换 runtime 时这条命令跟着换)
 #   宿主 C 工具链(gcc 或 cc;Fyne 的 GL 绑定是 cgo)。
 
@@ -123,6 +123,20 @@ triplet_of() {
     esac
 }
 
+# host_needs_asneeded <cc>
+#   宿主编译器链接时是否会追加 -latomic_asneeded / -lgcc_s_asneeded。
+#
+#   只有 Fedora 的 gcc 打了这个 spec 补丁;Debian/Ubuntu 的 gcc、以及 clang,
+#   都不会。判定方式是问 gcc 自己认不认识这两个名字:gcc -print-file-name=
+#   找不到时**原样回显**文件名,找得到则回显 libdir 下的真实路径。
+host_needs_asneeded() {
+    local cc="$1" name
+    for name in libatomic_asneeded.so libgcc_s_asneeded.so; do
+        [[ "$("$cc" -print-file-name="$name" 2>/dev/null)" != "$name" ]] && return 0
+    done
+    return 1
+}
+
 # 二进制架构:优先用 readelf 读 ELF 头里的 Machine 字段——file 的输出里带
 # 解释器路径(如 /lib64/ld-linux-x86-64.so.2),按关键字匹配会把 aarch64 的
 # 二进制误判成 x86_64;没有 readelf 时退回 file,并且只看前两个逗号分段。
@@ -179,7 +193,11 @@ build_version() {
 #   再由 CC 包装脚本把 -isystem/-idirafter/-B/-L 指过来。
 prepare_toolchain() {
     local arch="$1" real_cc="$2" real_cxx="$3"
-    local sdk_dir triplet sdk_lib shim shim_lib wrapper cxx_wrapper b f
+    local sdk_dir triplet sdk_lib shim shim_lib wrapper cxx_wrapper b f needs_asneeded=0
+    # 见 host_needs_asneeded 的说明:只有 Fedora 的 gcc 需要这两个垫片。
+    if host_needs_asneeded "$real_cc"; then
+        needs_asneeded=1
+    fi
     sdk_dir="$(flatpak info --show-location "runtime/${SDK_NAME}/${arch}/${SDK_BRANCH}")/files"
     [[ -d "$sdk_dir" ]] || die "找不到 ${arch} 的 SDK 目录: $sdk_dir"
     triplet="$(triplet_of "$arch")"
@@ -202,6 +220,8 @@ prepare_toolchain() {
     done
     for f in "${sdk_lib}"/*; do
         b="$(basename "$f")"
+        # 宿主不需要垫片时,连 SDK 里可能自带的同名文本 ld 脚本也不放进视图。
+        [[ "$needs_asneeded" == 0 && "$b" == *_asneeded.so ]] && continue
         # 符号链接(真正的 .so.N / .a)直接照链;ld 脚本按 SDK 绝对路径改写。
         # 用管道而不是 $(...):这些文件是二进制的,命令替换会因 NUL 刷一堆告警。
         if [[ -f "$f" && ! -L "$f" ]] && head -c 200 "$f" 2>/dev/null | grep -q 'GNU ld script'; then
@@ -215,13 +235,17 @@ prepare_toolchain() {
     # 这两个名字的文件只存在于 Fedora **本机** gcc 的 libdir 里,SDK 里没有,
     # 缺了就直接以 "ld: 找不到 -latomic_asneeded" 收场(实测踩到)。
     # 按 Fedora 同样的写法补上:只在真正需要时才加 DT_NEEDED。
-    if [[ ! -e "${shim_lib}/libatomic_asneeded.so" && -e "${sdk_lib}/libatomic.so" ]]; then
-        printf '/* GNU ld script\n   Add DT_NEEDED entry for -latomic only if needed.  */\nINPUT ( AS_NEEDED ( -latomic ) )\n' \
-            > "${shim_lib}/libatomic_asneeded.so"
-    fi
-    if [[ ! -e "${shim_lib}/libgcc_s_asneeded.so" && -e "${sdk_lib}/libgcc_s.so" ]]; then
-        printf '/* GNU ld script\n   Add DT_NEEDED entry for -lgcc_s only if needed.  */\nINPUT ( AS_NEEDED ( -lgcc_s ) )\n' \
-            > "${shim_lib}/libgcc_s_asneeded.so"
+    # 只在宿主 gcc 真的会追加这两个 -l 时才生成;否则生成的文件会被 Go 的
+    # 链接输入校验当成 .so 去读,发现是文本 ld 脚本就报 "unrecognized binary format"。
+    if [[ "$needs_asneeded" == 1 ]]; then
+        if [[ ! -e "${shim_lib}/libatomic_asneeded.so" && -e "${sdk_lib}/libatomic.so" ]]; then
+            printf '/* GNU ld script\n   Add DT_NEEDED entry for -latomic only if needed.  */\nINPUT ( AS_NEEDED ( -latomic ) )\n' \
+                > "${shim_lib}/libatomic_asneeded.so"
+        fi
+        if [[ ! -e "${shim_lib}/libgcc_s_asneeded.so" && -e "${sdk_lib}/libgcc_s.so" ]]; then
+            printf '/* GNU ld script\n   Add DT_NEEDED entry for -lgcc_s only if needed.  */\nINPUT ( AS_NEEDED ( -lgcc_s ) )\n' \
+                > "${shim_lib}/libgcc_s_asneeded.so"
+        fi
     fi
 
     wrapper="${DIST_DIR}/flatpak/${arch}/cc-${arch}.sh"
@@ -376,12 +400,11 @@ for ref in "runtime/${SDK_NAME}/${ARCH}/${SDK_BRANCH}" "runtime/${RUNTIME_NAME}/
         flatpak install --user --arch=${ARCH} flathub-all ${SDK_NAME}//${SDK_BRANCH} ${RUNTIME_NAME}//${SDK_BRANCH}"
 done
 
-# 要自己编二进制时,先确认编译器存在(别编到一半才失败)。
+# 要自己编二进制时,先确认 go 存在(别编到一半才失败)。
+# CGO_ENABLED=0 之后不再需要宿主 C/C++ 编译器。
 # --skip-build 只复用已有二进制,不需要 go。
 if ! $SKIP_BUILD; then
     require_cmd go "Flatpak 包里的二进制要在宿主机上编好(沙箱内未必能访问 module proxy)"
-    resolve_cc >/dev/null
-    resolve_cxx "$(resolve_cc)" >/dev/null
 fi
 
 VERSION="$(build_version)"
@@ -403,15 +426,6 @@ if $SKIP_BUILD; then
     done
     log_ok "复用已有二进制 $BIN_PATH、$UI_BIN_PATH"
 else
-    real_cc="$(resolve_cc)"
-    real_cxx="$(resolve_cxx "$real_cc")"
-    # prepare_toolchain 回显两行:CC 包装脚本、CXX 包装脚本。
-    toolchains="$(prepare_toolchain "$ARCH" "$real_cc" "$real_cxx")"
-    cc="$(printf '%s\n' "$toolchains" | sed -n 1p)"
-    cxx="$(printf '%s\n' "$toolchains" | sed -n 2p)"
-    [[ -x "$cc" && -x "$cxx" ]] || die "编译器包装脚本没生成成功:$toolchains"
-    pkg_libdir="$(pkgconfig_libdirs "${BUILD_ROOT}/sysroot")"
-    [[ -n "$pkg_libdir" ]] || die "${ARCH} 的 SDK 里没有 pkgconfig 目录,无法解析 X11/GL 依赖"
 
     COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
     DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -421,22 +435,18 @@ else
     LDFLAGS+=" -X lgo_download_manager/internal/version.Date=${DATE}"
     UI_LDFLAGS="-s -w"
 
-    log_step "go build → bin/${BIN_NAME}-${ARCH}, bin/${UI_BIN_NAME}-${ARCH}(CC=$(basename "$real_cc"),CXX=$(basename "$real_cxx"),sysroot=${BUILD_ROOT}/sysroot)"
+    log_step "go build → bin/${BIN_NAME}-${ARCH}, bin/${UI_BIN_NAME}-${ARCH}(CGO_ENABLED=0, 纯 Go)"
     mkdir -p "${REPO_ROOT}/bin"
-    # PKG_CONFIG_SYSROOT_DIR/PKG_CONFIG_LIBDIR 让 pkg-config 只在 sysroot 里找,
-    # 并把 -I/-L 前缀改写成 sysroot 下的路径;PKG_CONFIG_PATH 清空,避免宿主的
-    # .pc 混进来。GOOS/GOARCH/CGO_ENABLED 显式给出,与宿主架构一致。
+    # 纯 Go 构建。UI 已从 Fyne 迁到 mygo:Linux 窗口通过 purego 在运行时
+    # dlopen GTK4,构建期零 C 依赖;BT 的 uTP 在 cgo 关闭时自动退到纯 Go 实现
+    # (anacrolix/go-utp 的构建约束)。
     #
-    # CXX 指向 C++ 版包装脚本:BT 的 uTP 是 C++ 源码,Go 用 CXX 编 .cpp 并
-    # 作为整个二进制的外部链接器,而 C++ 头文件与 libstdc++ 必须来自目标
-    # runtime 的 SDK(不是宿主)—— 否则编出来的二进制可能要求比 runtime
-    # 更新的 libstdc++,在沙箱里起不来。
+    # 因此这里**不需要**目标 runtime 的 SDK 当 sysroot、不需要 CC/CXX 包装
+    # 脚本、也不需要 libatomic_asneeded 垫片。这正是 flatpak CI 上那条
+    # "unrecognized binary format" 报错的根因被彻底移除的地方。
     (
         cd "$REPO_ROOT"
-        export GOOS=linux GOARCH="$(goarch_of "$ARCH")" CGO_ENABLED=1 CC="$cc" CXX="$cxx"
-        export PKG_CONFIG_SYSROOT_DIR="${BUILD_ROOT}/sysroot"
-        export PKG_CONFIG_LIBDIR="$pkg_libdir"
-        export PKG_CONFIG_PATH=
+        export GOOS=linux GOARCH="$(goarch_of "$ARCH")" CGO_ENABLED=0
         go build -trimpath -ldflags "$LDFLAGS" -o "$BIN_PATH" .
         go build -trimpath -ldflags "$UI_LDFLAGS" -o "$UI_BIN_PATH" ./cmd/lgdm-ui
     )

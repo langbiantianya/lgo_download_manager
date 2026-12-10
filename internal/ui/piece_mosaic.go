@@ -14,9 +14,8 @@ import (
 	"slices"
 	"sync"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/canvas"
-	"fyne.io/fyne/v2/theme"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // pieceMosaicCell 是热力图里一个格子的边长(逻辑像素,含缝隙)。
@@ -37,21 +36,39 @@ const pieceMosaicHeight = 180
 // 与整体进度无关。按分片画才能看出「哪些区段已经拿到手」,这正是
 // 字节马赛克在 BT 上做不到的(BT 没有连续的字节区间概念)。
 //
-// 整幅图用一张 canvas.Raster 直接画出来:1024 个分片桶如果每块都做成
-// widget,每秒轮询一次就要重建上千个 canvas.Rectangle;一张位图只有
-// 一个对象,重画只是重新生成像素。
+// 整幅图先算成一张位图,再由元素在绘制阶段贴上去:1024 个分片桶如果
+// 每块都做成 widget,每秒轮询一次就要重建上千个元素;一张位图只有一个
+// 元素,重画只是重新生成像素。位图按设备像素生成、按 DIP 贴回,所以在
+// 任意缩放下都是清晰的方块。
 type pieceMosaic struct {
-	raster *canvas.Raster
+	// el 是热力图本体(一个纯绘制元素),交给详情面板摆放。
+	el ui.Element
 
-	// mu 保护 buckets/palette:生成函数跑在绘制线程上,更新跑在 Fyne
-	// 事件线程上,两边都要碰这两份数据。
+	// rev 在分片数据变化时加一。它只用来触发下面那个 Effect 重画:
+	// 后台 goroutine 不能直接碰 UI,只能写信号。
+	rev *ui.Signal[int]
+
+	// mu 保护 buckets/palette/logical/version:更新跑在后台轮询
+	// goroutine 上,生成跑在绘制阶段,两边都要碰这些数据。
 	mu      sync.Mutex
 	buckets []uint8
 	palette piecePalette
+	// logical 是元素最后一次绘制时的 DIP 宽度,供 scale 换算用。
+	logical float64
+	// version 每次 buckets 变化加一,位图缓存据此判断是否过期。
+	version int
+
+	// bmu 保护下面这张缓存位图:绘制阶段同一块区域可能连着画几帧,
+	// 数据没变就不该重新生成像素。
+	bmu       sync.Mutex
+	bm        *ui.Bitmap
+	bmW, bmH  int
+	bmVersion int
+	bmPalette piecePalette
 }
 
-// piecePalette 是画热力图要用的三个主题色。生成函数在绘制线程上跑,
-// 不能直接去问当前主题(有竞态),所以更新时取好存下来。
+// piecePalette 是画热力图要用的三个主题色。绘制阶段才去问主题
+// (主题色是随亮/暗切换的令牌),取好后存下来算像素用。
 type piecePalette struct {
 	bg      color.NRGBA
 	primary color.NRGBA
@@ -59,35 +76,43 @@ type piecePalette struct {
 }
 
 // newPieceMosaic 创建一个空的热力图。
+//
+// 元素只能在视图函数里创建,所以这里建好元素并把绘制函数挂上去;
+// 之后的刷新只写信号、由 Effect 触发 Repaint。
 func newPieceMosaic() *pieceMosaic {
-	m := &pieceMosaic{}
-	m.palette = currentPiecePalette()
-	m.raster = canvas.NewRaster(m.generate)
-	m.raster.SetMinSize(fyne.NewSize(560, pieceMosaicHeight))
+	m := &pieceMosaic{
+		rev: ui.NewSignal(0),
+	}
+	m.el = ui.Box().
+		Style(s.MinWidth(560), s.Height(pieceMosaicHeight)).
+		Draw(m.paint)
+	ui.Effect(func() {
+		m.rev.Get()
+		m.el.Repaint()
+	})
 	return m
 }
 
 // content 返回热力图本体,交给详情面板摆放。
-func (m *pieceMosaic) content() fyne.CanvasObject { return m.raster }
+func (m *pieceMosaic) content() ui.Element { return m.el }
 
 // update 用一次分片采样刷新热力图。
 func (m *pieceMosaic) update(buckets []uint8) {
-	palette := currentPiecePalette()
 	m.mu.Lock()
-	changed := !slices.Equal(m.buckets, buckets) || m.palette != palette
+	changed := !slices.Equal(m.buckets, buckets)
 	if changed {
 		m.buckets = append(m.buckets[:0], buckets...)
-		m.palette = palette
+		m.version++
 	}
 	m.mu.Unlock()
-	// BT 详情每秒轮询一次，但完成中的分片通常不会每秒变化。数据与主题
-	// 都没变时跳过位图重建，避免无意义地重新生成整幅热力图。
+	// BT 详情每秒轮询一次,但完成中的分片通常不会每秒变化。数据没变
+	// 就不写信号,也就不会有重画。
 	if changed {
-		m.raster.Refresh()
+		m.rev.Update(func(v int) int { return v + 1 })
 	}
 }
 
-// snapshot 复制一份当前的分片数据与配色,供绘制线程使用。
+// snapshot 复制一份当前的分片数据与配色,供绘制阶段使用。
 func (m *pieceMosaic) snapshot() ([]uint8, piecePalette) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -96,7 +121,50 @@ func (m *pieceMosaic) snapshot() ([]uint8, piecePalette) {
 	return buckets, m.palette
 }
 
-// generate 画出整幅热力图。w/h 是屏幕像素(绘制线程给的),不是逻辑像素。
+// paint 在绘制阶段把热力图贴到元素盒子里。
+//
+// Draw 的矩形是 DIP,而格子边长按逻辑像素定义:先换算成屏幕像素生成
+// 位图,再按 FillBox 贴回同一个矩形,得到 1:1 的像素对应。
+func (m *pieceMosaic) paint(p *ui.Painter, r ui.Rect) {
+	if r.W <= 0 || r.H <= 0 || p == nil {
+		return
+	}
+	scale := float64(p.Scale())
+	if scale <= 0 {
+		scale = 1
+	}
+	w := int(math.Round(float64(r.W) * scale))
+	h := int(math.Round(float64(r.H) * scale))
+	if w <= 0 || h <= 0 {
+		return
+	}
+	if bm := m.bitmap(w, h, p.Theme(), float64(r.W)); bm != nil {
+		p.Image(bm, r, ui.FillBox)
+	}
+}
+
+// bitmap 返回当前尺寸/数据下该显示的位图,只在确实变化时才重新生成。
+func (m *pieceMosaic) bitmap(w, h int, th *ui.Theme, logicalWidth float64) *ui.Bitmap {
+	pal := currentPiecePalette(th)
+	m.mu.Lock()
+	m.logical = logicalWidth
+	m.palette = pal
+	ver := m.version
+	m.mu.Unlock()
+
+	m.bmu.Lock()
+	defer m.bmu.Unlock()
+	if m.bm != nil && m.bmW == w && m.bmH == h && m.bmVersion == ver && m.bmPalette == pal {
+		return m.bm
+	}
+	m.bm = ui.NewBitmap(m.generate(w, h))
+	m.bmW, m.bmH = w, h
+	m.bmVersion = ver
+	m.bmPalette = pal
+	return m.bm
+}
+
+// generate 画出整幅热力图。w/h 是屏幕像素,不是逻辑像素。
 func (m *pieceMosaic) generate(w, h int) image.Image {
 	if w < 0 {
 		w = 0
@@ -151,11 +219,13 @@ func (m *pieceMosaic) generate(w, h int) image.Image {
 
 // scale 返回屏幕像素与逻辑像素的比例。
 func (m *pieceMosaic) scale(deviceWidth int) float64 {
-	logical := m.raster.Size().Width
+	m.mu.Lock()
+	logical := m.logical
+	m.mu.Unlock()
 	if logical <= 0 || deviceWidth <= 0 {
 		return 1
 	}
-	s := float64(deviceWidth) / float64(logical)
+	s := float64(deviceWidth) / logical
 	if s <= 0 {
 		return 1
 	}
@@ -210,13 +280,21 @@ func lerpNRGBA(a, b color.NRGBA, t float64) color.NRGBA {
 }
 
 // currentPiecePalette 取当前主题下的三个颜色。
-func currentPiecePalette() piecePalette {
-	th := fyne.CurrentApp().Settings().Theme()
-	v := fyne.CurrentApp().Settings().ThemeVariant()
+//
+// mygo 的主题色是随亮/暗切换的令牌,必须由绘制阶段拿到的主题解析成
+// 具体颜色,才好在 CPU 上做逐通道插值。
+func currentPiecePalette(th *ui.Theme) piecePalette {
+	if th == nil {
+		return piecePalette{}
+	}
+	resolve := func(c s.Color) color.NRGBA {
+		r := th.Resolve(c)
+		return toNRGBA(color.NRGBA{R: r.R, G: r.G, B: r.B, A: r.A})
+	}
 	return piecePalette{
-		bg:      toNRGBA(th.Color(theme.ColorNameInputBackground, v)),
-		primary: toNRGBA(th.Color(theme.ColorNamePrimary, v)),
-		success: toNRGBA(th.Color(theme.ColorNameSuccess, v)),
+		bg:      resolve(s.Palette.Surface),
+		primary: resolve(s.Palette.Accent),
+		success: resolve(s.Palette.Success),
 	}
 }
 

@@ -7,77 +7,88 @@
 package ui
 
 import (
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/widget"
+	"github.com/egoist/mygo"
 
-	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/logging"
+	"lgo_download_manager/locales"
 )
 
-// errorParent 返回能承载对话框的窗口。
+// errorParent 归一化对话框的父窗口。
 //
-// lgom:// 转发路径没有主窗口可传（parent 为 nil），而 Fyne 的
-// dialog.ShowError 会解引用 parent.Canvas()——nil 会直接 panic，整个 UI
-// 子进程就此消失（业务进程还活着，只是窗口没了）。这里退回到全局主
-// 窗口，再退回到应用里的第一个窗口。
-func errorParent(parent fyne.Window) fyne.Window {
+// lgom:// 转发路径没有主窗口可传（parent 为 nil）。mygo 的对话框接受
+// nil 父窗口，但那会让对话框脱离主窗口独立摆放；这里优先贴回全局主窗口，
+// 主窗口还没建出来时返回 nil，由调用方决定「只记日志、不弹」。
+func errorParent(parent *mygo.Window) *mygo.Window {
 	if parent != nil {
 		return parent
 	}
-	if globalWin != nil {
-		return globalWin
-	}
-	for _, w := range fyne.CurrentApp().Driver().AllWindows() {
-		if w != nil {
-			return w
-		}
-	}
-	return nil
+	return globalWin
 }
 
 // showError 弹一个错误对话框。
 //
 // parent 可能为 nil（lgom:// 转发路径），此时退回全局主窗口；实在没有
-// 窗口可挂（不该发生）就只记日志——绝不因为「没有窗口」而 panic。
-func showError(parent fyne.Window, err error) {
-	if err == nil {
+// 窗口可挂就只记日志——绝不因为「没有窗口」而 panic。
+//
+// mygo 的 Dialog.Message 会阻塞调用它的 goroutine 直到用户应答，所以
+// 这里放到独立 goroutine：调用方（RPC 读循环、事件回调）不能被对话框卡住。
+func showError(parent *mygo.Window, cause error) {
+	if cause == nil {
 		return
 	}
 	p := errorParent(parent)
 	if p == nil {
-		logging.Printf("ui: no window to show the error dialog: %v", err)
+		logging.Printf("ui: no window to show the error dialog: %v", cause)
 		return
 	}
-	dialog.ShowError(err, p)
+	go func() {
+		if _, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:  p,
+			Type:    mygo.MessageError,
+			Title:   locales.CommonError(),
+			Message: cause.Error(),
+			Buttons: []string{locales.CommonOk()},
+		}); err != nil {
+			logging.Printf("ui: show error dialog: %v", err)
+		}
+	}()
 }
 
 // showConfirmDialog 是弹出确认对话框的入口。
 //
-// 抽成变量是为了让测试能替换它：确认框由 Fyne 渲染成 canvas overlay，
-// 测试里没必要去翻那棵内部对象树找按钮——替换掉之后可以直接断言
-// 「用户确认之前不执行动作」。
+// 抽成变量是为了让测试能替换它：确认框由 mygo 交给系统的原生对话框渲染，
+// 测试里没必要去驱动那套 UI——替换掉之后可以直接断言「用户确认之前不执行动作」。
 var showConfirmDialog = showConfirm
 
 // showConfirm 弹出一个确认对话框，onConfirm 只在用户确认时调用。
 //
-// 用 dialog.NewCustomConfirm 而不是 dialog.ShowConfirm：后者把两个按钮
-// 的文案写死成 Fyne 自带的 "Yes"/"No"（lang.L），不跟本应用的翻译走。
+// 按钮文案不写死：confirmText 由调用方按场景给出（「删除」「恢复」…），
+// 取消走 common.cancel，跟着本应用的翻译走。
 //
 // 没有窗口可挂时不弹对话框、也不执行 onConfirm——「没法问」的时候直接
 // 动手比悄悄删掉用户的任务更糟。
-func showConfirm(parent fyne.Window, title, message, confirmText string, onConfirm func()) {
+func showConfirm(parent *mygo.Window, title, message, confirmText string, onConfirm func()) {
 	p := errorParent(parent)
 	if p == nil {
 		logging.Printf("ui: no window to show the confirm dialog: %q", title)
 		return
 	}
-	msg := widget.NewLabel(message)
-	msg.Wrapping = fyne.TextWrapWord
-	d := dialog.NewCustomConfirm(title, confirmText, ilocale.T("common.cancel"), msg, func(ok bool) {
-		if ok && onConfirm != nil {
+	go func() {
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:        p,
+			Type:          mygo.MessageQuestion,
+			Title:         title,
+			Message:       message,
+			Buttons:       []string{confirmText, locales.CommonCancel()},
+			DefaultButton: -1,
+			CancelButton:  1,
+		})
+		if err != nil {
+			logging.Printf("ui: show confirm dialog: %v", err)
+			return
+		}
+		if res.Button == 0 && onConfirm != nil {
 			onConfirm()
 		}
-	}, p)
-	d.Show()
+	}()
 }

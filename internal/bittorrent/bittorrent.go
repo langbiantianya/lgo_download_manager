@@ -24,10 +24,14 @@
 // 与 HTTP 分片引擎的关系:scheduler 对 BT 任务不再构造 ProtocolDriver,
 // 而是走本包的 Manager/Handle,进度由 Handle.Snapshot 提供。
 //
-// uTP 传输层:anacrolix/torrent 有两套实现 —— cgo 下的
-// github.com/anacrolix/go-libutp(C++ 源码)与纯 Go 的 github.com/anacrolix/utp,
-// 由 build tag `disable_libutp` 切换(见上游 utp_libutp.go / utp_go.go)。
-// 本项目**保留 C++ 那套**(不传 disable_libutp),为此在构建侧做了两件事:
+// uTP 传输层:anacrolix/torrent 经 github.com/anacrolix/go-utp 二选一 ——
+// cgo 打开且没传 purego / purego_utp 时用 C++ 参考实现(go-libutp),否则用
+// 纯 Go 实现(见上游 go-utp 的 libutp.go 构建约束)。也就是说
+// **CGO_ENABLED=0 会自动退到纯 Go uTP,不需要任何 build tag**;
+// 曾经的 `disable_libutp` 在当前依赖版本里已经不存在。
+//
+// 下面两条是仍开着 cgo 时的构建约束(C++ 那套被选中时才有意义),
+// cgo 关闭后整段失效:
 //
 //  1. 必须同时给出 C 与 C++ 编译器。Go 编 .cpp 用 CXX,并且只要依赖里有
 //     任何一个包带 .cpp,整个二进制的外部链接也改用 CXX
@@ -41,6 +45,9 @@
 //     libgcc/libunwind、winpthread)静态进 exe。安装包不带那些 DLL;动态链的话
 //     程序能启动、一建 BT 客户端就以 0xc0000135
 //     (STATUS_DLL_NOT_FOUND)退出 —— BT 客户端是懒创建的,这个坑只在开任务时炸。
+//
+// 两条随 Fyne → mygo 迁移一起作废:见
+// docs/superpowers/plans/2026-12-10-mygo-ui-migration.md。
 package bittorrent
 
 import (

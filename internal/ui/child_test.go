@@ -12,26 +12,25 @@ package ui
 import (
 	"testing"
 
-	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/rpc"
 	"lgo_download_manager/internal/store"
+
+	"lgo_download_manager/locales"
 )
 
 // TestRunChildAppliesHandshakeLanguage 回归测试：握手拿到的权威语言必须
-// 在构造主窗口之前同步到 ilocale。
+// 在构造主窗口之前交给应用显示的语言（mygo 的 i18n）。
 //
-// 旧实现只在 IPC 读循环的 MsgInit 分支里调 ilocale.Set，而业务侧握手时
-// 只推一次初始快照、读循环随后阻塞在下一轮 Recv 上——结果语言永远停在
-// 默认 zh-Hans，用户选了英文每次开窗还是中文。现在权威语言随 get_settings
-// 快照一起回来，RunChild 用 applyHandshakeLanguage 同步落一次。
-//
-// 这里用真实传输（握手 → appservice 的 get_settings）复现同一条路径，
-// 只跳过 Fyne app 的启动：RunChild 剩下的部分只是构造窗口与注册回调。
+// 权威语言随 get_settings 的设置快照一起回来：业务侧只推一次初始快照，
+// 读循环随后阻塞在下一轮 Recv 上。不在构造主窗口之前落一次，界面就会一直
+// 用默认语言渲染。这里用真实传输（握手 → appservice 的 get_settings）复现
+// 同一条路径，只把 mygo.App.SetLocale 换成记录器——无头测试里没有可运行的
+// mygo 事件循环。
 func TestRunChildAppliesHandshakeLanguage(t *testing.T) {
-	prev := ilocale.Current()
-	defer ilocale.Set(prev)
-	// 先切到一个确定不是目标值的语言，确保握手真的把语言改掉了。
-	ilocale.Set("zh-Hans")
+	prev := setAppLocale
+	var applied []string
+	setAppLocale = func(tag string) { applied = append(applied, tag) }
+	t.Cleanup(func() { setAppLocale = prev })
 
 	for _, transport := range testTransports {
 		t.Run(transport, func(t *testing.T) {
@@ -40,15 +39,15 @@ func TestRunChildAppliesHandshakeLanguage(t *testing.T) {
 				t.Fatalf("SaveSettings: %v", err)
 			}
 			env := startTestService(t, st, transport)
-			ilocale.Set("zh-Hans")
 
+			applied = nil
 			applyHandshakeLanguage(env.client)
-			if got := ilocale.Current(); got != "en" {
-				t.Fatalf("握手后 ilocale.Current() = %q，want en", got)
+			if len(applied) != 1 || applied[0] != "en" {
+				t.Fatalf("握手语言未交给应用：%v，want [en]", applied)
 			}
-			// 翻译也要跟着切换：NewMainWindow 会读 ilocale.T 拉标题与工具栏。
-			if got := ilocale.T("main.toolbar.new"); got == "新建任务" {
-				t.Fatal("握手后翻译仍是 zh-Hans")
+			// 该语言在 catalog 里有独立译文，locales.* 才会真正换一套文案。
+			if locales.In("en").MainToolbarNew() == locales.MainToolbarNew() {
+				t.Fatal("en 的译文与源语言相同，语言切换不会生效")
 			}
 		})
 	}

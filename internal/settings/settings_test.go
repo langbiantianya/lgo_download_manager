@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"lgo_download_manager/internal/downloaddir"
-	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/store"
 )
 
@@ -303,10 +302,12 @@ func TestLoad_Language_PersistedWinsOverSystem(t *testing.T) {
 	}
 }
 
-// TestLoad_Language_UnsetFallsBackToSystem 验证 DB 里 Language 为空时
-// 走 SystemLanguage():用户没显式选过,就猜一个最像的;OS 标签若不在
-// Supported 范围内,落到默认 zh-Hans。
-func TestLoad_Language_UnsetFallsBackToSystem(t *testing.T) {
+// TestLoad_Language_UnsetFollowsSystem 验证 DB 里 Language 为空时保持为空。
+//
+// 空字符串在 mygo 的语义里是「跟随系统语言」:mygo.App.Locale 运行时按用户
+// 读得最好的语言从 locales 目录里挑一门。所以这里不再自己探测 OS 语言
+// (以前由 jeandeaual/go-locale 做),也不需要把探测结果写进设置。
+func TestLoad_Language_UnsetFollowsSystem(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "state.db")
 	st, err := store.Open(dbPath)
 	if err != nil {
@@ -318,17 +319,14 @@ func TestLoad_Language_UnsetFallsBackToSystem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	// OS 语言探测的具体结果由测试机决定,但必须落在 Supported 里。
-	want := ilocale.Normalize(ilocale.SystemLanguage())
-	if got.Language != want {
-		t.Errorf("Language = %q, want %q (SystemLanguage normalization)", got.Language, want)
+	if got.Language != "" {
+		t.Errorf("Language = %q, want \"\" (unset must follow the system language)", got.Language)
 	}
 }
 
 // TestLoad_Language_InvalidPersistedNormalized 验证持久化的无效标签
-// (例如旧版本残留的脏值,或用户从外部修改了 db)会被归一化到 Supported
-// 中的一项,而不是以原始字符串进入 UI 流程——后者会让 ilocale.NewLocalizer
-// 报错或返回空字符串。
+// (例如旧版本残留的脏值,或用户从外部修改了 db)会被归一成「跟随系统」,
+// 而不是以原始字符串进入 mygo.App.SetLocale——后者对非法标签会 panic。
 func TestLoad_Language_InvalidPersistedNormalized(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "state.db")
 	st, err := store.Open(dbPath)
@@ -351,8 +349,8 @@ func TestLoad_Language_InvalidPersistedNormalized(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Load: %v", err)
 	}
-	if got.Language != ilocale.DefaultLanguage {
-		t.Errorf("Language = %q, want default %q (invalid persisted value must normalize)", got.Language, ilocale.DefaultLanguage)
+	if got.Language != "" {
+		t.Errorf("Language = %q, want \"\" (invalid persisted value must normalize)", got.Language)
 	}
 }
 

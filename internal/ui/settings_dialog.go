@@ -10,21 +10,22 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/widget"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/autostart"
 	"lgo_download_manager/internal/diskstat"
-	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/rpc"
+	"lgo_download_manager/locales"
 )
 
 const mib = int64(1 << 20)
@@ -42,6 +43,9 @@ const (
 	maxDownloadKiB  = 10 * 1024 * 1024
 )
 
+// maxInt 是 int 的上界,给「只校验下限」的输入(限速)当上限用。
+const maxInt = int(^uint(0) >> 1)
+
 // GlobalSettings 是 UI 侧持有的设置镜像，供“新建任务”预填、状态栏
 // 磁盘空间、任务排序等即时读取。权威设置在业务进程（appservice 持有的
 // store.Settings 快照），UI 通过 svc.SaveSettings 持久化，业务进程负责
@@ -54,10 +58,10 @@ var GlobalSettings api.Settings
 // 无限循环。svc/onChange/suppressPersist 任一为 nil 时对应分支跳过,
 // 老调用方可以继续用 nil 调用。
 func settingsPersist(svc rpc.Client, onChange func(), suppressPersist func() bool) {
-	// applyLanguage 重建设置页期间,widget 重建(SetSelected/SetText)
-	// 会触发 OnChanged 并再次写回 SaveSettings——这会让业务侧 dispatch
-	// 再次推送 language 控制消息,UI 又收到一条「切语言」,再次重建,无限循环。
-	// suppressPersist 在重建窗口内返回 true,这里 short-circuit。
+	// applyLanguage 重建设置页期间,控件重建会重新注册 Watch/写回信号,
+	// 由此产生的写入会再次调用 SaveSettings——业务侧 dispatch 又推送
+	// language 控制消息,UI 再重建,形成无限循环。suppressPersist 在重建
+	// 窗口内返回 true,这里 short-circuit。
 	if suppressPersist != nil && suppressPersist() {
 		return
 	}
@@ -72,135 +76,170 @@ func settingsPersist(svc rpc.Client, onChange func(), suppressPersist func() boo
 	}
 }
 
-// newSaveDirEntry 构造「设置 → 下载 → 保存位置」的输入框。
+// watchChange 把一个设置项的信号接到 apply 上。
+//
+// 视图建好时 Watch 会立刻跑一次(prev 为零值),那一次只是「把设置页摆成
+// 当前设置」,不是用户操作,写回 svc 只会平白多推一条 SaveSettings——切
+// 语言重建时正是它叠加成无限循环。所以第一次运行只登记、不写回,之后
+// 用户每改一次才调用 apply。
+func watchChange[T comparable](sig *ui.Signal[T], apply func(T)) {
+	first := true
+	ui.Watch(sig.Get, func(v, _ T) {
+		if first {
+			first = false
+			return
+		}
+		apply(v)
+	})
+}
+
+// bindIntSetting 把「十进制整数」输入信号接到设置字段:解析失败或越界的
+// 输入不采纳(镜像与信号都保留上一个有效值),合法的值写进 set 并落盘。
+func bindIntSetting(sig *ui.Signal[string], lo, hi int, set func(int), persist func()) {
+	watchChange(sig, func(v string) {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil || n < lo || n > hi {
+			return
+		}
+		set(n)
+		persist()
+	})
+}
+
+// newSaveDirEntry 构造「设置 → 下载 → 保存位置」的输入框,并返回它编辑的
+// 信号(路径浏览按钮要用同一个信号写回选中目录)。
 //
 // 空目录会被拒绝并把文本弹回上一个有效值:目录为空会让 settings.Load
 // 拿不到可用的落盘位置(旧版本还会把整份设置重置成默认值),所以这里
 // 不接受空输入,只把用户改坏的这一次编辑挡在门外。
 //
-// last 记录最近一次被接受的目录值;restoring 用于抑制 SetText 触发的
-// 那一次回调(Fyne 的 Entry.SetText 会同步调用 OnChanged)。
-func newSaveDirEntry(persist func()) *widget.Entry {
-	entry := widget.NewEntry()
-	entry.SetText(GlobalSettings.DefaultSaveDir)
+// last 记录最近一次被接受的目录值;弹回旧值时的写入会被 last 相等判定
+// 吃掉,既不会重复落盘,也不会自己触发自己。
+func newSaveDirEntry(persist func()) (*ui.TextInputElement, *ui.Signal[string]) {
+	dir := ui.NewSignal(GlobalSettings.DefaultSaveDir)
 	last := GlobalSettings.DefaultSaveDir
-	restoring := false
-	entry.OnChanged = func(s string) {
-		if restoring {
-			// 这是弹回旧值时 SetText 触发的回调,忽略即可。
-			restoring = false
+	entry := ui.TextInput(dir)
+	watchChange(dir, func(v string) {
+		if v == last {
+			// 建视图时的初值,或刚刚弹回的旧值:不是用户的新输入。
 			return
 		}
-		if strings.TrimSpace(s) == "" {
-			// 空目录无效:弹回上一个有效值。
-			if last != "" {
-				restoring = true
-				entry.SetText(last)
-			}
+		if strings.TrimSpace(v) == "" {
+			dir.Set(last)
 			return
 		}
-		last = s
-		GlobalSettings.DefaultSaveDir = s
+		last = v
+		GlobalSettings.DefaultSaveDir = v
 		persist()
-	}
-	return entry
+	})
+	return entry, dir
 }
 
-func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func() bool) fyne.CanvasObject {
+// browseSaveDir 打开系统的目录选择器,选中的目录写回 dir 信号。
+//
+// mygo 的 Open 会阻塞到用户应答,所以放到独立 goroutine;goroutine 里
+// 只写信号,由 mygo 把改动送回 UI 线程。
+func browseSaveDir(dir *ui.Signal[string]) {
+	parent := globalWin
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:            parent,
+			Title:             locales.SettingsLabelSaveDir(),
+			DefaultPath:       dir.Peek(),
+			ButtonLabel:       locales.SettingsBrowse(),
+			Directory:         true,
+			CreateDirectories: true,
+		})
+		if err != nil {
+			logging.Printf("ui: pick save dir: %v", err)
+			return
+		}
+		if len(paths) == 0 {
+			return
+		}
+		dir.Set(paths[0])
+	}()
+}
+
+func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func() bool) ui.Element {
 	persist := func() {
 		settingsPersist(svc, onChange, suppressPersist)
 	}
-	dirEntry := newSaveDirEntry(persist)
 
-	threadsEntry := widget.NewEntry()
-	threadsEntry.SetText(fmt.Sprintf("%d", GlobalSettings.DefaultThreads))
-	threadsEntry.OnChanged = func(s string) {
-		if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && n > 0 && n <= maxThreads {
-			GlobalSettings.DefaultThreads = n
-			persist()
-		}
-	}
-
+	// ---- 下载 ----
 	// 分块大小以 MiB 形式显示（十进制整数，例如“4”）。右侧静态的
 	// “MB”标签仅为装饰——在传给引擎前，该值始终乘以 1<<20。
-	chunkSizeEntry := widget.NewEntry()
-	chunkSizeEntry.SetText(fmt.Sprintf("%d", GlobalSettings.MinChunkSize/mib))
-	chunkSizeEntry.OnChanged = func(s string) {
-		if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && n > 0 && n <= maxChunkMiB {
-			GlobalSettings.MinChunkSize = int64(n) * mib
-			persist()
-		}
-	}
-	chunkSizeRow := container.NewBorder(nil, nil, nil, widget.NewLabel(ilocale.T("settings.label.minChunkUnit")), chunkSizeEntry)
+	chunk := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.MinChunkSize/mib))
+	bindIntSetting(chunk, 1, maxChunkMiB, func(n int) {
+		GlobalSettings.MinChunkSize = int64(n) * mib
+	}, persist)
 
-	uaEntry := widget.NewEntry()
-	uaEntry.SetText(GlobalSettings.UserAgent)
-	uaEntry.SetPlaceHolder(ilocale.T("settings.ua.placeholder"))
-	uaEntry.OnChanged = func(s string) {
-		GlobalSettings.UserAgent = s
-		persist()
-	}
-
-	cookiesEntry := widget.NewEntry()
-	cookiesEntry.SetText(GlobalSettings.Cookies)
-	cookiesEntry.SetPlaceHolder(ilocale.T("settings.cookies.placeholder"))
-	cookiesEntry.OnChanged = func(s string) {
-		GlobalSettings.Cookies = s
-		persist()
-	}
+	threads := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.DefaultThreads))
+	bindIntSetting(threads, 1, maxThreads, func(n int) {
+		GlobalSettings.DefaultThreads = n
+	}, persist)
 
 	// 同时下载任务数上限。空值/非正数会被 settings.Load 套用默认值;
 	// 这里仍接受用户输入并在持久化前做基本校验(正整数),
 	// 以免 store 收到 0/负数(EffectiveMaxConcurrent 会兜底但 UX 不直观)。
-	maxConcEntry := widget.NewEntry()
-	maxConcEntry.SetText(fmt.Sprintf("%d", effectiveMaxConcurrent(GlobalSettings)))
-	maxConcEntry.OnChanged = func(s string) {
-		if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && n > 0 && n <= maxConcurrent {
-			GlobalSettings.MaxConcurrent = n
-			persist()
-		}
-	}
+	maxConc := ui.NewSignal(fmt.Sprintf("%d", effectiveMaxConcurrent(GlobalSettings)))
+	bindIntSetting(maxConc, 1, maxConcurrent, func(n int) {
+		GlobalSettings.MaxConcurrent = n
+	}, persist)
 
-	httpLimitEntry := widget.NewEntry()
-	httpLimitEntry.SetText(fmt.Sprintf("%d", GlobalSettings.DownloadLimitKiB))
-	httpLimitEntry.SetPlaceHolder(ilocale.T("settings.downloadLimit.placeholder"))
-	httpLimitEntry.OnChanged = func(s string) {
-		if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && n >= 0 && n <= maxDownloadKiB {
-			GlobalSettings.DownloadLimitKiB = n
-			persist()
-		}
-	}
-	httpLimitRow := container.NewBorder(nil, nil, nil,
-		widget.NewLabel(ilocale.T("settings.downloadLimitUnit")), httpLimitEntry)
+	// 下载限速(KiB/s,0 = 不限速)。
+	httpLimit := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.DownloadLimitKiB))
+	bindIntSetting(httpLimit, 0, maxDownloadKiB, func(n int) {
+		GlobalSettings.DownloadLimitKiB = n
+	}, persist)
 
-	// 代理相关控件
-	proxyURLEntry := widget.NewEntry()
-	proxyURLEntry.SetText(GlobalSettings.ProxyURL)
-	proxyURLEntry.SetPlaceHolder(ilocale.T("settings.proxyURL.placeholder"))
-	proxyURLEntry.OnChanged = func(s string) {
-		GlobalSettings.ProxyURL = strings.TrimSpace(s)
+	ftpPassive := ui.NewSignal(GlobalSettings.FTPPassive)
+	watchChange(ftpPassive, func(on bool) {
+		GlobalSettings.FTPPassive = on
 		persist()
-	}
+	})
 
-	proxyBypassEntry := widget.NewEntry()
-	proxyBypassEntry.SetText(GlobalSettings.ProxyBypass)
-	proxyBypassEntry.SetPlaceHolder(ilocale.T("settings.proxyBypass.placeholder"))
-	proxyBypassEntry.OnChanged = func(s string) {
-		GlobalSettings.ProxyBypass = strings.TrimSpace(s)
+	prealloc := ui.NewSignal(GlobalSettings.Prealloc)
+	watchChange(prealloc, func(on bool) {
+		GlobalSettings.Prealloc = on
 		persist()
-	}
-	pacURLEntry := widget.NewEntry()
-	pacURLEntry.SetText(GlobalSettings.ProxyAutoConfigURL)
-	pacURLEntry.SetPlaceHolder(ilocale.T("settings.proxyPAC.placeholder"))
-	pacURLEntry.OnChanged = func(s string) {
-		GlobalSettings.ProxyAutoConfigURL = strings.TrimSpace(s)
+	})
+
+	// ---- 网络 ----
+	// 输入框里的前后空白对 URL/账号没有意义;UA 与 Cookie 原文保留。
+	ua := ui.NewSignal(GlobalSettings.UserAgent)
+	watchChange(ua, func(v string) {
+		GlobalSettings.UserAgent = v
 		persist()
-	}
+	})
+
+	cookies := ui.NewSignal(GlobalSettings.Cookies)
+	watchChange(cookies, func(v string) {
+		GlobalSettings.Cookies = v
+		persist()
+	})
+
+	proxyURL := ui.NewSignal(GlobalSettings.ProxyURL)
+	watchChange(proxyURL, func(v string) {
+		GlobalSettings.ProxyURL = strings.TrimSpace(v)
+		persist()
+	})
+
+	proxyBypass := ui.NewSignal(GlobalSettings.ProxyBypass)
+	watchChange(proxyBypass, func(v string) {
+		GlobalSettings.ProxyBypass = strings.TrimSpace(v)
+		persist()
+	})
+
+	pacURL := ui.NewSignal(GlobalSettings.ProxyAutoConfigURL)
+	watchChange(pacURL, func(v string) {
+		GlobalSettings.ProxyAutoConfigURL = strings.TrimSpace(v)
+		persist()
+	})
 
 	// 代理模式与排序选项的「显示标签」来自翻译;底层 enum 值不变。
-	// 切换语言时 buildSettingsContent 会被重建(从 buildSettingsContent
-	// 调用入口 → showSettingsPage),label ↔ enum 的双向映射每次重建
-	// 时重新生成。
+	// 切换语言时 buildSettingsContent 会被重建(showSettingsPage →
+	// buildSettingsContent),label ↔ enum 的双向映射每次重建时重新生成。
 	proxyModeOpts := make([]string, 0, 3)
 	labelToProxyMode := map[string]api.ProxyMode{}
 	for _, m := range []api.ProxyMode{api.ProxyModeSystem, api.ProxyModeDisabled, api.ProxyModeManual} {
@@ -209,31 +248,6 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		labelToProxyMode[lbl] = m
 	}
 
-	// 切换模式时仅控制代理地址/绕过列表的可见性。地址本身始终保留，
-	// 这样用户在 Manual↔System 之间来回切换不会丢失已填写的 URL。
-	// 代理缓存失效在业务进程保存设置时处理（settings.Save）。
-	proxyModeSelect := widget.NewSelect(proxyModeOpts, func(s string) {
-		mode, ok := labelToProxyMode[s]
-		if !ok {
-			return
-		}
-		GlobalSettings.ProxyMode = mode
-		manual := mode == api.ProxyModeManual
-		system := mode == api.ProxyModeSystem
-		if manual {
-			proxyURLEntry.Show()
-			proxyBypassEntry.Show()
-		} else {
-			proxyURLEntry.Hide()
-			proxyBypassEntry.Hide()
-		}
-		if system {
-			pacURLEntry.Show()
-		} else {
-			pacURLEntry.Hide()
-		}
-		persist()
-	})
 	// 契约层的 ProxyMode 是字符串枚举：零值是 ""，等同于「未设置」。
 	// 未设置时按 system 处理，与 store.Settings 把零值 iota 解释成
 	// ProxyModeSystem 的历史语义一致；这里绝不能写成反向判定。
@@ -241,26 +255,26 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	if initialMode == "" {
 		initialMode = api.ProxyModeSystem
 	}
-	proxyModeSelect.SetSelected(proxyModeLabel(initialMode))
-	if initialMode != api.ProxyModeManual {
-		proxyURLEntry.Hide()
-		proxyBypassEntry.Hide()
-	}
-	if initialMode != api.ProxyModeSystem {
-		pacURLEntry.Hide()
-	}
 
-	ftpPassive := widget.NewCheck(ilocale.T("settings.ftp.pasv"), func(checked bool) {
-		GlobalSettings.FTPPassive = checked
+	proxyModeLabelSig := ui.NewSignal(proxyModeLabel(initialMode))
+	// 模式本身由下拉标签派生,不另存一份:标签 → enum 的映射只在渲染时用。
+	proxyMode := ui.NewMemo(func() api.ProxyMode {
+		if m, ok := labelToProxyMode[proxyModeLabelSig.Get()]; ok {
+			return m
+		}
+		return initialMode
+	})
+	watchChange(proxyModeLabelSig, func(lbl string) {
+		mode, ok := labelToProxyMode[lbl]
+		if !ok {
+			return
+		}
+		// 切换模式时仅控制代理地址/绕过列表的可见性。地址本身始终保留，
+		// 这样用户在 Manual↔System 之间来回切换不会丢失已填写的 URL。
+		// 代理缓存失效在业务进程保存设置时处理（settings.Save）。
+		GlobalSettings.ProxyMode = mode
 		persist()
 	})
-	ftpPassive.SetChecked(GlobalSettings.FTPPassive)
-
-	prealloc := widget.NewCheck(ilocale.T("settings.prealloc.desc"), func(checked bool) {
-		GlobalSettings.Prealloc = checked
-		persist()
-	})
-	prealloc.SetChecked(GlobalSettings.Prealloc)
 
 	// ---- BitTorrent ----
 	//
@@ -272,174 +286,122 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	// 随机分配,其余按有效端口范围 1..65535 校验。
 	//
 	// 端口占用检查:被别的程序占着时 BT 客户端起不来,而这个故障在启动
-	// 之前完全看不出来。检查放在后台线程(监听端口是阻塞操作),结果回到
-	// UI 线程再更新提示行。
-	btPortHint := widget.NewLabel("")
-	btPortHint.TextStyle.Italic = true
-	btPortHint.Wrapping = fyne.TextWrapWord
-	btPortHint.Hide()
+	// 之前完全看不出来。检查放在后台 goroutine(监听端口是阻塞操作),
+	// 结果只写信号,由 mygo 送回 UI。
+	btPortHint := ui.NewSignal("")
 	checkBTPort := func(port int) {
 		go func() {
 			busy := portBusy(port)
-			fyne.Do(func() {
-				if GlobalSettings.BTPort != port {
-					// 用户又改了端口,这次的结果作废。
-					return
-				}
-				if busy {
-					btPortHint.SetText(ilocale.TF("settings.btPort.busy",
-						fmt.Sprintf("端口 %d 已被占用,BT 客户端可能无法启动", port),
-						map[string]any{"Port": port}))
-					btPortHint.Show()
-				} else {
-					btPortHint.SetText("")
-					btPortHint.Hide()
-				}
-			})
+			if GlobalSettings.BTPort != port {
+				// 用户又改了端口,这次的结果作废。
+				return
+			}
+			if busy {
+				btPortHint.Set(locales.SettingsBtPortBusy(strconv.Itoa(port)))
+			} else {
+				btPortHint.Set("")
+			}
 		}()
 	}
 
-	btPortEntry := widget.NewEntry()
-	btPortEntry.SetText(fmt.Sprintf("%d", GlobalSettings.BTPort))
-	btPortEntry.SetPlaceHolder(ilocale.T("settings.btPort.placeholder"))
-	btPortEntry.OnChanged = func(s string) {
-		n, err := strconv.Atoi(strings.TrimSpace(s))
+	btPort := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.BTPort))
+	watchChange(btPort, func(v string) {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
 		if err != nil || n < 0 || n > 65535 {
 			return
 		}
 		GlobalSettings.BTPort = n
 		persist()
 		checkBTPort(n)
-	}
+	})
 
 	// BT 任务专用的同时下载上限,独立于“通用/下载”页里的全局并发数。
-	btMaxConcurrentEntry := widget.NewEntry()
-	btMaxConcurrentEntry.SetText(fmt.Sprintf("%d", effectiveBTMaxConcurrent(GlobalSettings)))
-	btMaxConcurrentEntry.SetPlaceHolder(ilocale.T("settings.btMaxConcurrent.placeholder"))
-	btMaxConcurrentEntry.OnChanged = func(s string) {
-		if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && n > 0 && n <= maxBTConcurrent {
-			GlobalSettings.BTMaxConcurrent = n
-			persist()
-		}
-	}
+	btMaxConc := ui.NewSignal(fmt.Sprintf("%d", effectiveBTMaxConcurrent(GlobalSettings)))
+	bindIntSetting(btMaxConc, 1, maxBTConcurrent, func(n int) {
+		GlobalSettings.BTMaxConcurrent = n
+	}, persist)
+
+	btMaxSeeding := ui.NewSignal(fmt.Sprintf("%d", effectiveBTMaxSeeding(GlobalSettings)))
+	bindIntSetting(btMaxSeeding, 1, maxBTSeeding, func(n int) {
+		GlobalSettings.BTMaxSeeding = n
+	}, persist)
 
 	// 全局限速(KiB/s,0 = 不限速)。
-	btDownEntry := widget.NewEntry()
-	btDownEntry.SetText(fmt.Sprintf("%d", GlobalSettings.BTDownloadLimitKiB))
-	btDownEntry.SetPlaceHolder(ilocale.T("settings.btLimit.placeholder"))
-	btDownEntry.OnChanged = func(s string) {
-		if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && n >= 0 {
-			GlobalSettings.BTDownloadLimitKiB = n
-			persist()
-		}
-	}
-	btUpEntry := widget.NewEntry()
-	btUpEntry.SetText(fmt.Sprintf("%d", GlobalSettings.BTUploadLimitKiB))
-	btUpEntry.SetPlaceHolder(ilocale.T("settings.btLimit.placeholder"))
-	btUpEntry.OnChanged = func(s string) {
-		if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && n >= 0 {
-			GlobalSettings.BTUploadLimitKiB = n
-			persist()
-		}
-	}
-	btRateUnit := widget.NewLabel(ilocale.T("settings.btLimitUnit"))
-	btDownRow := container.NewBorder(nil, nil, nil, btRateUnit, btDownEntry)
-	btUpRow := container.NewBorder(nil, nil, nil, btRateUnit, btUpEntry)
+	btDown := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.BTDownloadLimitKiB))
+	bindIntSetting(btDown, 0, maxInt, func(n int) {
+		GlobalSettings.BTDownloadLimitKiB = n
+	}, persist)
+
+	btUp := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.BTUploadLimitKiB))
+	bindIntSetting(btUp, 0, maxInt, func(n int) {
+		GlobalSettings.BTUploadLimitKiB = n
+	}, persist)
 
 	// 每个种子的最大连接数(留空/0 表示使用默认值)。
-	btPeersEntry := widget.NewEntry()
-	btPeersEntry.SetText(fmt.Sprintf("%d", effectiveBTMaxPeers(GlobalSettings)))
-	btPeersEntry.SetPlaceHolder(ilocale.T("settings.btPeers.placeholder"))
-	btPeersEntry.OnChanged = func(s string) {
-		if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && n > 0 && n <= maxBTPeers {
-			GlobalSettings.BTMaxPeers = n
-			persist()
-		}
-	}
+	btPeers := ui.NewSignal(fmt.Sprintf("%d", effectiveBTMaxPeers(GlobalSettings)))
+	bindIntSetting(btPeers, 1, maxBTPeers, func(n int) {
+		GlobalSettings.BTMaxPeers = n
+	}, persist)
 
-	btDHT := widget.NewCheck(ilocale.T("settings.btDHT.desc"), func(checked bool) {
-		GlobalSettings.BTDHT = checked
+	btDHT := ui.NewSignal(GlobalSettings.BTDHT)
+	watchChange(btDHT, func(on bool) {
+		GlobalSettings.BTDHT = on
 		persist()
 	})
-	btDHT.SetChecked(GlobalSettings.BTDHT)
 
-	btPEX := widget.NewCheck(ilocale.T("settings.btPEX.desc"), func(checked bool) {
-		GlobalSettings.BTPEX = checked
+	btPEX := ui.NewSignal(GlobalSettings.BTPEX)
+	watchChange(btPEX, func(on bool) {
+		GlobalSettings.BTPEX = on
 		persist()
 	})
-	btPEX.SetChecked(GlobalSettings.BTPEX)
 
 	// 分享率:上传量达到下载量的该倍数后停止做种;0 表示不做种。
-	btSeedingEntry := widget.NewEntry()
-	btSeedingEntry.SetText(formatSeedRatio(GlobalSettings.BTSeedRatio))
-	btSeedingEntry.SetPlaceHolder(ilocale.T("settings.btSeeding.placeholder"))
-	btSeedingEntry.OnChanged = func(s string) {
-		if n, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil && n >= 0 {
-			GlobalSettings.BTSeedRatio = n
-			persist()
+	btSeeding := ui.NewSignal(formatSeedRatio(GlobalSettings.BTSeedRatio))
+	watchChange(btSeeding, func(v string) {
+		n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if err != nil || n < 0 {
+			return
 		}
-	}
-	btMaxSeedingEntry := widget.NewEntry()
-	btMaxSeedingEntry.SetText(fmt.Sprintf("%d", effectiveBTMaxSeeding(GlobalSettings)))
-	btMaxSeedingEntry.SetPlaceHolder(ilocale.T("settings.btMaxSeeding.placeholder"))
-	btMaxSeedingEntry.OnChanged = func(s string) {
-		if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && n > 0 && n <= maxBTSeeding {
-			GlobalSettings.BTMaxSeeding = n
-			persist()
-		}
-	}
+		GlobalSettings.BTSeedRatio = n
+		persist()
+	})
 
 	// 附加 tracker 往往是多条(list 很方便粘贴),用多行输入框并留出
 	// 三行可见高度。
-	btTrackersEntry := widget.NewMultiLineEntry()
-	btTrackersEntry.SetMinRowsVisible(3)
-	btTrackersEntry.SetText(GlobalSettings.BTTrackers)
-	btTrackersEntry.SetPlaceHolder(ilocale.T("settings.btTrackers.placeholder"))
-	btTrackersEntry.OnChanged = func(s string) {
-		GlobalSettings.BTTrackers = s
+	btTrackers := ui.NewSignal(GlobalSettings.BTTrackers)
+	watchChange(btTrackers, func(v string) {
+		GlobalSettings.BTTrackers = v
 		persist()
-	}
-
-	browseBtn := widget.NewButton(ilocale.T("settings.browse"), func() {
-		dialog.ShowFolderOpen(func(uri fyne.ListableURI, err error) {
-			if err != nil || uri == nil {
-				return
-			}
-			dirEntry.SetText(uri.Path())
-		}, globalWin)
 	})
 
+	// ---- 通用 ----
 	// 任务列表排序方式（单选下拉框）
 	sortOpts := make([]string, 0, 4)
 	labelToSort := map[string]api.TaskSort{}
-	for _, s := range api.AllTaskSorts() {
-		lbl := sortLabel(s)
+	for _, sort := range api.AllTaskSorts() {
+		lbl := sortLabel(sort)
 		sortOpts = append(sortOpts, lbl)
-		labelToSort[lbl] = s
+		labelToSort[lbl] = sort
 	}
-	sortSelect := widget.NewSelect(sortOpts, func(s string) {
-		if sort, ok := labelToSort[s]; ok {
+	sortSig := ui.NewSignal(sortLabel(GlobalSettings.TaskSort))
+	watchChange(sortSig, func(lbl string) {
+		if sort, ok := labelToSort[lbl]; ok {
 			GlobalSettings.TaskSort = sort
 			persist()
 		}
 	})
-	sortSelect.SetSelected(sortLabel(GlobalSettings.TaskSort))
 
-	lightModeCheck := widget.NewCheck(ilocale.T("settings.lightMode.desc"), func(checked bool) {
-		GlobalSettings.LightMode = checked
+	lightMode := ui.NewSignal(GlobalSettings.LightMode)
+	watchChange(lightMode, func(on bool) {
+		GlobalSettings.LightMode = on
 		persist()
 	})
-	lightModeCheck.SetChecked(GlobalSettings.LightMode)
 
 	// 开机自启:启用后业务进程会在操作系统登录时以静默方式自启——
 	// 不显示主窗口,只保留调度器 + 系统托盘;用户在托盘菜单恢复 UI。
 	// UI 提交后由 settings.Save → ApplyAutoStart 在业务侧把
 	// 注册表/.desktop/LaunchAgent 调到与开关一致,失败只记日志。
-	autoStartCheck := widget.NewCheck(ilocale.T("settings.autoStart.desc"), func(checked bool) {
-		GlobalSettings.AutoStart = checked
-		persist()
-	})
-
+	//
 	// 每次打开设置时重新对齐 DB 与 OS 真实状态:
 	//   - 用户可能用第三方工具(任务管理器启动标签、GNOME Tweaks、
 	//     系统设置)直接改过,DB 没跟上;
@@ -455,83 +417,179 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		GlobalSettings.AutoStart = enabled
 		persist()
 	}
-	autoStartCheck.SetChecked(GlobalSettings.AutoStart)
+	autoStart := ui.NewSignal(GlobalSettings.AutoStart)
+	watchChange(autoStart, func(on bool) {
+		GlobalSettings.AutoStart = on
+		persist()
+	})
 
-	// 语言选择:下拉显示「友好显示名」(由 ilocale.T("lang.<tag>") 给出),
+	// 语言选择:下拉显示每种语言的自描述名(由 i18n.Autonym 给出),
 	// 选中的就是 BCP-47 tag。语言变更的传播路径:
-	//   UI select.OnChanged → ilocale.Set(本进程先行切换)
+	//   UI select → mygo.App.SetLocale(本进程先行切换)
 	//   → 写 GlobalSettings.Language → svc.SaveSettings
 	//   → 业务侧 settings.Save → uimgr.SetLanguage → UI 子进程收 language
-	//     控制消息 → applyLanguage(本文件 → settingsDialog 整体重建)
-	//   → 重译所有 widget。
-	langSelect := buildLanguageSelect(persist)
+	//     控制消息 → applyLanguage(settingsDialog 整体重建)
+	//   → 重译所有元素。
 
 	// 设置项按用途分页,避免所有配置堆在同一条长表单里。
-	// 每个页签内部仍用 Form,保持标签与输入控件对齐;页签标题在
-	// 切换语言后由 showSettingsPage 重建本页时重新翻译。
-	generalForm := widget.NewForm(
-		widget.NewFormItem(ilocale.T("settings.label.language"), langSelect),
-		widget.NewFormItem(ilocale.T("settings.label.rpcTransport"), buildRPCTransportSelect(svc, persist)),
-		widget.NewFormItem(ilocale.T("settings.label.autoStart"), autoStartCheck),
-		widget.NewFormItem(ilocale.T("settings.label.lightMode"), lightModeCheck),
-		widget.NewFormItem(ilocale.T("settings.label.sort"), sortSelect),
-	)
-	downloadForm := widget.NewForm(
-		widget.NewFormItem(ilocale.T("settings.label.saveDir"), container.NewBorder(nil, nil, nil, browseBtn, dirEntry)),
-		widget.NewFormItem(ilocale.T("settings.label.threads"), threadsEntry),
-		widget.NewFormItem(ilocale.T("settings.label.maxConcurrent"), maxConcEntry),
-		widget.NewFormItem(ilocale.T("settings.label.downloadLimit"), httpLimitRow),
-		widget.NewFormItem(ilocale.T("settings.label.minChunk"), chunkSizeRow),
-		widget.NewFormItem(ilocale.T("settings.label.ftp"), ftpPassive),
-		widget.NewFormItem(ilocale.T("settings.label.prealloc"), prealloc),
-	)
-	networkForm := widget.NewForm(
-		widget.NewFormItem(ilocale.T("settings.label.ua"), uaEntry),
-		widget.NewFormItem(ilocale.T("settings.label.cookies"), cookiesEntry),
-		widget.NewFormItem(ilocale.T("settings.label.proxyMode"), proxyModeSelect),
-		widget.NewFormItem(ilocale.T("settings.label.proxyPAC"), pacURLEntry),
-		widget.NewFormItem(ilocale.T("settings.label.proxyURL"), proxyURLEntry),
-		widget.NewFormItem(ilocale.T("settings.label.proxyBypass"), proxyBypassEntry),
-	)
-	bittorrentForm := widget.NewForm(
-		widget.NewFormItem(ilocale.T("settings.label.btPort"), container.NewVBox(btPortEntry, btPortHint)),
-		widget.NewFormItem(ilocale.T("settings.label.btMaxConcurrent"), btMaxConcurrentEntry),
-		widget.NewFormItem(ilocale.T("settings.label.btMaxSeeding"), btMaxSeedingEntry),
-		widget.NewFormItem(ilocale.T("settings.label.btDownloadLimit"), btDownRow),
-		widget.NewFormItem(ilocale.T("settings.label.btUploadLimit"), btUpRow),
-		widget.NewFormItem(ilocale.T("settings.label.btPeers"), btPeersEntry),
-		widget.NewFormItem(ilocale.T("settings.label.btDHT"), btDHT),
-		widget.NewFormItem(ilocale.T("settings.label.btPEX"), btPEX),
-		widget.NewFormItem(ilocale.T("settings.label.btSeeding"), btSeedingEntry),
-		widget.NewFormItem(ilocale.T("settings.label.btTrackers"), btTrackersEntry),
-	)
+	// 页签标题在切换语言后由 showSettingsPage 重建本页时重新翻译。
+	tab := ui.NewSignal(0)
 
-	tabItem := func(titleKey string, form *widget.Form) *container.TabItem {
-		scroll := container.NewVScroll(form)
-		scroll.SetMinSize(fyne.NewSize(500, 360))
-		return container.NewTabItem(ilocale.T(titleKey), scroll)
+	generalPane := func() {
+		ui.Form(func() {
+			ui.Field(locales.SettingsLabelLanguage(), func() {
+				buildLanguageSelect(persist)
+			})
+			ui.Field(locales.SettingsLabelRpcTransport(), func() {
+				buildRPCTransportSelect(svc, persist)
+			})
+			ui.Field(locales.SettingsLabelAutoStart(), func() {
+				ui.Switch(autoStart, "")
+			})
+			ui.Field(locales.SettingsLabelLightMode(), func() {
+				ui.Switch(lightMode, "")
+			})
+			ui.Field(locales.SettingsLabelSort(), func() {
+				ui.Select(sortSig, sortOpts)
+			})
+		})
 	}
-	tabs := container.NewAppTabs(
-		tabItem("settings.tab.general", generalForm),
-		tabItem("settings.tab.download", downloadForm),
-		tabItem("settings.tab.network", networkForm),
-		tabItem("settings.tab.bittorrent", bittorrentForm),
-	)
-	tabs.SetTabLocation(container.TabLocationTop)
-	return tabs
+
+	downloadPane := func() {
+		ui.Form(func() {
+			ui.Field(locales.SettingsLabelSaveDir(), func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					// 输入框必须在本行的 Children 里创建:mygo 的元素一创建
+					// 就挂到当前父节点上,提前建好再塞进来会留在别的层。
+					entry, dir := newSaveDirEntry(persist)
+					entry.Style(s.Grow(1))
+					ui.Button(locales.SettingsBrowse()).OnClick(func() {
+						browseSaveDir(dir)
+					})
+				})
+			})
+			ui.Field(locales.SettingsLabelThreads(), func() {
+				ui.TextInput(threads)
+			})
+			ui.Field(locales.SettingsLabelMaxConcurrent(), func() {
+				ui.TextInput(maxConc)
+			})
+			ui.Field(locales.SettingsLabelDownloadLimit(), func() {
+				unitRow(httpLimit, locales.SettingsDownloadLimitUnit())
+			})
+			ui.Field(locales.SettingsLabelMinChunk(), func() {
+				unitRow(chunk, locales.SettingsLabelMinChunkUnit())
+			})
+			ui.Field(locales.SettingsLabelFtp(), func() {
+				ui.Switch(ftpPassive, "")
+			})
+			ui.Field(locales.SettingsLabelPrealloc(), func() {
+				ui.Switch(prealloc, "")
+			})
+		})
+	}
+
+	networkPane := func() {
+		ui.Form(func() {
+			ui.Field(locales.SettingsLabelUa(), func() {
+				ui.TextInput(ua).Placeholder(locales.SettingsUaPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelCookies(), func() {
+				ui.TextInput(cookies).Placeholder(locales.SettingsCookiesPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelProxyMode(), func() {
+				ui.Select(proxyModeLabelSig, proxyModeOpts)
+			})
+			ui.Show(func() bool { return proxyMode.Get() == api.ProxyModeSystem }, func() {
+				ui.Field(locales.SettingsLabelProxyPAC(), func() {
+					ui.TextInput(pacURL).Placeholder(locales.SettingsProxyPACPlaceholder())
+				})
+			})
+			ui.Show(func() bool { return proxyMode.Get() == api.ProxyModeManual }, func() {
+				ui.Field(locales.SettingsLabelProxyURL(), func() {
+					ui.TextInput(proxyURL).Placeholder(locales.SettingsProxyURLPlaceholder())
+				})
+				ui.Field(locales.SettingsLabelProxyBypass(), func() {
+					ui.TextInput(proxyBypass).Placeholder(locales.SettingsProxyBypassPlaceholder())
+				})
+			})
+		})
+	}
+
+	bittorrentPane := func() {
+		ui.Form(func() {
+			ui.Field(locales.SettingsLabelBtPort(), func() {
+				ui.Column().Style(s.Gap(2)).Children(func() {
+					ui.TextInput(btPort).Placeholder(locales.SettingsBtPortPlaceholder())
+					ui.Text(btPortHint).
+						Style(s.FontSize(11), s.Italic(true), s.TextColor(s.Palette.TextMuted)).
+						Hidden(func() bool { return btPortHint.Get() == "" })
+				})
+			})
+			ui.Field(locales.SettingsLabelBtMaxConcurrent(), func() {
+				ui.TextInput(btMaxConc).Placeholder(locales.SettingsBtMaxConcurrentPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelBtMaxSeeding(), func() {
+				ui.TextInput(btMaxSeeding).Placeholder(locales.SettingsBtMaxSeedingPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelBtDownloadLimit(), func() {
+				unitRow(btDown, locales.SettingsBtLimitUnit())
+			})
+			ui.Field(locales.SettingsLabelBtUploadLimit(), func() {
+				unitRow(btUp, locales.SettingsBtLimitUnit())
+			})
+			ui.Field(locales.SettingsLabelBtPeers(), func() {
+				ui.TextInput(btPeers).Placeholder(locales.SettingsBtPeersPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelBtDHT(), func() {
+				ui.Switch(btDHT, "")
+			})
+			ui.Field(locales.SettingsLabelBtPEX(), func() {
+				ui.Switch(btPEX, "")
+			})
+			ui.Field(locales.SettingsLabelBtSeeding(), func() {
+				ui.TextInput(btSeeding).Placeholder(locales.SettingsBtSeedingPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelBtTrackers(), func() {
+				ui.TextArea(btTrackers).
+					Placeholder(locales.SettingsBtTrackersPlaceholder()).
+					Style(s.Height(72))
+			})
+		})
+	}
+
+	return ui.Column().Style(s.Gap(12)).Children(func() {
+		ui.Tabs(tab,
+			locales.SettingsTabGeneral(),
+			locales.SettingsTabDownload(),
+			locales.SettingsTabNetwork(),
+			locales.SettingsTabBittorrent(),
+		)
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(360)).Children(func() {
+			ui.TabPanels(tab, generalPane, downloadPane, networkPane, bittorrentPane)
+		})
+	})
+}
+
+// unitRow 是一条「输入框 + 右侧单位」的行(例如分块大小 "4 MB")。
+func unitRow(sig *ui.Signal[string], unit string) {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.TextInput(sig).Style(s.Grow(1))
+		ui.Text(unit).Style(s.TextColor(s.Palette.TextMuted))
+	})
 }
 
 // proxyModeLabel 返回代理模式在当前语言下的显示标签。
 func proxyModeLabel(m api.ProxyMode) string {
 	switch m {
 	case api.ProxyModeSystem:
-		return ilocale.T("settings.proxyMode.system")
+		return locales.SettingsProxyModeSystem()
 	case api.ProxyModeDisabled:
-		return ilocale.T("settings.proxyMode.disabled")
+		return locales.SettingsProxyModeDisabled()
 	case api.ProxyModeManual:
-		return ilocale.T("settings.proxyMode.manual")
+		return locales.SettingsProxyModeManual()
 	}
-	return ilocale.T("settings.proxyMode.system")
+	return locales.SettingsProxyModeSystem()
 }
 
 // formatSeedRatio 用最短十进制形式显示分享率,避免默认 2 显示成 "2.000000"。
@@ -543,41 +601,47 @@ func formatSeedRatio(v float64) string {
 func sortLabel(s api.TaskSort) string {
 	switch s {
 	case api.SortCreatedDesc:
-		return ilocale.T("settings.sort.createdDesc")
+		return locales.SettingsSortCreatedDesc()
 	case api.SortCreatedAsc:
-		return ilocale.T("settings.sort.createdAsc")
+		return locales.SettingsSortCreatedAsc()
 	case api.SortNameAsc:
-		return ilocale.T("settings.sort.nameAsc")
+		return locales.SettingsSortNameAsc()
 	case api.SortNameDesc:
-		return ilocale.T("settings.sort.nameDesc")
+		return locales.SettingsSortNameDesc()
 	}
-	return ilocale.T("settings.sort.createdDesc")
+	return locales.SettingsSortCreatedDesc()
 }
 
-// buildLanguageSelect 构造「设置 → 语言」下拉框。选项按 ilocale.Supported
-// 顺序排列,显示当前语言下的友好名称(自身语言的名字,例如对日文 UI
-// 来说,英文条目显示 "English" 而不是 "英文")。变更通过 persist 写回
+// buildLanguageSelect 构造「设置 → 语言」下拉框。选项按 i18n.Languages()
+// 顺序排列(第一个是源语言 zh-Hans),显示名用 i18n.Autonym——每种语言
+// 用它自己的名字,例如对日文 UI 来说,英文条目显示 "English" 而不是
+// "英文"。变更先让本进程 mygo.App 切换语言,再通过 persist 写回
 // svc.SaveSettings,业务进程随后推送 language 控制消息触发本进程 applyLanguage。
-func buildLanguageSelect(persist func()) *widget.Select {
-	opts := make([]string, 0, len(ilocale.Supported))
+func buildLanguageSelect(persist func()) ui.Element {
+	tags := orderedLanguages()
+	opts := make([]string, 0, len(tags))
 	labelToTag := map[string]string{}
-	for _, tag := range ilocale.Supported {
-		lbl := ilocale.T(ilocale.SupportedLabels[tag])
+	for _, tag := range tags {
+		lbl := languageLabel(tag)
 		opts = append(opts, lbl)
 		labelToTag[lbl] = tag
 	}
-	// restoring 抑制「程序化 SetSelected」触发的那一次回调：Fyne 的
-	// SetSelected 会同步调用 OnChanged，把初始语言的标签当成用户选择。
-	// 那不是用户操作，整个回调都该空转——否则既会把 ilocale 改成另一门
-	// 语言（例如设置里 Language 为空、当前界面是英文时，会把界面拽回默认
-	// 语言），又会凭空多存一次设置：**每次打开设置页都会发一次
-	// SaveSettings**。
-	restoring := false
-	sel := widget.NewSelect(opts, func(s string) {
-		if restoring {
-			return
-		}
-		tag, ok := labelToTag[s]
+	// 初始值就是当前语言的标签:建视图那一次 Watch 只登记不写回(见
+	// watchChange),所以程序化摆位既不会把本进程的语言改成另一门
+	// (例如设置里 Language 为空、当前界面是英文时的反向覆盖),也不会
+	// 凭空多存一次设置。
+	// 设置里的 Language 为空表示「跟随系统」,此时下拉框要显示当前实际
+	// 显示的语言(mygo 已经按用户的系统语言挑好了),而不是列表第一项。
+	cur := i18n.Match([]string{GlobalSettings.Language}, tags)
+	if cur == "" && strings.TrimSpace(GlobalSettings.Language) == "" {
+		cur = i18n.Match([]string{mygo.App.Locale()}, tags)
+	}
+	if cur == "" && len(tags) > 0 {
+		cur = tags[0]
+	}
+	lang := ui.NewSignal(languageLabel(cur))
+	watchChange(lang, func(lbl string) {
+		tag, ok := labelToTag[lbl]
 		if !ok {
 			return
 		}
@@ -585,24 +649,58 @@ func buildLanguageSelect(persist func()) *widget.Select {
 		// 本进程先切:契约层的语言控制消息不携带语言标签(见
 		// api.Message),UI 只能靠自己知道切成了什么。SaveSettings 的
 		// 应答与随后到达的控制消息谁先到不确定,不能等回调再切。
-		ilocale.Set(tag)
+		mygo.App.SetLocale(tag)
 		persist()
 	})
-	// 当前语言的标签:Normalize 后落到 Supported 中的一项,再用其自描述。
-	cur := ilocale.Normalize(GlobalSettings.Language)
-	curLbl := ilocale.T(ilocale.SupportedLabels[cur])
-	if curLbl != "" {
-		restoring = true
-		sel.SetSelected(curLbl)
-		restoring = false
+	return ui.Select(lang, opts)
+}
+
+// languageOrder 是语言下拉框的展示顺序。
+//
+// i18n.Languages() 的顺序来自目录文件的嵌入顺序(源语言在前,其余按文件名
+// 字母序),直接拿来当菜单顺序会变成「简体中文 / Deutsch / English / …」。
+// 这里给一份固定次序,目录里新增的、不在这份清单里的语言按字母序补在后面。
+var languageOrder = []string{"zh-Hans", "zh-Hant", "en", "ja", "de", "ru"}
+
+// orderedLanguages 返回按 languageOrder 排好的语言列表。
+func orderedLanguages() []string {
+	langs := i18n.Languages()
+	out := make([]string, 0, len(langs))
+	seen := make(map[string]bool, len(langs))
+	for _, want := range languageOrder {
+		for _, tag := range langs {
+			if tag == want && !seen[tag] {
+				seen[tag] = true
+				out = append(out, tag)
+			}
+		}
 	}
-	return sel
+	rest := make([]string, 0, len(langs))
+	for _, tag := range langs {
+		if !seen[tag] {
+			rest = append(rest, tag)
+		}
+	}
+	sort.Strings(rest)
+	return append(out, rest...)
+}
+
+// languageLabel 返回语言下拉框里某个 tag 的显示名。i18n.Autonym 对少数
+// CLDR 没有数据的 tag 会返回空串,这里退回 tag 本身,避免出现空选项。
+func languageLabel(tag string) string {
+	if tag == "" {
+		return ""
+	}
+	if lbl := i18n.Autonym(tag); lbl != "" {
+		return lbl
+	}
+	return tag
 }
 
 // diskSpaceAt 返回 path 所在文件系统的剩余可用字节数。
 func diskSpaceAt(path string) string {
 	if path == "" {
-		return ilocale.T("main.status.disk.unset")
+		return locales.MainStatusDiskUnset()
 	}
 	dir := filepath.Dir(path)
 	if dir == "" {
@@ -610,12 +708,9 @@ func diskSpaceAt(path string) string {
 	}
 	free, total, err := diskstat.Usage(dir)
 	if err != nil {
-		return ilocale.TF("main.status.disk.error", fmt.Sprintf("不可用 (%v)", err), map[string]any{"Err": err.Error()})
+		return locales.MainStatusDiskError(err.Error())
 	}
-	return ilocale.TF("main.status.disk.format", fmt.Sprintf("可用 %s / 总计 %s", formatBytes(free), formatBytes(total)), map[string]any{
-		"Free":  formatBytes(free),
-		"Total": formatBytes(total),
-	})
+	return locales.MainStatusDiskFormat(formatBytes(free), formatBytes(total))
 }
 
 // formatRemainingTime 将剩余秒数渲染为简短的中文字符串。
@@ -624,7 +719,7 @@ func formatRemainingTime(secs int) string {
 		return "--"
 	}
 	if secs < 60 {
-		return ilocale.TF("time.seconds", fmt.Sprintf("%d 秒", secs), map[string]any{"N": secs})
+		return locales.TimeSeconds(strconv.Itoa(secs))
 	}
 	m := secs / 60
 	s := secs % 60
@@ -632,11 +727,11 @@ func formatRemainingTime(secs int) string {
 		// 中文/日文通常不需要精确到秒,这里直接用「分」为最小单位;
 		// 其它语言也复用「分」模板,只输出整数分即可。
 		_ = s
-		return ilocale.TF("time.minutes", fmt.Sprintf("%dm", m), map[string]any{"N": m})
+		return locales.TimeMinutes(strconv.Itoa(m))
 	}
 	h := m / 60
 	m = m % 60
-	return ilocale.TF("time.hoursMinutes", fmt.Sprintf("%dh %dm", h, m), map[string]any{"H": h, "M": m})
+	return locales.TimeHoursMinutes(strconv.Itoa(h), strconv.Itoa(m))
 }
 
 // buildRPCTransportSelect 构造「设置 → 通用 → 连接协议」下拉框。
@@ -645,7 +740,7 @@ func formatRemainingTime(secs int) string {
 // **首选**协议：切换会立刻用新协议重连，不需要重启界面；首选协议连不上时
 // 会自动兜底到另一种，下方小字显示的是真实生效的那种——只显示下拉框里的
 // 值会让「兜底了」看起来像「设置没生效」。
-func buildRPCTransportSelect(svc rpc.Client, persist func()) fyne.CanvasObject {
+func buildRPCTransportSelect(svc rpc.Client, persist func()) ui.Element {
 	// 归一已经在业务侧做过，这里只防 UI 侧残留的空值。
 	if GlobalSettings.RpcTransport != rpc.TransportHTTP {
 		GlobalSettings.RpcTransport = rpc.TransportGRPC
@@ -653,8 +748,7 @@ func buildRPCTransportSelect(svc rpc.Client, persist func()) fyne.CanvasObject {
 
 	switcher, hasSwitcher := svc.(rpc.TransportSwitcher)
 
-	status := widget.NewLabel(rpcTransportStatus(switcher))
-	status.TextStyle = fyne.TextStyle{Italic: true}
+	status := ui.NewSignal(rpcTransportStatus(switcher))
 
 	optionLabel := rpcTransportOptionLabel
 	tagOf := func(label string) string {
@@ -664,17 +758,13 @@ func buildRPCTransportSelect(svc rpc.Client, persist func()) fyne.CanvasObject {
 		return rpc.TransportGRPC
 	}
 
-	// suppress 抑制 SetSelected 触发的那一次 OnChanged：程序化拨动下拉框
-	// （初始化、切换失败后回摆）不该被当成用户操作，否则会递归重连。
-	suppress := false
-	// 先声明再赋值：OnChanged 闭包里要回摆下拉框本身，不能用 := 自引用。
-	var sel *widget.Select
-	sel = widget.NewSelect([]string{optionLabel(rpc.TransportGRPC), optionLabel(rpc.TransportHTTP)}, func(label string) {
-		if suppress {
-			return
-		}
+	// last 记录用户上一次被接受的协议:程序化回摆(切换失败后拨回去)
+	// 不该被当成用户操作,否则会递归重连。
+	last := GlobalSettings.RpcTransport
+	sel := ui.NewSignal(optionLabel(GlobalSettings.RpcTransport))
+	watchChange(sel, func(label string) {
 		tag := tagOf(label)
-		if tag == GlobalSettings.RpcTransport {
+		if tag == last {
 			return
 		}
 
@@ -685,33 +775,31 @@ func buildRPCTransportSelect(svc rpc.Client, persist func()) fyne.CanvasObject {
 			cancel()
 			if err != nil {
 				logging.Printf("ui: switch rpc transport to %s: %v", tag, err)
-				suppress = true
-				sel.SetSelected(optionLabel(GlobalSettings.RpcTransport))
-				suppress = false
-				status.SetText(rpcTransportStatus(switcher))
-				showError(nil, fmt.Errorf("%s: %w", ilocale.T("settings.rpc.switchFailed"), err))
+				sel.Set(optionLabel(last))
+				status.Set(rpcTransportStatus(switcher))
+				showError(nil, fmt.Errorf("%s: %w", locales.SettingsRpcSwitchFailed(), err))
 				return
 			}
 		}
 
+		last = tag
 		GlobalSettings.RpcTransport = tag
 		persist()
-		status.SetText(rpcTransportStatus(switcher))
+		status.Set(rpcTransportStatus(switcher))
 	})
 
-	suppress = true
-	sel.SetSelected(optionLabel(GlobalSettings.RpcTransport))
-	suppress = false
-
-	return container.NewVBox(sel, status)
+	return ui.Column().Style(s.Gap(4)).Children(func() {
+		ui.Select(sel, []string{optionLabel(rpc.TransportGRPC), optionLabel(rpc.TransportHTTP)})
+		ui.Text(status).Style(s.FontSize(11), s.Italic(true), s.TextColor(s.Palette.TextMuted))
+	})
 }
 
 // rpcTransportOptionLabel 是下拉框里某个协议对应的显示文案。
 func rpcTransportOptionLabel(tag string) string {
 	if tag == rpc.TransportHTTP {
-		return ilocale.T("settings.rpc.http")
+		return locales.SettingsRpcHttp()
 	}
-	return ilocale.T("settings.rpc.grpc")
+	return locales.SettingsRpcGrpc()
 }
 
 // rpcTransportStatus 返回「实际在用哪种协议」的说明文案。
@@ -721,12 +809,12 @@ func rpcTransportStatus(sw rpc.TransportSwitcher) string {
 	}
 	switch {
 	case sw.Transport() == rpc.TransportHTTP && sw.Fallback():
-		return ilocale.T("settings.rpc.usingHTTPFallback")
+		return locales.SettingsRpcUsingHTTPFallback()
 	case sw.Transport() == rpc.TransportHTTP:
-		return ilocale.T("settings.rpc.usingHTTP")
+		return locales.SettingsRpcUsingHTTP()
 	case sw.Fallback():
-		return ilocale.T("settings.rpc.usingGrpcFallback")
+		return locales.SettingsRpcUsingGrpcFallback()
 	default:
-		return ilocale.T("settings.rpc.usingGrpc")
+		return locales.SettingsRpcUsingGrpc()
 	}
 }

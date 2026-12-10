@@ -1,0 +1,377 @@
+{
+  "@@locale": "zh-Hans",
+  "langZhHans": "简体中文",
+  "langZhHant": "繁體中文",
+  "langEn": "English",
+  "langJa": "日本語",
+  "langDe": "Deutsch",
+  "langRu": "Русский",
+  "mainWindowTitle": "下载管理器",
+  "mainToolbarNew": "新建任务",
+  "mainToolbarPauseAll": "暂停全部",
+  "mainToolbarResumeAll": "恢复全部",
+  "mainToolbarSettings": "设置",
+  "mainToolbarSearchPlaceholder": "搜索 URL 或保存路径…",
+  "mainSidebarHeader": "任务筛选",
+  "mainFilterAll": "全部",
+  "mainFilterDownloading": "下载中",
+  "mainFilterPaused": "已暂停",
+  "mainFilterCompleted": "已完成",
+  "mainFilterFailed": "失败",
+  "mainFilterFilelost": "文件丢失",
+  "mainStatusDiskDetecting": "磁盘空间: 检测中...",
+  "mainStatusDiskUnavailable": "磁盘空间: 不可用",
+  "mainStatusDiskFormat": "磁盘空间: 可用 {free} / 总计 {total}",
+  "mainStatusDiskUnset": "未设置",
+  "mainStatusDiskError": "不可用 ({err})",
+  "settingsHeaderTitle": "设置",
+  "settingsHeaderBack": "返回",
+  "settingsTabGeneral": "通用",
+  "settingsTabDownload": "下载",
+  "settingsTabNetwork": "网络",
+  "settingsTabBittorrent": "BitTorrent",
+  "settingsLabelSaveDir": "默认保存目录",
+  "settingsLabelThreads": "默认并发线程数",
+  "settingsLabelMaxConcurrent": "同时下载任务数",
+  "settingsLabelDownloadLimit": "HTTP/FTP 总限速",
+  "settingsDownloadLimitPlaceholder": "0 表示不限速",
+  "settingsDownloadLimitUnit": "KiB/s",
+  "settingsLabelMinChunk": "最小分块大小",
+  "settingsLabelMinChunkUnit": "MB",
+  "settingsLabelUa": "默认 User-Agent",
+  "settingsUaPlaceholder": "可选，自定义 User-Agent",
+  "settingsLabelCookies": "默认 Cookie",
+  "settingsCookiesPlaceholder": "可选，Cookie 字符串",
+  "settingsLabelProxyMode": "HTTP/HTTPS 代理模式",
+  "settingsProxyModeSystem": "使用系统代理（默认）",
+  "settingsProxyModeDisabled": "不使用代理（始终直连）",
+  "settingsProxyModeManual": "手动设置代理",
+  "settingsLabelProxyURL": "代理地址",
+  "settingsProxyURLPlaceholder": "例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080",
+  "settingsLabelProxyBypass": "代理绕过列表",
+  "settingsProxyBypassPlaceholder": "逗号分隔，例如 example.com,*.lan",
+  "settingsLabelProxyPAC": "PAC/WPAD 脚本地址",
+  "settingsProxyPACPlaceholder": "留空使用系统自动配置；填 wpad 自动发现",
+  "settingsLabelFtp": "FTP 模式",
+  "settingsFtpPasv": "启用 FTP PASV 被动模式",
+  "settingsLabelPrealloc": "磁盘预分配",
+  "settingsPreallocDesc": "下载时磁盘预分配（连续大文件更稳定）",
+  "settingsLabelLightMode": "轻量模式",
+  "settingsLightModeDesc": "轻量模式（关闭主窗口时退出 UI 进程并释放内存）",
+  "settingsLabelAutoStart": "开机自启",
+  "settingsAutoStartDesc": "开机自启（静默拉起,不显示主窗口）",
+  "settingsLabelSort": "任务列表排序",
+  "settingsSortCreatedDesc": "添加时间倒序（最新在前）",
+  "settingsSortCreatedAsc": "添加时间正序（最老在前）",
+  "settingsSortNameAsc": "文件名正序（A-Z）",
+  "settingsSortNameDesc": "文件名倒序（Z-A）",
+  "settingsLabelLanguage": "语言",
+  "settingsLabelRpcTransport": "连接协议",
+  "settingsRpcGrpc": "gRPC（推荐）",
+  "settingsRpcHttp": "HTTP（JSON）",
+  "settingsRpcUsingGrpc": "实际连接：gRPC",
+  "settingsRpcUsingHTTP": "实际连接：HTTP",
+  "settingsRpcUsingGrpcFallback": "实际连接：gRPC（首选协议连不上，已自动兜底）",
+  "settingsRpcUsingHTTPFallback": "实际连接：HTTP（首选协议连不上，已自动兜底）",
+  "settingsRpcSwitchFailed": "切换连接协议失败，已保留原连接",
+  "settingsBrowse": "浏览...",
+  "addTaskWindowTitle": "新建下载任务",
+  "addTaskUrlLabel": "下载链接 (URL)",
+  "addTaskUrlPlaceholder": "https://...",
+  "addTaskSizeLabel": "文件大小",
+  "addTaskSavePathLabel": "保存路径",
+  "addTaskBrowse": "浏览...",
+  "addTaskStart": "开始下载",
+  "addTaskCancel": "取消",
+  "addTaskRequired": "此项必填",
+  "addTaskSubmitting": "正在添加 {done}/{total}…",
+  "addTaskMultiple": "{count} 个链接（批量添加）",
+  "taskListEmpty": "暂无任务，点击「新建任务」开始",
+  "taskListEmptyFiltered": "没有匹配的任务",
+  "taskListHeaderName": "任务",
+  "taskListHeaderSize": "大小",
+  "taskListHeaderStatus": "状态",
+  "taskRowCreatedAtPrefix": "添加于: ",
+  "taskRowSizeUnknown": "未知大小",
+  "taskRowStatusPreparing": "准备中",
+  "taskRowStatusPending": "等待中",
+  "taskRowStatusDownloading": "下载中",
+  "taskRowStatusPaused": "已暂停",
+  "taskRowStatusCompleted": "已完成",
+  "taskRowStatusFailed": "失败",
+  "taskRowStatusFailedWith": "失败：{reason}",
+  "taskRowErrorDiskFull": "磁盘空间不足，请清理空间或更换保存目录",
+  "taskRowErrorChecksumMismatch": "内容校验失败，请重试或检查来源",
+  "taskRowErrorSourceStalled": "来源长时间无响应，请检查网络后重试",
+  "taskRowErrorTimeout": "连接超时，请检查网络或代理",
+  "taskRowErrorPermission": "没有文件写入权限，请更换保存目录",
+  "taskRowErrorResumeUnsupported": "来源不支持安全续传，请重试",
+  "taskRowErrorTlsCertificate": "TLS 证书无效，请检查系统时间或证书",
+  "taskRowErrorDns": "无法解析服务器地址，请检查 DNS 或网络",
+  "taskRowErrorTlsHandshake": "TLS 握手失败，请检查代理或服务器",
+  "taskRowErrorAuthentication": "认证失败，请检查用户名和密码",
+  "taskRowErrorForbidden": "服务器拒绝访问，请检查链接权限",
+  "taskRowErrorNotFound": "资源不存在或已删除，请检查链接",
+  "taskRowErrorRateLimited": "服务器限流，请稍后重试",
+  "taskRowErrorServerError": "服务器暂时故障，请稍后重试",
+  "taskRowErrorConnectionInterrupted": "连接中断，可点击重试续传",
+  "taskRowErrorNetwork": "网络连接失败，请检查网络或代理",
+  "taskRowErrorSourceChanged": "来源内容已变化，请重新开始任务",
+  "taskRowStatusFilelost": "文件丢失",
+  "taskRowSpeedNone": "--",
+  "taskRowEtaUnknown": "ETA --",
+  "taskRowEtaDone": "ETA 0 秒",
+  "taskRowEtaFormat": "剩余 {time}",
+  "taskRowActionStart": "开始",
+  "taskRowActionPause": "暂停",
+  "taskRowActionDetails": "详情",
+  "taskRowActionDelete": "删除",
+  "taskRowActionOpenFolder": "打开文件夹",
+  "taskRowActionOpenFile": "打开文件",
+  "detailsTitle": "任务详情: {name}",
+  "detailsUrl": "URL: {uRL}",
+  "detailsProtocol": "协议: {protocol}",
+  "detailsPath": "路径: {path}",
+  "detailsTotal": "总计: {size}",
+  "detailsCreatedAt": "添加时间: {time}",
+  "detailsCompletedAt": "下载完成时间: {time}",
+  "detailsSectionChunks": "文件分块详情",
+  "detailsUaUsed": "UA: {uA}",
+  "detailsUaDefault": "UA: Wget/1.21.3 (default)",
+  "trayMenuOpen": "显示窗口",
+  "trayMenuOpenTooltip": "显示主窗口",
+  "trayMenuQuit": "退出",
+  "trayMenuQuitTooltip": "退出下载管理器",
+  "timeSeconds": "{n} 秒",
+  "timeMinutes": "{n} 分钟",
+  "timeHours": "{n} 小时",
+  "timeHoursMinutes": "{h} 小时 {m} 分",
+  "settingsLabelBtPort": "监听端口",
+  "settingsBtPortPlaceholder": "0 = 由系统随机分配",
+  "settingsLabelBtMaxConcurrent": "同时下载任务数",
+  "settingsBtMaxConcurrentPlaceholder": "默认 2",
+  "settingsLabelBtDownloadLimit": "下载限速",
+  "settingsLabelBtUploadLimit": "上传限速",
+  "settingsBtLimitPlaceholder": "0 = 不限速",
+  "settingsBtLimitUnit": "KiB/s",
+  "settingsLabelBtPeers": "每任务最大连接数",
+  "settingsBtPeersPlaceholder": "默认 50",
+  "settingsLabelBtDHT": "DHT 网络",
+  "settingsBtDHTDesc": "启用 DHT（磁力链接没有 tracker 时靠它找节点）",
+  "settingsLabelBtPEX": "节点交换（PEX）",
+  "settingsBtPEXDesc": "启用节点交换（与 peer 互相交换可用节点）",
+  "settingsLabelBtSeeding": "做种分享率",
+  "settingsBtSeedingPlaceholder": "0 = 下载完成后不做种，默认 2",
+  "settingsLabelBtMaxSeeding": "同时做种任务数",
+  "settingsBtMaxSeedingPlaceholder": "默认 2",
+  "settingsLabelBtTrackers": "附加 Tracker",
+  "settingsBtTrackersPlaceholder": "每行一个，例如 udp://tracker.example.com:6969/announce",
+  "addTaskSaveDirLabel": "保存目录",
+  "addTaskBtHint": "BitTorrent 任务的保存路径是一个目录，种子内容会下载到该目录下（未完成的文件带 .part 后缀）。",
+  "detailsBtSection": "种子信息",
+  "detailsBtSectionPieces": "分片进度",
+  "detailsBtSectionTrackers": "Tracker",
+  "detailsBtSectionFiles": "文件",
+  "detailsBtInfoHash": "种子哈希",
+  "detailsBtTotal": "总大小",
+  "detailsBtDownloaded": "已下载",
+  "detailsBtUploaded": "已上传",
+  "detailsBtRatio": "分享率",
+  "detailsBtDownloadSpeed": "下载速度",
+  "detailsBtUploadSpeed": "上传速度",
+  "detailsBtPeers": "连接数",
+  "detailsBtTotalPeers": "节点总数",
+  "detailsBtSeeders": "做种者",
+  "detailsBtLeechers": "下载者",
+  "detailsBtPieceLength": "分片大小",
+  "detailsBtPieces": "分片数",
+  "detailsBtPiecesDone": "已完成分片",
+  "detailsBtState": "状态",
+  "detailsBtCreatedAt": "添加时间",
+  "detailsBtCompletedAt": "完成时间",
+  "detailsBtStateWaiting": "等待中",
+  "detailsBtStateDownloading": "下载中",
+  "detailsBtStateSeeding": "做种中",
+  "detailsBtStateComplete": "已完成",
+  "detailsBtStateInactive": "会话已结束",
+  "detailsBtTrackersEmpty": "（无）",
+  "detailsBtFileProgress": "{done} / {total} ({pct}%)",
+  "detailsBtNote": "提示: {err}",
+  "pickerTitle": "选择保存位置",
+  "commonCancel": "取消",
+  "taskRowDeleteTitle": "删除任务",
+  "taskRowDeleteConfirm": "确定删除任务「{name}」吗？已下载的内容也会一并删除。",
+  "taskRowDeleteConfirmBtn": "删除",
+  "settingsBtPortBusy": "端口 {port} 已被占用，BT 客户端可能无法启动",
+  "commonOk": "确定",
+  "commonError": "出错了",
+  "@mainStatusDiskFormat": {
+    "placeholders": {
+      "free": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "@mainStatusDiskError": {
+    "placeholders": {
+      "err": {
+        "type": "String"
+      }
+    }
+  },
+  "@addTaskSubmitting": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "@addTaskMultiple": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@taskRowStatusFailedWith": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "@taskRowEtaFormat": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsUrl": {
+    "placeholders": {
+      "uRL": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsProtocol": {
+    "placeholders": {
+      "protocol": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsPath": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsTotal": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsCreatedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsCompletedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsUaUsed": {
+    "placeholders": {
+      "uA": {
+        "type": "String"
+      }
+    }
+  },
+  "@timeSeconds": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "@timeMinutes": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "@timeHours": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "@timeHoursMinutes": {
+    "placeholders": {
+      "h": {
+        "type": "String"
+      },
+      "m": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsBtFileProgress": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      },
+      "pct": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsBtNote": {
+    "placeholders": {
+      "err": {
+        "type": "String"
+      }
+    }
+  },
+  "@taskRowDeleteConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsBtPortBusy": {
+    "placeholders": {
+      "port": {
+        "type": "String"
+      }
+    }
+  }
+}

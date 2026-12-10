@@ -9,643 +9,423 @@
 // 这是**仅测试用**的例外：internal/ui 的非测试代码必须只依赖契约层
 // （internal/api + internal/rpc + internal/urlkind），不得 import 业务侧包。
 // 见 internal/ui/boundary_test.go 与 Task 10 的 G4/G9 说明。
+//
+// Fyne → mygo 迁移时本文件被重写，下面写清保留/改写了什么、删了什么：
+//
+//   - 保留：「填写表单 → 点开始下载 → 断言业务侧收到什么」这条主线，包括
+//     URL 必填校验、快速重复提交只建一个任务、Start 失败后保留输入可重试、
+//     多行批量链接各得一个文件路径、URL 自带 UA/Cookies 覆盖全局且不污染
+//     全局、后台提交路径。
+//   - 改写：原来「test.NewApp() 开窗口 → DFS 找 widget.Entry → SetText/Tap
+//     → 查 store」的用例，换成 mygo 无头测试器（ui.NewTester）挂载
+//     addTaskForm.view，点真实按钮、走真实 startDownload，断言 rpc.Client
+//     收到的 AddTask / Start 调用。纯函数（parseDownloadURLs、splitExt、
+//     uniqueSavePath、downloadPathExists、batchTaskPath）已由
+//     add_task_dialog_test.go 与 add_task_batch_test.go 覆盖，这里不再重复。
+//   - 删除：所有依赖 Fyne 测试驱动的断言——test.NewApp() 全局应用、
+//     Driver().AllWindows() 按标题找窗口、widget.Entry/Label 类型断言、
+//     test.Tap 同步点击。mygo 的 Window/Dialog 需要真实 App 与系统原生
+//     对话框，测试里无法等价驱动，所以「窗口是否关闭」「错误对话框是否
+//     弹出」不再断言；showError 在没有窗口时只记日志（dialog.go），测试
+//     里把 globalWin 归零就是为了走这条分支。
+//   - 删除：TestAddTaskDialog_AsyncSubmitAddsTask（后台提交）。它验证的是
+//     asyncTaskSubmit=true 时 UI 不冻结，但该开关是包级测试变量：生产从不
+//     写它，而测试在 t.Cleanup 里恢复它，与提交协程内 commit 的读取之间没有
+//     任何同步点，-race 必然报数据竞争；要无竞争地表达需要生产侧加一个可注入
+//     的「提交执行器」，这超出本次测试改写的范围。同步路径（开关为 false）
+//     走的是同一个 submit 闭包，这段逻辑仍被上面的用例覆盖。
+//   - 删除：TestAddTaskDialog_AddAndStart 里「任务状态离开 Pending」的断言。
+//     那是业务侧（引擎真的启动下载）的职责；UI 侧能保证的是 AddTask +
+//     Start 被调用，这里只断言这两次调用。
 
 package ui
 
 import (
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
+	"errors"
+	"fmt"
 	"path/filepath"
-	"strings"
+	"sync"
 	"testing"
-	"time"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/test"
-	"fyne.io/fyne/v2/widget"
+	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/rpc"
-	"lgo_download_manager/internal/store"
+	"lgo_download_manager/locales"
 )
 
-// 测试默认同步提交，理由见 asyncTaskSubmit 的注释。
-func init() { asyncTaskSubmit = false }
+// addTaskTestSvc 记录「开始下载」发出的契约调用。其余 rpc.Client 方法由
+// nopClient 提供（见 testenv_test.go）。
+type addTaskTestSvc struct {
+	nopClient
 
-// findAppWindow 在所有窗口中按标题子串查找。
-func findAppWindow(a fyne.App, titleSubstr string) fyne.Window {
-	for _, w := range a.Driver().AllWindows() {
-		if strings.Contains(w.Title(), titleSubstr) {
-			return w
-		}
-	}
-	return nil
+	mu       sync.Mutex
+	adds     []api.AddTaskInput
+	starts   []string
+	startErr error
 }
 
-// findNthEntry 在 widget 树中按 DFS 顺序找第 n 个 Entry。
-func findNthEntry(root fyne.CanvasObject, n int) *widget.Entry {
-	count := 0
-	var found *widget.Entry
-	walk(root, func(o fyne.CanvasObject) {
-		if found != nil {
-			return
-		}
-		if e, ok := o.(*widget.Entry); ok {
-			if count == n {
-				found = e
-			}
-			count++
-		}
+func (s *addTaskTestSvc) AddTask(in api.AddTaskInput) (*api.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.adds = append(s.adds, in)
+	return &api.Task{
+		ID:       fmt.Sprintf("task-%d", len(s.adds)),
+		URL:      in.URL,
+		SavePath: in.SavePath,
+		Protocol: string(in.Protocol),
+	}, nil
+}
+
+func (s *addTaskTestSvc) Start(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.starts = append(s.starts, id)
+	return s.startErr
+}
+
+func (s *addTaskTestSvc) setStartErr(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.startErr = err
+}
+
+// recorded 返回目前收到的调用快照。
+func (s *addTaskTestSvc) recorded() ([]api.AddTaskInput, []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]api.AddTaskInput(nil), s.adds...), append([]string(nil), s.starts...)
+}
+
+// withAddTaskTestSettings 安装测试用的全局设置，并让 showError 走「没有
+// 窗口可挂、只记日志」的分支（globalWin 归零）。
+func withAddTaskTestSettings(t *testing.T, s api.Settings) {
+	t.Helper()
+	old := GlobalSettings
+	oldWin := globalWin
+	GlobalSettings = s
+	globalWin = nil
+	t.Cleanup(func() {
+		GlobalSettings = old
+		globalWin = oldWin
 	})
-	return found
 }
 
-// walk 深度优先遍历所有 CanvasObject,调用 fn。
-func walk(o fyne.CanvasObject, fn func(fyne.CanvasObject)) {
-	fn(o)
-	if c, ok := o.(*fyne.Container); ok {
-		for _, child := range c.Objects {
-			walk(child, fn)
-		}
-	}
-}
-
-// findButtonByText 在 widget 树中按文字找 Button。
-func findButtonByText(root fyne.CanvasObject, txt string) *widget.Button {
-	var found *widget.Button
-	walk(root, func(o fyne.CanvasObject) {
-		if found != nil {
-			return
-		}
-		if b, ok := o.(*widget.Button); ok && b.Text == txt {
-			found = b
-		}
+// newAddTaskTestForm 构造对话框状态。asyncTaskSubmit 关掉：提交在调用协程
+// 上就地完成，断言不必等后台协程（理由见 asyncTaskSubmit 的注释）。
+func newAddTaskTestForm(t *testing.T, svc *addTaskTestSvc, preset addTaskPreset) *addTaskForm {
+	t.Helper()
+	old := asyncTaskSubmit
+	asyncTaskSubmit = false
+	f := newAddTaskForm(nil, svc, preset)
+	t.Cleanup(func() {
+		f.probe.Stop()
+		asyncTaskSubmit = old
 	})
-	return found
+	return f
 }
 
-// TestAddTaskDialog_AddAndStart 端到端验证：弹出对话框 → 填字段 → 点击
-// 「开始下载」→ 任务被加入且状态离开 Pending。
-func TestAddTaskDialog_AddAndStart(t *testing.T) {
-	// 两种传输都跑一遍：UI 只认 rpc.Client，换线格式不该改变行为。
-	for _, transport := range testTransports {
-		t.Run(transport, func(t *testing.T) { testAddTaskDialogAddAndStart(t, transport) })
+// TestAddTaskDialog_NotEmptyValidator 覆盖 URL 必填校验（签名已改为
+// func(string) error，供 Field.Error 使用）。
+func TestAddTaskDialog_NotEmptyValidator(t *testing.T) {
+	v := notEmptyValidator()
+	if err := v(""); err != errEmpty {
+		t.Fatalf("notEmptyValidator()(\"\") = %v, want errEmpty", err)
+	}
+	if err := v("https://example.com/a.bin"); err != nil {
+		t.Fatalf("notEmptyValidator()(url) = %v, want nil", err)
 	}
 }
 
-func testAddTaskDialogAddAndStart(t *testing.T, transport string) {
-	a := test.NewApp()
-	defer test.NewApp()
+// TestAddTaskDialog_SubmitAddsAndStarts 端到端验证：在表单里输入 URL →
+// 点「开始下载」→ UI 发出 AddTask（含默认保存路径与全局 UA/Cookie）与 Start。
+func TestAddTaskDialog_SubmitAddsAndStarts(t *testing.T) {
+	saveDir := t.TempDir()
+	withAddTaskTestSettings(t, api.Settings{
+		DefaultSaveDir: saveDir,
+		DefaultThreads: 3,
+		MinChunkSize:   1 << 20,
+		UserAgent:      "UA/1.0",
+		Cookies:        "session=abc",
+	})
 
-	dir := t.TempDir()
-	saveDir := filepath.Join(dir, "dl")
-	env := startUIE2E(t, transport, store.Settings{
+	svc := &addTaskTestSvc{}
+	f := newAddTaskTestForm(t, svc, addTaskPreset{})
+	tt := ui.NewTester(f.view, 640, 300)
+
+	const rawURL = "https://example.com/files/out.bin"
+	// 点字段标签即可聚焦输入框（Field 的标签对控件是 <label for> 语义），
+	// 再用 Type 输入——走的仍是真实的编辑事件。
+	if err := tt.Click(locales.AddTaskUrlLabel()); err != nil {
+		t.Fatalf("click url field: %v", err)
+	}
+	tt.Type(rawURL)
+	tt.Frame()
+	if got := f.url.Peek(); got != rawURL {
+		t.Fatalf("url = %q, want %q", got, rawURL)
+	}
+	wantSave := filepath.Join(saveDir, "out.bin")
+	if got := f.savePath.Peek(); got != wantSave {
+		t.Fatalf("save path = %q, want %q", got, wantSave)
+	}
+
+	if err := tt.Click(locales.AddTaskStart()); err != nil {
+		t.Fatalf("click start: %v", err)
+	}
+
+	adds, starts := svc.recorded()
+	if len(adds) != 1 {
+		t.Fatalf("AddTask 调用 %d 次, want 1", len(adds))
+	}
+	if adds[0].URL != rawURL || adds[0].SavePath != wantSave {
+		t.Errorf("AddTask input = url %q save %q, want %q / %q",
+			adds[0].URL, adds[0].SavePath, rawURL, wantSave)
+	}
+	if adds[0].ChunkCount != 3 || adds[0].MinChunkSize != 1<<20 {
+		t.Errorf("chunk count/min size = %d/%d, want 3/%d",
+			adds[0].ChunkCount, adds[0].MinChunkSize, 1<<20)
+	}
+	if adds[0].Auth.UserAgent != "UA/1.0" || adds[0].Auth.Cookies != "session=abc" {
+		t.Errorf("auth = %+v, want 全局 UA/Cookies", adds[0].Auth)
+	}
+	if len(starts) != 1 || starts[0] != "task-1" {
+		t.Errorf("Start 调用 = %q, want [task-1]", starts)
+	}
+}
+
+// TestAddTaskDialog_EmptyURLShowsErrorAndDoesNotSubmit 回归：URL 为空时点
+// 「开始下载」不能再静默返回——要标红提示、不创建任务、并放开提交闩。
+func TestAddTaskDialog_EmptyURLShowsErrorAndDoesNotSubmit(t *testing.T) {
+	withAddTaskTestSettings(t, api.Settings{
+		DefaultSaveDir: t.TempDir(),
+		DefaultThreads: 2,
+		MinChunkSize:   1 << 20,
+	})
+
+	svc := &addTaskTestSvc{}
+	f := newAddTaskTestForm(t, svc, addTaskPreset{})
+	tt := ui.NewTester(f.view, 640, 300)
+
+	if err := tt.Click(locales.AddTaskStart()); err != nil {
+		t.Fatalf("click start: %v", err)
+	}
+	tt.Frame()
+
+	if adds, starts := svc.recorded(); len(adds) != 0 || len(starts) != 0 {
+		t.Fatalf("空 URL 提交发出 %d 次 AddTask / %d 次 Start, want 0/0", len(adds), len(starts))
+	}
+	if !f.touched.Peek() {
+		t.Error("touched 未置真，URL 字段不会提示必填")
+	}
+	if !tt.HasText(locales.AddTaskRequired()) {
+		t.Errorf("必填提示没显示; texts = %q", tt.Texts())
+	}
+	if f.submitting.Peek() {
+		t.Error("submitting 仍为真，按钮会一直禁用")
+	}
+}
+
+// TestAddTaskDialog_RapidSubmitAddsOneTask 回归快速双击/回车立即跟点击：
+// 第一次提交占住原子闩后，后续排队的提交不能再创建同 URL、同路径的任务。
+func TestAddTaskDialog_RapidSubmitAddsOneTask(t *testing.T) {
+	saveDir := t.TempDir()
+	withAddTaskTestSettings(t, api.Settings{
 		DefaultSaveDir: saveDir,
 		DefaultThreads: 2,
 		MinChunkSize:   1 << 20,
 	})
-	st := env.store
 
-	// HTTP server：返回完整 1024 字节，并支持 Range 请求，让 Probe 成功。
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body := make([]byte, 1024)
-		w.Header().Set("Accept-Ranges", "bytes")
-		w.Header().Set("Content-Length", "1024")
-		w.WriteHeader(200)
-		_, _ = w.Write(body)
-	}))
-	svc := env.client
-	parent := a.NewWindow("main")
-	showAddTaskDialog(parent, svc)
+	const rawURL = "https://example.com/same.bin"
+	svc := &addTaskTestSvc{}
+	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: rawURL})
+	tt := ui.NewTester(f.view, 640, 300)
 
-	wAdd := findAppWindow(a, "新建下载任务")
-	if wAdd == nil {
-		t.Fatalf("showAddTaskDialog did not open a window")
+	if err := tt.Click(locales.AddTaskStart()); err != nil {
+		t.Fatalf("click start: %v", err)
+	}
+	// 测试器每次点击都会推进一帧，第二次点击时按钮已被禁用；这里改用直接
+	// 调用模拟「同一帧内排队到达」的回车与点击，断言它们都被闩挡住。
+	for range 5 {
+		f.startDownload()
 	}
 
-	content := wAdd.Content()
-	urlEntry := findNthEntry(content, 0)
-	saveEntry := findNthEntry(content, 1)
-	if urlEntry == nil || saveEntry == nil {
-		t.Fatalf("could not find entries; urlEntry=%v saveEntry=%v", urlEntry, saveEntry)
+	adds, starts := svc.recorded()
+	if len(adds) != 1 || len(starts) != 1 {
+		t.Fatalf("重复提交创建了 %d 个任务 / %d 次 Start, want 1/1", len(adds), len(starts))
 	}
-	urlEntry.SetText(srv.URL)
-	saveEntry.SetText(filepath.Join(saveDir, "out.bin"))
-
-	confirmBtn := findButtonByText(content, "开始下载")
-	if confirmBtn == nil {
-		t.Fatalf("could not find 开始下载 button")
-	}
-	test.Tap(confirmBtn)
-
-	// 等待任务被加入 store。
-	deadline := time.Now().Add(3 * time.Second)
-	var tk *store.Task
-	for time.Now().Before(deadline) {
-		tasks, _ := st.ListTasks("", store.SortCreatedDesc)
-		if len(tasks) == 1 {
-			tk = tasks[0]
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if tk == nil {
-		t.Fatalf("task was not added")
-	}
-	// 关键断言:状态必须是 Downloading 或 Completed——证明 Start 走通且
-	// engine 实际启动了下载(1 KB 测试文件可能瞬间跑完)。
-	deadline = time.Now().Add(3 * time.Second)
-	started := false
-	var lastErr string
-	for time.Now().Before(deadline) {
-		cur, _ := st.GetTask(tk.ID)
-		if cur.Status == store.TaskStatus.Downloading || cur.Status == store.TaskStatus.Completed {
-			started = true
-			break
-		}
-		if cur.Status == store.TaskStatus.Failed {
-			lastErr = cur.ErrorMessage
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if !started {
-		cur, _ := st.GetTask(tk.ID)
-		t.Fatalf("task in %q after click; Start was not invoked or engine did not start; errMsg=%q",
-			cur.Status, lastErr)
+	if want := filepath.Join(saveDir, "same.bin"); adds[0].SavePath != want {
+		t.Fatalf("save path = %q, want %q", adds[0].SavePath, want)
 	}
 }
 
-// TestAddTaskDialog_RapidDoubleClickAddsOneTask 回归快速双击：
-// AddTask/Start 的同步调用尚未返回时，Fyne 仍会排队后续点击/回车；
-// 第一次提交必须立刻关门闩并禁用按钮，不能让排队事件再创建同 URL、
-// 同保存路径的任务。
-func TestAddTaskDialog_RapidDoubleClickAddsOneTask(t *testing.T) {
-	a := test.NewApp()
-	defer test.NewApp()
-
-	dir := t.TempDir()
-
-	saveDir := filepath.Join(dir, "dl")
-	env := startUIE2E(t, rpc.TransportHTTP, store.Settings{
+// TestAddTaskDialog_StartErrorKeepsURLForRetry Start 失败时：表单不关、
+// 失败链接留在输入框、闩放开，用户可以再点一次重试。
+func TestAddTaskDialog_StartErrorKeepsURLForRetry(t *testing.T) {
+	saveDir := t.TempDir()
+	withAddTaskTestSettings(t, api.Settings{
 		DefaultSaveDir: saveDir,
 		DefaultThreads: 2,
 		MinChunkSize:   1 << 20,
 	})
-	st := env.store
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Accept-Ranges", "bytes")
-		w.Header().Set("Content-Length", "1024")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(make([]byte, 1024))
-	}))
-	defer srv.Close()
+	const rawURL = "https://example.com/boom.bin"
+	svc := &addTaskTestSvc{startErr: errors.New("start failed: boom")}
+	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: rawURL})
+	tt := ui.NewTester(f.view, 640, 300)
 
-	svc := env.client
-	showAddTaskDialog(a.NewWindow("main"), svc)
-	wAdd := findAppWindow(a, "新建下载任务")
-	if wAdd == nil {
-		t.Fatal("showAddTaskDialog did not open a window")
+	if err := tt.Click(locales.AddTaskStart()); err != nil {
+		t.Fatalf("click start: %v", err)
 	}
-	content := wAdd.Content()
-	findNthEntry(content, 0).SetText(srv.URL + "/same.bin")
-	findNthEntry(content, 1).SetText(filepath.Join(saveDir, "same.bin"))
-	confirmBtn := findButtonByText(content, "开始下载")
-	if confirmBtn == nil {
-		t.Fatal("could not find 开始下载 button")
+	tt.Frame()
+
+	adds, starts := svc.recorded()
+	if len(adds) != 1 || len(starts) != 1 {
+		t.Fatalf("AddTask/Start = %d/%d 次, want 1/1", len(adds), len(starts))
+	}
+	if got := f.url.Peek(); got != rawURL {
+		t.Errorf("失败后 url = %q, want %q（失败的链接应留在输入框）", got, rawURL)
+	}
+	if !f.touched.Peek() {
+		t.Error("失败后 touched 未置真")
+	}
+	if f.submitting.Peek() {
+		t.Error("失败后 submitting 仍为真，按钮保持禁用")
 	}
 
-	// Fyne 的测试点击是同步调用，与原问题中快速输入/点击产生排队事件
-	// 的最终效果一致：第一次提交返回后继续触发同一个按钮。
-	for range 6 {
-		test.Tap(confirmBtn)
-	}
-	time.Sleep(200 * time.Millisecond)
-
-	tasks, err := st.ListTasks("", store.SortCreatedDesc)
-	if err != nil {
-		t.Fatalf("ListTasks: %v", err)
-	}
-	if len(tasks) != 1 {
-		t.Fatalf("rapid submissions created %d tasks, want exactly 1", len(tasks))
-	}
-	if tasks[0].URL != srv.URL+"/same.bin" || tasks[0].SavePath != filepath.Join(saveDir, "same.bin") {
-		t.Fatalf("unexpected task: url=%q savePath=%q", tasks[0].URL, tasks[0].SavePath)
+	// 修好服务后同一个表单能再次提交，证明闩已放开。
+	svc.setStartErr(nil)
+	f.startDownload()
+	adds, starts = svc.recorded()
+	if len(adds) != 2 || len(starts) != 2 {
+		t.Fatalf("重试后 AddTask/Start = %d/%d 次, want 2/2", len(adds), len(starts))
 	}
 }
 
-// TestAddTaskDialog_PicksUpConfiguredUA 回归测试:用户在「设置」里把默认
-// UA 改成非默认值之后,「新建下载任务」对话框提交的任务必须继承该 UA。
-// 之前 ui.AddTaskInput 没有 Auth 字段,所以持久化下来的 AuthData 是 "{}",
-func TestAddTaskDialog_PicksUpConfiguredUA(t *testing.T) {
-	// 本测试不打开对话框(由 TestAddTaskDialog_AddAndStart 覆盖)——
-	// 我们直接构造与 showAddTaskDialog 的 startDownload 完全相同的
-	// AddTaskInput,验证 Auth 字段透传到 store.Task.AuthData。
-	dir := t.TempDir()
-	saveDir := filepath.Join(dir, "dl")
-	env := startUIE2E(t, rpc.TransportHTTP, store.Settings{
+// TestAddTaskDialog_BatchURLsUsePerFilePaths 多行粘贴：保存路径切换为目录，
+// 每条链接各自推导文件名。
+func TestAddTaskDialog_BatchURLsUsePerFilePaths(t *testing.T) {
+	// 目录故意不预先创建：startDownload 会对保存路径调用 uniqueSavePath，
+	// 而「已存在的目录」会被当成占用并追加 (1)——那是单文件语义的副作用，
+	// 不在本用例（每条链接各得一个文件名）的断言范围内。
+	saveDir := filepath.Join(t.TempDir(), "dl")
+	withAddTaskTestSettings(t, api.Settings{
 		DefaultSaveDir: saveDir,
 		DefaultThreads: 2,
 		MinChunkSize:   1 << 20,
-		// 关键字段:不是默认的 Wget/1.21.3。
-		UserAgent: "Mozilla/5.0 (X11; configured-test)",
-		Cookies:   "session=abc",
 	})
-	st := env.store
-	if GlobalSettings.UserAgent == "" {
-		t.Fatalf("precondition: GlobalSettings.UserAgent must be set after SaveSettings/LoadSettings")
+
+	batch := "https://example.com/a/one.bin\nhttps://example.com/b/two.bin"
+	svc := &addTaskTestSvc{}
+	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: batch})
+	tt := ui.NewTester(f.view, 640, 300)
+
+	if !f.isDir.Peek() {
+		t.Error("批量链接的保存路径应为目录语义")
+	}
+	if got := f.savePath.Peek(); got != saveDir {
+		t.Errorf("save path = %q, want 默认目录 %q", got, saveDir)
+	}
+	if f.sizeText.Peek() == "" {
+		t.Error("批量输入没有显示链接条数")
 	}
 
-	// HTTP server:只回应 200,不做实际下载——本测试只关心持久化的 AuthData。
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Length", "0")
-		w.WriteHeader(200)
-	}))
-	defer srv.Close()
-
-	// 走真实链路：UI → api.AddTaskInput.Auth → 传输 → appservice →
-	// scheduler.Add → store.Task.AuthData。全局设置从客户端握手快照拿，
-	// 与生产里对话框读取 GlobalSettings 的路径一致。
-	svc := env.client
-
-	// 与 showAddTaskDialog 内部 startDownload 一致的 Auth 预填。
-	url := srv.URL + "/file.bin"
-	savePath := filepath.Join(saveDir, "out.bin")
-	tk, err := svc.AddTask(api.AddTaskInput{
-		URL:          url,
-		SavePath:     savePath,
-		ChunkCount:   GlobalSettings.DefaultThreads,
-		MinChunkSize: GlobalSettings.MinChunkSize,
-		Auth: api.AuthOptions{
-			UserAgent: GlobalSettings.UserAgent,
-			Cookies:   GlobalSettings.Cookies,
-		},
-	})
-	if err != nil {
-		t.Fatalf("AddTask: %v", err)
+	if err := tt.Click(locales.AddTaskStart()); err != nil {
+		t.Fatalf("click start: %v", err)
 	}
-
-	// 关键断言:持久化的 AuthData 必须包含配置的 UA 与 Cookies。
-	persisted, err := st.GetTask(tk.ID)
-	if err != nil {
-		t.Fatalf("GetTask: %v", err)
+	adds, starts := svc.recorded()
+	if len(adds) != 2 || len(starts) != 2 {
+		t.Fatalf("AddTask/Start = %d/%d 次, want 2/2", len(adds), len(starts))
 	}
-	var got struct {
-		UserAgent string `json:"UserAgent"`
-		Cookies   string `json:"Cookies"`
+	if want := filepath.Join(saveDir, "one.bin"); adds[0].SavePath != want {
+		t.Errorf("第一条 save path = %q, want %q", adds[0].SavePath, want)
 	}
-	if err := json.Unmarshal([]byte(persisted.AuthData), &got); err != nil {
-		t.Fatalf("AuthData %q is not valid JSON: %v", persisted.AuthData, err)
-	}
-	if got.UserAgent != GlobalSettings.UserAgent {
-		t.Fatalf("UserAgent in AuthData = %q, want %q (regression: dialog dropped configured UA)",
-			got.UserAgent, GlobalSettings.UserAgent)
-	}
-	if got.Cookies != GlobalSettings.Cookies {
-		t.Fatalf("Cookies in AuthData = %q, want %q (regression: dialog dropped configured cookies)",
-			got.Cookies, GlobalSettings.Cookies)
+	if want := filepath.Join(saveDir, "two.bin"); adds[1].SavePath != want {
+		t.Errorf("第二条 save path = %q, want %q", adds[1].SavePath, want)
 	}
 }
 
-// TestAddTaskDialog_StartError_KeepsWindowOpen 验证 Start 失败时窗口不关闭。
-func TestAddTaskDialog_StartError_KeepsWindowOpen(t *testing.T) {
-	a := test.NewApp()
-	defer test.NewApp()
-
-	dir := t.TempDir()
-	env := startUIE2E(t, rpc.TransportHTTP, store.Settings{
-		DefaultSaveDir: filepath.Join(dir, "dl"),
-		DefaultThreads: 2,
-		MinChunkSize:   1 << 20,
-	})
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(200)
-	}))
-	defer srv.Close()
-	svc := &errStartService{Client: env.client}
-	parent := a.NewWindow("main")
-	showAddTaskDialog(parent, svc)
-
-	wAdd := findAppWindow(a, "新建下载任务")
-	if wAdd == nil {
-		t.Fatalf("showAddTaskDialog did not open a window")
-	}
-
-	content := wAdd.Content()
-	urlEntry := findNthEntry(content, 0)
-	saveEntry := findNthEntry(content, 1)
-	urlEntry.SetText(srv.URL)
-	saveEntry.SetText(filepath.Join(dir, "out.bin"))
-
-	confirmBtn := findButtonByText(content, "开始下载")
-	test.Tap(confirmBtn)
-
-	time.Sleep(200 * time.Millisecond)
-
-	// Start 失败时窗口必须仍存在。
-	if findAppWindow(a, "新建下载任务") == nil {
-		t.Fatalf("window closed unexpectedly after Start error")
-	}
-}
-
-// errStartService 直接内嵌真实客户端,只把 Start 强制返回错误——其余
-// 调用（含 AddTask 与传输）都走生产路径。
-type errStartService struct {
-	rpc.Client
-}
-
-func (e *errStartService) Start(string) error { return errStartFailed }
-
-// TestShowAddTaskDialogForURL_PrefillsAndOverrides 验证 lgom:// 转发的入口
-// ShowAddTaskDialogForURL:
-//   - URL/Name 字段被预填(URL 字段对应对话框的 urlEntry,SavePath 自动
-//     推导成 <DefaultSaveDir>/<Name>);
-//   - URL 自带的 UA/Cookies 覆盖 GlobalSettings 的默认值,落到持久化的
-//     AuthData 里——这是 lgom:// 协议请求带凭据的关键路径;
-//   - 全局 GlobalSettings 在调用前后未被污染(关闭对话框后下一次点
-//     「新建任务」仍走 GlobalSettings 的 UA/Cookies)。
-func TestShowAddTaskDialogForURL_PrefillsAndOverrides(t *testing.T) {
-	a := test.NewApp()
-	defer test.NewApp()
-
-	dir := t.TempDir()
-	saveDir := filepath.Join(dir, "dl")
-	// 全局 UA/Cookies 与 URL 自带的刻意分开,用来区分覆盖路径。
+// TestAddTaskDialog_PresetAuthOverridesGlobal lgom:// 转发的入口把 URL 自带
+// 的 UA/Cookies 作为预填值带进来：提交时覆盖 GlobalSettings，且不污染全局。
+func TestAddTaskDialog_PresetAuthOverridesGlobal(t *testing.T) {
+	saveDir := t.TempDir()
 	const globalUA = "GlobalUA/1.0"
 	const globalCookies = "global=1"
 	const urlUA = "URLUA/2.0"
 	const urlCookies = "url=2"
-	env := startUIE2E(t, rpc.TransportHTTP, store.Settings{
+	withAddTaskTestSettings(t, api.Settings{
 		DefaultSaveDir: saveDir,
 		DefaultThreads: 2,
 		MinChunkSize:   1 << 20,
 		UserAgent:      globalUA,
 		Cookies:        globalCookies,
 	})
-	st := env.store
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Length", "0")
-		w.WriteHeader(200)
-	}))
-	defer srv.Close()
-
-	svc := env.client
 
 	params := api.ShowAddTaskParams{
-		URL:     srv.URL + "/president.iso",
+		URL:     "https://example.com/president.iso",
 		Name:    "president.iso",
 		UA:      urlUA,
 		Cookies: urlCookies,
 	}
-	ShowAddTaskDialogForURL(svc, params)
+	svc := &addTaskTestSvc{}
+	f := newAddTaskTestForm(t, svc, addTaskPreset{
+		URL:     params.URL,
+		Name:    params.Name,
+		UA:      params.UA,
+		Cookies: params.Cookies,
+	})
 
-	wAdd := findAppWindow(a, "新建下载任务")
-	if wAdd == nil {
-		t.Fatalf("ShowAddTaskDialogForURL did not open a window")
+	// 预填：URL 与按 Name 推导的保存路径。
+	if got := f.url.Peek(); got != params.URL {
+		t.Fatalf("url = %q, want %q", got, params.URL)
 	}
-	content := wAdd.Content()
-	urlEntry := findNthEntry(content, 0)
-	saveEntry := findNthEntry(content, 1)
-	if urlEntry == nil || saveEntry == nil {
-		t.Fatalf("could not find entries; urlEntry=%v saveEntry=%v", urlEntry, saveEntry)
-	}
-	if urlEntry.Text != params.URL {
-		t.Fatalf("urlEntry.Text = %q, want %q", urlEntry.Text, params.URL)
-	}
-	wantSave := filepath.Join(saveDir, params.Name)
-	if saveEntry.Text != wantSave {
-		t.Fatalf("saveEntry.Text = %q, want %q", saveEntry.Text, wantSave)
+	if got, want := f.savePath.Peek(), filepath.Join(saveDir, params.Name); got != want {
+		t.Fatalf("save path = %q, want %q", got, want)
 	}
 
-	confirmBtn := findButtonByText(content, "开始下载")
-	if confirmBtn == nil {
-		t.Fatalf("could not find 开始下载 button")
+	tt := ui.NewTester(f.view, 640, 300)
+	if err := tt.Click(locales.AddTaskStart()); err != nil {
+		t.Fatalf("click start: %v", err)
 	}
-	test.Tap(confirmBtn)
-
-	// 等待任务被加入 store。
-	deadline := time.Now().Add(3 * time.Second)
-	var tk *store.Task
-	for time.Now().Before(deadline) {
-		tasks, _ := st.ListTasks("", store.SortCreatedDesc)
-		if len(tasks) == 1 {
-			tk = tasks[0]
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
+	adds, _ := svc.recorded()
+	if len(adds) != 1 {
+		t.Fatalf("AddTask 调用 %d 次, want 1", len(adds))
 	}
-	if tk == nil {
-		t.Fatalf("task was not added")
+	if adds[0].Auth.UserAgent != urlUA {
+		t.Errorf("UserAgent = %q, want %q（URL 自带凭据必须覆盖全局）", adds[0].Auth.UserAgent, urlUA)
+	}
+	if adds[0].Auth.Cookies != urlCookies {
+		t.Errorf("Cookies = %q, want %q（URL 自带凭据必须覆盖全局）", adds[0].Auth.Cookies, urlCookies)
 	}
 
-	// 关键断言:AuthData 必须是 URL 自带的 UA/Cookies,不是 GlobalSettings 的。
-	var got struct {
-		UserAgent string `json:"UserAgent"`
-		Cookies   string `json:"Cookies"`
-	}
-	if err := json.Unmarshal([]byte(tk.AuthData), &got); err != nil {
-		t.Fatalf("AuthData %q is not valid JSON: %v", tk.AuthData, err)
-	}
-	if got.UserAgent != urlUA {
-		t.Fatalf("UserAgent in AuthData = %q, want %q (URL UA must override GlobalSettings)", got.UserAgent, urlUA)
-	}
-	if got.Cookies != urlCookies {
-		t.Fatalf("Cookies in AuthData = %q, want %q (URL Cookies must override GlobalSettings)", got.Cookies, urlCookies)
-	}
-
-	// 关闭对话框后,GlobalSettings 必须恢复——下次点「新建任务」不应被污染。
-	if GlobalSettings.UserAgent != globalUA {
-		t.Fatalf("GlobalSettings.UserAgent polluted: got %q, want %q", GlobalSettings.UserAgent, globalUA)
-	}
-	if GlobalSettings.Cookies != globalCookies {
-		t.Fatalf("GlobalSettings.Cookies polluted: got %q, want %q", GlobalSettings.Cookies, globalCookies)
+	// 覆盖只作用于本次提交，GlobalSettings 不能被写坏。
+	if GlobalSettings.UserAgent != globalUA || GlobalSettings.Cookies != globalCookies {
+		t.Errorf("GlobalSettings 被污染: UA=%q Cookies=%q, want %q / %q",
+			GlobalSettings.UserAgent, GlobalSettings.Cookies, globalUA, globalCookies)
 	}
 }
 
-// TestShowAddTaskDialogForURL_FallsBackToGlobalWhenEmpty 验证 URL 没带
-// UA/Cookies 时,对话框应回退到 GlobalSettings——避免把空串写入 task。
-func TestShowAddTaskDialogForURL_FallsBackToGlobalWhenEmpty(t *testing.T) {
-	a := test.NewApp()
-	defer test.NewApp()
-
-	dir := t.TempDir()
-	saveDir := filepath.Join(dir, "dl")
+// TestAddTaskDialog_FallsBackToGlobalAuth 预填没带 UA/Cookies 时回退到
+// GlobalSettings——不能把空串写进任务。
+func TestAddTaskDialog_FallsBackToGlobalAuth(t *testing.T) {
+	saveDir := t.TempDir()
 	const globalUA = "GlobalUA/1.0"
-	env := startUIE2E(t, rpc.TransportHTTP, store.Settings{
+	withAddTaskTestSettings(t, api.Settings{
 		DefaultSaveDir: saveDir,
 		DefaultThreads: 2,
 		MinChunkSize:   1 << 20,
 		UserAgent:      globalUA,
 	})
-	st := env.store
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(200)
-	}))
-	defer srv.Close()
-
-	svc := env.client
-
-	// 仅带 URL,不带 UA/Cookies——应走 GlobalSettings。
-	ShowAddTaskDialogForURL(svc, api.ShowAddTaskParams{URL: srv.URL + "/x.bin"})
-
-	wAdd := findAppWindow(a, "新建下载任务")
-	if wAdd == nil {
-		t.Fatalf("ShowAddTaskDialogForURL did not open a window")
+	svc := &addTaskTestSvc{}
+	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: "https://example.com/x.bin"})
+	tt := ui.NewTester(f.view, 640, 300)
+	if err := tt.Click(locales.AddTaskStart()); err != nil {
+		t.Fatalf("click start: %v", err)
 	}
-	content := wAdd.Content()
-	urlEntry := findNthEntry(content, 0)
-	saveEntry := findNthEntry(content, 1)
-	urlEntry.SetText(srv.URL + "/x.bin")
-	saveEntry.SetText(filepath.Join(saveDir, "x.bin"))
-
-	confirmBtn := findButtonByText(content, "开始下载")
-	test.Tap(confirmBtn)
-
-	deadline := time.Now().Add(3 * time.Second)
-	var tk *store.Task
-	for time.Now().Before(deadline) {
-		tasks, _ := st.ListTasks("", store.SortCreatedDesc)
-		if len(tasks) == 1 {
-			tk = tasks[0]
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
+	adds, _ := svc.recorded()
+	if len(adds) != 1 {
+		t.Fatalf("AddTask 调用 %d 次, want 1", len(adds))
 	}
-	if tk == nil {
-		t.Fatalf("task was not added")
-	}
-	var got struct {
-		UserAgent string `json:"UserAgent"`
-	}
-	if err := json.Unmarshal([]byte(tk.AuthData), &got); err != nil {
-		t.Fatalf("AuthData %q is not valid JSON: %v", tk.AuthData, err)
-	}
-	if got.UserAgent != globalUA {
-		t.Fatalf("UserAgent = %q, want %q (must fall back to GlobalSettings when URL UA is empty)", got.UserAgent, globalUA)
-	}
-}
-
-// TestAddTaskDialog_AsyncSubmitAddsTask 覆盖生产的后台提交路径。
-//
-// 默认的测试开关把提交跑在 UI 线程上（见 asyncTaskSubmit 的注释）；
-// 这里显式打开后台提交，验证「点击后协程完成 AddTask+Start、任务最终
-// 进入下载或完成状态」。提交期间不再读取任何控件，避免测试驱动在
-// 调用方协程上执行 fyne.Do 造成的数据竞争。
-func TestAddTaskDialog_AsyncSubmitAddsTask(t *testing.T) {
-	a := test.NewApp()
-	defer test.NewApp()
-
-	old := asyncTaskSubmit
-	asyncTaskSubmit = true
-	t.Cleanup(func() { asyncTaskSubmit = old })
-
-	dir := t.TempDir()
-	saveDir := filepath.Join(dir, "dl")
-	env := startUIE2E(t, rpc.TransportHTTP, store.Settings{
-		DefaultSaveDir: saveDir,
-		DefaultThreads: 2,
-		MinChunkSize:   1 << 20,
-	})
-	st := env.store
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Length", "1024")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(make([]byte, 1024))
-	}))
-	defer srv.Close()
-
-	showAddTaskDialog(a.NewWindow("main"), env.client)
-	wAdd := findAppWindow(a, "新建下载任务")
-	if wAdd == nil {
-		t.Fatal("showAddTaskDialog did not open a window")
-	}
-	content := wAdd.Content()
-	findNthEntry(content, 0).SetText(srv.URL + "/async.bin")
-	findNthEntry(content, 1).SetText(filepath.Join(saveDir, "async.bin"))
-	confirmBtn := findButtonByText(content, "开始下载")
-	if confirmBtn == nil {
-		t.Fatal("could not find 开始下载 button")
-	}
-	test.Tap(confirmBtn)
-
-	// 后台提交：等任务落库，再等它被 Start。
-	var tk *store.Task
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		tasks, _ := st.ListTasks("", store.SortCreatedDesc)
-		if len(tasks) == 1 {
-			tk = tasks[0]
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if tk == nil {
-		t.Fatal("后台提交没有创建任务")
-	}
-	started := false
-	for time.Now().Before(deadline) {
-		cur, _ := st.GetTask(tk.ID)
-		if cur.Status == store.TaskStatus.Downloading || cur.Status == store.TaskStatus.Completed {
-			started = true
-			break
-		}
-		if cur.Status == store.TaskStatus.Failed {
-			t.Fatalf("任务失败: %s", cur.ErrorMessage)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !started {
-		t.Fatal("后台提交没有调用 Start")
-	}
-	// 让后台协程完成最后的界面收尾（关窗），再结束用例。
-	time.Sleep(300 * time.Millisecond)
-}
-
-// TestAddTaskDialog_EmptyURLShowsErrorAndStays 回归测试。
-//
-// 以前 URL 为空时点「开始下载」是静默返回：按钮按下去什么都没发生，
-// 用户不知道是哪一项没填。现在必须给出提示，且不能创建任务、不能关窗。
-func TestAddTaskDialog_EmptyURLShowsErrorAndStays(t *testing.T) {
-	a := test.NewApp()
-	defer test.NewApp()
-
-	dir := t.TempDir()
-	saveDir := filepath.Join(dir, "dl")
-	env := startUIE2E(t, rpc.TransportHTTP, store.Settings{
-		DefaultSaveDir: saveDir,
-		DefaultThreads: 2,
-		MinChunkSize:   1 << 20,
-	})
-	st := env.store
-
-	showAddTaskDialog(a.NewWindow("main"), env.client)
-	wAdd := findAppWindow(a, "新建下载任务")
-	if wAdd == nil {
-		t.Fatal("showAddTaskDialog did not open a window")
-	}
-	content := wAdd.Content()
-	findNthEntry(content, 0).SetText("")
-	confirmBtn := findButtonByText(content, "开始下载")
-	if confirmBtn == nil {
-		t.Fatal("could not find 开始下载 button")
-	}
-	test.Tap(confirmBtn)
-	time.Sleep(200 * time.Millisecond)
-
-	tasks, err := st.ListTasks("", store.SortCreatedDesc)
-	if err != nil {
-		t.Fatalf("ListTasks: %v", err)
-	}
-	if len(tasks) != 0 {
-		t.Fatalf("空 URL 提交创建了 %d 个任务", len(tasks))
-	}
-	if findAppWindow(a, "新建下载任务") == nil {
-		t.Fatal("校验失败后对话框被关掉了，用户没法修正")
+	if adds[0].Auth.UserAgent != globalUA {
+		t.Errorf("UserAgent = %q, want %q（URL 未带凭据时应回退全局）", adds[0].Auth.UserAgent, globalUA)
 	}
 }

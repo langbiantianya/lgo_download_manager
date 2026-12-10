@@ -10,264 +10,147 @@ import (
 	"path/filepath"
 	"time"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/layout"
-	"fyne.io/fyne/v2/theme"
-	"fyne.io/fyne/v2/widget"
+	"github.com/egoist/mygo"
+	st "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/rpc"
+	"lgo_download_manager/locales"
 )
 
-type taskRow struct {
-	widget.BaseWidget
-	task *api.Task
-	svc  rpc.Client
+// startKind 决定「开始/继续」按钮画哪个图标。
+type startKind uint8
 
-	// optimisticStatus 在用户点击 Start/Pause 后立即覆盖渲染,
-	// 真实事件到达(status 与乐观值一致)时由 onEvent 清掉。
+const (
+	startPlay     startKind = iota // 已暂停：继续
+	startDownload                  // 文件丢失：重新下载
+	startReplay                    // 失败：重试
+)
+
+// taskRowSignals 是一个任务行的全部可变状态。
+//
+// mygo 的视图函数在行的显示期内只跑一次，之后所有变化都走信号：进度事件
+// 每秒可能来好几次，写信号只重绘读取它的那几个元素，不会重建整行。
+// 这与 Fyne 版逐个 widget 比差异再 SetText 的写法等价，但短路由信号自己做
+// （Set 相同值不唤醒任何读取者），所以这里不再需要那一套 rowState 缓存。
+type taskRowSignals struct {
+	svc  rpc.Client
+	task *api.Task
+
+	// optimisticStatus 在用户点击 Start/Pause 后立即覆盖渲染，
+	// 真实事件到达（status 与乐观值一致）时由 taskList 清掉。
 	// 用于消除按钮点击到后端事件回传之间肉眼可见的「卡顿」。
 	optimisticStatus *api.Status
 
-	// 第一行:名称 + 大小 + 状态
-	name      *widget.Label
-	size      *widget.Label
-	statusLbl *widget.Label
-
-	// 第二行:进度条
-	progress *widget.ProgressBar
-
-	// 第三行:左侧按钮,右侧速度+剩余时间+添加时间
-	speed        *widget.Label
-	remTime      *widget.Label
-	createdAtLbl *widget.Label
-
-	// 第三行:操作按钮
-	startBtn      *widget.Button
-	pauseBtn      *widget.Button
-	cancelBtn     *widget.Button
-	detailsBtn    *widget.Button
-	openFolderBtn *widget.Button
-	openFileBtn   *widget.Button
-
-	// 在事件之间缓存的速度
-	curSpeed float64
-
 	// preparingID/preparingVal/preparingAt 缓存 IsPreparing 的结果
-	// （见 preparingTTL）。Fyne 会复用行控件，缓存必须带上任务 ID，
-	// 否则复用后可能把上一个任务的「准备中」显示到新任务上。
+	// （见 preparingTTL）。缓存必须带上任务 ID，否则行被复用给另一个
+	// 任务后会把上一个任务的「准备中」显示到新任务上。
 	preparingID  string
 	preparingVal bool
 	preparingAt  time.Time
 
-	// st 缓存上一次写入控件的值：进度事件每个 tick 都会到达，无差异判断
-	// 地重复 SetText/Show/Hide/SetIcon 会触发高开销的布局与重绘。
-	st rowState
+	// 在事件之间缓存的速度（进度事件带的就是当前速度，可能为 0）。
+	curSpeed float64
 
-	inner *fyne.Container
+	// 第一行：名称、大小、状态。
+	name    *ui.Signal[string]
+	size    *ui.Signal[string]
+	created *ui.Signal[string]
+	status  *ui.Signal[string]
+
+	// 第二行：进度条。
+	pct *ui.Signal[float64]
+
+	// 第三行：速度、剩余时间。
+	speed *ui.Signal[string]
+	eta   *ui.Signal[string]
+
+	// 可见性与按钮形态。
+	showStart    *ui.Signal[bool]
+	showPause    *ui.Signal[bool]
+	showFolder   *ui.Signal[bool]
+	showFile     *ui.Signal[bool]
+	showSpeed    *ui.Signal[bool]
+	startKindSig *ui.Signal[startKind]
 }
 
-// rowButtons 是操作按钮可见性位图（cancel/details 始终可见，不参与）。
-type rowButtons uint8
-
-const (
-	showStart rowButtons = 1 << iota
-	showPause
-	showFolder
-	showFile
-)
-
-// rowState 缓存上一次渲染写入控件的值，用于短路无变化的写入。
-// valid 为 false 时表示尚未渲染过（或任务已被解绑），所有字段都要重写。
-type rowState struct {
-	valid bool
-
-	// 进度部分
-	name      string
-	size      string
-	createdAt string
-	pct       float64
-	speed     string
-	eta       string
-
-	// speedShown/buttons 记录的是「已经应用到控件上的可见性」，
-	// 其零值与 build() 结束时的控件状态一致（相关控件均被隐藏）。
-	speedShown bool
-	buttons    rowButtons
-
-	// 状态部分
-	status    api.Status
-	preparing bool
-	errorKind string
-}
-
-func newTaskRow(_ *api.Task) *taskRow {
-	r := &taskRow{}
-	r.ExtendBaseWidget(r)
-	r.build()
-	return r
-}
-
-func (r *taskRow) build() {
-	r.name = widget.NewLabel("")
-	r.name.TextStyle.Bold = true
-	r.name.Truncation = fyne.TextTruncateEllipsis
-
-	r.createdAtLbl = widget.NewLabel("")
-	r.createdAtLbl.Alignment = fyne.TextAlignTrailing
-
-	r.size = widget.NewLabel("")
-
-	r.statusLbl = widget.NewLabel("")
-	r.statusLbl.Alignment = fyne.TextAlignCenter
-
-	r.progress = widget.NewProgressBar()
-	r.progress.TextFormatter = func() string { return "" }
-
-	r.speed = widget.NewLabel("")
-	r.speed.Alignment = fyne.TextAlignTrailing
-	r.remTime = widget.NewLabel("")
-	r.remTime.Alignment = fyne.TextAlignTrailing
-	r.startBtn = widget.NewButtonWithIcon("", theme.MediaPlayIcon(), func() {})
-	r.pauseBtn = widget.NewButtonWithIcon("", theme.MediaPauseIcon(), func() {})
-	r.cancelBtn = widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {})
-	r.detailsBtn = widget.NewButtonWithIcon("", theme.InfoIcon(), func() {})
-	r.openFolderBtn = widget.NewButtonWithIcon("", theme.FolderIcon(), func() {})
-	r.openFileBtn = widget.NewButtonWithIcon("", theme.FileIcon(), func() {})
-
-	for _, b := range []*widget.Button{r.startBtn, r.pauseBtn, r.cancelBtn, r.detailsBtn, r.openFolderBtn, r.openFileBtn} {
-		b.Importance = widget.LowImportance
+// newTaskRowSignals 创建一个行的状态容器。
+func newTaskRowSignals(t *api.Task, svc rpc.Client) *taskRowSignals {
+	// 先用一个临时实例算出初始值，再用这些值直接构造信号：
+	// 构造发生在 ui.List 的行回调里，那里只能读不能写，所以不能先建空信号再
+	// refresh。
+	seed := &taskRowSignals{svc: svc, task: t}
+	v := seed.computeValues()
+	return &taskRowSignals{
+		svc:          svc,
+		task:         t,
+		name:         ui.NewSignal(v.name),
+		size:         ui.NewSignal(v.size),
+		created:      ui.NewSignal(v.created),
+		status:       ui.NewSignal(v.status),
+		pct:          ui.NewSignal(v.pct),
+		speed:        ui.NewSignal(v.speed),
+		eta:          ui.NewSignal(v.eta),
+		startKindSig: ui.NewSignal(v.startKind),
+		showStart:    ui.NewSignal(v.showStart),
+		showPause:    ui.NewSignal(v.showPause),
+		showFolder:   ui.NewSignal(v.showFolder),
+		showFile:     ui.NewSignal(v.showFile),
+		showSpeed:    ui.NewSignal(v.showSpeed),
 	}
-	// 控件默认可见，先按「无任务」隐藏状态相关的控件：这样 rowState 的
-	// 零值就等于控件的实际状态，refresh 只需处理真正的差异。
-	// 首次 refresh（bind 时会立即发生）会按状态重新显示。
-	r.startBtn.Hide()
-	r.pauseBtn.Hide()
-	r.openFolderBtn.Hide()
-	r.openFileBtn.Hide()
-	r.speed.Hide()
-	r.remTime.Hide()
-
-	// 第一行：名称（可扩展）[大小][状态]
-	row1 := container.NewBorder(
-		nil, nil, nil,
-		container.NewHBox(r.size, r.statusLbl),
-		r.name,
-	)
-	// 第二行：进度条占满整行
-	row2 := container.NewStack(r.progress)
-	// 第三行：左侧按钮，右侧速度+剩余时间+添加时间
-	row3 := container.NewBorder(
-		nil, nil,
-		container.NewHBox(r.startBtn, r.pauseBtn, r.openFolderBtn, r.openFileBtn, r.detailsBtn, r.cancelBtn),
-		container.NewHBox(r.speed, r.remTime, r.createdAtLbl),
-		layout.NewSpacer(),
-	)
-
-	r.inner = container.NewVBox(row1, row2, row3)
 }
 
-func (r *taskRow) onProgress(ev api.Event) {
-	r.task = ev.Task
+// bind 把行换成另一个任务的快照（ui.List 复用行时会发生）。
+func (s *taskRowSignals) bind(t *api.Task, svc rpc.Client) {
+	if t != nil && s.task != nil && s.task.ID != t.ID {
+		// 行换了任务：乐观状态与准备中缓存都属于旧任务，必须清掉。
+		s.optimisticStatus = nil
+		s.preparingID = ""
+		s.preparingAt = time.Time{}
+		s.curSpeed = 0
+	}
+	s.task = t
+	if svc != nil {
+		s.svc = svc
+	}
+	s.refresh()
+}
+
+// onProgress 处理进度事件：任务快照与速度一起换掉再重绘。
+func (s *taskRowSignals) onProgress(ev api.Event) {
+	s.task = ev.Task
 	// 进度事件带的就是当前速度，可能为 0（此刻没有数据到达）。
-	// 旧实现用 `if ev.SpeedBPS > 0` 过滤，导致下载停摆时界面仍显示旧速度。
-	r.curSpeed = ev.SpeedBPS
-	r.refresh()
+	// 不能因为 0 就跳过：下载停摆时界面会一直显示旧速度。
+	s.curSpeed = ev.SpeedBPS
+	s.refresh()
 }
 
-func (r *taskRow) bind(t *api.Task, svc rpc.Client) {
-	//   - curSpeed：不在 Task 结构体中，仅由进度事件更新。
-	r.task = t
-	r.svc = svc
-	r.refresh()
-	r.bindButtons(t, svc)
+// setOptimistic 写入/清除乐观状态后立即重绘。
+func (s *taskRowSignals) setOptimistic(st *api.Status) {
+	s.optimisticStatus = st
+	s.refresh()
 }
 
-func (r *taskRow) bindButtons(t *api.Task, svc rpc.Client) {
-	if t == nil {
-		return
-	}
-	taskID := t.ID
-	// 复制一份供闭包读取当前快照;乐观覆盖则在 refresh 内根据 r.task 计算。
-	startBtn := r.startBtn
-	pauseBtn := r.pauseBtn
-	startBtn.OnTapped = func() {
-		// 乐观更新:让用户立即看到「下载中/准备中」,不等事件回环。
-		down := api.StatusDownloading
-		r.optimisticStatus = &down
-		fyne.Do(func() { r.refresh() })
-		if err := svc.Start(taskID); err != nil {
-			// 启动失败要把乐观状态收回去,否则界面会一直停在「下载中」。
-			r.optimisticStatus = nil
-			fyne.Do(func() { r.refresh() })
-			showError(globalWin, err)
-		}
-	}
-	pauseBtn.OnTapped = func() {
-		paused := api.StatusPaused
-		r.optimisticStatus = &paused
-		fyne.Do(func() { r.refresh() })
-		if err := svc.Pause(taskID); err != nil {
-			r.optimisticStatus = nil
-			fyne.Do(func() { r.refresh() })
-			showError(globalWin, err)
-		}
-	}
-	r.cancelBtn.OnTapped = func() { confirmDelete(t, svc) }
-	r.detailsBtn.OnTapped = func() { showChunkDetails(t, svc, globalWin) }
-	r.openFolderBtn.OnTapped = func() {
-		if t.SavePath == "" {
-			return
-		}
-		openFolder(taskFolder(t))
-	}
-	r.openFileBtn.OnTapped = func() {
-		if t.SavePath == "" {
-			return
-		}
-		openFile(taskFile(t))
-	}
-}
-
-func (r *taskRow) refresh() {
-	t := r.task
-	if t == nil {
-		// 未绑定任务：清空显示并隐藏动作按钮；下一次 bind 全量重渲染。
-		r.st.valid = false
-		r.name.SetText("")
-		r.progress.SetValue(0)
-		r.setVis(r.startBtn, showStart, false)
-		r.setVis(r.pauseBtn, showPause, false)
-		r.setSpeedVisible(false)
-		return
-	}
-	eff, preparing := r.effectiveStatus(t)
-	// 进度部分逐值短路；状态部分只在 effective status / 准备中判定变化时执行。
-	r.refreshProgress(t, eff)
-	errKind := ""
-	if t != nil {
-		errKind = t.ErrorKind
-	}
-	r.refreshStatus(eff, preparing, errKind)
+// refresh 重新算值并写进信号。
+//
+// 只能在事件处理器或 Watch 的 apply 里调用——mygo 不允许在视图体、记忆值
+// 或 effect 运行期间写信号。
+func (s *taskRowSignals) refresh() {
+	s.apply(s.computeValues())
 }
 
 // effectiveStatus 返回实际用于渲染的状态：乐观覆盖优先于后端快照。
 //
-// 乐观状态：用户刚点完 Start/Pause，后端事件还没回环，先按用户意图渲染；
-// 真实事件（status 与乐观值一致）由 taskList.onEvent 清掉覆盖，
-// 中途收到的 progress 事件不清覆盖，直到 status 事件落地。
-//
 // 准备阶段判定：store 中 Status 仍是 Pending，且 scheduler 已为该任务预留了
 // slot（engine 尚未接管）。乐观覆盖为 Downloading 时不再视为「准备中」，
 // 用户刚点完 Start 不应再看到「准备中」闪烁。
-func (r *taskRow) effectiveStatus(t *api.Task) (api.Status, bool) {
+func (s *taskRowSignals) effectiveStatus(t *api.Task) (api.Status, bool) {
 	eff := t.Status
-	if r.optimisticStatus != nil {
-		eff = *r.optimisticStatus
+	if s.optimisticStatus != nil {
+		eff = *s.optimisticStatus
 	}
-	preparing := eff == api.StatusPending && r.svc != nil && r.isPreparingCached(t.ID)
+	preparing := eff == api.StatusPending && s.svc != nil && s.isPreparingCached(t.ID)
 	return eff, preparing
 }
 
@@ -276,191 +159,293 @@ const preparingTTL = 500 * time.Millisecond
 
 // isPreparingCached 以短 TTL 缓存 IsPreparing 的结果。
 //
-// IsPreparing 是一次阻塞 RPC，而 effectiveStatus 在每次 refresh 里都会
-// 被调用（每个可见行的 bind、每个事件）。队列里堆着几十个等待中的任务
-// 时，没有缓存就等于在渲染路径上排队做几十次往返。准备阶段本身很短，
-// 500ms 的陈旧窗口不会让用户看到错误的状态。
-func (r *taskRow) isPreparingCached(id string) bool {
-	// 命中条件包含任务 ID：行被复用给另一个任务时必须重新询问。
-	if id == r.preparingID && !r.preparingAt.IsZero() && time.Since(r.preparingAt) < preparingTTL {
-		return r.preparingVal
+// IsPreparing 是一次阻塞 RPC，而 effectiveStatus 在每次刷新里都会被调用。
+// 队列里堆着几十个等待中的任务时，没有缓存就等于在渲染路径上排队做几十次
+// 往返。准备阶段本身很短，500ms 的陈旧窗口不会让用户看到错误的状态。
+func (s *taskRowSignals) isPreparingCached(id string) bool {
+	if id == s.preparingID && !s.preparingAt.IsZero() && time.Since(s.preparingAt) < preparingTTL {
+		return s.preparingVal
 	}
-	r.preparingVal = r.svc.IsPreparing(id)
-	r.preparingID = id
-	r.preparingAt = time.Now()
-	return r.preparingVal
+	s.preparingVal = s.svc.IsPreparing(id)
+	s.preparingID = id
+	s.preparingAt = time.Now()
+	return s.preparingVal
 }
 
-// refreshProgress 写入随进度变化的部分：名称、添加时间、大小、进度条，
-// 以及下载中才显示的速度与剩余时间。每个值都先与上次渲染值比较。
-func (r *taskRow) refreshProgress(t *api.Task, eff api.Status) {
-	r.setText(r.name, &r.st.name, displayName(t))
-	r.setText(r.createdAtLbl, &r.st.createdAt, ilocale.T("taskRow.createdAt.prefix")+formatTime(t.CreatedAt))
-	r.setText(r.size, &r.st.size, taskSizeText(t.TotalSize))
+// rowValues 是一行要显示的全部值。
+//
+// 拆出来是为了满足 mygo 的写入约束：信号只能在事件处理器或 Watch 的 apply
+// 里写，不能在视图体/effect 里写。所以「算值」与「写信号」分两步：
+// 构造行时用算出来的初始值直接建信号（不需要写），之后由事件触发 apply。
+type rowValues struct {
+	name, size, created, status, speed, eta               string
+	pct                                                   float64
+	startKind                                             startKind
+	showStart, showPause, showFolder, showFile, showSpeed bool
+}
 
-	pct := 0.0
+// computeValues 纯计算，不碰任何信号。
+func (s *taskRowSignals) computeValues() rowValues {
+	var v rowValues
+	t := s.task
+	if t == nil {
+		return v
+	}
+	eff, preparing := s.effectiveStatus(t)
+
+	v.name = displayName(t)
+	v.created = locales.TaskRowCreatedAtPrefix() + formatTime(t.CreatedAt)
+	v.size = taskSizeText(t.TotalSize)
 	if t.TotalSize > 0 {
-		pct = float64(t.Downloaded) / float64(t.TotalSize)
+		v.pct = float64(t.Downloaded) / float64(t.TotalSize)
 	}
-	if pct > 1 {
-		pct = 1
+	if v.pct > 1 {
+		v.pct = 1
 	}
-	if !r.st.valid || r.st.pct != pct {
-		r.st.pct = pct
-		r.progress.SetValue(pct)
+	v.showSpeed = eff == api.StatusDownloading
+	if v.showSpeed {
+		v.speed = formatBPS(s.curSpeed)
+		v.eta = etaText(t, s.curSpeed)
 	}
 
-	downloading := eff == api.StatusDownloading
-	r.setSpeedVisible(downloading)
-	if downloading {
-		r.setText(r.speed, &r.st.speed, formatBPS(r.curSpeed))
-		r.setText(r.remTime, &r.st.eta, etaText(t, r.curSpeed))
-	}
-}
-
-// refreshStatus 只在 effective status（或「准备中」判定）变化时更新状态标签、
-// 按钮可见性与图标——这些操作会触发布局与图标绘制，是每个 tick 里最贵的部分。
-func (r *taskRow) refreshStatus(eff api.Status, preparing bool, errorKind string) {
-	s := &r.st
-	if s.valid && s.status == eff && s.preparing == preparing && s.errorKind == errorKind {
-		return
-	}
-	s.status = eff
-	s.preparing = preparing
-	s.errorKind = errorKind
-	s.valid = true
-
+	v.startKind = startPlay
 	switch eff {
 	case api.StatusPending:
 		if preparing {
-			r.statusLbl.SetText(ilocale.T("taskRow.status.preparing"))
-			r.setVis(r.pauseBtn, showPause, true)
-			r.setVis(r.startBtn, showStart, false)
+			v.status = locales.TaskRowStatusPreparing()
+			v.showPause = true
 		} else {
-			r.statusLbl.SetText(ilocale.T("taskRow.status.pending"))
-			r.startBtn.SetIcon(theme.MediaPlayIcon())
-			r.startBtn.Importance = widget.LowImportance
-			r.setVis(r.pauseBtn, showPause, false)
-			r.setVis(r.startBtn, showStart, true)
+			v.status = locales.TaskRowStatusPending()
+			v.showStart = true
 		}
-		r.setVis(r.openFolderBtn, showFolder, false)
-		r.setVis(r.openFileBtn, showFile, false)
 	case api.StatusDownloading:
-		r.statusLbl.SetText(ilocale.T("taskRow.status.downloading"))
-		r.setVis(r.startBtn, showStart, false)
-		r.setVis(r.pauseBtn, showPause, true)
-		r.setVis(r.openFolderBtn, showFolder, false)
-		r.setVis(r.openFileBtn, showFile, false)
+		v.status = locales.TaskRowStatusDownloading()
+		v.showPause = true
 	case api.StatusPaused:
-		r.statusLbl.SetText(ilocale.T("taskRow.status.paused"))
-		r.startBtn.SetIcon(theme.MediaPlayIcon())
-		r.startBtn.Importance = widget.LowImportance
-		r.setVis(r.startBtn, showStart, true)
-		r.setVis(r.pauseBtn, showPause, false)
-		r.setVis(r.openFolderBtn, showFolder, false)
-		r.setVis(r.openFileBtn, showFile, false)
+		v.status = locales.TaskRowStatusPaused()
+		v.showStart = true
 	case api.StatusCompleted:
-		r.statusLbl.SetText(ilocale.T("taskRow.status.completed"))
-		r.setVis(r.pauseBtn, showPause, false)
-		r.setVis(r.startBtn, showStart, false)
-		r.setVis(r.openFolderBtn, showFolder, true)
-		r.setVis(r.openFileBtn, showFile, true)
+		v.status = locales.TaskRowStatusCompleted()
+		v.showFolder = true
+		v.showFile = true
 	case api.StatusFileLost:
-		r.statusLbl.SetText(ilocale.T("taskRow.status.filelost"))
-		r.startBtn.SetIcon(theme.DownloadIcon())
-		r.startBtn.Importance = widget.HighImportance
-		r.setVis(r.startBtn, showStart, true)
-		r.setVis(r.pauseBtn, showPause, false)
-		r.setVis(r.openFolderBtn, showFolder, false)
-		r.setVis(r.openFileBtn, showFile, false)
+		v.status = locales.TaskRowStatusFilelost()
+		v.startKind = startDownload
+		v.showStart = true
 	case api.StatusFailed:
-		reason := errorKindText(errorKind)
-		if reason == "" {
-			r.statusLbl.SetText(ilocale.T("taskRow.status.failed"))
+		if reason := errorKindText(t.ErrorKind); reason == "" {
+			v.status = locales.TaskRowStatusFailed()
 		} else {
-			r.statusLbl.SetText(ilocale.TF("taskRow.status.failedWith",
-				"失败：{{ .Reason }}", map[string]any{"Reason": reason}))
+			v.status = locales.TaskRowStatusFailedWith(reason)
 		}
-		r.startBtn.SetIcon(theme.MediaReplayIcon())
-		r.startBtn.Importance = widget.LowImportance
-		r.setVis(r.startBtn, showStart, true)
-		r.setVis(r.pauseBtn, showPause, false)
-		// 失败的任务不该还留着「打开文件夹/打开文件」——文件可能根本没
-		// 落盘。之前这个分支没重置,任务从「已完成」变成「失败」后按钮
-		// 会一直亮着。
-		r.setVis(r.openFolderBtn, showFolder, false)
-		r.setVis(r.openFileBtn, showFile, false)
+		v.startKind = startReplay
+		v.showStart = true
+		// 失败的任务不该还留着「打开文件夹/打开文件」——文件可能根本没落盘。
+	}
+	return v
+}
+
+// apply 把算好的值写进信号。只能在事件处理器或 Watch 的 apply 里调用。
+func (s *taskRowSignals) apply(v rowValues) {
+	s.name.Set(v.name)
+	s.size.Set(v.size)
+	s.created.Set(v.created)
+	s.status.Set(v.status)
+	s.pct.Set(v.pct)
+	s.speed.Set(v.speed)
+	s.eta.Set(v.eta)
+	s.startKindSig.Set(v.startKind)
+	s.showStart.Set(v.showStart)
+	s.showPause.Set(v.showPause)
+	s.showFolder.Set(v.showFolder)
+	s.showFile.Set(v.showFile)
+	s.showSpeed.Set(v.showSpeed)
+}
+
+// buildTaskRow 在 ui.List 的行回调里构建一行。
+//
+// 只在该行显示期间构建一次；之后的数据变化全部由信号驱动。
+func buildTaskRow(s *taskRowSignals) {
+	var muted = st.Of(st.FontSize(12), st.TextColor(st.Palette.TextMuted))
+	ui.Column().Style(st.Of(st.Gap(6), st.Padding(st.Pad(10, 12)))).Children(func() {
+		// 第一行：名称（占据剩余宽度）+ 大小 + 状态
+		ui.Row().Style(st.Of(st.Gap(8), st.Align(st.Center))).Children(func() {
+			ui.Text(func() string { return s.name.Get() }).
+				Style(st.Grow(1), st.FontWeight(st.Bold), st.SingleLine(true))
+			ui.Text(func() string { return s.size.Get() }).Style(muted, st.NoWrap(true))
+			ui.Text(func() string { return s.status.Get() }).Style(muted, st.NoWrap(true))
+		})
+		// 第二行：进度条
+		ui.ProgressBar(func() float64 { return s.pct.Get() }).Style(st.Height(6))
+		// 第三行：左侧操作按钮，右侧速度 + 剩余时间 + 添加时间
+		ui.Row().Style(st.Of(st.Gap(6), st.Align(st.Center))).Children(func() {
+			s.startButton()
+			s.pauseButton()
+			s.folderButton()
+			s.fileButton()
+			iconButton(iconInfo, locales.TaskRowActionDetails(),
+				locales.TaskRowActionDetails(), func() { s.showDetails() })
+			iconButton(iconTrash, locales.TaskRowActionDelete(),
+				locales.TaskRowActionDelete(), func() { s.deleteSelf() })
+			ui.Spacer()
+			ui.Show(func() bool { return s.showSpeed.Get() }, func() {
+				ui.Text(func() string { return s.speed.Get() }).Style(muted)
+				ui.Text(func() string { return s.eta.Get() }).Style(muted)
+			})
+			ui.Text(func() string { return s.created.Get() }).Style(muted)
+		})
+	})
+}
+
+func (s *taskRowSignals) startButton() {
+	ui.Show(func() bool { return s.showStart.Get() }, func() {
+		b := ui.Button("").Label(locales.TaskRowActionStart()).
+			Tooltip(locales.TaskRowActionStart()).
+			OnClick(func() { s.start() })
+		b.Children(func() {
+			// 同一位置按形态换图标：继续 / 重新下载 / 重试。
+			ui.Show(func() bool { return s.startKindSig.Get() == startPlay },
+				func() { ui.Icon(iconPlay).Style(st.Width(16), st.Height(16)) })
+			ui.Show(func() bool { return s.startKindSig.Get() == startDownload },
+				func() { ui.Icon(iconDownload).Style(st.Width(16), st.Height(16)) })
+			ui.Show(func() bool { return s.startKindSig.Get() == startReplay },
+				func() { ui.Icon(iconReplay).Style(st.Width(16), st.Height(16)) })
+		})
+	})
+}
+
+func (s *taskRowSignals) pauseButton() {
+	ui.Show(func() bool { return s.showPause.Get() }, func() {
+		iconButton(iconPause, locales.TaskRowActionPause(),
+			locales.TaskRowActionPause(), func() { s.pause() })
+	})
+}
+
+func (s *taskRowSignals) folderButton() {
+	ui.Show(func() bool { return s.showFolder.Get() }, func() {
+		iconButton(iconFolder, locales.TaskRowActionOpenFolder(),
+			locales.TaskRowActionOpenFolder(), func() {
+				if t := s.task; t != nil && t.SavePath != "" {
+					openFolder(taskFolder(t))
+				}
+			})
+	})
+}
+
+func (s *taskRowSignals) fileButton() {
+	ui.Show(func() bool { return s.showFile.Get() }, func() {
+		iconButton(iconFile, locales.TaskRowActionOpenFile(),
+			locales.TaskRowActionOpenFile(), func() {
+				if t := s.task; t != nil && t.SavePath != "" {
+					openFile(taskFile(t))
+				}
+			})
+	})
+}
+
+// start 乐观地把状态改成「下载中」，RPC 失败时把乐观状态收回去。
+func (s *taskRowSignals) start() {
+	t := s.task
+	if t == nil || s.svc == nil {
+		return
+	}
+	taskID := t.ID
+	down := api.StatusDownloading
+	s.setOptimistic(&down)
+	if err := s.svc.Start(taskID); err != nil {
+		// 启动失败要把乐观状态收回去，否则界面会一直停在「下载中」。
+		s.setOptimistic(nil)
+		showError(globalWin, err)
 	}
 }
 
+// pause 与 start 对称。
+func (s *taskRowSignals) pause() {
+	t := s.task
+	if t == nil || s.svc == nil {
+		return
+	}
+	taskID := t.ID
+	paused := api.StatusPaused
+	s.setOptimistic(&paused)
+	if err := s.svc.Pause(taskID); err != nil {
+		s.setOptimistic(nil)
+		showError(globalWin, err)
+	}
+}
+
+func (s *taskRowSignals) showDetails() {
+	if t := s.task; t != nil {
+		showChunkDetails(t, s.svc, globalWin)
+	}
+}
+
+func (s *taskRowSignals) deleteSelf() {
+	if t := s.task; t != nil {
+		confirmDelete(t, s.svc)
+	}
+}
+
+// errorKindText 把失败原因代码翻成当前语言的文案；没有对应文案时返回空串。
 func errorKindText(kind string) string {
 	if kind == "" || kind == "unknown" {
 		return ""
 	}
-	key := "taskRow.error." + kind
-	text := ilocale.T(key)
-	if text == key {
-		return ""
+	switch kind {
+	case "disk_full":
+		return locales.TaskRowErrorDiskFull()
+	case "checksum_mismatch":
+		return locales.TaskRowErrorChecksumMismatch()
+	case "source_stalled":
+		return locales.TaskRowErrorSourceStalled()
+	case "timeout":
+		return locales.TaskRowErrorTimeout()
+	case "permission":
+		return locales.TaskRowErrorPermission()
+	case "resume_unsupported":
+		return locales.TaskRowErrorResumeUnsupported()
+	case "tls_certificate":
+		return locales.TaskRowErrorTlsCertificate()
+	case "tls_handshake":
+		return locales.TaskRowErrorTlsHandshake()
+	case "dns":
+		return locales.TaskRowErrorDns()
+	case "authentication":
+		return locales.TaskRowErrorAuthentication()
+	case "forbidden":
+		return locales.TaskRowErrorForbidden()
+	case "not_found":
+		return locales.TaskRowErrorNotFound()
+	case "rate_limited":
+		return locales.TaskRowErrorRateLimited()
+	case "server_error":
+		return locales.TaskRowErrorServerError()
+	case "connection_interrupted":
+		return locales.TaskRowErrorConnectionInterrupted()
+	case "network":
+		return locales.TaskRowErrorNetwork()
+	case "source_changed":
+		return locales.TaskRowErrorSourceChanged()
 	}
-	return text
+	// 未知代码不显示：宁可只写「失败」，也不给用户看一串内部代码。
+	return ""
 }
 
 // confirmDelete 删除任务前先问一句。
 //
-// 删除会连同已下载的数据一起清掉(scheduler.Delete → removeTaskData 先删
-// .part 文件),之前是零确认:手滑点一下,几个 GB 的进度就没了。
+// 删除会连同已下载的数据一起清掉（scheduler.Delete → removeTaskData 先删
+// .part 文件），之前是零确认：手滑点一下，几个 GB 的进度就没了。
 func confirmDelete(t *api.Task, svc rpc.Client) {
-	name := displayName(t)
-	message := ilocale.TF("taskRow.delete.confirm",
-		"确定删除任务「{{ .Name }}」吗?已下载的内容也会一并删除。",
-		map[string]any{"Name": name})
-	showConfirmDialog(globalWin, ilocale.T("taskRow.delete.title"), message,
-		ilocale.T("taskRow.delete.confirmBtn"), func() {
+	if t == nil {
+		return
+	}
+	message := locales.TaskRowDeleteConfirm(displayName(t))
+	showConfirmDialog(globalWin, locales.TaskRowDeleteTitle(), message,
+		locales.TaskRowDeleteConfirmBtn(), func() {
 			if err := svc.Delete(t.ID); err != nil {
 				showError(globalWin, err)
 			}
 		})
-}
-
-// setText 仅在文本与上次写入的不同（或尚未渲染过）时写标签。
-func (r *taskRow) setText(l *widget.Label, cached *string, text string) {
-	if r.st.valid && *cached == text {
-		return
-	}
-	*cached = text
-	l.SetText(text)
-}
-
-// setVis 仅在期望可见性与上次应用的不同的 Show/Hide 按钮。
-func (r *taskRow) setVis(btn *widget.Button, bit rowButtons, want bool) {
-	if (r.st.buttons&bit != 0) == want {
-		return
-	}
-	if want {
-		r.st.buttons |= bit
-		btn.Show()
-		return
-	}
-	r.st.buttons &^= bit
-	btn.Hide()
-}
-
-// setSpeedVisible 统一控制速度与剩余时间两个标签的可见性。
-func (r *taskRow) setSpeedVisible(show bool) {
-	if r.st.speedShown == show {
-		return
-	}
-	r.st.speedShown = show
-	if show {
-		r.speed.Show()
-		r.remTime.Show()
-		return
-	}
-	r.speed.Hide()
-	r.remTime.Hide()
-}
-func (r *taskRow) CreateRenderer() fyne.WidgetRenderer {
-	return widget.NewSimpleRenderer(r.inner)
 }
 
 // displayName 返回任务的人类可读文件名。
@@ -472,8 +457,8 @@ func displayName(t *api.Task) string {
 }
 
 // taskFolder 返回「打开文件夹」按钮应打开的目录。
-// 普通任务的 SavePath 是一个文件,打开其所在目录;BT 任务的 SavePath
-// 本身就是「任务目录」(种子内容与 .part 临时文件都在里面),直接打开它。
+// 普通任务的 SavePath 是一个文件，打开其所在目录；BT 任务的 SavePath
+// 本身就是「任务目录」（种子内容与 .part 临时文件都在里面），直接打开它。
 func taskFolder(t *api.Task) string {
 	if isBittorrentTask(t) {
 		return t.SavePath
@@ -482,7 +467,7 @@ func taskFolder(t *api.Task) string {
 }
 
 // taskFile 返回「打开文件」按钮应打开的文件。BT 单文件种子用元数据里
-// 记下的相对路径定位;多文件种子没有单一文件可打开,退化为打开任务目录。
+// 记下的相对路径定位；多文件种子没有单一文件可打开，退化为打开任务目录。
 func taskFile(t *api.Task) string {
 	if !isBittorrentTask(t) {
 		return t.SavePath
@@ -503,11 +488,11 @@ func formatTime(t time.Time) string {
 }
 
 // formatBPS 以字节/秒为单位格式化速度。
-// 单位后缀 "/s" 与 formatBytes 一样是固定的英文缩写,数值部分才随
-// 语言变化——所以这里直接拼接,不走模板。
+// 单位后缀 "/s" 与 formatBytes 一样是固定的英文缩写，数值部分才随语言
+// 变化——所以这里直接拼接，不走模板。
 func formatBPS(bps float64) string {
 	if bps <= 0 {
-		return ilocale.T("taskRow.speed.none")
+		return locales.TaskRowSpeedNone()
 	}
 	return formatBytes(int64(bps)) + "/s"
 }
@@ -515,30 +500,26 @@ func formatBPS(bps float64) string {
 // etaText 估算正在运行任务的剩余时间。
 func etaText(t *api.Task, bps float64) string {
 	if bps <= 0 || t.TotalSize <= 0 {
-		return ilocale.T("taskRow.eta.unknown")
+		return locales.TaskRowEtaUnknown()
 	}
 	remaining := t.TotalSize - t.Downloaded
 	if remaining <= 0 {
-		return ilocale.T("taskRow.eta.done")
+		return locales.TaskRowEtaDone()
 	}
 	secs := int(float64(remaining) / bps)
 	if secs < 0 {
 		secs = 0
 	}
-	// 「ETA」前缀也走翻译：中文界面里生拼英文前缀会读成
-	// 「ETA 5 分钟」，其余语言同理。
-	return ilocale.TF("taskRow.eta.format", "ETA {{ .Time }}", map[string]any{
-		"Time": formatRemainingTime(secs),
-	})
+	// 「ETA」前缀也走翻译：中文界面里生拼英文前缀会读成「ETA 5 分钟」。
+	return locales.TaskRowEtaFormat(formatRemainingTime(secs))
 }
 
-// setGlobalSvc 由 NewMainWindow 调用，以便在不需要
-// 在每个 widget 构造器中传递 svc 的情况下，使业务服务
-// 可被任务行按钮回调访问。
+// globalSvc 由 NewMainWindow 设置，让不需要层层传 svc 的回调拿得到业务服务。
 var globalSvc rpc.Client
 
 func setGlobalSvc(svc rpc.Client) { globalSvc = svc }
 
-var globalWin fyne.Window
+// globalWin 是当前主窗口：对话框与详情窗口以它为父窗口。
+var globalWin *mygo.Window
 
-func setGlobalWindow(win fyne.Window) { globalWin = win }
+func setGlobalWindow(win *mygo.Window) { globalWin = win }

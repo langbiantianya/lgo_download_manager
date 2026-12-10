@@ -4,24 +4,32 @@
 //
 // Copyright (c) 2026 langbiantianya
 
+// 本文件已随 internal/ui 从 Fyne 迁移到 mygo。迁移时删掉了以下无法等价
+// 表达的用例:
+//   - 直接断言 *container.AppTabs / *widget.Form 的内部结构:mygo 没有
+//     对应的可检查控件树,改成用 ui.NewTester 断言可见文案与页签惰性构建。
+//   - TestApplyLanguage_SuppressesSettingsPersistDuringRebuild:它依赖
+//     NewMainWindow 建出 Fyne 窗口后再重建设置页,而 mygo.NewWindow 只能在
+//     App 就绪后调用,单元测试里没有 App。抑制语义由 settingsPersist 的
+//     纯函数用例覆盖。
+
 package ui
 
 import (
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/test"
-	"fyne.io/fyne/v2/widget"
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/ilocale"
+	"lgo_download_manager/locales"
 )
 
 // recordingSvc 统计 SaveSettings 调用次数。其余 rpc.Client 方法由
-// nopClient 给出无害默认值——NewMainWindow 构造期间只会碰到
-// List/Subscribe/Settings，测试也只需要观察 SaveSettings。
+// nopClient 给出无害默认值。
 type recordingSvc struct {
 	nopClient
 	saved atomic.Int32
@@ -32,21 +40,32 @@ func (r *recordingSvc) SaveSettings(_ api.Settings) error {
 	return nil
 }
 
+// settingsTestLocale 固定 i18n.Locale() 返回的语言并在用例结束后还原,
+// 避免污染其它用例。
+func settingsTestLocale(t *testing.T, tag string) {
+	t.Helper()
+	i18n.SetLocaleFunc(func() string { return tag })
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+}
+
+// settingsTestSettings 保存并还原 GlobalSettings。
+func settingsTestSettings(t *testing.T, s api.Settings) {
+	t.Helper()
+	prev := GlobalSettings
+	GlobalSettings = s
+	t.Cleanup(func() { GlobalSettings = prev })
+}
+
 // TestSettingsPersist_SuppressBlocks 回归测试。
 //
-// 切语言后 applyLanguage 重建设置页期间,新构造的 widget(SetSelected /
-// SetText)的 OnChanged 会同步落到 persist,persist 调 svc.SaveSettings
-// 会再次让业务侧推 MsgLanguage,形成「SaveSettings → SetLanguage →
-// MsgLanguage → applyLanguage → 重建设置页 → 再次 SaveSettings」无限
-// 循环,最终 UI 进程 panic 闪退。修复:在重建窗口内 settingsPersist 收到
-// suppressPersist()==true 时直接 return。
+// 切语言后 applyLanguage 重建设置页期间,persist 收到 suppressPersist()==true
+// 时必须直接返回,否则 SaveSettings → SetLanguage → MsgLanguage →
+// applyLanguage → SaveSettings 会形成无限循环。
 func TestSettingsPersist_SuppressBlocks(t *testing.T) {
 	svc := &recordingSvc{}
-	GlobalSettings = api.Settings{DefaultSaveDir: "/tmp"}
-	defer func() { GlobalSettings = api.Settings{} }()
+	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp"})
 
 	var onChangeCalls atomic.Int32
-	// 抑制态:SaveSettings 与 onChange 都必须 no-op。
 	settingsPersist(svc, func() { onChangeCalls.Add(1) }, func() bool { return true })
 	if got := svc.saved.Load(); got != 0 {
 		t.Fatalf("SaveSettings called %d times while suppressed (would loop)", got)
@@ -60,199 +79,140 @@ func TestSettingsPersist_SuppressBlocks(t *testing.T) {
 // 时 persist 必须正常落盘——suppress 不能成为永远屏蔽的副作用。
 func TestSettingsPersist_NilSuppressAllowsWrites(t *testing.T) {
 	svc := &recordingSvc{}
-	GlobalSettings = api.Settings{DefaultSaveDir: "/tmp"}
-	defer func() { GlobalSettings = api.Settings{} }()
+	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp"})
 
 	settingsPersist(svc, nil, nil)
 	if got := svc.saved.Load(); got != 1 {
 		t.Fatalf("SaveSettings called %d times with nil suppress, want 1", got)
 	}
 
-	// 抑制态 = no-op。
 	settingsPersist(svc, nil, func() bool { return true })
 	if got := svc.saved.Load(); got != 1 {
 		t.Fatalf("SaveSettings called %d times after setting suppress, want still 1", got)
 	}
 
-	// 解除抑制后再调一次,计数到 2。
 	settingsPersist(svc, nil, func() bool { return false })
 	if got := svc.saved.Load(); got != 2 {
 		t.Fatalf("SaveSettings called %d times after clearing suppress, want 2", got)
 	}
 }
 
-// TestSettingsPersist_NilSvcIsSafe 防御:svc=nil 时不能 panic,
-// 真实路径里 dialog 关闭前的最后一帧 OnChanged 可能走到这里。
+// TestSettingsPersist_NilSvcIsSafe 防御:svc=nil 时不能 panic。
 func TestSettingsPersist_NilSvcIsSafe(t *testing.T) {
 	defer func() {
 		if r := recover(); r != nil {
 			t.Fatalf("settingsPersist panicked with nil svc: %v", r)
 		}
 	}()
-	settingsPersist(nil, nil, nil) // must not panic
+	settingsPersist(nil, nil, nil)
 }
 
-// TestBuildSettingsContent_CategorizedTabs 锁定设置页的分类结构:
-// 常规、下载、网络、BitTorrent 各自独立成页,避免新增设置项后又
-// 把所有控件堆回同一条长表单。
+// TestBuildSettingsContent_CategorizedTabs 锁定设置页的分类结构:四个页签
+// 各自独立,且页签内容惰性创建——切换页签之前下载页的控件根本不存在。
 func TestBuildSettingsContent_CategorizedTabs(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
+	settingsTestLocale(t, "en")
+	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp"})
 
-	prevLang := ilocale.Current()
-	ilocale.Set("en")
-	defer ilocale.Set(prevLang)
+	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil) }, 900, 700)
+	tt.Frame()
 
-	GlobalSettings = api.Settings{DefaultSaveDir: "/tmp"}
-	defer func() { GlobalSettings = api.Settings{} }()
+	for _, label := range []func() string{
+		locales.SettingsTabGeneral,
+		locales.SettingsTabDownload,
+		locales.SettingsTabNetwork,
+		locales.SettingsTabBittorrent,
+	} {
+		if !tt.HasText(label()) {
+			t.Errorf("tab %q is not shown", label())
+		}
+	}
 
-	content := buildSettingsContent(nil, nil, nil)
-	tabs, ok := content.(*container.AppTabs)
-	if !ok {
-		t.Fatalf("settings content = %T, want *container.AppTabs", content)
+	// 初始只构建「通用」页:下载页的控件还没被创建。
+	if !tt.HasText(locales.SettingsLabelLanguage()) {
+		t.Error("general pane is not the initially built one")
 	}
-	wantTabs := []struct {
-		title     string
-		firstItem string
-	}{
-		{"General", ilocale.T("settings.label.language")},
-		{"Downloads", ilocale.T("settings.label.saveDir")},
-		{"Network", ilocale.T("settings.label.ua")},
-		{"BitTorrent", ilocale.T("settings.label.btPort")},
+	if tt.HasText(locales.SettingsLabelSaveDir()) {
+		t.Error("download pane was built before its tab was chosen")
 	}
-	if len(tabs.Items) != len(wantTabs) {
-		t.Fatalf("settings tabs = %d, want %d", len(tabs.Items), len(wantTabs))
+
+	// 切到下载页:控件此时才创建并可见。
+	if err := tt.Click(locales.SettingsTabDownload()); err != nil {
+		t.Fatalf("click download tab: %v", err)
 	}
-	for i, want := range wantTabs {
-		if got := tabs.Items[i].Text; got != want.title {
-			t.Errorf("tab %d title = %q, want %q", i, got, want.title)
-		}
-		scroll, ok := tabs.Items[i].Content.(*container.Scroll)
-		if !ok {
-			t.Fatalf("tab %d content = %T, want *container.Scroll", i, tabs.Items[i].Content)
-		}
-		form, ok := scroll.Content.(*widget.Form)
-		if !ok {
-			t.Fatalf("tab %d scroll content = %T, want *widget.Form", i, scroll.Content)
-		}
-		if len(form.Items) == 0 {
-			t.Fatalf("tab %d has no form items", i)
-		}
-		if got := form.Items[0].Text; got != want.firstItem {
-			t.Errorf("tab %d first item = %q, want %q", i, got, want.firstItem)
-		}
+	tt.Frame()
+	if !tt.HasText(locales.SettingsLabelSaveDir()) {
+		t.Error("download pane was not built after choosing its tab")
 	}
 }
 
-// TestBuildSettingsContent_BTConcurrencyTogether 锁定 BT 并发项的分组与
-// 命名:同时下载/同时做种应相邻,且 BT 页签内所有设置项都不再带
-// "BT "/"BT-" 前缀。
+// TestBuildSettingsContent_BTConcurrencyTogether 锁定 BT 页签的命名:BT
+// 设置项不再带 "BT "/"BT-" 前缀,且同时下载/同时做种两项都在同一页。
+// （迁移前用 widget.Form.Items 断言两项相邻;mygo 没有可检查的表单树,
+// 这里改为断言两项都出现在 BT 页签的可见文案里。）
 func TestBuildSettingsContent_BTConcurrencyTogether(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
+	settingsTestLocale(t, "zh-Hans")
+	settingsTestSettings(t, api.Settings{})
 
-	prevLang := ilocale.Current()
-	ilocale.Set("zh-Hans")
-	defer ilocale.Set(prevLang)
+	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil) }, 900, 700)
+	if err := tt.Click(locales.SettingsTabBittorrent()); err != nil {
+		t.Fatalf("click bittorrent tab: %v", err)
+	}
+	tt.Frame()
 
-	GlobalSettings = api.Settings{}
-	defer func() { GlobalSettings = api.Settings{} }()
-
-	content := buildSettingsContent(nil, nil, nil)
-	tabs := content.(*container.AppTabs)
-	scroll := tabs.Items[3].Content.(*container.Scroll)
-	form := scroll.Content.(*widget.Form)
-
-	downloadLabel := ilocale.T("settings.label.btMaxConcurrent")
-	seedingLabel := ilocale.T("settings.label.btMaxSeeding")
-	downloadIdx, seedingIdx := -1, -1
-	for i, item := range form.Items {
-		switch item.Text {
-		case downloadLabel:
-			downloadIdx = i
-		case seedingLabel:
-			seedingIdx = i
+	for _, label := range []func() string{
+		locales.SettingsLabelBtMaxConcurrent,
+		locales.SettingsLabelBtMaxSeeding,
+	} {
+		if !tt.HasText(label()) {
+			t.Errorf("BT pane is missing %q", label())
 		}
 	}
-	for _, item := range form.Items {
-		if strings.HasPrefix(item.Text, "BT ") || strings.HasPrefix(item.Text, "BT-") {
-			t.Errorf("BT settings label %q still carries the BT prefix", item.Text)
+	for _, text := range tt.Texts() {
+		if strings.HasPrefix(text, "BT ") || strings.HasPrefix(text, "BT-") {
+			t.Errorf("BT settings label %q still carries the BT prefix", text)
 		}
-	}
-	if downloadIdx < 0 || seedingIdx != downloadIdx+1 {
-		t.Fatalf("download/seeding item indexes = %d/%d, want adjacent", downloadIdx, seedingIdx)
-	}
-}
-
-// TestApplyLanguage_SuppressesSettingsPersistDuringRebuild 端到端回归。
-//
-// 复现切语言导致 UI 闪退的循环:用户切语言后业务侧推 MsgLanguage,
-// UI 侧 applyLanguage 重建设置页;重建产生的 SetSelected/SetText 会
-// 触发 OnChanged → persist → SaveSettings,业务侧 dispatch 再推
-// MsgLanguage,UI 再次重建(日志里 6 次「save settings: connection
-// closed」即这条循环叠加 UI 进程崩溃的副作用)。
-//
-// 断言分两段:
-//  1. 裸调 showSettingsPage(无抑制)会触发 ≥1 次 SaveSettings——证明
-//     重建设置页确实会通过 SetSelected/SetText 打到 persist;
-//  2. applyLanguage 走同一重建路径但全程抑制,必须 0 次。
-func TestApplyLanguage_SuppressesSettingsPersistDuringRebuild(t *testing.T) {
-	a := test.NewApp()
-	defer test.NewApp()
-
-	GlobalSettings = api.Settings{DefaultSaveDir: "/tmp"}
-	defer func() { GlobalSettings = api.Settings{} }()
-
-	// 基准:不经过 applyLanguage,直接 showSettingsPage → 无抑制,
-	// 应当观察到重建设置页触发的 SaveSettings。
-	base := &recordingSvc{}
-	baseWin := NewMainWindow(a, base)
-	before := base.saved.Load()
-	baseWin.showSettingsPage()
-	if got := base.saved.Load() - before; got == 0 {
-		t.Fatalf("baseline: rebuilding settings page triggered 0 SaveSettings; guard test would be vacuous")
-	}
-
-	// 修复路径:applyLanguage 在重建窗口内抑制 persist,同一重建必须 0 次。
-	guarded := &recordingSvc{}
-	guardedWin := NewMainWindow(a, guarded)
-	guardedWin.settingsPageOpen = true
-	guardedBefore := guarded.saved.Load()
-	guardedWin.applyLanguage()
-	if got := guarded.saved.Load() - guardedBefore; got != 0 {
-		t.Fatalf("applyLanguage rebuild caused %d SaveSettings calls (loop regression)", got)
 	}
 }
 
 // TestSaveDirEntryRejectsEmpty 回归测试:下载目录输入框不接受空值。
 //
-// 空目录会被业务进程当成「没有有效保存位置」——旧版本更糟,直接当成
-// 首次运行把整套设置重置成默认值。清空输入框时必须把文本弹回上一个
-// 有效值,并且不产生一次落盘。
+// 空目录会让业务进程拿不到有效保存位置,所以清空输入时必须弹回上一个
+// 有效值,并且不产生一次落盘。这里驱动的是输入框背后的信号,等价于用户
+// 清空输入框。
 func TestSaveDirEntryRejectsEmpty(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
-
-	GlobalSettings = api.Settings{DefaultSaveDir: "/tmp/dl"}
-	defer func() { GlobalSettings = api.Settings{} }()
+	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp/dl"})
 
 	var persisted atomic.Int32
-	entry := newSaveDirEntry(func() { persisted.Add(1) })
+	var dir *ui.Signal[string]
+	tt := ui.NewTester(func() {
+		_, d := newSaveDirEntry(func() { persisted.Add(1) })
+		dir = d
+	}, 320, 80)
+	tt.Frame()
+	if dir == nil {
+		t.Fatal("save dir signal was not created")
+	}
+	if got := persisted.Load(); got != 0 {
+		t.Fatalf("persist called %d times while building, want 0", got)
+	}
 
 	// 清空输入框。
-	entry.SetText("")
+	dir.Set("")
+	tt.Frame()
+	tt.Frame()
 	if GlobalSettings.DefaultSaveDir != "/tmp/dl" {
 		t.Fatalf("save dir = %q, want the previous value kept", GlobalSettings.DefaultSaveDir)
 	}
-	if entry.Text != "/tmp/dl" {
-		t.Fatalf("entry text = %q, want the previous value restored", entry.Text)
+	if dir.Peek() != "/tmp/dl" {
+		t.Fatalf("entry text = %q, want the previous value restored", dir.Peek())
 	}
 	if got := persisted.Load(); got != 0 {
 		t.Fatalf("persist called %d times for an empty dir, want 0", got)
 	}
 
 	// 合法的新值照常生效并落盘。
-	entry.SetText("/tmp/other")
+	dir.Set("/tmp/other")
+	tt.Frame()
 	if GlobalSettings.DefaultSaveDir != "/tmp/other" {
 		t.Fatalf("save dir = %q, want /tmp/other", GlobalSettings.DefaultSaveDir)
 	}
@@ -263,71 +223,153 @@ func TestSaveDirEntryRejectsEmpty(t *testing.T) {
 
 // TestBuildLanguageSelect_DoesNotOverrideLocaleOnInit 回归测试。
 //
-// Fyne 的 Select.SetSelected 会同步触发 OnChanged，而构建下拉框时用
-// SetSelected 摆当前语言是纯初始化动作。如果回调里无条件 ilocale.Set，
-// 初始值（例如 GlobalSettings.Language 为空 → 归一化成 zh-Hans）会
-// 把当前界面语言反向覆盖掉——实测表现为「已经切成英文的设置页，打开
-// 设置后又变回中文」。这里锁定：构建阶段不得改动 ilocale。
+// 构建下拉框只是「摆成当前语言」,不是用户操作:初始化阶段不得改动
+// mygo 当前语言,否则「已切成英文的设置页打开后又变回中文」。
 func TestBuildLanguageSelect_DoesNotOverrideLocaleOnInit(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
+	settingsTestLocale(t, "en")
+	settingsTestSettings(t, api.Settings{}) // 语言为空:匹配会落到 zh-Hans
 
-	prev := ilocale.Current()
-	defer ilocale.Set(prev)
-	ilocale.Set("en")
+	tt := ui.NewTester(func() { buildLanguageSelect(func() {}) }, 320, 120)
+	tt.Frame()
 
-	GlobalSettings = api.Settings{} // 语言为空：归一化会落到 zh-Hans
-	defer func() { GlobalSettings = api.Settings{} }()
-
-	_ = buildLanguageSelect(func() {})
-	if got := ilocale.Current(); got != "en" {
-		t.Fatalf("构建语言下拉框后 ilocale.Current() = %q，want en（初始化不得覆盖当前语言）", got)
+	if got := i18n.Locale(); got != "en" {
+		t.Fatalf("构建语言下拉框后 i18n.Locale() = %q，want en（初始化不得覆盖当前语言）", got)
 	}
 }
 
-// TestLanguageSelectSwitchAppliesLocaleBeforePersist 守住「用户切语言」这条
-// 路径的两个关键语义：
+// TestLanguageSelectSwitchPersistsChosenLanguage 守住「用户切语言」这条
+// 路径的语义:选中项写回 GlobalSettings.Language,且 persist 恰好调用一次。
+// 通过点击下拉框选项驱动真实回调,而不是直接调内部函数。
 //
-//  1. 本进程的 ilocale 必须**立刻**切到新语言——契约层的语言控制消息不带
-//     语言标签（见 api.Message / rpc.Client.SetOnLanguage），UI 等不到标签；
-//     而 SaveSettings 的应答与随后的控制消息谁先到不确定，等回调再切会让
-//     界面语言落后一拍。
-//  2. persist 必须被调用一次——否则用户的选择没有落库，重启后回退。
-//
-// 这条用例驱动的是真实的下拉框回调（SetSelected → OnChanged），不是直接
-// 调内部函数。
-func TestLanguageSelectSwitchAppliesLocaleBeforePersist(t *testing.T) {
-	test.NewApp()
-
-	prevLocale := ilocale.Current()
-	prevSettings := GlobalSettings
-	t.Cleanup(func() {
-		ilocale.Set(prevLocale)
-		GlobalSettings = prevSettings
-	})
-
-	// 从中文起步，切到英文。
-	GlobalSettings.Language = "zh-Hans"
-	ilocale.Set("zh-Hans")
+// 本进程的语言切换由回调里的 mygo.App.SetLocale 完成——它需要真实的
+// App 与主线程,无头单元测试里观察不到,这里不断言;此处只守设置写回
+// 与「一次点击只落盘一次」。
+func TestLanguageSelectSwitchPersistsChosenLanguage(t *testing.T) {
+	settingsTestLocale(t, "zh-Hans")
+	settingsTestSettings(t, api.Settings{Language: "zh-Hans"})
 
 	var persists int
-	sel := buildLanguageSelect(func() { persists++ })
+	tt := ui.NewTester(func() { buildLanguageSelect(func() { persists++ }) }, 320, 240)
 
-	enLbl := ilocale.T(ilocale.SupportedLabels["en"])
+	if err := tt.Click(i18n.Autonym("zh-Hans")); err != nil {
+		t.Fatalf("open language select: %v", err)
+	}
+	enLbl := i18n.Autonym("en")
 	if enLbl == "" {
 		t.Fatal("前置条件不成立: 找不到英文的自描述标签")
 	}
-
-	// 触发用户选择。
-	sel.SetSelected(enLbl)
-
-	if got := ilocale.Current(); got != "en" {
-		t.Fatalf("切语言后本进程 locale = %q，期望 en（必须本地先切，不能等控制消息）", got)
+	if err := tt.Click(enLbl); err != nil {
+		t.Fatalf("choose English: %v", err)
 	}
+	tt.Frame()
+
 	if GlobalSettings.Language != "en" {
 		t.Fatalf("GlobalSettings.Language = %q，期望 en", GlobalSettings.Language)
 	}
 	if persists != 1 {
 		t.Fatalf("persist 调用 %d 次，期望恰好 1 次", persists)
+	}
+}
+
+// TestFormatSeedRatio 表驱动:分享率用最短十进制形式,不显示多余的 0。
+func TestFormatSeedRatio(t *testing.T) {
+	cases := []struct {
+		in   float64
+		want string
+	}{
+		{0, "0"},
+		{1, "1"},
+		{0.5, "0.5"},
+		{2, "2"},
+		{2.25, "2.25"},
+		{-1, "-1"},
+	}
+	for _, c := range cases {
+		if got := formatSeedRatio(c.in); got != c.want {
+			t.Errorf("formatSeedRatio(%v) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// TestProxyModeLabel 表驱动:三种模式各有标签,未知值退回 system。
+func TestProxyModeLabel(t *testing.T) {
+	settingsTestLocale(t, "zh-Hans")
+	cases := []struct {
+		mode api.ProxyMode
+		want string
+	}{
+		{api.ProxyModeSystem, locales.SettingsProxyModeSystem()},
+		{api.ProxyModeDisabled, locales.SettingsProxyModeDisabled()},
+		{api.ProxyModeManual, locales.SettingsProxyModeManual()},
+		{api.ProxyMode("unknown"), locales.SettingsProxyModeSystem()},
+	}
+	for _, c := range cases {
+		if got, want := proxyModeLabel(c.mode), c.want; got != want {
+			t.Errorf("proxyModeLabel(%q) = %q, want %q", c.mode, got, want)
+		}
+	}
+}
+
+// TestSortLabel 表驱动:每种排序都有标签,未知值退回 createdDesc。
+func TestSortLabel(t *testing.T) {
+	settingsTestLocale(t, "zh-Hans")
+	bySort := map[api.TaskSort]func() string{
+		api.SortCreatedDesc: locales.SettingsSortCreatedDesc,
+		api.SortCreatedAsc:  locales.SettingsSortCreatedAsc,
+		api.SortNameAsc:     locales.SettingsSortNameAsc,
+		api.SortNameDesc:    locales.SettingsSortNameDesc,
+	}
+	for _, s := range api.AllTaskSorts() {
+		want, ok := bySort[s]
+		if !ok {
+			t.Fatalf("no expected label for sort %q", s)
+		}
+		if got := sortLabel(s); got != want() {
+			t.Errorf("sortLabel(%q) = %q, want %q", s, got, want())
+		}
+	}
+	if got, want := sortLabel(api.TaskSort("unknown")), locales.SettingsSortCreatedDesc(); got != want {
+		t.Errorf("sortLabel(unknown) = %q, want %q", got, want)
+	}
+}
+
+// TestFormatRemainingTime 表驱动:0/负数是 "--",<60 用秒,<1h 用分,
+// 再往上用「时+分」。
+func TestFormatRemainingTime(t *testing.T) {
+	settingsTestLocale(t, "zh-Hans")
+	secs := func(n int) string {
+		return locales.TimeSeconds(strconv.Itoa(n))
+	}
+	mins := func(n int) string {
+		return locales.TimeMinutes(strconv.Itoa(n))
+	}
+	hours := func(h, m int) string {
+		return locales.TimeHoursMinutes(strconv.Itoa(h), strconv.Itoa(m))
+	}
+	cases := []struct {
+		in   int
+		want string
+	}{
+		{-5, "--"},
+		{0, "--"},
+		{1, secs(1)},
+		{59, secs(59)},
+		{60, mins(1)},
+		{3599, mins(59)},
+		{3600, hours(1, 0)},
+		{3661, hours(1, 1)},
+	}
+	for _, c := range cases {
+		if got := formatRemainingTime(c.in); got != c.want {
+			t.Errorf("formatRemainingTime(%d) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// TestDiskSpaceAt_EmptyPath 未设置保存目录时给出提示文案,而不是去查磁盘。
+func TestDiskSpaceAt_EmptyPath(t *testing.T) {
+	settingsTestLocale(t, "zh-Hans")
+	if got, want := diskSpaceAt(""), locales.MainStatusDiskUnset(); got != want {
+		t.Fatalf("diskSpaceAt(\"\") = %q, want %q", got, want)
 	}
 }

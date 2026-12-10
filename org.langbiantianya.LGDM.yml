@@ -6,10 +6,14 @@
 # 手工构建 / 直接装进用户安装:
 #   flatpak-builder --user --install --force-clean build-dir org.langbiantianya.LGDM.yml
 #
-# Runtime 选 org.freedesktop.Platform 26.08:Fyne 走 EGL/GLFW 渲染,该 base
-# runtime 已带齐 GL/EGL/X11/Wayland/xkbcommon,原生 Wayland 与 X11(XWayland
-# 兜底)会话都能跑;构建时用配套的 org.freedesktop.Sdk 当 cgo 的 sysroot
-# (见 scripts/build_flatpak.sh 的 prepare_toolchain)。
+# Runtime 选 org.gnome.Platform 51:UI 迁到 mygo 之后,Linux 原生窗口通过
+# purego dlopen libgtk-4.so.1(以及 libpango-1.0 / libcairo / libgdk_pixbuf),
+# 而 org.freedesktop.Platform 的 base runtime 里没有 GTK4,只有 GNOME 运行时
+# 才带(实测 org.gnome.Platform//51 有 libgtk-4.so.1,
+# org.freedesktop.Platform//26.08 没有)。它同样带齐 GL/EGL/X11/Wayland/
+# xkbcommon,原生 Wayland 与 X11(XWayland 兜底)会话都能跑。
+# 构建时用配套的 org.gnome.Sdk 当 cgo 的 sysroot(见 scripts/build_flatpak.sh
+# 的 prepare_toolchain);mygo 迁移收尾、cgo 关闭后这套 sysroot 机制整体删除。
 #
 # 应用 ID 必须与 manifest 文件名、.desktop 文件名、AppStream metainfo
 # 文件名保持一致(flatpak-builder 与桌面环境都按 ID 做匹配),并与
@@ -35,16 +39,16 @@
 
 id: org.langbiantianya.LGDM
 branch: stable
-runtime: org.freedesktop.Platform
-runtime-version: '26.08'
-sdk: org.freedesktop.Sdk
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
 command: lgo_download_manager
 
 finish-args:
   # --- 网络访问(HTTP/HTTPS/FTP/WebDAV/BitTorrent 下载) ---
   - --share=network
   - --share=ipc
-  # --- 显示:Fyne 的 GL 渲染,Wayland 优先、X11 回退 ---
+  # --- 显示:mygo 的原生窗口(GTK4),Wayland 优先、X11 回退 ---
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri

@@ -8,19 +8,20 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/layout"
-	"fyne.io/fyne/v2/widget"
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/rpc"
+
+	"lgo_download_manager/locales"
 )
 
 // btPollInterval 是 BT 详情面板的刷新周期。peer 数与上下行速度每秒都在
@@ -37,43 +38,59 @@ const btPollInterval = time.Second
 // 面板内容来自 rpc.Client.BTTaskDetail 的实时快照:这些数据每秒都在变,
 // 刻意不落库(api.Task 是静态快照),窗口打开期间按 btPollInterval
 // 轮询刷新。
+//
+// mygo 的视图只在窗口显示时跑一次,之后的变化全部走信号:轮询 goroutine
+// 只往这些信号里写值,读取它们的文本与进度条自己重绘。这替代了 Fyne 版
+// 逐个 widget SetText 的写法。
 type btDetailsPanel struct {
-	// 标量字段的值标签。刷新只改文本,不重建 widget 树。
-	lblName       *widget.Label
-	lblTotal      *widget.Label
-	lblDownloaded *widget.Label
-	lblUploaded   *widget.Label
-	lblRatio      *widget.Label
-	lblDownSpeed  *widget.Label
-	lblUpSpeed    *widget.Label
-	lblPeers      *widget.Label
-	lblTotalPeers *widget.Label
-	lblSeeders    *widget.Label
-	lblLeechers   *widget.Label
-	lblPieceLen   *widget.Label
-	lblPieces     *widget.Label
-	lblPiecesDone *widget.Label
-	lblState      *widget.Label
-	lblCreated    *widget.Label
-	lblCompleted  *widget.Label
-	lblInfoHash   *widget.Label
-	lblTrackers   *widget.Label
-	lblNote       *widget.Label
+	// 标量字段的信号。刷新只改信号,不重建元素树。
+	lblName       *ui.Signal[string]
+	lblTotal      *ui.Signal[string]
+	lblDownloaded *ui.Signal[string]
+	lblUploaded   *ui.Signal[string]
+	lblRatio      *ui.Signal[string]
+	lblDownSpeed  *ui.Signal[string]
+	lblUpSpeed    *ui.Signal[string]
+	lblPeers      *ui.Signal[string]
+	lblTotalPeers *ui.Signal[string]
+	lblSeeders    *ui.Signal[string]
+	lblLeechers   *ui.Signal[string]
+	lblPieceLen   *ui.Signal[string]
+	lblPieces     *ui.Signal[string]
+	lblPiecesDone *ui.Signal[string]
+	lblState      *ui.Signal[string]
+	lblInfoHash   *ui.Signal[string]
+	lblTrackers   *ui.Signal[string]
+	lblNote       *ui.Signal[string]
 
-	// filesBox 承载种子内每个文件的一行(名称 + 进度条 + 尺寸)。
-	filesBox *fyne.Container
+	// files 是种子内每个文件的一行(名称 + 进度条 + 尺寸),交给 ui.List
+	// 虚拟化显示;文件数不变时行对象复用,只改各自的信号。
+	files *ui.Signal[[]*btFileRow]
 
 	// mosaic 是分片热力图:把分片级完成度画成马赛克,和 HTTP 面板的
-	// 字节马赛克同一套视觉语言。
+	// 字节马赛克同一套视觉语言。它只能在视图里创建(元素不能在视图外
+	// 构造),所以视图第一次运行时才赋值;之前到达的分片数据先存进
+	// buckets,视图建好后再补喂一次。
 	mosaic *pieceMosaic
+	// buckets 是最近一次采样到的分片桶,等 mosaic 建好后补喂。
+	buckets []uint8
 
-	// root 是面板的纵向内容根容器,整体放进一个滚动容器里展示。
-	root *fyne.Container
+	// 打开窗口时的静态快照。api.Task 不会被后续刷新改写,所以这几个
+	// 字段只在视图里读一次。
+	staticURL       string
+	staticProtocol  string
+	staticPath      string
+	staticCreated   time.Time
+	staticCompleted time.Time
 
-	// mu 保护 fileRows:文件清单的行数会随元数据到达而变化,轮询 goroutine
-	// 与 Fyne 事件线程都要碰它。
+	// mu 保护 fileRows:文件清单的行数会随元数据到达而变化。轮询的写入
+	// 统一经 post 回到主线程,这把锁只为防御性串行化。
 	mu       sync.Mutex
 	fileRows []*btFileRow
+
+	// post 把一次刷新投递到主线程(真实窗口里是 *mygo.Window.Update);
+	// 直接构造面板的测试走同步执行。
+	post func(func())
 
 	// done 在窗口关闭时关闭,让轮询 goroutine 退出。
 	done      chan struct{}
@@ -87,9 +104,9 @@ func (p *btDetailsPanel) stop() {
 
 // btFileRow 是文件清单里的一行:文件名 + 进度条 + 尺寸/进度文本。
 type btFileRow struct {
-	name *widget.Label
-	bar  *widget.ProgressBar
-	info *widget.Label
+	path string
+	frac *ui.Signal[float64]
+	info *ui.Signal[string]
 }
 
 // showBTDetails 打开 BT 任务的详情窗口。
@@ -102,19 +119,27 @@ type btFileRow struct {
 // details_window.go),不再新开一个。
 //
 // 返回值是本次新建的面板(窗口已存在时为 nil),供测试断言渲染内容。
-func showBTDetails(t *api.Task, svc rpc.Client, parent fyne.Window) *btDetailsPanel {
+func showBTDetails(t *api.Task, svc rpc.Client, parent *mygo.Window) *btDetailsPanel {
 	// 同一任务已经开着详情窗口:置前即可,别再开一个一模一样的。
 	if focusExistingDetails(t.ID) {
 		return nil
 	}
 	name := taskName(t)
-	titleStr := ilocale.TF("details.title", fmt.Sprintf("任务详情: %s", name), map[string]any{"Name": name})
+	titleStr := locales.DetailsTitle(name)
 
 	p := newBTDetailsPanel(t)
 
-	w := fyne.CurrentApp().NewWindow(titleStr)
-	w.SetContent(p.content())
-	w.Resize(fyne.NewSize(780, 720))
+	w := mygo.NewWindow(mygo.WindowOptions{
+		Title:     titleStr,
+		Width:     780,
+		Height:    720,
+		MinWidth:  560,
+		MinHeight: 400,
+		Parent:    parent,
+		Content:   p.content(),
+	})
+	// 轮询 goroutine 经窗口的 Update 回到主线程再写信号。
+	p.post = w.Update
 	w.Show()
 
 	registerDetailsWindow(t.ID, w, p.stop)
@@ -122,117 +147,158 @@ func showBTDetails(t *api.Task, svc rpc.Client, parent fyne.Window) *btDetailsPa
 	return p
 }
 
-// newBTDetailsPanel 构造面板与其 widget 树。
+// newBTDetailsPanel 构造面板与它的一组信号。
 func newBTDetailsPanel(t *api.Task) *btDetailsPanel {
-	p := &btDetailsPanel{done: make(chan struct{})}
-
-	p.lblName = widget.NewLabelWithStyle(taskName(t), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	p.lblTotal = widget.NewLabel("-")
-	p.lblDownloaded = widget.NewLabel("-")
-	p.lblUploaded = widget.NewLabel("-")
-	p.lblRatio = widget.NewLabel("-")
-	p.lblDownSpeed = widget.NewLabel("-")
-	p.lblUpSpeed = widget.NewLabel("-")
-	p.lblPeers = widget.NewLabel("-")
-	p.lblTotalPeers = widget.NewLabel("-")
-	p.lblSeeders = widget.NewLabel("-")
-	p.lblLeechers = widget.NewLabel("-")
-	p.lblPieceLen = widget.NewLabel("-")
-	p.lblPieces = widget.NewLabel("-")
-	p.lblPiecesDone = widget.NewLabel("-")
-	p.lblState = widget.NewLabel(ilocale.T("details.bt.state.waiting"))
-	p.lblInfoHash = widget.NewLabel("-")
-	p.lblInfoHash.TextStyle.Monospace = true
-	p.lblInfoHash.Wrapping = fyne.TextWrapBreak
-	p.lblTrackers = widget.NewLabel("-")
-	p.lblTrackers.Wrapping = fyne.TextWrapBreak
-	p.lblNote = widget.NewLabel("")
-	p.lblNote.TextStyle.Italic = true
-	p.lblNote.Wrapping = fyne.TextWrapWord
-
-	urlLabel := widget.NewLabel(ilocale.TF("details.url", "URL: "+t.URL, map[string]any{"URL": t.URL}))
-	urlLabel.Wrapping = fyne.TextWrapBreak
-	protoLabel := widget.NewLabel(ilocale.TF("details.protocol", "协议: "+t.Protocol, map[string]any{"Protocol": t.Protocol}))
-	pathLabel := widget.NewLabel(ilocale.TF("details.path", "路径: "+t.SavePath, map[string]any{"Path": t.SavePath}))
-	pathLabel.Wrapping = fyne.TextWrapBreak
-	p.lblCreated = widget.NewLabel(formatTime(t.CreatedAt))
-	p.lblCompleted = widget.NewLabel(formatTime(t.CompletedAt))
-
-	// 种子信息:四列「标签 + 值」网格,每行两组,紧凑且对齐。
-	// 顺序按「用户最常看的」排:状态与速度在最前,分片与时间在最后。
-	infoGrid := container.NewGridWithColumns(4,
-		btFieldLabel("details.bt.state", "状态"), p.lblState,
-		btFieldLabel("details.bt.downloadSpeed", "下载速度"), p.lblDownSpeed,
-		btFieldLabel("details.bt.uploadSpeed", "上传速度"), p.lblUpSpeed,
-		btFieldLabel("details.bt.total", "总大小"), p.lblTotal,
-		btFieldLabel("details.bt.downloaded", "已下载"), p.lblDownloaded,
-		btFieldLabel("details.bt.uploaded", "已上传"), p.lblUploaded,
-		btFieldLabel("details.bt.peers", "连接数"), p.lblPeers,
-		btFieldLabel("details.bt.totalPeers", "节点总数"), p.lblTotalPeers,
-		btFieldLabel("details.bt.seeders", "做种者"), p.lblSeeders,
-		btFieldLabel("details.bt.leechers", "下载者"), p.lblLeechers,
-		btFieldLabel("details.bt.pieceLength", "分片大小"), p.lblPieceLen,
-		btFieldLabel("details.bt.pieces", "分片数"), p.lblPieces,
-		btFieldLabel("details.bt.piecesDone", "已完成分片"), p.lblPiecesDone,
-		btFieldLabel("details.bt.ratio", "分享率"), p.lblRatio,
-		btFieldLabel("details.bt.createdAt", "添加时间"), p.lblCreated,
-		btFieldLabel("details.bt.completedAt", "完成时间"), p.lblCompleted,
-	)
-
-	// 种子哈希单独一行:40 位十六进制,换行断行显示。
-	infoHashRow := container.NewBorder(nil, nil,
-		btFieldLabel("details.bt.infoHash", "种子哈希"),
-		nil,
-		p.lblInfoHash,
-	)
-
-	p.filesBox = container.NewVBox()
-	p.mosaic = newPieceMosaic()
-
-	// 面板的行数多(十几个字段 + 三个分区),默认的行间距(theme.Padding=4)
-	// 会把内容顶出一屏。这里用 2px 的紧凑间距,让「种子信息 / Tracker /
-	// 文件」三个分区在常见分辨率下都能一屏看完。
-	p.root = &fyne.Container{
-		Layout: layout.NewCustomPaddedVBoxLayout(2),
-		Objects: []fyne.CanvasObject{
-			p.lblName,
-			widget.NewSeparator(),
-			urlLabel,
-			protoLabel,
-			pathLabel,
-			widget.NewSeparator(),
-			infoHashRow,
-			btSectionLabel("details.bt.section", "种子信息"),
-			infoGrid,
-			widget.NewSeparator(),
-			btSectionLabel("details.bt.section.trackers", "Tracker"),
-			p.lblTrackers,
-			widget.NewSeparator(),
-			btSectionLabel("details.bt.section.files", "文件"),
-			p.filesBox,
-			p.lblNote,
-		},
+	p := &btDetailsPanel{
+		lblName:       ui.NewSignal(""),
+		lblTotal:      ui.NewSignal("-"),
+		lblDownloaded: ui.NewSignal("-"),
+		lblUploaded:   ui.NewSignal("-"),
+		lblRatio:      ui.NewSignal("-"),
+		lblDownSpeed:  ui.NewSignal("-"),
+		lblUpSpeed:    ui.NewSignal("-"),
+		lblPeers:      ui.NewSignal("-"),
+		lblTotalPeers: ui.NewSignal("-"),
+		lblSeeders:    ui.NewSignal("-"),
+		lblLeechers:   ui.NewSignal("-"),
+		lblPieceLen:   ui.NewSignal("-"),
+		lblPieces:     ui.NewSignal("-"),
+		lblPiecesDone: ui.NewSignal("-"),
+		lblState:      ui.NewSignal(locales.DetailsBtStateWaiting()),
+		lblInfoHash:   ui.NewSignal("-"),
+		lblTrackers:   ui.NewSignal("-"),
+		lblNote:       ui.NewSignal(""),
+		files:         ui.NewSignalFunc([]*btFileRow(nil), slices.Equal),
+		post:          func(f func()) { f() },
+		done:          make(chan struct{}),
+	}
+	if t != nil {
+		p.lblName.Set(taskName(t))
+		p.staticURL = t.URL
+		p.staticProtocol = t.Protocol
+		p.staticPath = t.SavePath
+		p.staticCreated = t.CreatedAt
+		p.staticCompleted = t.CompletedAt
 	}
 	return p
 }
 
-// content 返回面板的布局:上半是可滚动的种子信息,下半是分片热力图。
+// content 返回面板的视图:上半是可滚动的种子信息,下半是分片热力图。
 //
-// 用 VSplit 而不是 Border:Border 布局会把「上」按最小高度摆好,剩下的
-// 空间空在那儿,信息区和热力图之间会裂开一条缝。VSplit 让信息区占满
-// 剩下的空间,热力图贴着底边,中间的分隔条还可以拖。
-func (p *btDetailsPanel) content() fyne.CanvasObject {
-	scroll := container.NewScroll(p.root)
-	scroll.SetMinSize(fyne.NewSize(560, 300))
+// 元素只在视图里创建一次;之后所有变化由信号驱动,轮询 goroutine 不碰
+// 元素树。
+func (p *btDetailsPanel) content() *ui.Content {
+	return ui.View(func() {
+		ui.Column().Style(s.Of(s.Gap(8), s.Padding(12))).Children(func() {
+			ui.ScrollView().Style(s.Grow(1)).Children(func() {
+				p.infoView()
+			})
+			ui.Divider()
+			ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
+				btSectionLabel(locales.DetailsBtSectionPieces())
+				p.piecesView()
+			})
+		})
+	})
+}
 
-	heat := container.NewVBox(
-		btSectionLabel("details.bt.section.pieces", "分片进度"),
-		p.mosaic.content(),
-	)
-	split := container.NewVSplit(scroll, heat)
-	// 热力图大概占下面四分之一,信息区占上面四分之三。
-	split.SetOffset(0.72)
-	return split
+// infoView 构建种子信息区(名称、通用字段、种子字段、tracker、文件清单)。
+func (p *btDetailsPanel) infoView() {
+	ui.Column().Style(s.Of(s.Gap(6))).Children(func() {
+		ui.Text(func() string { return p.lblName.Get() }).
+			Style(s.Of(s.FontSize(16), s.FontWeight(s.Bold), s.SingleLine(true)))
+		ui.Divider()
+
+		ui.Text(locales.DetailsUrl(p.staticURL))
+		ui.Text(locales.DetailsProtocol(p.staticProtocol))
+		ui.Text(locales.DetailsPath(p.staticPath))
+		ui.Divider()
+
+		// 种子哈希单独一行:换行断行显示。
+		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
+			btFieldLabel(locales.DetailsBtInfoHash())
+			ui.Text(func() string { return p.lblInfoHash.Get() }).
+				Style(s.Of(s.Grow(1), s.FontSize(12)))
+		})
+
+		btSectionLabel(locales.DetailsBtSection())
+		// 四列「标签 + 值」,每行两组,紧凑且对齐。
+		p.fieldPair(
+			func() { p.field(locales.DetailsBtState(), p.lblState) },
+			func() { p.field(locales.DetailsBtDownloadSpeed(), p.lblDownSpeed) },
+		)
+		p.fieldPair(
+			func() { p.field(locales.DetailsBtUploadSpeed(), p.lblUpSpeed) },
+			func() { p.field(locales.DetailsBtTotal(), p.lblTotal) },
+		)
+		p.fieldPair(
+			func() { p.field(locales.DetailsBtDownloaded(), p.lblDownloaded) },
+			func() { p.field(locales.DetailsBtUploaded(), p.lblUploaded) },
+		)
+		p.fieldPair(
+			func() { p.field(locales.DetailsBtPeers(), p.lblPeers) },
+			func() { p.field(locales.DetailsBtTotalPeers(), p.lblTotalPeers) },
+		)
+		p.fieldPair(
+			func() { p.field(locales.DetailsBtSeeders(), p.lblSeeders) },
+			func() { p.field(locales.DetailsBtLeechers(), p.lblLeechers) },
+		)
+		p.fieldPair(
+			func() { p.field(locales.DetailsBtPieceLength(), p.lblPieceLen) },
+			func() { p.field(locales.DetailsBtPieces(), p.lblPieces) },
+		)
+		p.fieldPair(
+			func() { p.field(locales.DetailsBtPiecesDone(), p.lblPiecesDone) },
+			func() { p.field(locales.DetailsBtRatio(), p.lblRatio) },
+		)
+		p.fieldPair(
+			func() { p.staticField(locales.DetailsBtCreatedAt(), formatTime(p.staticCreated)) },
+			func() { p.staticField(locales.DetailsBtCompletedAt(), formatTime(p.staticCompleted)) },
+		)
+		ui.Divider()
+
+		btSectionLabel(locales.DetailsBtSectionTrackers())
+		ui.Text(func() string { return p.lblTrackers.Get() }).
+			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted)))
+		ui.Divider()
+
+		btSectionLabel(locales.DetailsBtSectionFiles())
+		// 文件清单用原生虚拟化列表;固定高度让它在一个滚动容器里也有界。
+		ui.List(p.files, func(r *btFileRow) *btFileRow { return r }, func(r *btFileRow, _ ui.ListRow) {
+			ui.Column().Style(s.Of(s.Gap(2), s.Padding(2, 0))).Children(func() {
+				ui.Text(r.path).Style(s.Of(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true)))
+				ui.ProgressBar(r.frac).Style(s.Height(6))
+				ui.Text(r.info).Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)))
+			})
+		}).RowHeight(56).Style(s.Height(180))
+
+		ui.Text(func() string { return p.lblNote.Get() }).
+			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Italic(true)))
+	})
+}
+
+// fieldPair 把两个字段并排放进一行。
+func (p *btDetailsPanel) fieldPair(left, right func()) {
+	ui.Row().Style(s.Of(s.Gap(16))).Children(func() {
+		left()
+		right()
+	})
+}
+
+// field 构建一个「标签 + 值」单元,值跟随信号。
+func (p *btDetailsPanel) field(label string, v *ui.Signal[string]) {
+	ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.Grow(1))).Children(func() {
+		btFieldLabel(label)
+		ui.Text(func() string { return v.Get() }).Style(s.Of(s.Grow(1), s.SingleLine(true)))
+	})
+}
+
+// staticField 构建一个不会变化的「标签 + 值」单元。
+func (p *btDetailsPanel) staticField(label, value string) {
+	ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.Grow(1))).Children(func() {
+		btFieldLabel(label)
+		ui.Text(value).Style(s.Of(s.SingleLine(true)))
+	})
 }
 
 // poll 周期性拉取 BT 详情并刷新面板,直到窗口关闭。
@@ -253,6 +319,8 @@ func (p *btDetailsPanel) poll(svc rpc.Client, taskID string) {
 
 // fetch 取一次实时详情并刷新面板。任务不在运行时把状态切到「会话已
 // 结束」,其余字段保留最后一次采样到的值。
+//
+// 只有主线程能写信号,所以快照先取回来,再经 post 投递。
 func (p *btDetailsPanel) fetch(svc rpc.Client, taskID string) {
 	select {
 	case <-p.done:
@@ -260,11 +328,18 @@ func (p *btDetailsPanel) fetch(svc rpc.Client, taskID string) {
 	default:
 	}
 	d, err := svc.BTTaskDetail(taskID)
-	if err != nil {
-		fyne.Do(func() { p.markInactive(err) })
-		return
-	}
-	fyne.Do(func() { p.update(d) })
+	p.post(func() {
+		select {
+		case <-p.done:
+			return
+		default:
+		}
+		if err != nil {
+			p.markInactive(err)
+			return
+		}
+		p.update(d)
+	})
 }
 
 // update 用一次实时快照刷新面板。
@@ -273,46 +348,72 @@ func (p *btDetailsPanel) update(d *api.BTDetail) {
 		return
 	}
 	if d.Name != "" {
-		p.lblName.SetText(d.Name)
+		p.lblName.Set(d.Name)
 	}
-	p.lblTotal.SetText(formatBytes(d.Total))
-	p.lblDownloaded.SetText(formatBytes(d.Downloaded))
-	p.lblUploaded.SetText(formatBytes(d.Uploaded))
-	p.lblRatio.SetText(btFormatRatio(d.Uploaded, d.Downloaded))
-	p.lblDownSpeed.SetText(formatBPS(d.SpeedBPS))
-	p.lblUpSpeed.SetText(formatBPS(d.UploadBPS))
-	p.lblPeers.SetText(strconv.Itoa(d.Peers))
-	p.lblTotalPeers.SetText(strconv.Itoa(d.TotalPeers))
-	p.lblSeeders.SetText(strconv.Itoa(d.Seeders))
-	p.lblLeechers.SetText(strconv.Itoa(d.Leechers))
-	p.lblPieceLen.SetText(formatBytes(d.PieceLength))
-	p.lblPieces.SetText(strconv.Itoa(d.Pieces))
-	p.lblPiecesDone.SetText(fmt.Sprintf("%d / %d", d.PiecesDone, d.Pieces))
-	p.lblState.SetText(btStateText(d))
+	p.lblTotal.Set(formatBytes(d.Total))
+	p.lblDownloaded.Set(formatBytes(d.Downloaded))
+	p.lblUploaded.Set(formatBytes(d.Uploaded))
+	p.lblRatio.Set(btFormatRatio(d.Uploaded, d.Downloaded))
+	p.lblDownSpeed.Set(formatBPS(d.SpeedBPS))
+	p.lblUpSpeed.Set(formatBPS(d.UploadBPS))
+	p.lblPeers.Set(strconv.Itoa(d.Peers))
+	p.lblTotalPeers.Set(strconv.Itoa(d.TotalPeers))
+	p.lblSeeders.Set(strconv.Itoa(d.Seeders))
+	p.lblLeechers.Set(strconv.Itoa(d.Leechers))
+	p.lblPieceLen.Set(formatBytes(d.PieceLength))
+	p.lblPieces.Set(strconv.Itoa(d.Pieces))
+	p.lblPiecesDone.Set(fmt.Sprintf("%d / %d", d.PiecesDone, d.Pieces))
+	p.lblState.Set(btStateText(d))
 	if d.InfoHash != "" {
-		p.lblInfoHash.SetText(d.InfoHash)
+		p.lblInfoHash.Set(d.InfoHash)
 	}
 	if len(d.Trackers) > 0 {
-		p.lblTrackers.SetText(strings.Join(d.Trackers, "\n"))
+		p.lblTrackers.Set(strings.Join(d.Trackers, "\n"))
 	} else {
-		p.lblTrackers.SetText(ilocale.T("details.bt.trackers.empty"))
+		p.lblTrackers.Set(locales.DetailsBtTrackersEmpty())
 	}
-	p.lblNote.SetText("")
+	p.lblNote.Set("")
 	p.updateFiles(d.Files)
-	p.mosaic.update(d.PieceBuckets)
+	p.updatePieces(d.PieceBuckets)
+}
+
+// piecesView 在视图里创建分片热力图,并把建好之前采到的桶补喂进去。
+func (p *btDetailsPanel) piecesView() {
+	p.mu.Lock()
+	m := p.mosaic
+	if m == nil {
+		m = newPieceMosaic()
+		p.mosaic = m
+	}
+	buckets := append([]uint8(nil), p.buckets...)
+	p.mu.Unlock()
+	m.update(buckets)
+	m.content()
+}
+
+// updatePieces 记录最新一次分片采样;热力图还没建好时只存着,等视图来取。
+func (p *btDetailsPanel) updatePieces(buckets []uint8) {
+	p.mu.Lock()
+	p.buckets = append(p.buckets[:0], buckets...)
+	m := p.mosaic
+	snapshot := append([]uint8(nil), p.buckets...)
+	p.mu.Unlock()
+	if m != nil {
+		m.update(snapshot)
+	}
 }
 
 // markInactive 在任务不在运行(未启动 / 已暂停 / 已完成且未做种)时调用:
 // 状态切到「会话已结束」,其余字段保留最后一次采样到的值。
 func (p *btDetailsPanel) markInactive(err error) {
-	p.lblState.SetText(ilocale.T("details.bt.state.inactive"))
+	p.lblState.Set(locales.DetailsBtStateInactive())
 	if err != nil {
-		p.lblNote.SetText(ilocale.TF("details.bt.note", "提示: {{ .Err }}", map[string]any{"Err": err.Error()}))
+		p.lblNote.Set(locales.DetailsBtNote(err.Error()))
 	}
 }
 
 // updateFiles 刷新种子内的文件清单。文件数不变时只更新进度,避免重建
-// widget 树;元数据刚到(文件数从 0 变成 N)时才整体重建。
+// 行对象;元数据刚到(文件数从 0 变成 N)时才整体重建。
 func (p *btDetailsPanel) updateFiles(files []api.FileProgress) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -322,36 +423,27 @@ func (p *btDetailsPanel) updateFiles(files []api.FileProgress) {
 		}
 		return
 	}
-	p.fileRows = make([]*btFileRow, 0, len(files))
+	rows := make([]*btFileRow, 0, len(files))
 	for _, f := range files {
 		row := newBTFileRow()
 		row.update(f)
-		p.fileRows = append(p.fileRows, row)
+		rows = append(rows, row)
 	}
-	p.filesBox.Objects = nil
-	for _, r := range p.fileRows {
-		p.filesBox.Add(r.widget())
-	}
-	p.filesBox.Refresh()
+	p.fileRows = rows
+	p.files.Set(rows)
 }
 
 // newBTFileRow 构造一行文件条目。
 func newBTFileRow() *btFileRow {
 	return &btFileRow{
-		name: widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-		bar:  widget.NewProgressBar(),
-		info: widget.NewLabel(""),
+		frac: ui.NewSignal(0.0),
+		info: ui.NewSignal(""),
 	}
-}
-
-// widget 返回这一行对应的容器。
-func (r *btFileRow) widget() fyne.CanvasObject {
-	return container.NewVBox(r.name, r.bar, r.info)
 }
 
 // update 用一次文件采样刷新这一行。
 func (r *btFileRow) update(f api.FileProgress) {
-	r.name.SetText(f.Path)
+	r.path = f.Path
 	frac := 0.0
 	if f.Length > 0 {
 		frac = float64(f.Completed) / float64(f.Length)
@@ -362,24 +454,31 @@ func (r *btFileRow) update(f api.FileProgress) {
 	if frac > 1 {
 		frac = 1
 	}
-	r.bar.SetValue(frac)
-	r.info.SetText(ilocale.TF("details.bt.file.progress",
-		"{{ .Done }} / {{ .Total }} ({{ .Pct }}%)",
-		map[string]any{
-			"Done":  formatBytes(f.Completed),
-			"Total": formatBytes(f.Length),
-			"Pct":   fmt.Sprintf("%.1f", frac*100),
-		}))
+	r.frac.Set(frac)
+	r.info.Set(locales.DetailsBtFileProgress(
+		formatBytes(f.Completed),
+		formatBytes(f.Length),
+		fmt.Sprintf("%.1f", frac*100),
+	))
 }
 
-// btFieldLabel 返回信息面板里的字段名标签(斜体,与值区分开)。
-func btFieldLabel(id, def string) *widget.Label {
-	return widget.NewLabelWithStyle(ilocale.TS(id, def), fyne.TextAlignLeading, fyne.TextStyle{Italic: true})
+// btFieldLabel 返回信息面板里的字段名标签(弱化颜色,与值区分开)。
+func btFieldLabel(label string) ui.Element {
+	return ui.Text(label).Style(s.Of(
+		s.FontSize(12),
+		s.TextColor(s.Palette.TextMuted),
+		s.Italic(true),
+		s.NoWrap(true),
+		s.MinWidth(76),
+	))
 }
 
 // btSectionLabel 返回分区标题。
-func btSectionLabel(id, def string) *widget.Label {
-	return widget.NewLabelWithStyle(ilocale.TS(id, def), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+func btSectionLabel(label string) ui.Element {
+	return ui.Text(label).Style(s.Of(
+		s.FontSize(13),
+		s.FontWeight(s.Bold),
+	))
 }
 
 // btFormatRatio 计算并格式化分享率(已上传 / 已下载)。
@@ -394,10 +493,10 @@ func btFormatRatio(uploaded, downloaded int64) string {
 func btStateText(d *api.BTDetail) string {
 	switch {
 	case d.Seeding:
-		return ilocale.T("details.bt.state.seeding")
+		return locales.DetailsBtStateSeeding()
 	case d.Complete:
-		return ilocale.T("details.bt.state.complete")
+		return locales.DetailsBtStateComplete()
 	default:
-		return ilocale.T("details.bt.state.downloading")
+		return locales.DetailsBtStateDownloading()
 	}
 }

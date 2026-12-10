@@ -6,17 +6,27 @@
 
 package ui
 
+// 本文件验证任务列表的状态面：items / showEmpty / emptyText / 表头信号、
+// 缓存与单飞取数、事件派发。mygo 版没有可探查的 widget.List，所以原先
+// 针对 Length/UpdateItem 的断言改为断言 items 信号与 List 调用次数。
+//
+// 相对 Fyne 版删除的断言：
+//   - bindRow/rowTask 的「行复用后清掉旧 ID 映射」：新实现没有可复用绑定的
+//     控件，行状态容器按任务 ID 缓存在 rowMap 里，改为验证 rowFor/rowOf 的
+//     复用语义（见 TestTaskListRowMapKeyedByTaskID）。
+//   - emptyLabel.Visible() /*widget.Label.Text：改为断言 showEmpty /
+//     emptyText 信号。
+
 import (
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"fyne.io/fyne/v2/data/binding"
-	"fyne.io/fyne/v2/test"
+	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/ilocale"
+	"lgo_download_manager/locales"
 )
 
 // 测试默认走同步取数，理由见 syncListFetch 的注释。需要验证异步行为
@@ -45,8 +55,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("等待超时: %s", what)
 }
 
-// waitIdle 等后台取数这一轮彻底结束——包括它在 Fyne 线程上的重绘。
-// 此后读取控件状态不会与取数协程交叠。
+// waitIdle 等后台取数这一轮彻底结束。
 func waitIdle(t *testing.T, tl *taskList) {
 	t.Helper()
 	waitFor(t, "后台取数完成", func() bool {
@@ -79,13 +88,16 @@ func (c *countingService) listCalls() int {
 	return c.calls
 }
 
+func (c *countingService) setTasks(tasks ...*api.Task) {
+	c.mu.Lock()
+	c.tasks = tasks
+	c.mu.Unlock()
+}
+
 // TestTaskListEventsDoNotRelist 验证事件派发不会为每个事件重新调用
 // svc.List：事件自带任务快照，就地打补丁即可；只有过滤条件变化或
 // 集合变化（added/deleted）才重新取数。
 func TestTaskListEventsDoNotRelist(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
-
 	dl := &api.Task{
 		ID: "t1", URL: "https://example.com/a.bin", SavePath: "/tmp/a.bin",
 		Status: api.StatusDownloading, TotalSize: 100, Downloaded: 10,
@@ -96,14 +108,16 @@ func TestTaskListEventsDoNotRelist(t *testing.T) {
 	}
 
 	svc := &countingService{tasks: []*api.Task{dl, other}}
-	tl := newTaskList(svc, binding.NewString())
-	_ = tl.container()
+	tl := newTaskList(svc, ui.NewSignal(""))
 
-	// 首次渲染：空状态判断需要真实取数一次（并建立缓存）。取数在后台
-	// 协程里跑，这里等它落地。
+	// 首次刷新：建立过滤结果缓存。
 	tl.refresh()
-	waitFor(t, "首次取数", func() bool { return svc.listCalls() >= 1 })
-	waitIdle(t, tl)
+	if base := svc.listCalls(); base != 1 {
+		t.Fatalf("首次取数 = %d 次, want 1", base)
+	}
+	if got := len(tl.items.Peek()); got != 2 {
+		t.Fatalf("首次发布的条目数 = %d, want 2", got)
+	}
 	base := svc.listCalls()
 
 	// 进度事件：只就地更新对应行。
@@ -118,10 +132,14 @@ func TestTaskListEventsDoNotRelist(t *testing.T) {
 		t.Fatalf("progress/状态事件产生了 %d 次额外的 List,期望 0 次", got-base)
 	}
 
-	// 搜索条件变化：必须重新取数一次。
+	// 搜索条件变化：必须重新取数一次，并只发布匹配的条目。
 	tl.setSearch("a.bin")
-	waitFor(t, "搜索后取数", func() bool { return svc.listCalls() == base+1 })
-	waitIdle(t, tl)
+	if got := svc.listCalls(); got != base+1 {
+		t.Fatalf("搜索后 List 调用 = %d 次, want %d", got, base+1)
+	}
+	if got := len(tl.items.Peek()); got != 1 {
+		t.Fatalf("搜索后条目数 = %d, want 1", got)
+	}
 	afterSearch := svc.listCalls()
 
 	// 不匹配搜索条件的进度事件：就地丢弃,不重新取数。
@@ -133,28 +151,73 @@ func TestTaskListEventsDoNotRelist(t *testing.T) {
 
 	// 集合变化：added / deleted 必须重新取数。
 	tl.onEvent(api.Event{Why: "added", Task: other})
-	waitFor(t, "added 后取数", func() bool { return svc.listCalls() == afterSearch+1 })
-	waitIdle(t, tl)
+	if got := svc.listCalls(); got != afterSearch+1 {
+		t.Fatalf("added 后 List 调用 = %d 次, want %d", got, afterSearch+1)
+	}
 	afterAdded := svc.listCalls()
 	tl.onEvent(api.Event{Why: "deleted"})
-	waitFor(t, "deleted 后取数", func() bool { return svc.listCalls() == afterAdded+1 })
-	waitIdle(t, tl)
+	if got := svc.listCalls(); got != afterAdded+1 {
+		t.Fatalf("deleted 后 List 调用 = %d 次, want %d", got, afterAdded+1)
+	}
 }
 
-func TestTaskListBindRowRemovesStaleID(t *testing.T) {
-	tl := &taskList{rowMap: map[string]*taskRow{}}
-	row := &taskRow{}
-	tl.bindRow(row, "old-task")
-	tl.bindRow(row, "new-task")
+// TestTaskListStatusChangeUnderFilterRefetches 状态筛选下，任务状态变化可能
+// 让它进出集合，且排序位置由后端决定：必须重新取数，UI 不自己复制那份映射。
+func TestTaskListStatusChangeUnderFilterRefetches(t *testing.T) {
+	dl := &api.Task{
+		ID: "t1", URL: "https://example.com/a.bin", SavePath: "/tmp/a.bin",
+		Status: api.StatusDownloading,
+	}
+	svc := &countingService{tasks: []*api.Task{dl}}
+	filter := ui.NewSignal(string(api.FilterDownloading))
+	tl := newTaskList(svc, filter)
 
-	if _, ok := tl.rowMap["old-task"]; ok {
-		t.Fatal("reused Fyne row retained stale task mapping")
+	tl.refresh()
+	base := svc.listCalls()
+	if base != 1 {
+		t.Fatalf("首次取数 = %d 次, want 1", base)
 	}
-	if got := tl.rowMap["new-task"]; got != row {
-		t.Fatalf("new task mapping=%p, want %p", got, row)
+
+	failed := *dl
+	failed.Status = api.StatusFailed
+	svc.setTasks(&failed)
+	tl.onEvent(api.Event{Why: "failed", Task: &failed})
+
+	if got := svc.listCalls(); got != base+1 {
+		t.Fatalf("状态筛选下状态变化后 List 调用 = %d 次, want %d（应重新确认集合）", got, base+1)
 	}
-	if got := tl.rowTask[row]; got != "new-task" {
-		t.Fatalf("reverse row mapping=%q, want new-task", got)
+	if got := len(tl.items.Peek()); got != 1 {
+		t.Fatalf("重新取数后条目数 = %d, want 1", got)
+	}
+	if got := tl.items.Peek()[0].Status; got != api.StatusFailed {
+		t.Fatalf("条目状态 = %v, want %v", got, api.StatusFailed)
+	}
+}
+
+// TestTaskListRowMapKeyedByTaskID 验证行状态容器按任务 ID 复用，且不会
+// 被复用给别的任务（Fyne 版的 bindRow 反向映射在这里没有对应物）。
+func TestTaskListRowMapKeyedByTaskID(t *testing.T) {
+	tl := newTaskList(nopClient{}, ui.NewSignal(""))
+	a := &api.Task{ID: "a", URL: "https://e/a", SavePath: "/tmp/a"}
+	b := &api.Task{ID: "b", URL: "https://e/b", SavePath: "/tmp/b"}
+
+	ra := tl.rowFor(a)
+	rb := tl.rowFor(b)
+	if ra == rb {
+		t.Fatal("不同任务复用了同一个行状态容器")
+	}
+	if got := tl.rowFor(a); got != ra {
+		t.Fatal("同一任务没有复用已建立的行状态容器")
+	}
+	if got, ok := tl.rowOf("a"); !ok || got != ra {
+		t.Fatalf("rowOf(a) = %v, %v; want %v, true", got, ok, ra)
+	}
+	if got, ok := tl.rowOf("missing"); ok || got != nil {
+		t.Fatalf("rowOf(missing) = %v, %v; want nil, false", got, ok)
+	}
+	// 每个 ID 仍然只映射到自己那一行。
+	if tl.rowMap["a"] != ra || tl.rowMap["b"] != rb {
+		t.Fatal("rowMap 的 ID 映射被改写")
 	}
 }
 
@@ -199,8 +262,6 @@ func (s *gatedListService) setTasks(tasks ...*api.Task) {
 // 飞行中的旧快照直接写回缓存，界面就会把「已完成」倒退回「下载中」，
 // 直到下一个事件才修正。这里锁定：旧结果必须作废并重取。
 func TestTaskListKeepsStatusEventDuringRefresh(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
 	enableAsyncFetch(t)
 
 	dl := &api.Task{
@@ -209,8 +270,7 @@ func TestTaskListKeepsStatusEventDuringRefresh(t *testing.T) {
 	}
 	svc := &gatedListService{first: make(chan struct{})}
 	svc.setTasks(dl)
-	tl := newTaskList(svc, binding.NewString())
-	_ = tl.container()
+	tl := newTaskList(svc, ui.NewSignal(""))
 
 	tl.refresh() // 第一次取数被挡住
 	waitFor(t, "开始取数", func() bool { return svc.callCount() >= 1 })
@@ -251,22 +311,19 @@ func (s *blockingListService) List(api.StatusFilter, api.TaskSort) ([]*api.Task,
 
 // TestTaskListFilteredDoesNotBlockOnRPC 回归测试。
 //
-// filtered() 会被 widget.List 的 Length()/UpdateItem() 在 Fyne 线程上
-// 调用，而 svc.List 是一次最长 30s 的阻塞往返。旧实现在过滤条件变化时
-// 直接在调用线程上取数：搜索框每敲一个字、每次切换筛选，界面就会卡到
-// 数据回来为止。这里用永不返回的 List 锁住「必须立刻返回」。
+// filtered() 会在 UI 的渲染路径上被调用，而 svc.List 是一次最长 30s 的
+// 阻塞往返。旧实现在过滤条件变化时直接在调用线程上取数：搜索框每敲一个
+// 字、每次切换筛选，界面就会卡到数据回来为止。这里用永不返回的 List
+// 锁住「必须立刻返回」。
 func TestTaskListFilteredDoesNotBlockOnRPC(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
 	enableAsyncFetch(t)
 
 	svc := &blockingListService{release: make(chan struct{})}
-	tl := newTaskList(svc, binding.NewString())
-	_ = tl.container()
+	tl := newTaskList(svc, ui.NewSignal(""))
 
 	done := make(chan struct{})
 	go func() {
-		// 连续两次调用模拟 Length 与 UpdateItem：都必须立即返回。
+		// 连续两次调用模拟同一个过滤键被读多次：都必须立即返回。
 		tl.filtered()
 		tl.filtered()
 		close(done)
@@ -284,39 +341,98 @@ func TestTaskListFilteredDoesNotBlockOnRPC(t *testing.T) {
 		t.Errorf("后台取数次数 = %d, want 1（重复调用应合并）", got)
 	}
 	close(svc.release)
-	waitFor(t, "后台取数结束", func() bool {
-		tl.cacheMu.Lock()
-		defer tl.cacheMu.Unlock()
-		return !tl.fetching
-	})
+	waitIdle(t, tl)
 }
 
 // TestTaskListEmptyStateReflectsFilter 回归测试：搜索/筛选无结果时，
 // 空状态必须说明「没有匹配的任务」，而不是「暂无任务」。
 func TestTaskListEmptyStateReflectsFilter(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
-
 	svc := &countingService{tasks: []*api.Task{{
 		ID: "t1", URL: "https://example.com/a.bin", SavePath: "/tmp/a.bin",
 		Status: api.StatusDownloading,
 	}}}
-	tl := newTaskList(svc, binding.NewString())
-	_ = tl.container()
+	tl := newTaskList(svc, ui.NewSignal(""))
 
 	tl.refresh()
-	waitFor(t, "首次取数", func() bool { return svc.listCalls() >= 1 })
-	waitIdle(t, tl)
-	if tl.emptyLabel.Visible() {
+	if tl.showEmpty.Peek() {
 		t.Fatal("有任务时不应显示空状态")
 	}
 
 	tl.setSearch("no-such-file")
-	waitIdle(t, tl)
-	if !tl.emptyLabel.Visible() {
+	if !tl.showEmpty.Peek() {
 		t.Fatal("搜索无结果时应显示空状态")
 	}
-	if got, want := tl.emptyLabel.Text, ilocale.T("taskList.emptyFiltered"); got != want {
+	if got, want := tl.emptyText.Peek(), locales.TaskListEmptyFiltered(); got != want {
 		t.Fatalf("空状态文案 = %q, want %q", got, want)
+	}
+
+	// 状态筛选下无结果：同样是「没有匹配的任务」。
+	filtered := newTaskList(&countingService{}, ui.NewSignal(string(api.FilterPaused)))
+	filtered.refresh()
+	if !filtered.showEmpty.Peek() {
+		t.Fatal("筛选无结果时应显示空状态")
+	}
+	if got, want := filtered.emptyText.Peek(), locales.TaskListEmptyFiltered(); got != want {
+		t.Fatalf("筛选空状态文案 = %q, want %q", got, want)
+	}
+
+	// 「全部」筛选下无结果：才是真正的「暂无任务」。
+	all := newTaskList(&countingService{}, ui.NewSignal(string(api.FilterAll)))
+	all.refresh()
+	if got, want := all.emptyText.Peek(), locales.TaskListEmpty(); got != want {
+		t.Fatalf("全部筛选空状态文案 = %q, want %q", got, want)
+	}
+}
+
+// TestTaskListApplyLanguageUpdatesSignals 语言切换后表头与空状态文案跟着变，
+// 不需要重建视图。
+func TestTaskListApplyLanguageUpdatesSignals(t *testing.T) {
+	tl := newTaskList(&countingService{}, ui.NewSignal(""))
+	setTestLocale(t, "en")
+	tl.applyLanguage()
+	if got, want := tl.headerName.Peek(), locales.TaskListHeaderName(); got != want {
+		t.Fatalf("表头文案 = %q, want %q", got, want)
+	}
+	if got := tl.headerName.Peek(); got != "Task" {
+		t.Fatalf("英文表头文案 = %q, want %q", got, "Task")
+	}
+	if got, want := tl.emptyText.Peek(), locales.TaskListEmpty(); got != want {
+		t.Fatalf("空状态文案 = %q, want %q", got, want)
+	}
+
+	setTestLocale(t, "zh-Hans")
+	tl.applyLanguage()
+	if got := tl.headerName.Peek(); got != "任务" {
+		t.Fatalf("切换回中文后表头文案 = %q, want %q", got, "任务")
+	}
+}
+
+// TestTaskListOptimisticStatusClearedByEvent 验证列表层的乐观状态生命周期：
+// setOptimistic 立即改渲染，匹配的真实状态事件到达后清掉覆盖，不影响后续。
+func TestTaskListOptimisticStatusClearedByEvent(t *testing.T) {
+	task := &api.Task{
+		ID: "t1", URL: "https://example.com/a.bin", SavePath: "/tmp/a.bin",
+		Status: api.StatusPaused,
+	}
+	tl := newTaskList(&countingService{tasks: []*api.Task{task}}, ui.NewSignal(""))
+	row := tl.rowFor(task)
+
+	tl.setOptimistic("t1", api.StatusDownloading)
+	if got, want := row.status.Peek(), locales.TaskRowStatusDownloading(); got != want {
+		t.Fatalf("乐观状态文案 = %q, want %q", got, want)
+	}
+	if !row.showPause.Peek() {
+		t.Fatal("乐观的下载中应显示暂停按钮")
+	}
+
+	// 真实事件与乐观值一致：覆盖必须清掉，避免永远停留在乐观态。
+	running := *task
+	running.Status = api.StatusDownloading
+	tl.onEvent(api.Event{Why: "status", Task: &running})
+	if row.optimisticStatus != nil {
+		t.Fatalf("匹配事件到达后仍保留乐观覆盖: %v", *row.optimisticStatus)
+	}
+	if got, want := row.status.Peek(), locales.TaskRowStatusDownloading(); got != want {
+		t.Fatalf("清掉覆盖后状态 = %q, want %q", got, want)
 	}
 }

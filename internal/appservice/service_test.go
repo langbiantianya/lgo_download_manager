@@ -218,7 +218,7 @@ func TestSetSettingsAppliesToScheduler(t *testing.T) {
 // TestSaveSettingsTriggersLanguageCallbackAfterPersist 守住语言变更回调的
 // 触发时机：必须在 settings.Save 成功之后回调，且只在语言真的变化时触发。
 //
-// 回调的消费方是 main.go 注册的 hook（同步刷新 ilocale 与托盘）。若时机
+// 回调的消费方是 main.go 注册的 hook（同步 mygo.App 的语言与托盘）。若时机
 // 提到 Save 之前，hook 读到的持久化语言还是旧值；若误判成「总是触发」，
 // 每次保存设置都会重载托盘。
 func TestSaveSettingsTriggersLanguageCallbackAfterPersist(t *testing.T) {

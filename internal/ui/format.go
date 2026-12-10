@@ -9,7 +9,7 @@ package ui
 import (
 	"fmt"
 
-	"lgo_download_manager/internal/ilocale"
+	"lgo_download_manager/locales"
 )
 
 // formatBytes 把字节数格式化为人类可读字符串（1024 进制）。
@@ -49,7 +49,7 @@ func formatBytes(n int64) string {
 // 「未知大小」，否则用标准的人类可读形式。
 func taskSizeText(total int64) string {
 	if total <= 0 {
-		return ilocale.T("taskRow.size.unknown")
+		return locales.TaskRowSizeUnknown()
 	}
 	return formatBytes(total)
 }

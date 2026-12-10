@@ -4,29 +4,29 @@
 //
 // Copyright (c) 2026 langbiantianya
 
-// Package ui 为下载管理器提供基于 Fyne 的图形界面。
-// 线程安全：业务服务（scheduler 等）运行在业务进程中；所有 GUI
-// 修改都通过 fyne.Do() 在 Fyne 事件线程上进行。
+// Package ui 为下载管理器提供基于 mygo 的原生图形界面。
+//
+// 界面跑在独立的 UI 子进程里（cmd/lgdm-ui），通过 rpc.Client 连回业务
+// 进程。mygo 是保留式 + 信号驱动的模型：视图函数只在窗口显示时运行一次，
+// 之后所有变化都写 ui.Signal，由框架自己重绘受影响的元素。所以这里没有
+// Fyne 那套「切回 UI 线程改 widget」的逻辑，后台 goroutine 直接写信号即可。
 package ui
 
 import (
-	"fmt"
-	"image/color"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"time"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/canvas"
-	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/data/binding"
-	"fyne.io/fyne/v2/layout"
-	"fyne.io/fyne/v2/theme"
-	"fyne.io/fyne/v2/widget"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/diskstat"
-	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/rpc"
+	"lgo_download_manager/locales"
 )
 
 // diskRefreshInterval 是状态栏磁盘空间信息的刷新间隔。磁盘占用会因为
@@ -37,37 +37,34 @@ const diskRefreshInterval = 30 * time.Second
 // 过滤条件等于每敲一个字符发一次 List 往返，等用户停下来再查即可。
 const searchDebounceDelay = 200 * time.Millisecond
 
-// MainWindow 保存所有 GUI 状态以及顶层 Fyne 窗口。
+// MainWindow 保存主窗口的全部状态。
+//
+// 它不持有控件：控件由 view() 在窗口显示时创建一次，之后的变化都通过
+// 下面这些信号表达。
 type MainWindow struct {
-	app     fyne.App
-	svc     rpc.Client
-	win     fyne.Window
-	content *fyne.Container
+	svc rpc.Client
+	win *mygo.Window
 
-	filter    binding.String
-	taskList  *taskList
-	statusBar *statusBar
+	// filter 是当前状态筛选（all/downloading/paused/completed/failed/filelost），
+	// 与侧边栏的选中 ID 直接对应，不再需要「标签↔筛选值」的映射。
+	filter *ui.Signal[string]
+	// searchDraft 是搜索框正在编辑的文本；searchApplied 是去抖之后真正
+	// 生效的搜索词（列表只跟随后者）。
+	searchDraft   *ui.Signal[string]
+	searchApplied *ui.Signal[string]
+	// settingsPage 为 true 时显示设置页而不是主视图。
+	settingsPage *ui.Signal[bool]
 
-	// 可翻译 widget 引用,语言切换时由 applyLanguage 重新写入。
-	winTitle      string
-	tbNew         *widget.Button
-	tbPauseAll    *widget.Button
-	tbResumeAll   *widget.Button
-	tbSettings    *widget.Button
-	searchEntry   *widget.Entry
-	sidebarHeader *widget.Label
-	sidebarRadios *widget.RadioGroup
-	diskLabel     *widget.Label
+	taskList *taskList
 
-	// settingsHeaderTitle 在设置页切换时即时翻译(不像其它 widget 持久持有)。
-	settingsPageOpen bool
+	// 状态栏
+	diskLabel *ui.Signal[string]
+	diskPct   *ui.Signal[float64]
 
-	// suppressPersist 用于在重建设置页期间屏蔽其内 OnChanged 触发的
-	// persist/SaveSettings。设置页重建(applyLanguage 调用 showSettingsPage
-	// 或 buildSettingsContent)会重新构造 select/entry,SetSelected 与
-	// SetText 的回调可能在我们刚收到 SetLanguage 的瞬间再次写回 SaveSettings,
-	// 业务侧 dispatch → SetLanguage → language 控制消息 → applyLanguage 形成
-	// 无限循环直到 UI 进程 panic。这里在重建期间统一 short-circuit。
+	// suppressPersist 用于在重建设置页期间屏蔽其内控件的写回。
+	// 重建（切语言时）会重新写入一次信号，若不挡住就会把刚切完的语言
+	// 再写回一次，业务侧 dispatch → SetLanguage → 语言控制消息 →
+	// applyLanguage 形成无限循环。
 	suppressPersist bool
 
 	unsub  func()
@@ -81,182 +78,229 @@ type MainWindow struct {
 	diskDone   chan struct{}
 }
 
-// NewMainWindow 构建附加到 app 的主窗口。
+// NewMainWindow 建立主窗口的状态。
 //
-// 必须在 Fyne 事件线程上调用（通常在 app.New…() 之后、
-// a.Run() 之前的主 goroutine 中），因为 widget 构造器依赖
-// fyne.CurrentApp() 解析为刚创建的 app。
-func NewMainWindow(a fyne.App, svc rpc.Client) *MainWindow {
+// 它不创建任何元素——mygo 的元素必须在视图函数里创建。窗口本体由
+// child.go 创建，再交给 attach()。
+func NewMainWindow(svc rpc.Client) *MainWindow {
 	GlobalSettings = svc.Settings()
 	setGlobalSvc(svc)
 	m := &MainWindow{
-		app:    a,
-		svc:    svc,
-		filter: binding.NewString(),
+		svc:           svc,
+		filter:        ui.NewSignal("all"),
+		searchDraft:   ui.NewSignal(""),
+		searchApplied: ui.NewSignal(""),
+		settingsPage:  ui.NewSignal(false),
+		diskLabel:     ui.NewSignal(locales.MainStatusDiskDetecting()),
+		diskPct:       ui.NewSignal(0.0),
+		searchDebounce: &debouncer{
+			delay: searchDebounceDelay,
+		},
 	}
 	m.taskList = newTaskList(svc, m.filter)
-	m.statusBar = newStatusBar()
-	m.diskLabel = m.statusBar.diskLabel // 供 applyLanguage 找到标签引用
-	m.buildMainUI()
-	m.applyLanguage() // 首启把当前 ilocale.Current 应用到所有持久 widget
+	// 首屏数据：视图函数只读信号、不写信号，所以这里（视图之外）先把
+	// 条目算一次，否则第一帧会是空列表。
+	m.taskList.refresh()
 	m.subscribe()
-	m.statusBar.refreshDiskSpace()
+	m.applyLanguage()
+	m.refreshDiskSpace()
 	m.startDiskTicker()
 	return m
 }
-func (m *MainWindow) buildMainUI() {
-	m.win = m.app.NewWindow("")
-	m.winTitle = "" // applyLanguage 写入
-	m.content = container.NewBorder(
-		m.buildToolbar(),
-		m.statusBar.container(),
-		nil, nil,
-		m.buildMainSplit(),
-	)
-	m.win.SetContent(m.content)
-	m.win.Resize(fyne.NewSize(1000, 640))
-	m.win.CenterOnScreen()
-	setGlobalWindow(m.win)
-	m.win.SetCloseIntercept(m.onCloseRequested)
+
+// attach 把已创建好的窗口交给 MainWindow：登记全局引用、接上关闭行为。
+func (m *MainWindow) attach(win *mygo.Window) {
+	m.win = win
+	setGlobalWindow(win)
+	win.OnClose(func(e *mygo.CloseEvent) {
+		if GlobalSettings.LightMode {
+			// LightMode（默认）：整个 UI 子进程退出，内存由操作系统彻底
+			// 回收；业务进程不受影响，托盘可随时重新拉起 UI。
+			go func() {
+				m.Close()
+				mygo.App.Quit()
+			}()
+			return
+		}
+		// 需要「关闭即隐藏、由托盘恢复」时拦下关闭，只隐藏窗口。
+		e.PreventDefault()
+		win.Hide()
+	})
 }
 
-// applyLanguage 把 ilocale.Current 对应的语言应用到所有持久持有的
-// widget(title/工具栏/侧边栏/状态栏标签)。由 NewMainWindow 首启调用,
-// 以及 language 控制消息回调触发。必须在 Fyne 事件线程上调用(write widget)。
-func (m *MainWindow) applyLanguage() {
-	if m.win != nil {
-		title := ilocale.T("main.window.title")
-		if title != m.winTitle {
-			m.winTitle = title
-			m.win.SetTitle(title)
+// view 是主窗口的根视图：工具栏 + 侧边栏/列表 + 状态栏。
+// 它只在窗口显示时运行一次。
+func (m *MainWindow) view() {
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill))).Children(func() {
+		// 工具栏
+		ui.Toolbar(func() {
+			iconButton(iconPlus, locales.MainToolbarNew(), locales.MainToolbarNew(), func() {
+				showAddTaskDialog(m.win, m.svc)
+			})
+			iconButton(iconPause, locales.MainToolbarPauseAll(), locales.MainToolbarPauseAll(), func() {
+				go m.pauseAllTasks(GlobalSettings.TaskSort)
+			})
+			iconButton(iconPlay, locales.MainToolbarResumeAll(), locales.MainToolbarResumeAll(), func() {
+				go m.resumeAllTasks(GlobalSettings.TaskSort)
+			})
+			ui.Spacer()
+			ui.TextInput(m.searchDraft).
+				Placeholder(locales.MainToolbarSearchPlaceholder()).
+				Style(s.Width(260)).
+				OnChange(func() {
+					// OnChange 不带参数：草稿已经在 m.searchDraft 里了。
+					m.searchDebounce.Trigger(func(uint64) {
+						v := m.searchDraft.Peek()
+						m.searchApplied.Set(v)
+						m.taskList.setSearch(v)
+					})
+				})
+			iconButton(iconSettings, locales.MainToolbarSettings(), locales.MainToolbarSettings(), func() {
+				m.settingsPage.Set(true)
+			})
+		}).Label(locales.MainWindowTitle()).Style(s.Width(s.Fill))
+
+		// 主视图 / 设置页
+		ui.Show(func() bool { return m.settingsPage.Get() }, func() {
+			m.viewSettings()
+		}, func() {
+			ui.Row().Style(s.Of(s.Grow(1), s.Width(s.Fill))).Children(func() {
+				m.viewSidebar()
+				ui.Column().Style(s.Of(s.Grow(1), s.Height(s.Fill))).Children(func() {
+					m.taskList.view()
+				})
+			})
+		})
+
+		// 状态栏：磁盘空间文案 + 占用条
+		ui.Divider()
+		ui.Row().Style(s.Of(s.Gap(8), s.Padding(s.Pad(4, 12)), s.Align(s.Center))).Children(func() {
+			ui.Text(func() string { return m.diskLabel.Get() }).
+				Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1)))
+			ui.ProgressBar(func() float64 { return m.diskPct.Get() }).
+				Style(s.Of(s.Width(200), s.Height(4)))
+		})
+	})
+}
+
+// viewSidebar 渲染筛选侧边栏。
+//
+// 用原生 ui.Sidebar：条目的 ID 直接就是筛选值，选中写进 m.filter 信号，
+// 不再需要 Fyne 版那套「标签 ↔ 筛选值」的双向映射。
+func (m *MainWindow) viewSidebar() {
+	ui.Sidebar(m.filter, func() {
+		ui.SidebarSection(locales.MainSidebarHeader(), nil, func() {
+			for _, fv := range sidebarFilters {
+				ui.SidebarItem(fv, nil, m.sidebarLabel(fv))
+			}
+		})
+	}).Label(locales.MainSidebarHeader()).
+		Style(s.Of(s.Width(200), s.Height(s.Fill)))
+	// 筛选变化后必须重新取数：过滤条件参与 filterKey。
+	// 用 Watch 而不是 Effect：apply 里才允许写信号（refresh 会写 items）。
+	ui.Watch(func() string { return m.filter.Get() }, func(cur, prev string) {
+		if cur != prev {
+			m.taskList.refresh()
+		}
+	})
+}
+
+// viewSettings 渲染设置页：返回按钮 + 标题 + 表单。
+func (m *MainWindow) viewSettings() {
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8), s.Padding(s.Pad(12)))).Children(func() {
+		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
+			ui.Button(locales.SettingsHeaderBack()).OnClick(func() { m.settingsPage.Set(false) })
+			ui.Text(locales.SettingsHeaderTitle()).Style(s.FontWeight(s.Bold))
+		})
+		ui.ScrollView().Style(s.Grow(1)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				buildSettingsContent(m.svc, func() { m.taskList.refresh() }, func() bool {
+					return m.suppressPersist
+				})
+			})
+		})
+	})
+}
+
+// sidebarFilters 是侧边栏的固定顺序。
+var sidebarFilters = []string{"all", "downloading", "paused", "completed", "failed", "filelost"}
+
+// sidebarLabel 把筛选值翻译成当前语言的显示标签。
+func (m *MainWindow) sidebarLabel(filterVal string) string {
+	switch filterVal {
+	case "all":
+		return locales.MainFilterAll()
+	case "downloading":
+		return locales.MainFilterDownloading()
+	case "paused":
+		return locales.MainFilterPaused()
+	case "completed":
+		return locales.MainFilterCompleted()
+	case "failed":
+		return locales.MainFilterFailed()
+	case "filelost":
+		return locales.MainFilterFilelost()
+	}
+	return filterVal
+}
+
+// appliedLocale 记录本进程最近一次交给 mygo.App 的语言,用来去重。
+// 用指针而不是 atomic.Value:后者零值负载读出来是 nil,"""(跟随系统)
+// 这个合法目标值会和"还没设置过"混在一起,导致第一次调用被误判成重复。
+var appliedLocale atomic.Pointer[string]
+
+// applyConfiguredLanguage 把权威设置里的语言交给 mygo.App。
+//
+// 设置值可能被外部改坏(旧 db、手改配置),而 SetLocale 对非法标签会
+// panic,所以先用 i18n.Match 折到目录里真实存在的一种语言再交给它。
+// 无头环境(测试)没有 App 运行,SetLocale 只投递不生效,不会报错。
+func applyConfiguredLanguage(tag string) {
+	// 空值、非法值、以及目录里没有的语言都交给 mygo 的「跟随系统」
+	// (SetLocale("")):它会在运行时按用户读得最好的语言挑一门。
+	target := ""
+	if strings.TrimSpace(tag) != "" {
+		if langs := i18n.Languages(); len(langs) > 0 {
+			target = i18n.Match([]string{tag}, langs)
 		}
 	}
-	if m.tbNew != nil {
-		m.tbNew.SetText(ilocale.T("main.toolbar.new"))
-		m.tbPauseAll.SetText(ilocale.T("main.toolbar.pauseAll"))
-		m.tbResumeAll.SetText(ilocale.T("main.toolbar.resumeAll"))
-		m.tbSettings.SetText(ilocale.T("main.toolbar.settings"))
+	if p := appliedLocale.Load(); p != nil && *p == target {
+		// 已经是这门语言:SetLocale 会写一次持久化文件,没必要。
+		// 这里不去问 mygo.App.Locale():App 运行后它在非主线程上会把调用
+		// 投递回主线程并等待,而本函数可能正是从主线程以外的回调里调用的。
+		return
 	}
-	if m.searchEntry != nil {
-		m.searchEntry.SetPlaceHolder(ilocale.T("main.toolbar.searchPlaceholder"))
+	appliedLocale.Store(&target)
+	setAppLocale(target)
+}
+
+// applyLanguage 把当前语言的文案写进各处信号。
+//
+// 视图只跑一次，所以切语言不是"重建界面"而是"重写信号"。设置页若正打开，
+// 需要整体重建才能刷新表单内文案——重建期间用 suppressPersist 挡住写回。
+func (m *MainWindow) applyLanguage() {
+	// 配置里的 Language 是本进程语言的唯一来源:契约层的语言控制消息不带
+	// 载荷,所以切语言时要主动把它交给 mygo,否则 locales.* 仍读旧语言。
+	applyConfiguredLanguage(GlobalSettings.Language)
+	if m.win != nil {
+		m.win.SetTitle(locales.MainWindowTitle())
 	}
-	if m.sidebarHeader != nil {
-		m.sidebarHeader.SetText(ilocale.T("main.sidebar.header"))
-	}
-	if m.sidebarRadios != nil {
-		// 选项标签与选中项都跟着语言走;保留当前选中的 filter 值不变。
-		cur, _ := m.filter.Get()
-		m.sidebarRadios.Options = m.sidebarOptions()
-		m.sidebarRadios.SetSelected(m.sidebarLabel(cur))
-		m.sidebarRadios.Refresh()
-	}
-	if m.diskLabel != nil {
-		m.diskLabel.SetText(ilocale.T("main.status.disk.detecting"))
-	}
-	// 任务列表头/列、空状态、行状态 —— 通过 list/taskRow 暴露的 hook 通知。
-	if m.taskList != nil {
-		m.taskList.applyLanguage()
-	}
-	// 状态栏磁盘信息:上一次快照的状态文案需要重写一次。
-	m.statusBar.refreshDiskSpace()
-	// 设置页若正打开,标题与所有表单项即时重译。
-	// suppressPersist 必须夹住重建:buildSettingsContent 会重新构造
-	// select/entry,SetSelected/SetText 的回调会触发 persist,若不挡
-	// 住就会把刚切完的语言再写回一次,业务侧 dispatch → SetLanguage →
-	// language 控制消息 → applyLanguage 形成无限循环,直到 UI 进程 panic。
-	if m.settingsPageOpen {
+	m.taskList.applyLanguage()
+	m.refreshDiskSpace()
+	if m.settingsPage.Peek() {
+		// 设置页的表单文案是在视图里写死的，切语言时需要重建。
 		m.suppressPersist = true
-		m.showSettingsPage()
+		// 先切走再切回，让 ui.Show 重新构建设置页。
+		m.settingsPage.Set(false)
+		m.settingsPage.Set(true)
 		m.suppressPersist = false
 	}
 }
 
-// showSettingsPage 将主内容切换到设置页面。
-func (m *MainWindow) showSettingsPage() {
-	m.settingsPageOpen = true
-	m.win.SetContent(container.NewBorder(
-		m.buildSettingsHeader(),
-		nil, nil, nil,
-		m.buildSettingsContent(),
-	))
-}
-
-// showMainPage 将主内容切换回主视图。
-func (m *MainWindow) showMainPage() {
-	m.settingsPageOpen = false
-	m.win.SetContent(m.content)
-}
-
-// buildSettingsHeader 返回带有返回按钮和标题的标题栏。
-func (m *MainWindow) buildSettingsHeader() fyne.CanvasObject {
-	backBtn := widget.NewButtonWithIcon("", theme.NavigateBackIcon(), func() {
-		m.showMainPage()
-	})
-	title := widget.NewLabel("")
-	title.TextStyle.Bold = true
-	title.SetText(ilocale.T("settings.header.title"))
-	return container.NewBorder(nil, nil, backBtn, nil, container.NewHBox(title, layout.NewSpacer()))
-}
-
-// buildSettingsContent 返回设置表单内容。onChange 在任意设置项变更后触发，
-// 用于刷新任务列表（例如排序方式改变后）。
-func (m *MainWindow) buildSettingsContent() fyne.CanvasObject {
-	return buildSettingsContent(m.svc, func() { m.taskList.refresh() }, func() bool {
-		// applyLanguage 重建设置页期间为 true,屏蔽 persist 防止无限循环。
-		return m.suppressPersist
-	})
-}
-
-// buildToolbar 排列操作按钮、搜索框以及设置快捷按钮。
-func (m *MainWindow) buildToolbar() fyne.CanvasObject {
-	newBtn := widget.NewButtonWithIcon("", theme.ContentAddIcon(), func() {
-		showAddTaskDialog(m.win, m.svc)
-	})
-	// 排序方式在 UI 线程上取快照再交给后台：GlobalSettings 由 UI 线程
-	// 写入，后台协程直接读会构成数据竞争。
-	pauseAllBtn := widget.NewButtonWithIcon("", theme.MediaPauseIcon(), func() {
-		go m.pauseAllTasks(GlobalSettings.TaskSort)
-	})
-	resumeAllBtn := widget.NewButtonWithIcon("", theme.MediaPlayIcon(), func() {
-		go m.resumeAllTasks(GlobalSettings.TaskSort)
-	})
-	settingsBtn := widget.NewButtonWithIcon("", theme.SettingsIcon(), func() {
-		m.showSettingsPage()
-	})
-
-	searchEntry := widget.NewEntry()
-	m.searchDebounce = &debouncer{delay: searchDebounceDelay}
-	searchEntry.OnChanged = func(s string) {
-		m.searchDebounce.Trigger(func(uint64) {
-			// 定时器不在 Fyne 线程上：切回去再改 binding 与刷新列表。
-			fyne.Do(func() { m.taskList.setSearch(s) })
-		})
-	}
-
-	m.tbNew = newBtn
-	m.tbPauseAll = pauseAllBtn
-	m.tbResumeAll = resumeAllBtn
-	m.tbSettings = settingsBtn
-	m.searchEntry = searchEntry
-
-	left := container.NewHBox(newBtn, pauseAllBtn, resumeAllBtn)
-	return container.NewBorder(
-		nil,         // top
-		nil,         // bottom
-		left,        // left：按钮组
-		settingsBtn, // right：设置按钮
-		searchEntry, // center：搜索框自动撑满剩余空间
-	)
-}
-
-// resync 在连接重建之后把界面拉回真实状态。
-//
-// 必须在 Fyne 事件线程上调用。断线期间的事件全部丢失，缓存里的任务快照与
-// 设置镜像都可能已经过期：设置从新连接的握手快照重新取一份，列表连同缓存
-// 一起作废重取。
+// resync 在连接重建之后把界面拉回真实状态。断线期间的事件全部丢失，
+// 缓存里的任务快照与设置镜像都可能已经过期。
 func (m *MainWindow) resync() {
 	GlobalSettings = m.svc.Settings()
-	ilocale.Set(ilocale.Normalize(GlobalSettings.Language))
+	applyConfiguredLanguage(GlobalSettings.Language)
 	m.taskList.invalidate()
 	m.taskList.refresh()
 }
@@ -265,8 +309,7 @@ func (m *MainWindow) resync() {
 //
 // 取数与逐条 Pause 都在后台协程里做：每次 Pause 都是一次阻塞往返，
 // 任务一多，放在 UI 线程上会让整个窗口失去响应。已完成/失败的任务
-// 本来就没有可暂停的东西，跳过它们既符合用户预期，也省掉一串必然
-// 失败的请求。乐观状态经 fyne.Do 切回 UI 线程设置，点击后立刻可见。
+// 本来就没有可暂停的东西，跳过它们。
 func (m *MainWindow) pauseAllTasks(sort api.TaskSort) {
 	tasks, err := m.svc.List("", sort)
 	if err != nil {
@@ -277,14 +320,12 @@ func (m *MainWindow) pauseAllTasks(sort api.TaskSort) {
 		if tk.Status != api.StatusDownloading && tk.Status != api.StatusPending {
 			continue
 		}
-		id := tk.ID
-		fyne.Do(func() { m.taskList.setOptimistic(id, paused) })
-		_ = m.svc.Pause(id)
+		m.taskList.setOptimistic(tk.ID, paused)
+		_ = m.svc.Pause(tk.ID)
 	}
 }
 
-// resumeAllTasks 恢复所有已暂停或失败的任务，与 pauseAllTasks 对称：
-// 后台取数、逐条恢复，只挑真正需要恢复的状态。
+// resumeAllTasks 恢复所有已暂停或失败的任务，与 pauseAllTasks 对称。
 func (m *MainWindow) resumeAllTasks(sort api.TaskSort) {
 	tasks, err := m.svc.List("", sort)
 	if err != nil {
@@ -295,118 +336,25 @@ func (m *MainWindow) resumeAllTasks(sort api.TaskSort) {
 		if tk.Status != api.StatusPaused && tk.Status != api.StatusFailed {
 			continue
 		}
-		id := tk.ID
-		fyne.Do(func() { m.taskList.setOptimistic(id, down) })
-		_ = m.svc.Start(id)
+		m.taskList.setOptimistic(tk.ID, down)
+		_ = m.svc.Start(tk.ID)
 	}
-}
-
-// buildMainSplit 创建侧边栏和任务列表之间的水平分割。
-func (m *MainWindow) buildMainSplit() *container.Split {
-	split := container.NewHSplit(
-		m.buildSidebar(),
-		m.taskList.container(),
-	)
-	split.SetOffset(0.18)
-	return split
-}
-
-// buildSidebar 渲染筛选单选按钮组。
-//
-// filter 与选项 label 的对应关系通过 sidebarFilterToLabel / sidebarLabelToFilter
-// 维护——选项的 label 在 applyLanguage 里整体替换,但底层 filter 值
-// （"all"/"downloading"/...）不变,selected 项也保持稳定。
-func (m *MainWindow) buildSidebar() fyne.CanvasObject {
-	header := widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	m.sidebarHeader = header
-
-	radios := widget.NewRadioGroup([]string{}, func(s string) {
-		fv := m.sidebarLabelToFilter(s)
-		if fv == "" {
-			return
-		}
-		_ = m.filter.Set(fv)
-		// 状态过滤改变后必须刷新列表，否则 List 的 Length 不会重新求值。
-		m.taskList.refresh()
-	})
-	radios.Required = true
-	radios.Horizontal = false
-	m.sidebarRadios = radios
-	radios.SetSelected(m.sidebarLabel("all"))
-	_ = m.filter.Set("all")
-
-	return container.NewBorder(
-		container.NewVBox(header, widget.NewSeparator()),
-		nil,
-		nil, nil,
-		radios,
-	)
-}
-
-// sidebarOptions 返回侧边栏筛选选项的当前语言标签,顺序固定。
-func (m *MainWindow) sidebarOptions() []string {
-	filters := []string{"all", "downloading", "paused", "completed", "failed", "filelost"}
-	out := make([]string, len(filters))
-	for i, f := range filters {
-		out[i] = m.sidebarLabel(f)
-	}
-	return out
-}
-
-// sidebarLabel 把 filter 值翻译成当前语言的显示标签。
-func (m *MainWindow) sidebarLabel(filterVal string) string {
-	switch filterVal {
-	case "all":
-		return ilocale.T("main.filter.all")
-	case "downloading":
-		return ilocale.T("main.filter.downloading")
-	case "paused":
-		return ilocale.T("main.filter.paused")
-	case "completed":
-		return ilocale.T("main.filter.completed")
-	case "failed":
-		return ilocale.T("main.filter.failed")
-	case "filelost":
-		return ilocale.T("main.filter.filelost")
-	}
-	return filterVal
-}
-
-// sidebarLabelToFilter 是 sidebarLabel 的反向:由当前语言的 label 找
-// 回 filter 值。filter 值集合固定(6 个),所以 label→filter 也是稳定的。
-func (m *MainWindow) sidebarLabelToFilter(label string) string {
-	for _, fv := range []string{"all", "downloading", "paused", "completed", "failed", "filelost"} {
-		if m.sidebarLabel(fv) == label {
-			return fv
-		}
-	}
-	return ""
 }
 
 // Show 显示主窗口。
 func (m *MainWindow) Show() {
-	m.win.Show()
+	if m.win != nil {
+		m.win.Show()
+	}
 }
 
 // ShowFromTray 在业务进程托盘「显示窗口」时调用（MsgShow）。
-// 调用方必须保证在 Fyne 事件线程上（fyne.Do）。
 func (m *MainWindow) ShowFromTray() {
-	m.win.Show()
-	m.win.RequestFocus()
-}
-
-// onCloseRequested 在用户点击窗口关闭按钮时被调用。
-//
-// LightMode 开启时(默认)整个 UI 子进程退出, 内存由操作系统彻底回收;
-// 业务进程不受影响, 托盘可随时重新拉起 UI。需要「关闭即隐藏、由托盘
-// 恢复」的轻量行为可以在「设置」里手动关闭 LightMode。
-func (m *MainWindow) onCloseRequested() {
-	if GlobalSettings.LightMode {
-		m.Close()
-		m.app.Quit()
+	if m.win == nil {
 		return
 	}
-	m.win.Hide()
+	m.win.Show()
+	m.win.Focus()
 }
 
 // Close 清理事件订阅与后台周期任务（进程退出路径）。
@@ -439,8 +387,7 @@ func (m *MainWindow) startDiskTicker() {
 			case <-done:
 				return
 			case <-ticker.C:
-				// 读取设置与改动控件都必须在 Fyne 事件线程上进行。
-				fyne.Do(m.statusBar.refreshDiskSpace)
+				m.refreshDiskSpace()
 			}
 		}
 	}()
@@ -458,11 +405,14 @@ func (m *MainWindow) stopDiskTicker() {
 	}
 }
 
-// subscribe 将业务事件流接入 fyne.Do 的 GUI 更新。
+// subscribe 把业务事件流接进任务列表。
+//
+// mygo 的信号可以从任意 goroutine 写，所以这里不再需要 fyne.Do 那种
+// 「切回 UI 线程」的调度；事件泵只负责把同一批事件合并成一次刷新。
 func (m *MainWindow) subscribe() {
 	ch, unsub := m.svc.Subscribe()
 	m.unsub = unsub
-	events := newUIEventPump(fyne.Do, func(ev api.Event) {
+	events := newUIEventPump(func(f func()) { f() }, func(ev api.Event) {
 		m.taskList.onEvent(ev)
 	})
 	m.events = events
@@ -473,159 +423,33 @@ func (m *MainWindow) subscribe() {
 	}()
 }
 
-// diskBar 是一个细长彩色条，用于显示磁盘使用情况（绿→红）。
-type diskBar struct {
-	widget.BaseWidget
-	progress float64 // 0.0 到 1.0
-
-	bg   *canvas.Rectangle
-	fill *canvas.Rectangle
-}
-
-func newDiskBar() *diskBar {
-	db := &diskBar{}
-	db.ExtendBaseWidget(db)
-	return db
-}
-
-func (db *diskBar) setProgress(frac float64) {
-	if frac < 0 {
-		frac = 0
-	}
-	if frac > 1 {
-		frac = 1
-	}
-	db.progress = frac
-	db.Refresh()
-}
-
-func (db *diskBar) CreateRenderer() fyne.WidgetRenderer {
-	db.bg = canvas.NewRectangle(theme.Color(theme.ColorNameInputBackground))
-	db.fill = canvas.NewRectangle(colorForProgress(db.progress))
-	return &diskBarRenderer{db, db.bg, db.fill}
-}
-
-func (db *diskBar) MinSize() fyne.Size {
-	return fyne.NewSize(200, 4)
-}
-
-func (db *diskBar) Refresh() {
-	if db.fill == nil {
-		// 还未接入 widget 树；CreateRenderer() 会调用 fill。
-		return
-	}
-	db.fill.FillColor = colorForProgress(db.progress)
-	// 进度变了,填充条的长度也得跟着变:长度原先只在 Layout() 里算,
-	// 而 Layout() 只在重新布局时才会跑,于是进度条的长度一直停在旧值上
-	// (实测 20% 跳到 80%,填充部分的像素宽度纹丝不动)。
-	db.applyFill(db.Size())
-	db.fill.Refresh()
-}
-
-// applyFill 按给定尺寸更新填充条的长度:宽度 = 进度 × 总宽。
-func (db *diskBar) applyFill(size fyne.Size) {
-	if db.fill == nil {
-		return
-	}
-	barW := float32(db.progress) * size.Width
-	if barW < 0 {
-		barW = 0
-	}
-	if barW > size.Width {
-		barW = size.Width
-	}
-	db.fill.Resize(fyne.NewSize(barW, size.Height))
-}
-
-type diskBarRenderer struct {
-	b    *diskBar
-	bg   *canvas.Rectangle
-	fill *canvas.Rectangle
-}
-
-func (r *diskBarRenderer) Layout(size fyne.Size) {
-	r.bg.Resize(size)
-	r.b.applyFill(size)
-}
-
-func (r *diskBarRenderer) MinSize() fyne.Size           { return r.b.MinSize() }
-func (r *diskBarRenderer) Objects() []fyne.CanvasObject { return []fyne.CanvasObject{r.bg, r.fill} }
-func (r *diskBarRenderer) Destroy()                     {}
-func (r *diskBarRenderer) Refresh()                     {}
-func colorForProgress(frac float64) color.Color {
-	// 绿色：#4CAF50，黄色：#FFEB3B，红色：#F44336
-	var r, g, b_ float64
-	if frac < 0.5 {
-		t := frac * 2
-		r = t*255 + (1-t)*76
-		g = t*235 + (1-t)*175
-		b_ = t*59 + (1-t)*80
-	} else {
-		t := (frac - 0.5) * 2
-		r = t*244 + (1-t)*255
-		g = t*67 + (1-t)*235
-		b_ = t*54 + (1-t)*59
-	}
-	return color.RGBA{R: uint8(r), G: uint8(g), B: uint8(b_), A: 255}
-}
-
-// statusBar 显示磁盘使用情况。
-type statusBar struct {
-	diskBar   *diskBar
-	diskLabel *widget.Label
-}
-
-func newStatusBar() *statusBar {
-	diskLabel := widget.NewLabel("")
-	diskLabel.SizeName = theme.SizeNameCaptionText
-	diskLabel.SetText(ilocale.T("main.status.disk.detecting"))
-
-	return &statusBar{
-		diskBar:   newDiskBar(),
-		diskLabel: diskLabel,
-	}
-}
-
-func (sb *statusBar) container() fyne.CanvasObject {
-	return container.New(layout.NewCustomPaddedVBoxLayout(0),
-		widget.NewSeparator(),
-		sb.diskLabel,
-		sb.diskBar,
-	)
-}
-func (sb *statusBar) setDiskSpace(free, total int64) {
-	if total == 0 {
-		sb.diskLabel.SetText(ilocale.T("main.status.disk.unavailable"))
-		sb.diskBar.setProgress(0)
-		return
-	}
-	frac := 1.0 - float64(free)/float64(total)
-	sb.diskBar.setProgress(frac)
-	sb.diskLabel.SetText(ilocale.TF("main.status.disk.format", fmt.Sprintf("磁盘空间: 可用 %s / 总计 %s", formatBytes(free), formatBytes(total)), map[string]any{
-		"Free":  formatBytes(free),
-		"Total": formatBytes(total),
-	}))
-}
-
-// refreshDiskSpace 根据 GlobalSettings.DefaultSaveDir 更新磁盘空间显示。
-func (sb *statusBar) refreshDiskSpace() {
+// refreshDiskSpace 根据 GlobalSettings.DefaultSaveDir 更新状态栏。
+// diskstat.Usage 是阻塞的文件系统调用，放在后台协程里做。
+func (m *MainWindow) refreshDiskSpace() {
 	dir := GlobalSettings.DefaultSaveDir
 	if dir == "" {
-		sb.diskLabel.SetText(ilocale.T("main.status.disk.unset"))
-		sb.diskBar.setProgress(0)
+		m.diskLabel.Set(locales.MainStatusDiskUnset())
+		m.diskPct.Set(0)
 		return
 	}
 	d := filepath.Dir(dir)
 	if d == "" {
 		d = "."
 	}
-	free, total, err := diskstat.Usage(d)
-	if err != nil {
-		sb.diskLabel.SetText(ilocale.TF("main.status.disk.error", fmt.Sprintf("不可用 (%v)", err), map[string]any{
-			"Err": err.Error(),
-		}))
-		sb.diskBar.setProgress(0)
-		return
-	}
-	sb.setDiskSpace(free, total)
+	go func() {
+		free, total, err := diskstat.Usage(d)
+		if err != nil {
+			m.diskLabel.Set(locales.MainStatusDiskError(err.Error()))
+			m.diskPct.Set(0)
+			return
+		}
+		if total == 0 {
+			m.diskLabel.Set(locales.MainStatusDiskUnavailable())
+			m.diskPct.Set(0)
+			return
+		}
+		frac := 1.0 - float64(free)/float64(total)
+		m.diskPct.Set(frac)
+		m.diskLabel.Set(locales.MainStatusDiskFormat(formatBytes(free), formatBytes(total)))
+	}()
 }

@@ -11,30 +11,37 @@ import (
 	"os"
 	"strings"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/app"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/rpc"
+
+	"lgo_download_manager/locales"
 )
 
-// applyHandshakeLanguage 把握手时拿到的权威语言同步到本进程的 ilocale。
+// applyHandshakeLanguage 把握手时拿到的权威语言同步到本进程显示的
+// 语言（mygo 的 i18n）。
 //
 // 权威语言随 get_settings 的设置快照一起回来：运行时切语言由「设置 →
 // 语言」在本进程先行切换，冷启动/重启后的语言只能靠这份快照，所以它
-// 必须在 NewMainWindow 之前生效。
+// 必须在主窗口构建之前生效。
+//
+// setAppLocale 是 mygo.App.SetLocale 的间接层：无头测试里没有可运行的
+// mygo 事件循环，替换它才能观察到握手语言确实被交给了应用。
+var setAppLocale = mygo.App.SetLocale
+
 func applyHandshakeLanguage(c rpc.Client) {
-	ilocale.Set(c.Settings().Language)
+	setAppLocale(c.Settings().Language)
 }
 
 // RunChild 是 UI 子进程角色的入口：
 //  1. 读取启动环境变量（rpc.EnvUIChild/EnvUIListen/EnvUIToken/EnvUITransport）。
-//  2. 用 rpc.Dial 连上业务进程：握手（get_settings）与消息流都在客户端
-//     内部完成，Dial 返回时就已经可用。
-//  3. 启动 Fyne app，构造主窗口，把 rpc.Client 作为业务服务注入。
-//  4. app.Run() 阻塞；窗口关闭（LightMode）或收到业务侧 close 控制消息时
+//  2. 用 rpc.DialSwitcher 连上业务进程：握手（get_settings）与消息流都在
+//     客户端内部完成，返回时就已经可用。
+//  3. 启动 mygo app，在 WhenReady 里创建主窗口。
+//  4. App.Run() 阻塞；窗口关闭（LightMode）或收到业务侧 close 控制消息时
 //     退出。退出后操作系统回收整个进程内存，业务进程不受影响。
 //
 // 仅在被业务进程以正确环境变量拉起时调用；直接运行会因缺少环境变量而退出。
@@ -67,49 +74,55 @@ func RunChild() int {
 	// 运行期的语言变更走 onLanguage 回调。
 	applyHandshakeLanguage(c)
 
-	a := app.NewWithID("com.langbiantianya.LGDM")
-	win := NewMainWindow(a, c)
+	m := NewMainWindow(c)
 
-	// 控制消息的回调跑在 rpc.Client 的读循环里，UI 操作一律切回 fyne
-	// 事件线程再动 widget。
+	// 控制消息的回调跑在 rpc.Client 的读循环里。写信号本身是安全的，
+	// 但创建窗口/元素必须在主线程上——mygo 的 WhenReady 在应用已就绪时
+	// 就是"投递到主线程执行"，正好用来做这件事。
 	c.SetOnShow(func() {
-		fyne.Do(func() { win.ShowFromTray() })
+		m.ShowFromTray()
 	})
-	// 业务侧收到 lgom:// 转发后 → 显示主窗口并弹出「新建下载任务」对话框,
-	// URL/Name/UA/Cookies 由参数携带。
+	// 业务侧收到 lgom:// 转发后 → 显示主窗口并弹出「新建下载任务」对话框。
 	c.SetOnShowAddTask(func(p api.ShowAddTaskParams) {
-		fyne.Do(func() {
-			win.ShowFromTray()
+		mygo.App.WhenReady(func() {
+			m.ShowFromTray()
 			ShowAddTaskDialogForURL(c, p)
 		})
 	})
-	// 语言变更:用户在「设置」里切语言时业务进程推 MessageKindLanguage,
-	// 这里只负责让 UI 重译当前可见 widget(标题/工具栏/侧边栏/状态栏/
-	// 任务行/设置页)。
-	//
-	// 本进程的 ilocale 已由「设置 → 语言」在写回前先行切换（见
-	// buildLanguageSelect）——契约层的语言控制消息**带着**语言标签，但
-	// rpc.Client 的 onLanguage 钩子不接收它，所以等不到。
-	// 首启的语言不走这条路径，由握手时的 settings 应用
-	// （见 applyHandshakeLanguage）。
+	// 语言变更：业务进程推 MessageKindLanguage 后重译当前界面的信号。
 	c.SetOnLanguage(func() {
-		fyne.Do(func() { win.applyLanguage() })
+		m.applyLanguage()
 	})
-	// 业务侧退出 / 连接断开 → 通知 fyne 退出。LightMode 下窗口关闭
-	// 也会调用 a.Quit()，此时连接由 Close 兜底关闭。
+	// 业务侧退出 / 连接断开 → 结束 UI 进程。
 	c.SetOnClose(func() {
-		fyne.Do(func() { a.Quit() })
+		mygo.App.Quit()
 	})
-	// 连接重建（重连成功）后重拉一次状态：断线期间的事件都丢了，界面不能
-	// 停在一份越放越旧的快照上。
+	// 连接重建（重连成功）后重拉一次状态：断线期间的事件都丢了。
 	c.SetOnResync(func() {
-		fyne.Do(func() { win.resync() })
+		m.resync()
 	})
 
-	win.Show()
-	a.Run()
+	mygo.App.WhenReady(func() {
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Title:     locales.MainWindowTitle(),
+			Width:     1000,
+			Height:    640,
+			MinWidth:  760,
+			MinHeight: 480,
+			Content:   ui.View(m.view),
+		})
+		m.attach(win)
+		win.Show()
+	})
+
+	err = mygo.App.Run()
+
 	// 事件循环已退出：停掉周期性的后台任务（磁盘空间刷新）并取消订阅。
-	win.Close()
+	m.Close()
 	_ = c.Close()
+	if err != nil {
+		logging.Printf("ui.RunChild: app run failed: %v", err)
+		return 1
+	}
 	return 0
 }

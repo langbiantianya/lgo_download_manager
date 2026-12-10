@@ -8,8 +8,12 @@
 //
 //  1. 业务主进程（默认）：SQLite store + 下载 scheduler + 托盘 +
 //     URL 转发 socket server + UI 管理器（拉起 UI 子进程）。
-//  2. Fyne UI 子进程：优先使用同目录的独立 lgdm-ui；为了兼容旧安装包和
+//     主 goroutine 交给 mygo 的事件循环——托盘要在 mygo App 就绪后才能
+//     创建（见 internal/tray 的包注释）。
+//  2. UI 子进程：优先使用同目录的独立 lgdm-ui；为了兼容旧安装包和
 //     单目标 go build，找不到独立程序时仍可回退到本进程的自我复刻模式。
+//     UI 与托盘都跑 mygo（原生控件，CGO_ENABLED=0 可构建）；迁移记录见
+//     docs/superpowers/plans/2026-12-10-mygo-ui-migration.md。
 //
 // UI 子进程通过 gRPC 或 net/http 连回业务进程，关闭即由操作系统回收其
 // 内存。回退角色通过 rpc.EnvUIChild 环境变量分派：业务进程拉起子进程时
@@ -28,11 +32,13 @@ import (
 	"context"
 	"flag"
 	"fmt"
+
+	"github.com/egoist/mygo"
+
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/appservice"
 	"lgo_download_manager/internal/downloaddir"
 	"lgo_download_manager/internal/handoff"
-	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/protocol"
 	"lgo_download_manager/internal/rpc"
@@ -51,6 +57,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -242,14 +249,16 @@ func main() {
 	// 设置保存后同步给 uimgr：下次拉起 UI 子进程时的首选连接协议取自这份
 	// 快照。运行中的协议切换由 UI 自己完成（见 rpc.Switcher），不依赖这里。
 	svc.OnSettingsChanged = uim.SetSettings
-	// 把权威 Language 应用到当前进程的 ilocale(托盘、日志等业务侧
-	// 本地化都走这里),同时注册变更 hook:UI 在「设置」里切语言时,
-	// uim.SetLanguage 会回调这里,刷新 ilocale 与托盘菜单。
-	ilocale.Set(cur.Language)
+	// 语言切到 mygo 官方 i18n:权威 Language 交给 mygo.App.SetLocale,本进程
+	// 所有 locales.* 文案与原生控件都跟着 App.Locale() 走。UI 在「设置」里
+	// 切语言时 uim.SetLanguage 会回调这里,重新 SetLocale;托盘菜单由
+	// OnLocaleChanged 重建(SetLocale 是投递到主线程的,直接调 tray.Reload
+	// 可能还读到旧语言)。
+	mygo.App.SetLocale(cur.Language)
 	uim.OnLanguageChanged(func(lang string) {
-		ilocale.Set(lang)
-		tray.Reload()
+		mygo.App.SetLocale(lang)
 	})
+	mygo.App.OnLocaleChanged(func(string) { tray.Reload() })
 	// 同步 curLang 到 uimgr:冷启动场景握手时的 get_settings 快照会携带
 	// Language,这里提前置好,避免 UI 起来后 SetLanguage 因 curLang 与
 	// s.Language 相等而误判"无变更"。运行中切语言由 save_settings →
@@ -342,22 +351,30 @@ func main() {
 	}
 
 	// 退出信号：业务进程同时监听 SIGINT/SIGTERM 和托盘「退出」菜单。
-	// 任何一方触发都会走同一条优雅退出路径(cancel → uim.Close → tray.Stop)。
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	// 两者都只投递一次退出请求，走同一条优雅退出路径
+	// （cancel → uim.Close → tray.Stop → mygo.App.Quit）。
+	// 用关闭通道而不是发送值：主 goroutine（mygo 事件循环）与收尾
+	// goroutine 都要在同一时刻被唤醒，发送只能叫醒其中一个。
+	quit := make(chan struct{})
+	var quitOnce sync.Once
+	requestQuit := func() { quitOnce.Do(func() { close(quit) }) }
+
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-sigs
+		requestQuit()
+	}()
 
 	// 托盘:与 UI 子进程解耦,常驻业务进程;Open 拉起/显示 UI,
-	// Quit 触发 quit 通道与 SIGINT/SIGTERM 等价的退出。
-	go tray.Start(tray.Callbacks{
-		Open: uim.Open,
-		Quit: func() {
-			// 复用与信号相同的 quit 通道,避免自信号/self-kill 的可移植性麻烦。
-			// 非阻塞:首次点击后 tray goroutine 已退出,后续重复触发直接丢弃。
-			select {
-			case quit <- syscall.SIGTERM:
-			default:
-			}
-		},
+	// Quit 投递与 SIGINT/SIGTERM 等价的退出请求。
+	// mygo 要求托盘在应用就绪之后创建（NewTray 会 panic），
+	// 就绪回调在主线程上执行。
+	mygo.App.WhenReady(func() {
+		tray.Start(tray.Callbacks{
+			Open: uim.Open,
+			Quit: requestQuit,
+		})
 	})
 
 	// 默认拉起 UI(除非 -no-gui 或 --autostart)。本进程的本地 --open-url / 位置参数
@@ -373,29 +390,61 @@ func main() {
 			logging.Printf("uimgr: cannot start UI child: %v", err)
 		}
 	}
-	<-quit
-	logging.Println("shutting down...")
-	// 先停掉所有正在下载的 engine job 并落盘 Paused, 再 cancel root ctx。
-	// 顺序很重要:scheduler.Run 在 ctx.Done 上调用 flushAll, 会用
-	// rj.status(=Downloading)覆盖 store;PauseAll 在 cancel 之前跑完,
-	// 那些 job 都已从 s.jobs 删除、状态已是 Paused,flushAll 不会再写回。
-	//
-	// 阻塞上限 5s:任何 job 超过这个时间还没退出,就不再等,直接 log 后
-	// os.Exit(1) 兜底结束进程(残余 Downloading 由下次冷启动的
-	// ReclaimDownloadingTasks 回收)。
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	pauseErr := sc.PauseAll(shutdownCtx)
-	shutdownCancel()
-	if pauseErr != nil {
-		logging.Printf("scheduler: pause all timed out after 5s, forcing exit: %v", pauseErr)
-		os.Exit(1)
+	// 收尾只跑一次：mygo 事件循环结束与收到退出请求都会走到它。
+	done := make(chan struct{})
+	var stopOnce sync.Once
+	shutdown := func() {
+		stopOnce.Do(func() {
+			defer close(done)
+			logging.Println("shutting down...")
+			// 先停掉所有正在下载的 engine job 并落盘 Paused, 再 cancel root ctx。
+			// 顺序很重要:scheduler.Run 在 ctx.Done 上调用 flushAll, 会用
+			// rj.status(=Downloading)覆盖 store;PauseAll 在 cancel 之前跑完,
+			// 那些 job 都已从 s.jobs 删除、状态已是 Paused,flushAll 不会再写回。
+			//
+			// 阻塞上限 5s:任何 job 超过这个时间还没退出,就不再等,直接 log 后
+			// os.Exit(1) 兜底结束进程(残余 Downloading 由下次冷启动的
+			// ReclaimDownloadingTasks 回收)。
+			shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			pauseErr := sc.PauseAll(shutdownCtx)
+			shutdownCancel()
+			if pauseErr != nil {
+				logging.Printf("scheduler: pause all timed out after 5s, forcing exit: %v", pauseErr)
+				os.Exit(1)
+			}
+			// 关闭 BT 客户端:断开所有 peer 连接、停止做种(磁盘数据保留)。
+			// 放在 PauseAll 之后,确保 BT 任务的 Paused 状态已经落盘。
+			sc.CloseBittorrent()
+			cancel()
+			uim.Close()
+			tray.Stop()
+			// 让 mygo 的事件循环退出。App 根本没起来时（无显示会话）
+			// IsReady 为 false，此时调用 Quit 会 panic，故先判断。
+			if mygo.App.IsReady() {
+				mygo.App.Quit()
+			}
+		})
 	}
-	// 关闭 BT 客户端:断开所有 peer 连接、停止做种(磁盘数据保留)。
-	// 放在 PauseAll 之后,确保 BT 任务的 Paused 状态已经落盘。
-	sc.CloseBittorrent()
-	cancel()
-	uim.Close()
-	tray.Stop()
+
+	// 主 goroutine 交给 mygo 的事件循环：托盘必须等 App 就绪才能创建，
+	// 而 App.Run 只能在主 goroutine 上跑（见 internal/tray 的包注释）。
+	// 收尾放在独立 goroutine：收到退出请求后先完成持久化，再让事件循环停下。
+	go func() {
+		<-quit
+		shutdown()
+	}()
+
+	if err := mygo.App.Run(); err != nil {
+		// 没有显示会话或缺 GTK4（例如 ssh / systemd 下直接跑业务进程）：
+		// 托盘不可用，退化为「只有信号能退出」的无界面业务进程。
+		logging.Printf("tray: mygo app unavailable, running without tray: %v", err)
+		<-quit
+		shutdown()
+	}
+	// 事件循环已经结束：等收尾真正跑完再返回，否则 defer 里的 st.Close()
+	// 会和收尾 goroutine 并发访问 store。
+	requestQuit()
+	<-done
 }
 
 // savePathFor 推导保存路径：URL 中指定的文件名 → 默认下载目录 + 推导名。

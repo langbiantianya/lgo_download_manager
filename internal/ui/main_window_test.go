@@ -4,14 +4,33 @@
 //
 // Copyright (c) 2026 langbiantianya
 
+// 本文件已从 Fyne 迁移到 mygo。
+//
+// 删除的部分：
+//   - TestDiskBar_RefreshUpdatesFillWidth / TestDiskBar_FillNeverExceedsBar：
+//     diskBar 控件（及其 fill、Layout、setProgress）在新实现里已整体删除，
+//     磁盘占用改由原生 ui.ProgressBar 按 diskPct 信号绘制。填充长度、
+//     进度夹取都属于框架内部布局，没有等价的对外行为可断言。
+//   - 所有 Fyne 的 test.NewApp()/窗口构造：纯状态测试不需要窗口，
+//     NewMainWindow 也不再创建任何元素。
+//
+// 保留的行为意图：暂停/恢复全部只挑该挑的任务、侧边栏筛选值到文案的
+// 映射与语言切换、状态栏磁盘文案、搜索输入的合并去抖。
+//
+// 搜索去抖：视图里的 OnChange 只是把 searchDraft 交给 searchDebounce，
+// 定时器到点后写 searchApplied 并触发查询；这里直接驱动同一个
+// debouncer 实例，断言「输入期间不查询、停下来只查询一次、用最后一次
+// 的草稿」。
+
 package ui
 
 import (
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/test"
+	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
 )
@@ -45,9 +64,6 @@ func (s *bulkActionService) Start(id string) error {
 // 一串往返，也把真正的意图（别下新任务）埋在噪声里。现在只针对
 // 下载中与等待中的任务。
 func TestPauseAllTasksOnlyTargetsRunning(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
-
 	svc := &bulkActionService{tasks: []*api.Task{
 		{ID: "run", Status: api.StatusDownloading},
 		{ID: "wait", Status: api.StatusPending},
@@ -55,61 +71,140 @@ func TestPauseAllTasksOnlyTargetsRunning(t *testing.T) {
 		{ID: "done", Status: api.StatusCompleted},
 		{ID: "fail", Status: api.StatusFailed},
 	}}
-	m := &MainWindow{svc: svc, taskList: &taskList{rowMap: map[string]*taskRow{}}}
+	m := &MainWindow{svc: svc, taskList: &taskList{rowMap: map[string]*taskRowSignals{}}}
+	// 行在视图里由 ui.List 建立；这里手工放两行，顺带断言乐观状态。
+	for _, id := range []string{"run", "wait"} {
+		m.taskList.rowMap[id] = newTaskRowSignals(&api.Task{ID: id, Status: api.StatusDownloading}, svc)
+	}
+	for _, id := range []string{"paused", "fail"} {
+		tk := &api.Task{ID: id, Status: api.StatusPaused}
+		m.taskList.rowMap[id] = newTaskRowSignals(tk, svc)
+	}
 
 	m.pauseAllTasks(api.SortCreatedDesc)
 	if got, want := strings.Join(svc.paused, ","), "run,wait"; got != want {
 		t.Fatalf("暂停全部下发的任务 = %q, want %q", got, want)
+	}
+	for _, id := range []string{"run", "wait"} {
+		row := m.taskList.rowMap[id]
+		if row.optimisticStatus == nil || *row.optimisticStatus != api.StatusPaused {
+			t.Errorf("%s 的行没有切到乐观的「已暂停」状态: %v", id, row.optimisticStatus)
+		}
 	}
 
 	m.resumeAllTasks(api.SortCreatedDesc)
 	if got, want := strings.Join(svc.started, ","), "paused,fail"; got != want {
 		t.Fatalf("恢复全部下发的任务 = %q, want %q", got, want)
 	}
-}
-
-// TestDiskBar_RefreshUpdatesFillWidth 回归测试。
-//
-// 磁盘占用条的填充长度原先只在 Layout() 里计算,而 Layout() 只在重新
-// 布局时才会跑:进度从 20% 跳到 80%,颜色变了,长度却纹丝不动(实测两种
-// 情况下填充部分的像素宽度都是 156)。刷新时必须同时更新长度。
-func TestDiskBar_RefreshUpdatesFillWidth(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
-
-	const barWidth = 200.0
-	db := newDiskBar()
-	db.Resize(fyne.NewSize(barWidth, 4))
-
-	db.setProgress(0.2)
-	if got := db.fill.Size().Width; got != 40 {
-		t.Errorf("fill width at 20%% = %v, want 40", got)
-	}
-	db.setProgress(0.8)
-	if got := db.fill.Size().Width; got != 160 {
-		t.Errorf("fill width at 80%% = %v, want 160", got)
-	}
-	db.setProgress(0)
-	if got := db.fill.Size().Width; got != 0 {
-		t.Errorf("fill width at 0%% = %v, want 0", got)
+	for _, id := range []string{"paused", "fail"} {
+		row := m.taskList.rowMap[id]
+		if row.optimisticStatus == nil || *row.optimisticStatus != api.StatusDownloading {
+			t.Errorf("%s 的行没有切到乐观的「下载中」状态: %v", id, row.optimisticStatus)
+		}
 	}
 }
 
-// TestDiskBar_FillNeverExceedsBar 边界:进度被夹到 [0,1] 之外时,填充
-// 长度不能超出条本身,否则会画到控件外面去。
-func TestDiskBar_FillNeverExceedsBar(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
-
-	db := newDiskBar()
-	db.Resize(fyne.NewSize(200, 4))
-
-	db.setProgress(2)
-	if got := db.fill.Size().Width; got != 200 {
-		t.Errorf("fill width at 200%% = %v, want 200 (clamped to the bar width)", got)
+// TestSidebarFiltersAndLabels 校验侧边栏的固定顺序，以及每个筛选值都能
+// 翻成当前语言的文案——切语言后标签跟着变，未知值原样返回。
+func TestSidebarFiltersAndLabels(t *testing.T) {
+	want := []string{"all", "downloading", "paused", "completed", "failed", "filelost"}
+	if got := strings.Join(sidebarFilters, ","); got != strings.Join(want, ",") {
+		t.Fatalf("sidebarFilters = %v, want %v", sidebarFilters, want)
 	}
-	db.setProgress(-1)
-	if got := db.fill.Size().Width; got != 0 {
-		t.Errorf("fill width at -100%% = %v, want 0 (clamped to zero)", got)
+
+	m := &MainWindow{}
+
+	setTestLocale(t, "zh-Hans")
+	if got := m.sidebarLabel("all"); got != "全部" {
+		t.Errorf("zh-Hans 的 all 标签 = %q, want 全部", got)
+	}
+	if got := m.sidebarLabel("filelost"); got != "文件丢失" {
+		t.Errorf("zh-Hans 的 filelost 标签 = %q, want 文件丢失", got)
+	}
+	for _, f := range sidebarFilters {
+		if got := m.sidebarLabel(f); got == f {
+			t.Errorf("筛选值 %q 没有翻译文案（返回了原始值 %q）", f, got)
+		}
+	}
+
+	// 切语言后同一筛选值给出新文案（视图只跑一次，文案由 locales 现取）。
+	setTestLocale(t, "en")
+	if got := m.sidebarLabel("all"); got != "All" {
+		t.Errorf("en 的 all 标签 = %q, want All", got)
+	}
+	if got := m.sidebarLabel("downloading"); got != "Downloading" {
+		t.Errorf("en 的 downloading 标签 = %q, want Downloading", got)
+	}
+
+	if got := m.sidebarLabel("unknown-filter"); got != "unknown-filter" {
+		t.Errorf("未知筛选值 = %q, want 原样返回", got)
+	}
+}
+
+// TestApplyLanguageUpdatesDiskText 校验语言切换会重写状态栏的磁盘文案
+// 信号（视图只跑一次，所以切语言靠重写信号而不是重建界面）。
+// 默认保存目录为空时走同步分支，可以直接断言，不必等后台探测。
+func TestApplyLanguageUpdatesDiskText(t *testing.T) {
+	oldSettings := GlobalSettings
+	t.Cleanup(func() { GlobalSettings = oldSettings })
+	GlobalSettings = api.Settings{DefaultSaveDir: ""}
+
+	m := &MainWindow{
+		settingsPage: ui.NewSignal(false),
+		diskLabel:    ui.NewSignal("stale"),
+		diskPct:      ui.NewSignal(0.5),
+		taskList:     newTaskList(nopClient{}, ui.NewSignal("all")),
+	}
+
+	setTestLocale(t, "zh-Hans")
+	m.applyLanguage()
+	if got := m.diskLabel.Peek(); got != "未设置" {
+		t.Errorf("zh-Hans 的磁盘文案 = %q, want 未设置", got)
+	}
+	if got := m.diskPct.Peek(); got != 0 {
+		t.Errorf("未配置目录时磁盘占比 = %v, want 0", got)
+	}
+
+	setTestLocale(t, "en")
+	m.applyLanguage()
+	if got := m.diskLabel.Peek(); got != "Not configured" {
+		t.Errorf("en 的磁盘文案 = %q, want Not configured", got)
+	}
+}
+
+// TestSearchDebounceCoalescesTyping 锁定搜索框的输入合并：连续输入期间
+// 不查询，用户停下来之后只用最后一次的草稿查询一次。
+func TestSearchDebounceCoalescesTyping(t *testing.T) {
+	m := &MainWindow{
+		searchDraft:    ui.NewSignal(""),
+		searchApplied:  ui.NewSignal(""),
+		searchDebounce: &debouncer{delay: searchDebounceDelay},
+	}
+	t.Cleanup(m.searchDebounce.Stop)
+
+	var runs atomic.Int32
+	apply := func(uint64) {
+		runs.Add(1)
+		m.searchApplied.Set(m.searchDraft.Peek())
+	}
+
+	for _, s := range []string{"a", "ab", "abc"} {
+		m.searchDraft.Set(s)
+		m.searchDebounce.Trigger(apply)
+	}
+	// 去抖窗口内不许查询：此时生效的搜索词还是空的。
+	if got := m.searchApplied.Peek(); got != "" {
+		t.Fatalf("输入过程中就应用了搜索词 %q，去抖没有生效", got)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for m.searchApplied.Peek() != "abc" && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := m.searchApplied.Peek(); got != "abc" {
+		t.Fatalf("停下来之后生效的搜索词 = %q, want abc", got)
+	}
+	if got := runs.Load(); got != 1 {
+		t.Errorf("去抖后执行了 %d 次查询, want 1（连续输入应合并）", got)
 	}
 }

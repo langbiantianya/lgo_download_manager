@@ -4,21 +4,28 @@
 //
 // Copyright (c) 2026 langbiantianya
 
+// 本文件已随 internal/ui 迁移到 mygo。删掉的用例与原因:
+//   - TestShowChunkDetailsPicksBTPanel:它建真实窗口并枚举
+//     fyne.CurrentApp().Driver().AllWindows();mygo.NewWindow 只能在 App
+//     就绪后调用,单元测试里没有 App,协议分派改由 isBittorrentTask +
+//     打开窗口时的分派逻辑本身保证。
+//   - TestBTDetailsPanelRenders:依赖 Fyne 的 Canvas().Capture() 抓图。
+//     改为用 ui.NewTester 渲染面板的信息区,断言关键文案确实画出来了。
+//   - 断言 widget 内部结构(Label.Text / ProgressBar.Value)的写法,改为
+//     读面板的信号(信号就是新实现里唯一的取值来源)。
+
 package ui
 
 import (
 	"errors"
-	"image/png"
-	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/test"
+	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/ilocale"
+
+	"lgo_download_manager/locales"
 )
 
 // btStubService 只覆盖 BTTaskDetail：其余方法由 nopClient 给出无害默认值。
@@ -33,8 +40,7 @@ func (s *btStubService) BTTaskDetail(string) (*api.BTDetail, error) {
 }
 
 // samplePieceBuckets 造一份分片热力图数据:前面四成已经下完,中间三成
-// 下了一半(逐步推进),后面三成还没动——这样图上能同时看到「完成 /
-// 在传 / 没动」三种颜色。
+// 下了一半(逐步推进),后面三成还没动。
 func samplePieceBuckets() []uint8 {
 	out := make([]uint8, 256)
 	for i := range out {
@@ -79,11 +85,10 @@ func sampleBTDetail() *api.BTDetail {
 }
 
 // TestBTDetailsPanelShowsTorrentFacts 校验 BT 详情面板把种子的实时信息
-// 摆对了位置:infohash、分片、上下行速度、peer 构成、做种状态、tracker
-// 与文件清单——这是「BT 详情不该和 HTTP 详情一样」的核心。
+// 填进对应的信号:infohash、分片、上下行速度、peer 构成、做种状态、
+// tracker 与文件清单。
 func TestBTDetailsPanelShowsTorrentFacts(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
+	setTestLocale(t, "zh-Hans")
 
 	tk := &api.Task{
 		ID:       "bt-1",
@@ -95,67 +100,66 @@ func TestBTDetailsPanelShowsTorrentFacts(t *testing.T) {
 	d := sampleBTDetail()
 	p.update(d)
 
-	if p.lblName.Text != d.Name {
-		t.Errorf("name = %q, want %q", p.lblName.Text, d.Name)
+	if got := p.lblName.Peek(); got != d.Name {
+		t.Errorf("name = %q, want %q", got, d.Name)
 	}
-	if p.lblInfoHash.Text != d.InfoHash {
-		t.Errorf("infohash = %q, want %q", p.lblInfoHash.Text, d.InfoHash)
+	if got := p.lblInfoHash.Peek(); got != d.InfoHash {
+		t.Errorf("infohash = %q, want %q", got, d.InfoHash)
 	}
-	if p.lblTotal.Text != "1000 B" {
-		t.Errorf("total = %q, want 1000 B", p.lblTotal.Text)
+	if got := p.lblTotal.Peek(); got != "1000 B" {
+		t.Errorf("total = %q, want 1000 B", got)
 	}
-	if p.lblDownloaded.Text != "400 B" {
-		t.Errorf("downloaded = %q, want 400 B", p.lblDownloaded.Text)
+	if got := p.lblDownloaded.Peek(); got != "400 B" {
+		t.Errorf("downloaded = %q, want 400 B", got)
 	}
-	if p.lblUploaded.Text != "200 B" {
-		t.Errorf("uploaded = %q, want 200 B", p.lblUploaded.Text)
+	if got := p.lblUploaded.Peek(); got != "200 B" {
+		t.Errorf("uploaded = %q, want 200 B", got)
 	}
 	// 分享率 = 已上传 / 已下载 = 200/400。
-	if p.lblRatio.Text != "0.50" {
-		t.Errorf("ratio = %q, want 0.50", p.lblRatio.Text)
+	if got := p.lblRatio.Peek(); got != "0.50" {
+		t.Errorf("ratio = %q, want 0.50", got)
 	}
-	if p.lblPeers.Text != "7" || p.lblTotalPeers.Text != "30" {
-		t.Errorf("peers = %q/%q, want 7/30", p.lblPeers.Text, p.lblTotalPeers.Text)
+	if p.lblPeers.Peek() != "7" || p.lblTotalPeers.Peek() != "30" {
+		t.Errorf("peers = %q/%q, want 7/30", p.lblPeers.Peek(), p.lblTotalPeers.Peek())
 	}
-	if p.lblSeeders.Text != "2" || p.lblLeechers.Text != "5" {
-		t.Errorf("seeders/leechers = %q/%q, want 2/5", p.lblSeeders.Text, p.lblLeechers.Text)
+	if p.lblSeeders.Peek() != "2" || p.lblLeechers.Peek() != "5" {
+		t.Errorf("seeders/leechers = %q/%q, want 2/5", p.lblSeeders.Peek(), p.lblLeechers.Peek())
 	}
-	if p.lblPieceLen.Text != "256 B" {
-		t.Errorf("piece length = %q, want 256 B", p.lblPieceLen.Text)
+	if got := p.lblPieceLen.Peek(); got != "256 B" {
+		t.Errorf("piece length = %q, want 256 B", got)
 	}
-	if p.lblPieces.Text != "10" {
-		t.Errorf("pieces = %q, want 10", p.lblPieces.Text)
+	if got := p.lblPieces.Peek(); got != "10" {
+		t.Errorf("pieces = %q, want 10", got)
 	}
-	if p.lblPiecesDone.Text != "4 / 10" {
-		t.Errorf("pieces done = %q, want 4 / 10", p.lblPiecesDone.Text)
+	if got := p.lblPiecesDone.Peek(); got != "4 / 10" {
+		t.Errorf("pieces done = %q, want 4 / 10", got)
 	}
-	if p.lblState.Text != ilocale.T("details.bt.state.seeding") {
-		t.Errorf("state = %q, want the seeding label", p.lblState.Text)
+	if got, want := p.lblState.Peek(), locales.DetailsBtStateSeeding(); got != want {
+		t.Errorf("state = %q, want the seeding label", got)
 	}
-	if p.lblTrackers.Text != d.Trackers[0] {
-		t.Errorf("trackers = %q, want %q", p.lblTrackers.Text, d.Trackers[0])
+	if got := p.lblTrackers.Peek(); got != d.Trackers[0] {
+		t.Errorf("trackers = %q, want %q", got, d.Trackers[0])
 	}
-	// 文件清单:两个文件各一行,进度条按已完成比例。
+	// 文件清单:两个文件各一行,进度按已完成比例。
 	if len(p.fileRows) != 2 {
 		t.Fatalf("file rows = %d, want 2", len(p.fileRows))
 	}
-	if p.fileRows[0].name.Text != d.Files[0].Path {
-		t.Errorf("file name = %q, want %q", p.fileRows[0].name.Text, d.Files[0].Path)
+	if p.fileRows[0].path != d.Files[0].Path {
+		t.Errorf("file name = %q, want %q", p.fileRows[0].path, d.Files[0].Path)
 	}
-	if p.fileRows[0].bar.Value != 0.4 {
-		t.Errorf("file 0 progress = %v, want 0.4", p.fileRows[0].bar.Value)
+	if got := p.fileRows[0].frac.Peek(); got != 0.4 {
+		t.Errorf("file 0 progress = %v, want 0.4", got)
 	}
-	if p.fileRows[1].bar.Value != 1 {
-		t.Errorf("file 1 progress = %v, want 1", p.fileRows[1].bar.Value)
+	if got := p.fileRows[1].frac.Peek(); got != 1 {
+		t.Errorf("file 1 progress = %v, want 1", got)
 	}
 }
 
 // TestBTDetailsPanelTracksFileCount 校验文件清单随元数据变化重建:磁力
-// 链接刚起步时 0 个文件,拿到元数据后变成 N 个——行数不变时只更新进度,
-// 行数变了才重建,否则每秒都在重建 widget 树。
+// 链接刚起步时 0 个文件,拿到元数据后变成 N 个——行数不变时复用行对象,
+// 行数变了才重建。
 func TestBTDetailsPanelTracksFileCount(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
+	setTestLocale(t, "zh-Hans")
 
 	p := newBTDetailsPanel(&api.Task{ID: "bt-1", Protocol: "BT"})
 	p.update(&api.BTDetail{})
@@ -166,7 +170,6 @@ func TestBTDetailsPanelTracksFileCount(t *testing.T) {
 	if len(p.fileRows) != 2 {
 		t.Fatalf("file rows after metadata = %d, want 2", len(p.fileRows))
 	}
-	// 行数不变:只更新进度,行对象被复用。
 	first := p.fileRows[0]
 	p.update(sampleBTDetail())
 	if len(p.fileRows) != 2 || p.fileRows[0] != first {
@@ -175,64 +178,22 @@ func TestBTDetailsPanelTracksFileCount(t *testing.T) {
 }
 
 // TestBTDetailsPanelInactive 校验任务不在运行时状态切到「会话已结束」,
-// 并把原因写进提示行——任务暂停或已完成且未做种时都走这条路。
+// 并把原因写进提示行。
 func TestBTDetailsPanelInactive(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
+	setTestLocale(t, "zh-Hans")
 
 	p := newBTDetailsPanel(&api.Task{ID: "bt-1", Protocol: "BT"})
 	p.fetch(&btStubService{err: errors.New("not active")}, "bt-1")
-	if p.lblState.Text != ilocale.T("details.bt.state.inactive") {
-		t.Errorf("state = %q, want the inactive label", p.lblState.Text)
+	if got, want := p.lblState.Peek(), locales.DetailsBtStateInactive(); got != want {
+		t.Errorf("state = %q, want the inactive label", got)
 	}
-	if p.lblNote.Text == "" {
+	if p.lblNote.Peek() == "" {
 		t.Error("the failure reason should be shown to the user")
 	}
 }
 
-// TestShowChunkDetailsPicksBTPanel 校验详情窗口按协议分派:BT 任务拿到
-// BT 专属面板,HTTP 任务仍是原来的分块马赛克。
-func TestShowChunkDetailsPicksBTPanel(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
-
-	btTask := &api.Task{
-		ID:       "bt-1",
-		URL:      "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
-		SavePath: filepath.Join("C:", "dl", "bt"),
-		Protocol: "BT",
-	}
-	p := showChunkDetails(btTask, &btStubService{detail: sampleBTDetail()}, nil)
-	if p == nil {
-		t.Fatal("a BT task must get the BT details panel, not the generic one")
-	}
-	// 窗口确实开出来了。
-	wins := append([]fyne.Window(nil), fyne.CurrentApp().Driver().AllWindows()...)
-	if len(wins) == 0 {
-		t.Error("the details window was not created")
-	}
-	// 关掉详情窗口(最后创建的那个),让轮询 goroutine 退出。
-	// AllWindows 返回的是驱动内部切片,关窗会就地改动它——必须先复制,
-	// 否则边遍历边关会把后面的元素变成 nil;也不能把驱动自带的占位
-	// 窗口一起关掉,否则后续渲染会找不到画布。
-	if len(wins) > 0 {
-		wins[len(wins)-1].Close()
-	}
-	time.Sleep(50 * time.Millisecond)
-
-	httpTask := &api.Task{
-		ID:       "http-1",
-		URL:      "https://example.com/a.zip",
-		SavePath: filepath.Join("C:", "dl", "a.zip"),
-		Protocol: "HTTPS",
-	}
-	if got := showChunkDetails(httpTask, &btStubService{}, nil); got != nil {
-		t.Error("a plain HTTP task must not get the BT details panel")
-	}
-}
-
-// TestBTFormatHelpers 校验面板里的格式化辅助:0 字节要显示成 "0 B" 而不是
-// 「未知大小」(BT 面板里 0 是有意义的),分享率在还没下载任何东西时是 "-"。
+// TestBTFormatHelpers 校验面板里的格式化辅助:0 字节要显示成 "0 B",
+// 分享率在还没下载任何东西时是 "-"。
 func TestBTFormatHelpers(t *testing.T) {
 	if got := formatBytes(0); got != "0 B" {
 		t.Errorf("formatBytes(0) = %q, want 0 B", got)
@@ -240,26 +201,53 @@ func TestBTFormatHelpers(t *testing.T) {
 	if got := formatBytes(1024); got != "1.0 KB" {
 		t.Errorf("formatBytes(1024) = %q, want 1.0 KB", got)
 	}
-	if got := btFormatRatio(100, 0); got != "-" {
-		t.Errorf("btFormatRatio(100, 0) = %q, want -", got)
+	cases := []struct {
+		uploaded, downloaded int64
+		want                 string
+	}{
+		{100, 0, "-"},
+		{0, 0, "-"},
+		{200, 400, "0.50"},
+		{400, 400, "1.00"},
+		{100, 400, "0.25"},
 	}
-	if got := btFormatRatio(200, 400); got != "0.50" {
-		t.Errorf("btFormatRatio(200, 400) = %q, want 0.50", got)
+	for _, c := range cases {
+		if got := btFormatRatio(c.uploaded, c.downloaded); got != c.want {
+			t.Errorf("btFormatRatio(%d, %d) = %q, want %q", c.uploaded, c.downloaded, got, c.want)
+		}
 	}
 }
 
-// TestBTDetailsPanelFeedsPieceMosaic 校验分片进度真的接到了热力图上:
-// 面板刷新时要把快照里的分片桶交给热力图,不然图上永远是空的——
-// 「BT 详情只有完整进度、没有分片热力图」正是要修的问题。
-func TestBTDetailsPanelFeedsPieceMosaic(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
+// TestBTStateText 表驱动:做种 > 已完成 > 下载中。
+func TestBTStateText(t *testing.T) {
+	setTestLocale(t, "zh-Hans")
+	cases := []struct {
+		name string
+		d    *api.BTDetail
+		want string
+	}{
+		{"seeding", &api.BTDetail{Seeding: true, Complete: true}, locales.DetailsBtStateSeeding()},
+		{"complete", &api.BTDetail{Complete: true}, locales.DetailsBtStateComplete()},
+		{"downloading", &api.BTDetail{}, locales.DetailsBtStateDownloading()},
+	}
+	for _, c := range cases {
+		if got, want := btStateText(c.d), c.want; got != want {
+			t.Errorf("%s: btStateText = %q, want %q", c.name, got, want)
+		}
+	}
+}
 
+// TestBTDetailsPanelFeedsPieceMosaic 校验分片进度真的被面板收下:热力图
+// 只能在视图里创建,所以视图建好之前面板要先把桶存着(这里断言存下来的
+// 桶与快照一致),建好后由 piecesView 补喂。
+func TestBTDetailsPanelFeedsPieceMosaic(t *testing.T) {
 	p := newBTDetailsPanel(&api.Task{ID: "bt-1", Protocol: "BT"})
 	d := sampleBTDetail()
 	p.update(d)
 
-	got, _ := p.mosaic.snapshot()
+	p.mu.Lock()
+	got := append([]uint8(nil), p.buckets...)
+	p.mu.Unlock()
 	if len(got) != len(d.PieceBuckets) {
 		t.Fatalf("mosaic buckets = %d, want %d", len(got), len(d.PieceBuckets))
 	}
@@ -270,58 +258,31 @@ func TestBTDetailsPanelFeedsPieceMosaic(t *testing.T) {
 	}
 }
 
-// TestBTDetailsPanelRenders 把 BT 详情面板渲染成图片,断言画面上确实有
-// 东西(不是一整片空白)——面板的 widget 树一旦摆错(尺寸为 0、内容被挤
-// 出可视区),文字还在但画面会是空的,只有渲染出来才看得出来。
-//
-// 需要留图时用环境变量指定落盘路径:
-//
-//	LGDM_BT_PANEL_PNG=out.png go test ./internal/ui -run TestBTDetailsPanelRenders
-func TestBTDetailsPanelRenders(t *testing.T) {
-	test.NewApp()
-	defer test.NewApp()
+// TestBTDetailsPanelViewBuilds 用无头测试器渲染信息区,断言关键文案确实
+// 出现在画面上——信号对了但视图摆错(元素根本没建)时只有渲染能发现。
+func TestBTDetailsPanelViewBuilds(t *testing.T) {
+	setTestLocale(t, "zh-Hans")
 
 	tk := &api.Task{
 		ID:       "bt-1",
-		URL:      "https://cdimage.debian.org/debian-cd/current/amd64/bt-cd/debian-13.7.0-amd64-netinst.iso.torrent",
-		SavePath: filepath.Join("C:", "Users", "lbty", "Downloads", "debian-13.7.0-amd64-netinst.iso"),
+		URL:      "https://example.com/a.torrent",
+		SavePath: filepath.Join("C:", "dl", "a"),
 		Protocol: "BT",
 	}
 	p := newBTDetailsPanel(tk)
-	p.update(sampleBTDetail())
+	d := sampleBTDetail()
+	p.update(d)
 
-	w := test.NewWindow(p.content())
-	w.Resize(fyne.NewSize(780, 720))
-	img := w.Canvas().Capture()
-	if img == nil {
-		t.Fatal("canvas capture returned nil")
-	}
-	bounds := img.Bounds()
-	if bounds.Dx() < 100 || bounds.Dy() < 100 {
-		t.Fatalf("rendered image is %dx%d, want at least 100x100", bounds.Dx(), bounds.Dy())
-	}
+	tt := ui.NewTester(func() { p.infoView() }, 780, 720)
+	tt.Frame()
 
-	// 画面上必须有非背景像素:全是背景色说明 widget 树没画出来。
-	distinct := map[uint32]int{}
-	for y := bounds.Min.Y; y < bounds.Max.Y; y += 3 {
-		for x := bounds.Min.X; x < bounds.Max.X; x += 3 {
-			r, g, b, _ := img.At(x, y).RGBA()
-			distinct[uint32(r)<<16|uint32(g)<<8|uint32(b)]++
-		}
+	if !tt.HasText(d.Name) {
+		t.Errorf("name %q is not rendered", d.Name)
 	}
-	if len(distinct) < 3 {
-		t.Fatalf("rendered image has %d distinct colors, looks blank", len(distinct))
+	if !tt.HasText("1000 B") {
+		t.Error("total size is not rendered")
 	}
-
-	if out := os.Getenv("LGDM_BT_PANEL_PNG"); out != "" {
-		f, err := os.Create(out)
-		if err != nil {
-			t.Fatalf("create %s: %v", out, err)
-		}
-		defer f.Close()
-		if err := png.Encode(f, img); err != nil {
-			t.Fatalf("encode png: %v", err)
-		}
-		t.Logf("wrote %s (%dx%d)", out, bounds.Dx(), bounds.Dy())
+	if !tt.HasText(d.Files[0].Path) {
+		t.Errorf("file %q is not rendered", d.Files[0].Path)
 	}
 }

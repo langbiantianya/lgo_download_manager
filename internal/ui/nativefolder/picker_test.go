@@ -9,7 +9,7 @@ package nativefolder
 import (
 	"testing"
 
-	"lgo_download_manager/internal/ilocale"
+	"github.com/egoist/mygo/i18n"
 )
 
 // TestPickerTitle_FollowsUILanguage 回归测试。
@@ -17,9 +17,11 @@ import (
 // 原生目录选择器的标题原先在三个平台实现里各写死一份中文
 // 「选择保存位置」,界面语言切到英文之后,系统弹出的原生对话框仍然
 // 顶着中文标题。标题现在必须跟着界面语言走。
+//
+// 无头测试里没有 mygo.App,所以用官方的 i18n.SetLocaleFunc 注入
+// 「当前显示哪门语言」。
 func TestPickerTitle_FollowsUILanguage(t *testing.T) {
-	prev := ilocale.Current()
-	defer ilocale.Set(prev)
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 
 	cases := map[string]string{
 		"en":      "Select save location",
@@ -30,7 +32,8 @@ func TestPickerTitle_FollowsUILanguage(t *testing.T) {
 		"ru":      "Выберите место сохранения",
 	}
 	for lang, want := range cases {
-		ilocale.Set(lang)
+		lang := lang
+		i18n.SetLocaleFunc(func() string { return lang })
 		if got := pickerTitle(); got != want {
 			t.Errorf("pickerTitle() in %s = %q, want %q", lang, got, want)
 		}

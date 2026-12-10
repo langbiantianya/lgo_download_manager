@@ -10,7 +10,7 @@ import (
 	"net"
 	"testing"
 
-	"lgo_download_manager/internal/ilocale"
+	"lgo_download_manager/locales"
 )
 
 // TestFormatBytes 锁定字节格式化的输出。
@@ -39,8 +39,8 @@ func TestFormatBytes(t *testing.T) {
 
 // TestTaskSizeText 未知大小显示本地化的「未知大小」,其余走标准格式。
 func TestTaskSizeText(t *testing.T) {
-	if got := taskSizeText(0); got != ilocale.T("taskRow.size.unknown") {
-		t.Errorf("taskSizeText(0) = %q, want %q", got, ilocale.T("taskRow.size.unknown"))
+	if got := taskSizeText(0); got != locales.TaskRowSizeUnknown() {
+		t.Errorf("taskSizeText(0) = %q, want %q", got, locales.TaskRowSizeUnknown())
 	}
 	if got := taskSizeText(2048); got != "2.0 KB" {
 		t.Errorf("taskSizeText(2048) = %q, want 2.0 KB", got)
