@@ -21,6 +21,10 @@ const (
 	EnvUIListen = "LDM_UI_LISTEN"
 	// EnvUIToken 是握手 token，UI 子进程用它鉴权。
 	EnvUIToken = "LDM_UI_TOKEN"
-	// EnvUITransport 是传输协议名：grpc 或 http。
+	// EnvUITransport 是下发给 UI 子进程的**首选**协议：grpc 或 http。
+	//
+	// 业务进程自己按 auto 模式同时服务两种协议（见 internal/rpc/mux），这个
+	// 变量只决定子进程先试哪种；首选连不上时会自动兜底到另一种。业务侧若
+	// 用同一个变量名强制成单协议（grpc / http），子进程的首选会跟着固定。
 	EnvUITransport = "LDM_UI_TRANSPORT"
 )

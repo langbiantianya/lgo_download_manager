@@ -369,6 +369,11 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if err := s.addColumnIfMissing("settings", "language", `TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
+	// rpc_transport 是 UI 首选的连接协议（grpc / http）。缺省 'grpc' 与改动前
+	// 的行为一致：老库升级后不需要任何迁移动作，界面照旧用 gRPC 连。
+	if err := s.addColumnIfMissing("settings", "rpc_transport", `TEXT NOT NULL DEFAULT 'grpc'`); err != nil {
+		return err
+	}
 	// BitTorrent 相关设置列。数值列的 0/-1 是「尚未配置」哨兵,
 	// 首次运行的具体默认值(可用端口、分享率 2、做种/下载并发 2 等)
 	// 由 settings.Load 套用。
@@ -938,6 +943,14 @@ type Settings struct {
 	// settings.Load 也会校验持久化的值,不再受支持的标签会被替换为默认。
 	Language string
 
+	// RpcTransport 是 UI 子进程**首选**的连接协议:grpc 或 http。
+	// 空值/非法值由 settings.Load 归一为 grpc(与改动前的默认一致)。
+	//
+	// 业务进程默认两种协议共用一个地址(见 internal/rpc/mux),所以这个字段
+	// 决定的是「先试哪种」,不是「只能用哪种」:首选连不上会自动兜底到另一
+	// 种,用户在「设置」里切换时也只是换一条连接,不必重启。
+	RpcTransport string
+
 	// ---- BitTorrent ----
 
 	// BTPort 是 BitTorrent 客户端的监听端口(同时用于 TCP 与 uTP/UDP);
@@ -1075,6 +1088,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		btMaxSeeding    int
 		btMaxConcurrent int
 		btTrackers      string
+		rpcTransport    string
 		initialized     int
 	)
 	err := s.db.QueryRow(`SELECT default_save_dir, default_threads, min_chunk_size,
@@ -1085,6 +1099,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(max_concurrent, 0),
 		COALESCE(auto_start, 0),
 		COALESCE(language, ''),
+		COALESCE(rpc_transport, 'grpc'),
 		COALESCE(bt_port, 0),
 		COALESCE(bt_max_peers, 0),
 		COALESCE(bt_download_limit, 0),
@@ -1099,7 +1114,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		FROM settings WHERE id=1`,
 	).Scan(&saveDir, &threads, &minChunk, &ua, &cookies, &passive, &prealloc, &taskSort,
 		&proxyMode, &proxyURL, &proxyBypass, &proxyPACURL, &downloadLimit,
-		&lightMode, &maxConc, &autoStart, &language,
+		&lightMode, &maxConc, &autoStart, &language, &rpcTransport,
 		&btPort, &btMaxPeers, &btDlLimit, &btUlLimit, &btDHT, &btPEX, &btSeedRatio, &btMaxSeeding, &btMaxConcurrent, &btTrackers,
 		&initialized)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1160,6 +1175,9 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		// language 列缺省值为空:settings.Load 把空值视为「未设置」,
 		// 走系统语言兜底;校验/兜底都在 settings 层,这里只透传原始值。
 		Language: language,
+		// rpc_transport 列缺省 'grpc':校验与兜底都在 settings 层,这里只
+		// 透传原始值(空串也照传,由 settings.Load 归一)。
+		RpcTransport: rpcTransport,
 		// BT 列的缺省值只表达「尚未配置」;首次运行默认值由 settings.Load
 		// 套用,旧库的 bt_seeding 布尔开关在上方迁移为分享率/并发默认值。
 		BTPort:             btPort,
@@ -1186,10 +1204,10 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		min_chunk_size, user_agent, cookies, ftp_passive, prealloc, task_sort,
 		proxy_mode, proxy_url, proxy_bypass, proxy_pac_url, download_limit,
 		light_mode, max_concurrent, auto_start,
-		language, bt_port, bt_max_peers, bt_download_limit, bt_upload_limit,
+		language, rpc_transport, bt_port, bt_max_peers, bt_download_limit, bt_upload_limit,
 		bt_dht, bt_pex, bt_seeding, bt_seed_ratio, bt_max_seeding, bt_max_concurrent, bt_trackers,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -1208,6 +1226,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			max_concurrent=excluded.max_concurrent,
 			auto_start=excluded.auto_start,
 			language=excluded.language,
+			rpc_transport=excluded.rpc_transport,
 			bt_port=excluded.bt_port,
 			bt_max_peers=excluded.bt_max_peers,
 			bt_download_limit=excluded.bt_download_limit,
@@ -1229,6 +1248,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		s2.MaxConcurrent,
 		boolToInt(s2.AutoStart),
 		s2.Language,
+		s2.RpcTransport,
 		s2.BTPort,
 		s2.BTMaxPeers,
 		s2.BTDownloadLimitKiB,

@@ -249,6 +249,18 @@ func (m *MainWindow) buildToolbar() fyne.CanvasObject {
 	)
 }
 
+// resync 在连接重建之后把界面拉回真实状态。
+//
+// 必须在 Fyne 事件线程上调用。断线期间的事件全部丢失，缓存里的任务快照与
+// 设置镜像都可能已经过期：设置从新连接的握手快照重新取一份，列表连同缓存
+// 一起作废重取。
+func (m *MainWindow) resync() {
+	GlobalSettings = m.svc.Settings()
+	ilocale.Set(ilocale.Normalize(GlobalSettings.Language))
+	m.taskList.invalidate()
+	m.taskList.refresh()
+}
+
 // pauseAllTasks 暂停所有正在下载或等待中的任务。
 //
 // 取数与逐条 Pause 都在后台协程里做：每次 Pause 都是一次阻塞往返，

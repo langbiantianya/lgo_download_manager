@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"reflect"
 	"sync"
+	"time"
 
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/rpc/addr"
@@ -81,6 +82,17 @@ func Dial(ctx context.Context, a addr.Addr, token string) (*Client, error) {
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return addr.DialContext(ctx, a)
 		},
+		// 走的是本机 socket，没有中间代理，压缩只会多一次 gzip 往返；
+		// JSON 正文本来就只有几十字节到几 KB，压不动反而更慢。
+		DisableCompression: true,
+		// 一元调用是串行往返的，但事件流会长期占一条连接；留几条空闲连接，
+		// 免得每次调用都重新握手一次。
+		MaxIdleConns:        8,
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     90 * time.Second,
+		// 不做 h2c：这条连接专门说 HTTP/1.1。h2c 会与「同一端口上的 gRPC
+		// 走 HTTP/2」这条假设打架，也让双协议分流器多一种要判别的形态。
+		ForceAttemptHTTP2: false,
 	}
 	return &Client{
 		base:      "http://" + host + servicePrefix,
@@ -136,6 +148,9 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 	if out == nil {
 		return nil
 	}
+	// 解码直接对着响应体做，不复用解码器：encoding/json 的 Decoder 没有
+	// Reset，没法把借用出去的解码器收回来再用；包一层 pooled reader 只是
+	// 把分配搬个地方，读缓冲仍然要长。
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		return fmt.Errorf("httpx: 解码 %s 响应: %w", method, err)
 	}

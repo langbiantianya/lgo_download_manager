@@ -55,16 +55,19 @@ type Settings struct {
 	MaxConcurrent      int       `json:"max_concurrent"`
 	AutoStart          bool      `json:"auto_start"`
 	Language           string    `json:"language"`
-	BTPort             int       `json:"bt_port"`
-	BTMaxPeers         int       `json:"bt_max_peers"`
-	BTDownloadLimitKiB int       `json:"bt_download_limit_kib"`
-	BTUploadLimitKiB   int       `json:"bt_upload_limit_kib"`
-	BTDHT              bool      `json:"bt_dht"`
-	BTPEX              bool      `json:"bt_pex"`
-	BTSeedRatio        float64   `json:"bt_seed_ratio"`
-	BTMaxSeeding       int       `json:"bt_max_seeding"`
-	BTMaxConcurrent    int       `json:"bt_max_concurrent"`
-	BTTrackers         string    `json:"bt_trackers"`
+	// RpcTransport 是 UI 首选的连接协议（grpc / http）。业务进程两种都
+	// 讲，这个字段只决定子进程先试哪种，失败会自动兜底到另一种。
+	RpcTransport       string  `json:"rpc_transport"`
+	BTPort             int     `json:"bt_port"`
+	BTMaxPeers         int     `json:"bt_max_peers"`
+	BTDownloadLimitKiB int     `json:"bt_download_limit_kib"`
+	BTUploadLimitKiB   int     `json:"bt_upload_limit_kib"`
+	BTDHT              bool    `json:"bt_dht"`
+	BTPEX              bool    `json:"bt_pex"`
+	BTSeedRatio        float64 `json:"bt_seed_ratio"`
+	BTMaxSeeding       int     `json:"bt_max_seeding"`
+	BTMaxConcurrent    int     `json:"bt_max_concurrent"`
+	BTTrackers         string  `json:"bt_trackers"`
 }
 
 // AuthOptions 是随任务一起传递的凭据。字段与 internal/protocol.AuthOptions

@@ -386,13 +386,18 @@ func startContractServer(t *testing.T, transport, token string, h *stubHandler) 
 		time.Sleep(5 * time.Millisecond)
 	}
 
+	// stop 必须幂等：用例自己提前 stop 之后，t.Cleanup 还会再调一次，
+	// 第二次等的是一个已经被取走的返回值，会白等满超时。
+	var stopOnce sync.Once
 	stop := func() {
-		cancel()
-		select {
-		case <-served:
-		case <-time.After(10 * time.Second):
-			t.Error("服务没有在超时前停下")
-		}
+		stopOnce.Do(func() {
+			cancel()
+			select {
+			case <-served:
+			case <-time.After(10 * time.Second):
+				t.Error("服务没有在超时前停下")
+			}
+		})
 	}
 	t.Cleanup(stop)
 	return sock, stop

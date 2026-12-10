@@ -124,7 +124,9 @@ UI 退出不影响下载任务，托盘可以再次拉起 UI。独立程序缺�
 | 传输层 | `internal/rpc/httpx`、`internal/rpc/grpcx` | net/http JSON 与 gRPC server-streaming |
 | 业务侧 | `internal/appservice` | 实现契约并把调用转给 scheduler/store |
 
-默认传输是 gRPC。gRPC 契约权威源为 `proto/lgdm/v1/lgdm.proto`，通过
+默认**同时**服务 gRPC 与 net/http（同一个监听地址、同一个 token，按连接开头的
+HTTP/2 前言分流）：UI 侧可以选首选协议、连不上自动兜底，也可以在运行中切换而
+不必重启。gRPC 契约权威源为 `proto/lgdm/v1/lgdm.proto`，通过
 `scripts/gen_proto.sh` 重新生成。HTTP 传输提供 REST 风格路径、NDJSON 事件流和
 内置 OpenAPI/Swagger UI。详细说明见 [UI RPC](../internal/rpc/README.md)。
 

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -49,7 +50,14 @@ func Serve(ctx context.Context, a addr.Addr, token string, h Handler) error {
 		return err
 	}
 	defer cleanup()
+	return ServeListener(ctx, ln, token, h)
+}
 
+// ServeListener 在已经就绪的监听器上启动 HTTP 服务，不负责关闭 ln。
+//
+// 单独导出是为了支持双协议：业务进程可以用一个地址同时服务 gRPC 与
+// net/http（见 internal/rpc/mux），两个服务端各拿一个分流出来的子监听器。
+func ServeListener(ctx context.Context, ln net.Listener, token string, h Handler) error {
 	srv := &http.Server{
 		Handler:           recoverMiddleware(newMux(h, token)),
 		ReadHeaderTimeout: readHeaderTimeout,
@@ -66,8 +74,10 @@ func Serve(ctx context.Context, a addr.Addr, token string, h Handler) error {
 		}
 	}()
 
-	err = srv.Serve(ln)
-	if errors.Is(err, http.ErrServerClosed) {
+	err := srv.Serve(ln)
+	// 关闭监听器（会话结束、双协议分流器收手）也会让 Serve 返回，那不是
+	// 服务端的错误。
+	if errors.Is(err, http.ErrServerClosed) || errors.Is(err, net.ErrClosed) {
 		return nil
 	}
 	return err

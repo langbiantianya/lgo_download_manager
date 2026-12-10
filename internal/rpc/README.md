@@ -16,7 +16,17 @@
 具体类型。`internal/uimgr` 负责进程和通道装配。边界测试位于
 `internal/ui/boundary_test.go` 与 `internal/rpc/boundary_test.go`。
 
-默认传输为 gRPC。HTTP 传输适合 curl、Swagger UI 和协议调试。gRPC 契约权威源是
+业务进程默认**同时**服务两种协议（`TransportAuto`，见 `internal/rpc/mux`）：
+分流器按连接开头的 HTTP/2 前言把每条连接交给 gRPC 或 net/http，两种协议共用
+同一个监听地址与同一个 token。因此 UI 侧的「连接协议」只是一个**首选**：
+
+- 首选连不上时自动改用另一种（双向兜底），GUI 里会显示「已自动兜底」；
+- 在「设置 → 连接协议」里切换会立刻用新协议重连，不需要重启界面或应用，
+  正在跑的下载不受影响；
+- 事件流断开后自动重连（退避 150ms 起、最多 5 次），重连成功会通知界面重新
+  拉取状态（`rpc.Resyncer`），不再需要重启 UI 子进程。
+
+HTTP 传输适合 curl、Swagger UI 和协议调试。gRPC 契约权威源是
 `proto/lgdm/v1/lgdm.proto`，生成物位于 `internal/rpc/grpcx/pb`，使用
 `scripts/gen_proto.sh` 更新。
 
@@ -45,7 +55,7 @@
 | `LDM_UI_CHILD` | `1` 表示当前进程是 UI 子进程 |
 | `LDM_UI_LISTEN` | 业务监听地址，`unix:<path>` 或 `tcp:<host:port>` |
 | `LDM_UI_TOKEN` | 握手 token |
-| `LDM_UI_TRANSPORT` | `grpc` 或 `http` |
+| `LDM_UI_TRANSPORT` | 服务模式：`auto`（默认，两种协议共用一个地址）或 `grpc` / `http`（强制单协议，调试用）。子进程收到的是**首选协议**（`grpc`/`http`），由持久化设置 `rpc_transport` 决定 |
 
 监听地址也可通过 `--rpc-listen` 或 `LDM_RPC_LISTEN` 配置，命令行优先。留空时使用
 默认 Unix socket，权限 `0600`，路径位于
@@ -94,8 +104,9 @@ gRPC 侧将 panic 转为 `Internal` 错误，HTTP 侧转为 500 和
 
 ## 已知限制
 
-- NDJSON / gRPC server-streaming 断开后不会自动重连，需要重启 UI 子进程才能重新
-  获取事件流。
+- 事件流重连有上限（5 次、约 4.6 秒）：业务进程真的退出时，界面会按「会话结束」
+  退出，而不是无限重试。
+- 重连期间到达的事件会丢失——重连成功后界面重新拉一次状态来补齐，不重放事件。
 - HTTP 绑定到非回环地址时，token 是唯一防线。
 - 业务错误统一映射为 500，不细分业务错误码。
 - proto3 枚举无法表达未知值，gRPC 侧可能降级为 `UNSPECIFIED`；空切片和未设置
@@ -109,4 +120,6 @@ gRPC 侧将 panic 转为 `Internal` 错误，HTTP 侧转为 500 和
 go test -v ./internal/rpc/...
 ```
 
-边界、契约、恢复、gRPC/HTTP 一致性以及 OpenAPI 同步都有独立测试。
+边界、契约、恢复、gRPC/HTTP 一致性以及 OpenAPI 同步都有独立测试。双协议与
+可切换客户端另有 `internal/rpc/mux`（分流器）与 `internal/rpc/dual_test.go`
+（真连接上跑：两种协议各走一遍、兜底、热切换、断线重连）。

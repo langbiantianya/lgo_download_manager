@@ -239,6 +239,9 @@ func main() {
 	// UI 弹弹对话框。
 	uim := uimgr.New(svc)
 	uim.SetSettings(cur)
+	// 设置保存后同步给 uimgr：下次拉起 UI 子进程时的首选连接协议取自这份
+	// 快照。运行中的协议切换由 UI 自己完成（见 rpc.Switcher），不依赖这里。
+	svc.OnSettingsChanged = uim.SetSettings
 	// 把权威 Language 应用到当前进程的 ilocale(托盘、日志等业务侧
 	// 本地化都走这里),同时注册变更 hook:UI 在「设置」里切语言时,
 	// uim.SetLanguage 会回调这里,刷新 ilocale 与托盘菜单。

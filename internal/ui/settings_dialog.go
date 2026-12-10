@@ -7,10 +7,12 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -469,6 +471,7 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	// 切换语言后由 showSettingsPage 重建本页时重新翻译。
 	generalForm := widget.NewForm(
 		widget.NewFormItem(ilocale.T("settings.label.language"), langSelect),
+		widget.NewFormItem(ilocale.T("settings.label.rpcTransport"), buildRPCTransportSelect(svc, persist)),
 		widget.NewFormItem(ilocale.T("settings.label.autoStart"), autoStartCheck),
 		widget.NewFormItem(ilocale.T("settings.label.lightMode"), lightModeCheck),
 		widget.NewFormItem(ilocale.T("settings.label.sort"), sortSelect),
@@ -634,4 +637,96 @@ func formatRemainingTime(secs int) string {
 	h := m / 60
 	m = m % 60
 	return ilocale.TF("time.hoursMinutes", fmt.Sprintf("%dh %dm", h, m), map[string]any{"H": h, "M": m})
+}
+
+// buildRPCTransportSelect 构造「设置 → 通用 → 连接协议」下拉框。
+//
+// 业务进程默认同时讲 gRPC 与 HTTP（见 internal/rpc/mux），所以这里选的是
+// **首选**协议：切换会立刻用新协议重连，不需要重启界面；首选协议连不上时
+// 会自动兜底到另一种，下方小字显示的是真实生效的那种——只显示下拉框里的
+// 值会让「兜底了」看起来像「设置没生效」。
+func buildRPCTransportSelect(svc rpc.Client, persist func()) fyne.CanvasObject {
+	// 归一已经在业务侧做过，这里只防 UI 侧残留的空值。
+	if GlobalSettings.RpcTransport != rpc.TransportHTTP {
+		GlobalSettings.RpcTransport = rpc.TransportGRPC
+	}
+
+	switcher, hasSwitcher := svc.(rpc.TransportSwitcher)
+
+	status := widget.NewLabel(rpcTransportStatus(switcher))
+	status.TextStyle = fyne.TextStyle{Italic: true}
+
+	optionLabel := rpcTransportOptionLabel
+	tagOf := func(label string) string {
+		if label == optionLabel(rpc.TransportHTTP) {
+			return rpc.TransportHTTP
+		}
+		return rpc.TransportGRPC
+	}
+
+	// suppress 抑制 SetSelected 触发的那一次 OnChanged：程序化拨动下拉框
+	// （初始化、切换失败后回摆）不该被当成用户操作，否则会递归重连。
+	suppress := false
+	// 先声明再赋值：OnChanged 闭包里要回摆下拉框本身，不能用 := 自引用。
+	var sel *widget.Select
+	sel = widget.NewSelect([]string{optionLabel(rpc.TransportGRPC), optionLabel(rpc.TransportHTTP)}, func(label string) {
+		if suppress {
+			return
+		}
+		tag := tagOf(label)
+		if tag == GlobalSettings.RpcTransport {
+			return
+		}
+
+		// 先切连接、再落设置：切换失败时库里不该留下一个连不上的选项。
+		if hasSwitcher {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			err := switcher.Switch(ctx, tag)
+			cancel()
+			if err != nil {
+				logging.Printf("ui: switch rpc transport to %s: %v", tag, err)
+				suppress = true
+				sel.SetSelected(optionLabel(GlobalSettings.RpcTransport))
+				suppress = false
+				status.SetText(rpcTransportStatus(switcher))
+				showError(nil, fmt.Errorf("%s: %w", ilocale.T("settings.rpc.switchFailed"), err))
+				return
+			}
+		}
+
+		GlobalSettings.RpcTransport = tag
+		persist()
+		status.SetText(rpcTransportStatus(switcher))
+	})
+
+	suppress = true
+	sel.SetSelected(optionLabel(GlobalSettings.RpcTransport))
+	suppress = false
+
+	return container.NewVBox(sel, status)
+}
+
+// rpcTransportOptionLabel 是下拉框里某个协议对应的显示文案。
+func rpcTransportOptionLabel(tag string) string {
+	if tag == rpc.TransportHTTP {
+		return ilocale.T("settings.rpc.http")
+	}
+	return ilocale.T("settings.rpc.grpc")
+}
+
+// rpcTransportStatus 返回「实际在用哪种协议」的说明文案。
+func rpcTransportStatus(sw rpc.TransportSwitcher) string {
+	if sw == nil {
+		return ""
+	}
+	switch {
+	case sw.Transport() == rpc.TransportHTTP && sw.Fallback():
+		return ilocale.T("settings.rpc.usingHTTPFallback")
+	case sw.Transport() == rpc.TransportHTTP:
+		return ilocale.T("settings.rpc.usingHTTP")
+	case sw.Fallback():
+		return ilocale.T("settings.rpc.usingGrpcFallback")
+	default:
+		return ilocale.T("settings.rpc.usingGrpc")
+	}
 }

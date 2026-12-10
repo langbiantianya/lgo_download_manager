@@ -14,12 +14,14 @@ package settings
 import (
 	"fmt"
 	"net"
+	"strings"
 
 	"lgo_download_manager/internal/autostart"
 	"lgo_download_manager/internal/downloaddir"
 	"lgo_download_manager/internal/ilocale"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/protocol"
+	"lgo_download_manager/internal/rpc"
 	"lgo_download_manager/internal/store"
 )
 
@@ -92,6 +94,10 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 	} else {
 		persisted.Language = ilocale.Normalize(persisted.Language)
 	}
+	// 连接协议归一:只认 grpc / http,其余(含空值)落到 grpc——那是改动前
+	// 的默认行为。放在这里而不是 store 层:UI 与库里的值都可能不合规,
+	// 归一逻辑只该有一处。
+	persisted.RpcTransport = NormalizeRPCTransport(persisted.RpcTransport)
 	// 非首次运行、但下载目录为空时的兜底:只补这一个字段,其余设置是
 	// 用户自己配的,一个字都不能动。旧版本把「目录为空」当成首次运行,
 	// 一旦目录被清空就会把整套设置重置——这里只做最小修复。
@@ -147,6 +153,8 @@ func pickAvailableBTPort() int {
 // 开机自启开关变化时调用 ApplyAutoStart 把磁盘/注册表/LaunchAgent 实际状态
 // 调到与 s.AutoStart 一致。
 func Save(st *store.Store, s store.Settings) error {
+	// 落库前归一,库里就不会出现第三个值。
+	s.RpcTransport = NormalizeRPCTransport(s.RpcTransport)
 	ApplyProxy(s)
 	if s.ProxyMode == protocol.ProxyModeSystem {
 		protocol.InvalidateProxyCache()
@@ -157,6 +165,19 @@ func Save(st *store.Store, s store.Settings) error {
 		logging.Printf("settings: apply autostart: %v", err)
 	}
 	return st.SaveSettings(s)
+}
+
+// NormalizeRPCTransport 把持久化值或 UI 提交的协议名归一为 grpc / http。
+//
+// 空值与无法识别的取值一律落到 grpc：那是引入「可选协议」之前的默认行为，
+// 老用户的升级路径因此不带任何变化。**不**接受 auto——auto 是服务端的
+// 「两种都讲」模式（见 rpc.TransportAuto），而这里要回答的是「先试哪种」，
+// 必须是一个具体协议。
+func NormalizeRPCTransport(v string) string {
+	if strings.TrimSpace(v) == rpc.TransportHTTP {
+		return rpc.TransportHTTP
+	}
+	return rpc.TransportGRPC
 }
 
 // ApplyProxy 把设置写入 protocol 包级代理配置，使新创建/恢复的下载任务

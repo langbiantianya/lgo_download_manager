@@ -75,8 +75,10 @@ type Manager struct {
 	settings store.Settings
 	curLang  string // 上次推给 UI 的语言，用于 SetLanguage 判变更
 
-	addr      string // 监听地址（unix 路径或 host:port）
-	transport string // 传输协议名（grpc / http）
+	addr string // 监听地址（unix 路径或 host:port）
+	// transport 是传输层的**服务模式**：auto（默认，两种协议共用一个地址）
+	// 或 grpc / http（环境变量强制单协议，保留给调试与兼容）。
+	transport string
 	token     string // 握手 token
 
 	cmd    *exec.Cmd
@@ -122,17 +124,35 @@ func New(svc *appservice.Service) *Manager {
 	return m
 }
 
-// transportFromEnv 决定用哪种传输协议服务 UI 通道：环境变量
-// LDM_UI_TRANSPORT 优先（grpc / http），缺省是 grpc。
+// transportFromEnv 决定传输层的服务模式：环境变量 LDM_UI_TRANSPORT 优先
+// （grpc / http / auto），缺省是 auto——两种协议共用一个地址。
+//
+// 默认 auto 而不是单协议：UI 侧的「设置 → 连接协议」要能热切换，首选协议
+// 连不上时还要能兜底到另一种，这都要求业务进程在同一时刻对两种协议都能应
+// 答。强制成单协议会让开关变成「保存了但不生效」，反而更难排查。
 //
 // 取值非法时原样返回，由 Start() 报错——静默回退会让「我明明指定了
 // http 却跑成 grpc」这类问题很难排查。
 func transportFromEnv() string {
 	v := strings.TrimSpace(os.Getenv(rpc.EnvUITransport))
 	if v == "" {
-		return rpc.TransportGRPC
+		return rpc.TransportAuto
 	}
 	return v
+}
+
+// preferredTransport 决定 UI 子进程**先试**哪种协议。
+//
+// 与环境变量强制单协议时取值一致（子进程没得选）；其余情况取持久化设置
+// 里的首选协议，未设置或取值非法时落到 grpc——与改动前的默认行为一致。
+func (m *Manager) preferredTransport() string {
+	if m.transport == rpc.TransportGRPC || m.transport == rpc.TransportHTTP {
+		return m.transport
+	}
+	if m.settings.RpcTransport == rpc.TransportHTTP {
+		return rpc.TransportHTTP
+	}
+	return rpc.TransportGRPC
 }
 
 // SetSettings 更新管理器持有的权威设置（业务进程内共享）。
@@ -242,11 +262,14 @@ func (m *Manager) Start() error {
 		return err
 	}
 	switch m.transport {
-	case rpc.TransportGRPC, rpc.TransportHTTP:
+	case rpc.TransportGRPC, rpc.TransportHTTP, rpc.TransportAuto:
 	default:
 		m.mu.Unlock()
-		return fmt.Errorf("uimgr: 未知传输协议 %q（可选：%s、%s）", m.transport, rpc.TransportGRPC, rpc.TransportHTTP)
+		return fmt.Errorf("uimgr: 未知传输协议 %q（可选：%s、%s、%s）", m.transport, rpc.TransportGRPC, rpc.TransportHTTP, rpc.TransportAuto)
 	}
+	// 服务模式与子进程的首选协议是两件事：auto 模式下业务两种都讲，但
+	// 子进程仍要有一个「先试哪个」的答案。
+	preferred := m.preferredTransport()
 	self, err := os.Executable()
 	if err != nil {
 		m.mu.Unlock()
@@ -284,7 +307,7 @@ func (m *Manager) Start() error {
 		rpc.EnvUIChild+"=1",
 		rpc.EnvUIListen+"="+addr,
 		rpc.EnvUIToken+"="+token,
-		rpc.EnvUITransport+"="+m.transport,
+		rpc.EnvUITransport+"="+preferred,
 	)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

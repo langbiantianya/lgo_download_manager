@@ -53,7 +53,11 @@ func RunChild() int {
 
 	// ctx 贯穿整个会话：握手的往返调用与读循环都挂在它上面。这里没有
 	// 可用的取消源——UI 进程退出时由 Close 收尾。
-	c, err := rpc.Dial(context.Background(), transport, listen, tok)
+	//
+	// DialSwitcher 而不是 Dial：业务进程默认同时讲 gRPC 与 HTTP，首选协议
+	// 连不上时要能立刻改用另一种；连接建立之后，用户在「设置」里切换协议
+	// 与事件流断开重连也都靠它。
+	c, err := rpc.DialSwitcher(context.Background(), listen, tok, transport)
 	if err != nil {
 		logging.Printf("ui.RunChild: dial failed: %v", err)
 		return 1
@@ -95,6 +99,11 @@ func RunChild() int {
 	// 也会调用 a.Quit()，此时连接由 Close 兜底关闭。
 	c.SetOnClose(func() {
 		fyne.Do(func() { a.Quit() })
+	})
+	// 连接重建（重连成功）后重拉一次状态：断线期间的事件都丢了，界面不能
+	// 停在一份越放越旧的快照上。
+	c.SetOnResync(func() {
+		fyne.Do(func() { win.resync() })
 	})
 
 	win.Show()

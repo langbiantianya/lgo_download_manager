@@ -52,7 +52,15 @@ type Client interface {
 type client struct {
 	tr Transport
 
-	// cancel 停掉读循环。由 Close 调用。
+	// sessionCtx 是这次会话的 ctx，Close 时取消。所有调用都用它，而不是
+	// context.Background()：窗口关掉之后还在飞的调用会立刻收手，而不是让
+	// 读循环和调用方各空等一次 30 秒超时。
+	//
+	// 它由 WithoutCancel 派生，所以调用方传来的短超时 ctx 不会连带把整个
+	// 会话取消掉（见 newClient）。
+	sessionCtx context.Context
+
+	// cancel 停掉会话 ctx 与读循环。由 Close 调用。
 	cancel context.CancelFunc
 
 	settingsMu sync.Mutex
@@ -112,6 +120,7 @@ func newClient(ctx context.Context, tr Transport) (*client, error) {
 	// WithoutCancel 摘掉调用方 ctx 的取消传播，再用 WithCancel 拿到一个
 	// 由 client.Close() 控制的 cancel：读循环活到整个会话结束。
 	streamCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	c.sessionCtx = streamCtx
 	c.cancel = cancel
 	go c.readLoop(streamCtx)
 	return c, nil
@@ -122,6 +131,16 @@ func (c *client) call(ctx context.Context, method string, in, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	return c.tr.Call(ctx, method, in, out)
+}
+
+// session 返回本次会话的 ctx。
+//
+// 零值客户端（测试里允许构造）没有会话 ctx，退回 Background 而不是 panic。
+func (c *client) session() context.Context {
+	if c.sessionCtx != nil {
+		return c.sessionCtx
+	}
+	return context.Background()
 }
 
 // readLoop 消费服务端推送的消息流。
@@ -295,7 +314,7 @@ func (c *client) notifyClose() {
 // List 查询任务列表。
 func (c *client) List(filter api.StatusFilter, sort api.TaskSort) ([]*api.Task, error) {
 	out := &api.ListResult{}
-	if err := c.call(context.Background(), api.MethodList, &api.ListParams{Filter: filter, Sort: sort}, out); err != nil {
+	if err := c.call(c.session(), api.MethodList, &api.ListParams{Filter: filter, Sort: sort}, out); err != nil {
 		return nil, err
 	}
 	return out.Tasks, nil
@@ -304,7 +323,7 @@ func (c *client) List(filter api.StatusFilter, sort api.TaskSort) ([]*api.Task, 
 // AddTask 添加一个任务（不自动启动）。
 func (c *client) AddTask(in api.AddTaskInput) (*api.Task, error) {
 	out := &api.Task{}
-	if err := c.call(context.Background(), api.MethodAdd, &in, out); err != nil {
+	if err := c.call(c.session(), api.MethodAdd, &in, out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -312,24 +331,24 @@ func (c *client) AddTask(in api.AddTaskInput) (*api.Task, error) {
 
 // Start 启动任务。
 func (c *client) Start(taskID string) error {
-	return c.call(context.Background(), api.MethodStart, &api.TaskRef{ID: taskID}, &api.Empty{})
+	return c.call(c.session(), api.MethodStart, &api.TaskRef{ID: taskID}, &api.Empty{})
 }
 
 // Pause 暂停任务。
 func (c *client) Pause(taskID string) error {
-	return c.call(context.Background(), api.MethodPause, &api.TaskRef{ID: taskID}, &api.Empty{})
+	return c.call(c.session(), api.MethodPause, &api.TaskRef{ID: taskID}, &api.Empty{})
 }
 
 // Delete 删除任务。
 func (c *client) Delete(taskID string) error {
-	return c.call(context.Background(), api.MethodDelete, &api.TaskRef{ID: taskID}, &api.Empty{})
+	return c.call(c.session(), api.MethodDelete, &api.TaskRef{ID: taskID}, &api.Empty{})
 }
 
 // IsPreparing 报告任务是否处于「Start 已预留 slot 但引擎尚未启动」的
 // 准备阶段。查询失败时按 false 处理（与旧实现一致）。
 func (c *client) IsPreparing(taskID string) bool {
 	out := &api.BoolResult{}
-	if err := c.call(context.Background(), api.MethodIsPreparing, &api.TaskRef{ID: taskID}, out); err != nil {
+	if err := c.call(c.session(), api.MethodIsPreparing, &api.TaskRef{ID: taskID}, out); err != nil {
 		return false
 	}
 	return out.Value
@@ -338,7 +357,7 @@ func (c *client) IsPreparing(taskID string) bool {
 // Probe 探测 URL 目标大小及服务端建议的文件名。
 func (c *client) Probe(url string) (*api.ProbeResult, error) {
 	out := &api.ProbeResult{}
-	if err := c.call(context.Background(), api.MethodProbe, &api.ProbeParams{URL: url}, out); err != nil {
+	if err := c.call(c.session(), api.MethodProbe, &api.ProbeParams{URL: url}, out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -347,7 +366,7 @@ func (c *client) Probe(url string) (*api.ProbeResult, error) {
 // BTTaskDetail 返回 BT 任务的实时详情。
 func (c *client) BTTaskDetail(taskID string) (*api.BTDetail, error) {
 	out := &api.BTDetail{}
-	if err := c.call(context.Background(), api.MethodBTInfo, &api.BTInfoParams{TaskID: taskID}, out); err != nil {
+	if err := c.call(c.session(), api.MethodBTInfo, &api.BTInfoParams{TaskID: taskID}, out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -362,7 +381,7 @@ func (c *client) Settings() api.Settings {
 
 // SaveSettings 持久化设置。
 func (c *client) SaveSettings(s api.Settings) error {
-	if err := c.call(context.Background(), api.MethodSaveSettings, &s, &api.Empty{}); err != nil {
+	if err := c.call(c.session(), api.MethodSaveSettings, &s, &api.Empty{}); err != nil {
 		return err
 	}
 	c.settingsMu.Lock()

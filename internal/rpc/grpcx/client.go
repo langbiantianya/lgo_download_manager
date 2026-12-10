@@ -14,8 +14,11 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"time"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 
 	"lgo_download_manager/internal/api"
@@ -76,6 +79,20 @@ func Dial(ctx context.Context, a addr.Addr, token string) (*Client, error) {
 		grpc.WithContextDialer(dialer(a)),
 		grpc.WithUnaryInterceptor(clientUnaryToken(token)),
 		grpc.WithStreamInterceptor(clientStreamToken(token)),
+		// 保活：TCP 上对端进程被强杀时，内核不会立刻告诉我们，读写会一直
+		// 挂着等对方超时。本机 socket 上这条基本不触发，但它把「连接已经
+		// 死了」的发现时间从分钟级压到几十秒。
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{
+			Time:                30 * time.Second,
+			Timeout:             5 * time.Second,
+			PermitWithoutStream: true,
+		}),
+		// 任务列表带着分片与 BT 详情，默认 4 MiB 接收上限在极端任务数下
+		// 会直接报错；放宽到 16 MiB 并显式调大流控窗口，减少大响应时分多
+		// 个往返收数据。
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(16<<20)),
+		grpc.WithInitialWindowSize(1<<20),
+		grpc.WithInitialConnWindowSize(2<<20),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("grpcx: 建立连接: %w", err)
@@ -135,8 +152,11 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 		if err != nil {
 			return methodErrorf(method, err)
 		}
-		r.Tasks = nil
-		for _, t := range res.GetTasks() {
+		// 预分配：任务列表是调用最频繁的方法之一，按已知长度一次性分配，
+		// 省掉 append 的多次扩容拷贝。
+		pbTasks := res.GetTasks()
+		r.Tasks = make([]*api.Task, 0, len(pbTasks))
+		for _, t := range pbTasks {
 			r.Tasks = append(r.Tasks, taskFromPB(t))
 		}
 		return nil

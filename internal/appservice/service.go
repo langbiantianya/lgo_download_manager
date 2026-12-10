@@ -39,6 +39,11 @@ type Service struct {
 	// OnLanguageChanged 在保存设置导致语言变化时被调用。由 uimgr 注册，
 	// 用来把语言变更推给 UI。
 	OnLanguageChanged func(lang string)
+
+	// OnSettingsChanged 在设置保存成功后带着新快照被调用。由 uimgr 注册，
+	// 用来同步自己持有的权威设置副本——下一次拉起 UI 子进程时，首选连接
+	// 协议就是从这里取的，不刷新的话「改了却没生效」会拖到应用重启。
+	OnSettingsChanged func(cur store.Settings)
 }
 
 // ControlBuffer 是控制通道的缓冲容量。
@@ -331,11 +336,16 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 // saveSettings 持久化设置并同步权威快照。语言变化时通知调用方。
 func (s *Service) saveSettings(in api.Settings) error {
 	st := toStoreSettings(in)
+	// 落库前归一，避免库里出现第二种写法；这里同步一份给下游。
+	st.RpcTransport = settings.NormalizeRPCTransport(st.RpcTransport)
 	if err := settings.Save(s.st, st); err != nil {
 		return err
 	}
 	prev := s.Settings().Language
 	s.SetSettings(st)
+	if s.OnSettingsChanged != nil {
+		s.OnSettingsChanged(st)
+	}
 	if st.Language != prev && s.OnLanguageChanged != nil {
 		s.OnLanguageChanged(st.Language)
 	}
