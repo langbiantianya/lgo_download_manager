@@ -31,8 +31,8 @@ jobs:
           go-version: '1.27.4'
           cache: true
 
-      # 跨平台编译检查。internal/ui 依赖 Fyne 的 OpenGL 绑定(需要 cgo),
-      # 无法在无 cgo 环境下交叉编译;但业务侧的这批包是纯 Go 的,可以为
+      # 跨平台编译检查。整棵树现在都是纯 Go 的(Fyne 已换成 mygo 原生 UI),
+      # 含 internal/ui 在内都可以在 CGO_ENABLED=0 下为
       # linux / darwin / windows × amd64 / arm64 全部编译一遍。
       #
       # 之前 internal/ui/disk_unix.go 里 Statfs_t.Bsize 的类型在 darwin 上
@@ -57,6 +57,8 @@ jobs:
             ./internal/scheduler/
             ./internal/settings/
             ./internal/store/
+            ./internal/ui/
+            ./internal/ui/nativefolder/
             ./internal/uimgr/
             ./internal/urlkind/
             ./internal/urllauncher/
@@ -82,33 +84,21 @@ jobs:
           go-version: '1.27.4'
           cache: true
 
-      # `go test ./...` 会编到 internal/ui，它是 cgo 包（Fyne 的 OpenGL 绑定），
-      # 需要系统里有 GL/X11 头文件与图形库。按 Fyne 官方文档给的命令装：
-      # https://docs.fyne.io/started/ 里 Linux(Debian/Ubuntu) 那一条就是
-      # `gcc libgl1-mesa-dev xorg-dev`。
+      # C 工具链。GL/X11/Wayland 那一套（`libgl1-mesa-dev xorg-dev
+      # libwayland-dev libxkbcommon-dev`）是 Fyne 时代给 go-gl/glfw 装的，
+      # Fyne 换成 mygo 原生 UI 之后整棵树不再需要任何图形头文件，已删除；
+      # 实测 `go list -deps -test ./internal/ui/` 里没有 glfw / go-gl / x11。
       #
-      # 另加 libwayland-dev + libxkbcommon-dev：go-gl/glfw 在 Linux 上默认
-      # **同时**编 X11 与 Wayland 两套 C 源码（构建标签既不给 x11 也不给
-      # wayland 时两条都成立），Wayland 那半边要 <wayland-client-core.h>
-      # 与 <xkbcommon/xkbcommon.h>，xorg-dev 不含它们。
-      #
-      # g++ 是为 anacrolix/go-libutp 装的：internal/ui 的测试会连到 bittorrent，
-      # 那条链上有 C++ 源码。runner 镜像本来就有 g++，这里显式写上，
-      # 不依赖镜像自带什么。
-      #
-      # internal/ui 的测试本身不需要显示：它们用 fyne.io/fyne/v2/test 的
-      # 无头软件渲染器，实测清掉 DISPLAY/WAYLAND_DISPLAY 连跑三次全绿。
-      - name: install Fyne build dependencies (cgo)
+      # 仍然要 gcc + g++：这里跑测试时 CGO_ENABLED 默认是 1（runner 自带
+      # gcc），于是 anacrolix/go-libutp 会编它的 C++ 源码；`-race` 那一步
+      # 本身也要求 cgo。它们不是图形依赖，跟 Fyne 无关。
+      - name: install C toolchain (cgo-enabled deps + race detector)
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y \
             gcc \
-            g++ \
-            libgl1-mesa-dev \
-            xorg-dev \
-            libwayland-dev \
-            libxkbcommon-dev
+            g++
 
       # 全量测试。这个 job 之前不存在——本分支加了契约测试、边界测试、
       # OpenAPI 一致性测试等一大把护栏，但三个 workflow 里一个 go test
@@ -116,17 +106,16 @@ jobs:
       # 约束、改歪 api.Spec 的字段映射、把 OpenAPI 与 DTO 改歪，CI 照样
       # 全绿。
       #
-      # internal/ui 的测试不需要显示：它们用 fyne.io/fyne/v2/test 的
-      # 无头软件渲染器，实测清掉 DISPLAY/WAYLAND_DISPLAY 连跑三次全绿。
+      # internal/ui 的测试不需要显示：它们用 mygo 的无头 `ui.NewTester`，
+      # 不初始化 GTK，清掉 DISPLAY/WAYLAND_DISPLAY 也能跑。
       - name: go test
         run: go test ./...
 
       # race 只对本分支新增/改造的包强制。
       #
-      # internal/ui 不进 race 门禁：那里的 -race 在本机 flaky，栈 100% 落在
-      # fyne.io/fyne/v2 → github.com/go-text/typesetting/harfbuzz.(*Buffer).Clear
-      # （Fyne 的文本整形库），基线上同样如此，不是本分支引入的。普通
-      # go test ./... 已经覆盖了 internal/ui。
+      # internal/ui 仍然不进 race 门禁：普通 go test ./... 已经覆盖了它。
+      # （历史上的理由是 -race 在 Fyne 的文本整形库里 flaky；Fyne 已经换掉，
+      # 但把 internal/ui 放进 race 门禁属于另一件事，需要单独验证稳定性。）
       - name: go test -race (contract + boundary packages)
         run: |
           set -euo pipefail
