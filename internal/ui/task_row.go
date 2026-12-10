@@ -55,6 +55,13 @@ type taskRow struct {
 	// 在事件之间缓存的速度
 	curSpeed float64
 
+	// preparingID/preparingVal/preparingAt 缓存 IsPreparing 的结果
+	// （见 preparingTTL）。Fyne 会复用行控件，缓存必须带上任务 ID，
+	// 否则复用后可能把上一个任务的「准备中」显示到新任务上。
+	preparingID  string
+	preparingVal bool
+	preparingAt  time.Time
+
 	// st 缓存上一次写入控件的值：进度事件每个 tick 都会到达，无差异判断
 	// 地重复 SetText/Show/Hide/SetIcon 会触发高开销的布局与重绘。
 	st rowState
@@ -260,8 +267,28 @@ func (r *taskRow) effectiveStatus(t *api.Task) (api.Status, bool) {
 	if r.optimisticStatus != nil {
 		eff = *r.optimisticStatus
 	}
-	preparing := eff == api.StatusPending && r.svc != nil && r.svc.IsPreparing(t.ID)
+	preparing := eff == api.StatusPending && r.svc != nil && r.isPreparingCached(t.ID)
 	return eff, preparing
+}
+
+// preparingTTL 是「准备中」判定的缓存窗口。
+const preparingTTL = 500 * time.Millisecond
+
+// isPreparingCached 以短 TTL 缓存 IsPreparing 的结果。
+//
+// IsPreparing 是一次阻塞 RPC，而 effectiveStatus 在每次 refresh 里都会
+// 被调用（每个可见行的 bind、每个事件）。队列里堆着几十个等待中的任务
+// 时，没有缓存就等于在渲染路径上排队做几十次往返。准备阶段本身很短，
+// 500ms 的陈旧窗口不会让用户看到错误的状态。
+func (r *taskRow) isPreparingCached(id string) bool {
+	// 命中条件包含任务 ID：行被复用给另一个任务时必须重新询问。
+	if id == r.preparingID && !r.preparingAt.IsZero() && time.Since(r.preparingAt) < preparingTTL {
+		return r.preparingVal
+	}
+	r.preparingVal = r.svc.IsPreparing(id)
+	r.preparingID = id
+	r.preparingAt = time.Now()
+	return r.preparingVal
 }
 
 // refreshProgress 写入随进度变化的部分：名称、添加时间、大小、进度条，
@@ -498,7 +525,11 @@ func etaText(t *api.Task, bps float64) string {
 	if secs < 0 {
 		secs = 0
 	}
-	return "ETA " + formatRemainingTime(secs)
+	// 「ETA」前缀也走翻译：中文界面里生拼英文前缀会读成
+	// 「ETA 5 分钟」，其余语言同理。
+	return ilocale.TF("taskRow.eta.format", "ETA {{ .Time }}", map[string]any{
+		"Time": formatRemainingTime(secs),
+	})
 }
 
 // setGlobalSvc 由 NewMainWindow 调用，以便在不需要

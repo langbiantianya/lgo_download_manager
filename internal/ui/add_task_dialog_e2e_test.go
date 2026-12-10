@@ -30,6 +30,9 @@ import (
 	"lgo_download_manager/internal/store"
 )
 
+// 测试默认同步提交，理由见 asyncTaskSubmit 的注释。
+func init() { asyncTaskSubmit = false }
+
 // findAppWindow 在所有窗口中按标题子串查找。
 func findAppWindow(a fyne.App, titleSubstr string) fyne.Window {
 	for _, w := range a.Driver().AllWindows() {
@@ -524,5 +527,125 @@ func TestShowAddTaskDialogForURL_FallsBackToGlobalWhenEmpty(t *testing.T) {
 	}
 	if got.UserAgent != globalUA {
 		t.Fatalf("UserAgent = %q, want %q (must fall back to GlobalSettings when URL UA is empty)", got.UserAgent, globalUA)
+	}
+}
+
+// TestAddTaskDialog_AsyncSubmitAddsTask 覆盖生产的后台提交路径。
+//
+// 默认的测试开关把提交跑在 UI 线程上（见 asyncTaskSubmit 的注释）；
+// 这里显式打开后台提交，验证「点击后协程完成 AddTask+Start、任务最终
+// 进入下载或完成状态」。提交期间不再读取任何控件，避免测试驱动在
+// 调用方协程上执行 fyne.Do 造成的数据竞争。
+func TestAddTaskDialog_AsyncSubmitAddsTask(t *testing.T) {
+	a := test.NewApp()
+	defer test.NewApp()
+
+	old := asyncTaskSubmit
+	asyncTaskSubmit = true
+	t.Cleanup(func() { asyncTaskSubmit = old })
+
+	dir := t.TempDir()
+	saveDir := filepath.Join(dir, "dl")
+	env := startUIE2E(t, rpc.TransportHTTP, store.Settings{
+		DefaultSaveDir: saveDir,
+		DefaultThreads: 2,
+		MinChunkSize:   1 << 20,
+	})
+	st := env.store
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1024")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(make([]byte, 1024))
+	}))
+	defer srv.Close()
+
+	showAddTaskDialog(a.NewWindow("main"), env.client)
+	wAdd := findAppWindow(a, "新建下载任务")
+	if wAdd == nil {
+		t.Fatal("showAddTaskDialog did not open a window")
+	}
+	content := wAdd.Content()
+	findNthEntry(content, 0).SetText(srv.URL + "/async.bin")
+	findNthEntry(content, 1).SetText(filepath.Join(saveDir, "async.bin"))
+	confirmBtn := findButtonByText(content, "开始下载")
+	if confirmBtn == nil {
+		t.Fatal("could not find 开始下载 button")
+	}
+	test.Tap(confirmBtn)
+
+	// 后台提交：等任务落库，再等它被 Start。
+	var tk *store.Task
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		tasks, _ := st.ListTasks("", store.SortCreatedDesc)
+		if len(tasks) == 1 {
+			tk = tasks[0]
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if tk == nil {
+		t.Fatal("后台提交没有创建任务")
+	}
+	started := false
+	for time.Now().Before(deadline) {
+		cur, _ := st.GetTask(tk.ID)
+		if cur.Status == store.TaskStatus.Downloading || cur.Status == store.TaskStatus.Completed {
+			started = true
+			break
+		}
+		if cur.Status == store.TaskStatus.Failed {
+			t.Fatalf("任务失败: %s", cur.ErrorMessage)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !started {
+		t.Fatal("后台提交没有调用 Start")
+	}
+	// 让后台协程完成最后的界面收尾（关窗），再结束用例。
+	time.Sleep(300 * time.Millisecond)
+}
+
+// TestAddTaskDialog_EmptyURLShowsErrorAndStays 回归测试。
+//
+// 以前 URL 为空时点「开始下载」是静默返回：按钮按下去什么都没发生，
+// 用户不知道是哪一项没填。现在必须给出提示，且不能创建任务、不能关窗。
+func TestAddTaskDialog_EmptyURLShowsErrorAndStays(t *testing.T) {
+	a := test.NewApp()
+	defer test.NewApp()
+
+	dir := t.TempDir()
+	saveDir := filepath.Join(dir, "dl")
+	env := startUIE2E(t, rpc.TransportHTTP, store.Settings{
+		DefaultSaveDir: saveDir,
+		DefaultThreads: 2,
+		MinChunkSize:   1 << 20,
+	})
+	st := env.store
+
+	showAddTaskDialog(a.NewWindow("main"), env.client)
+	wAdd := findAppWindow(a, "新建下载任务")
+	if wAdd == nil {
+		t.Fatal("showAddTaskDialog did not open a window")
+	}
+	content := wAdd.Content()
+	findNthEntry(content, 0).SetText("")
+	confirmBtn := findButtonByText(content, "开始下载")
+	if confirmBtn == nil {
+		t.Fatal("could not find 开始下载 button")
+	}
+	test.Tap(confirmBtn)
+	time.Sleep(200 * time.Millisecond)
+
+	tasks, err := st.ListTasks("", store.SortCreatedDesc)
+	if err != nil {
+		t.Fatalf("ListTasks: %v", err)
+	}
+	if len(tasks) != 0 {
+		t.Fatalf("空 URL 提交创建了 %d 个任务", len(tasks))
+	}
+	if findAppWindow(a, "新建下载任务") == nil {
+		t.Fatal("校验失败后对话框被关掉了，用户没法修正")
 	}
 }

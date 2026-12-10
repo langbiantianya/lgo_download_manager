@@ -33,6 +33,10 @@ import (
 // 其它进程的写入而变化，只在启动时算一次会长期显示过期数据。
 const diskRefreshInterval = 30 * time.Second
 
+// searchDebounceDelay 是搜索框的输入合并窗口。每敲一个字符就换一次
+// 过滤条件等于每敲一个字符发一次 List 往返，等用户停下来再查即可。
+const searchDebounceDelay = 200 * time.Millisecond
+
 // MainWindow 保存所有 GUI 状态以及顶层 Fyne 窗口。
 type MainWindow struct {
 	app     fyne.App
@@ -68,6 +72,9 @@ type MainWindow struct {
 
 	unsub  func()
 	events *uiEventPump
+
+	// searchDebounce 合并搜索框的连续输入；窗口关闭时停掉待触发的查询。
+	searchDebounce *debouncer
 
 	// diskTicker 周期性刷新状态栏的磁盘空间；关闭 diskDone 即退出该循环。
 	diskTicker *time.Ticker
@@ -205,35 +212,26 @@ func (m *MainWindow) buildToolbar() fyne.CanvasObject {
 	newBtn := widget.NewButtonWithIcon("", theme.ContentAddIcon(), func() {
 		showAddTaskDialog(m.win, m.svc)
 	})
+	// 排序方式在 UI 线程上取快照再交给后台：GlobalSettings 由 UI 线程
+	// 写入，后台协程直接读会构成数据竞争。
 	pauseAllBtn := widget.NewButtonWithIcon("", theme.MediaPauseIcon(), func() {
-		// 不再按 Status 过滤:Start 已经预留 slot 但 engine 还没接管的
-		// 「准备中」任务,scheduler.Pause 也能通过 prepareCancel 立刻中止;
-		// 对已经不在运行的任务 Pause 会返回 error,这里忽略即可。
-		// 同时为每个被请求暂停的 row 设置乐观状态,让 UI 立刻反映。
-		//
-		// 请求并发发起:每一次 Pause 都是一次阻塞的往返,串行做的话
-		// 任务一多,工具栏按钮要卡上好几秒才恢复响应。
-		paused := api.StatusPaused
-		for _, tk := range m.taskList.allTasks() {
-			m.taskList.setOptimistic(tk.ID, paused)
-			go func(id string) { _ = m.svc.Pause(id) }(tk.ID)
-		}
+		go m.pauseAllTasks(GlobalSettings.TaskSort)
 	})
 	resumeAllBtn := widget.NewButtonWithIcon("", theme.MediaPlayIcon(), func() {
-		down := api.StatusDownloading
-		for _, tk := range m.taskList.allTasks() {
-			if tk.Status == api.StatusPaused || tk.Status == api.StatusFailed {
-				m.taskList.setOptimistic(tk.ID, down)
-				go func(id string) { _ = m.svc.Start(id) }(tk.ID)
-			}
-		}
+		go m.resumeAllTasks(GlobalSettings.TaskSort)
 	})
 	settingsBtn := widget.NewButtonWithIcon("", theme.SettingsIcon(), func() {
 		m.showSettingsPage()
 	})
 
 	searchEntry := widget.NewEntry()
-	searchEntry.OnChanged = func(s string) { m.taskList.setSearch(s) }
+	m.searchDebounce = &debouncer{delay: searchDebounceDelay}
+	searchEntry.OnChanged = func(s string) {
+		m.searchDebounce.Trigger(func(uint64) {
+			// 定时器不在 Fyne 线程上：切回去再改 binding 与刷新列表。
+			fyne.Do(func() { m.taskList.setSearch(s) })
+		})
+	}
 
 	m.tbNew = newBtn
 	m.tbPauseAll = pauseAllBtn
@@ -249,6 +247,46 @@ func (m *MainWindow) buildToolbar() fyne.CanvasObject {
 		settingsBtn, // right：设置按钮
 		searchEntry, // center：搜索框自动撑满剩余空间
 	)
+}
+
+// pauseAllTasks 暂停所有正在下载或等待中的任务。
+//
+// 取数与逐条 Pause 都在后台协程里做：每次 Pause 都是一次阻塞往返，
+// 任务一多，放在 UI 线程上会让整个窗口失去响应。已完成/失败的任务
+// 本来就没有可暂停的东西，跳过它们既符合用户预期，也省掉一串必然
+// 失败的请求。乐观状态经 fyne.Do 切回 UI 线程设置，点击后立刻可见。
+func (m *MainWindow) pauseAllTasks(sort api.TaskSort) {
+	tasks, err := m.svc.List("", sort)
+	if err != nil {
+		return
+	}
+	paused := api.StatusPaused
+	for _, tk := range tasks {
+		if tk.Status != api.StatusDownloading && tk.Status != api.StatusPending {
+			continue
+		}
+		id := tk.ID
+		fyne.Do(func() { m.taskList.setOptimistic(id, paused) })
+		_ = m.svc.Pause(id)
+	}
+}
+
+// resumeAllTasks 恢复所有已暂停或失败的任务，与 pauseAllTasks 对称：
+// 后台取数、逐条恢复，只挑真正需要恢复的状态。
+func (m *MainWindow) resumeAllTasks(sort api.TaskSort) {
+	tasks, err := m.svc.List("", sort)
+	if err != nil {
+		return
+	}
+	down := api.StatusDownloading
+	for _, tk := range tasks {
+		if tk.Status != api.StatusPaused && tk.Status != api.StatusFailed {
+			continue
+		}
+		id := tk.ID
+		fyne.Do(func() { m.taskList.setOptimistic(id, down) })
+		_ = m.svc.Start(id)
+	}
 }
 
 // buildMainSplit 创建侧边栏和任务列表之间的水平分割。
@@ -361,6 +399,12 @@ func (m *MainWindow) onCloseRequested() {
 
 // Close 清理事件订阅与后台周期任务（进程退出路径）。
 func (m *MainWindow) Close() {
+	if m.searchDebounce != nil {
+		m.searchDebounce.Stop()
+	}
+	if m.taskList != nil {
+		m.taskList.stop()
+	}
 	if m.events != nil {
 		m.events.stop()
 		m.events = nil

@@ -354,11 +354,18 @@ func showAddTaskDialogWithPreset(parent fyne.Window, svc rpc.Client, preset addT
 		})
 	}
 
+	// 提交状态行：批量添加时显示「正在添加 3/12…」，后台逐条提交期间
+	// 窗口不会失去响应，也不会看起来像什么都没发生。
+	submitLabel := widget.NewLabel("")
+	submitLabel.TextStyle.Italic = true
+	submitLabel.Hide()
+
 	formContent := container.NewVBox(
 		makeRow(ilocale.T("addTask.url.label"), urlEntry),
 		makeRow(ilocale.T("addTask.size.label"), sizeLabel),
 		container.NewBorder(nil, nil, savePathLabel, browseBtn, savePathEntry),
 		btHint,
+		submitLabel,
 	)
 
 	w := fyne.CurrentApp().NewWindow(ilocale.T("addTask.window.title"))
@@ -367,14 +374,24 @@ func showAddTaskDialogWithPreset(parent fyne.Window, svc rpc.Client, preset addT
 
 	// 「开始下载」回调——校验 + 创建任务 + 关闭窗口。
 	startDownload = func() {
-		// AddTask/Start 是同步调用；窗口要等它们返回后才真正关闭。
-		// Fyne 在 UI 线程阻塞期间仍可排队后续点击/回车事件，若只靠窗口
-		// 关闭来去重，这些事件会在关闭后继续执行并创建多个相同任务。
-		// 每个对话框用独立原子门闩，第一次提交后立即禁用按钮并吞掉
-		// 其它排队事件；失败时恢复，允许用户修正后重试。
+		// 第一次提交后立刻上闩并禁用按钮：Fyne 仍会排队后续点击/回车
+		// 事件，若只靠窗口关闭来去重，这些事件会在关闭后继续执行并
+		// 创建多个相同任务。失败时恢复，允许用户修正后重试。
 		if !submitting.CompareAndSwap(false, true) {
 			return
 		}
+
+		urls := parseDownloadURLs(urlEntry.Text)
+		savePath := strings.TrimSpace(savePathEntry.Text)
+		if len(urls) == 0 || savePath == "" {
+			// 之前这里是静默返回：用户点了「开始下载」却什么都没发生，
+			// 也不知道是哪一项没填。明确提示必填。
+			submitting.Store(false)
+			showError(parent, errEmpty)
+			return
+		}
+		savePath = uniqueSavePath(savePath)
+
 		if confirmBtn != nil {
 			confirmBtn.Disable()
 		}
@@ -391,12 +408,6 @@ func showAddTaskDialogWithPreset(parent fyne.Window, svc rpc.Client, preset addT
 			}
 		}
 
-		urls := parseDownloadURLs(urlEntry.Text)
-		savePath := uniqueSavePath(savePathEntry.Text)
-		if len(urls) == 0 || savePath == "" {
-			resetSubmit()
-			return
-		}
 		// 用 GlobalSettings 预填默认 UA/Cookie:用户改设置后再开对话框,
 		// 立即生效;留空也照样透传(业务进程据此把 UA 字段保留为空)。
 		// 仅设置中已存在的字段才会真正下发,避免给 URL/FTP 驱动传
@@ -406,6 +417,9 @@ func showAddTaskDialogWithPreset(parent fyne.Window, svc rpc.Client, preset addT
 		// (lgom://download?...&ua=...&cookies=...),优先级高于
 		// GlobalSettings——非空时直接覆盖。覆盖仅作用在本次 AddTask 上,
 		// 关闭/取消后即丢弃。
+		//
+		// 这些值在 UI 线程上取快照后传给后台协程:后台读 GlobalSettings
+		// 会与设置保存路径产生数据竞争。
 		ua := GlobalSettings.UserAgent
 		if preset.UA != "" {
 			ua = preset.UA
@@ -419,41 +433,66 @@ func showAddTaskDialogWithPreset(parent fyne.Window, svc rpc.Client, preset addT
 			Cookies:   cookies,
 		}
 		directory := len(urls) > 1 || savePath == GlobalSettings.DefaultSaveDir
-		usedPaths := make(map[string]struct{}, len(urls))
-		var failures []string
-		var failedURLs []string
-		for _, rawURL := range urls {
-			kind, _ := urlkind.DetectKind(rawURL, "")
-			taskPath := savePath
-			if directory {
-				taskPath = batchTaskPath(rawURL, savePath, usedPaths)
-				usedPaths[taskPath] = struct{}{}
+		threads := GlobalSettings.DefaultThreads
+		minChunk := GlobalSettings.MinChunkSize
+		total := len(urls)
+
+		// 每条链接都要 AddTask + Start 两次阻塞往返。批量粘贴几十条时
+		// 放在 UI 线程上窗口会整段无响应（单条失败还要等满 30s 超时），
+		// 所以提交整体移到后台，用状态行报告进度，结束时再回到 UI 线程。
+		submit := func() {
+			usedPaths := make(map[string]struct{}, len(urls))
+			var failures []string
+			var failedURLs []string
+			for i, rawURL := range urls {
+				done := i + 1
+				fyne.Do(func() {
+					submitLabel.SetText(ilocale.TF("addTask.submitting",
+						"正在添加 {{ .Done }}/{{ .Total }}…",
+						map[string]any{"Done": done, "Total": total}))
+					submitLabel.Show()
+				})
+				kind, _ := urlkind.DetectKind(rawURL, "")
+				taskPath := savePath
+				if directory {
+					taskPath = batchTaskPath(rawURL, savePath, usedPaths)
+					usedPaths[taskPath] = struct{}{}
+				}
+				tk, err := svc.AddTask(api.AddTaskInput{
+					URL:          rawURL,
+					SavePath:     taskPath,
+					Protocol:     kind,
+					ChunkCount:   threads,
+					MinChunkSize: minChunk,
+					Auth:         taskAuth,
+				})
+				if err == nil && tk != nil {
+					err = svc.Start(tk.ID)
+				}
+				if err != nil {
+					failures = append(failures, fmt.Sprintf("%s: %v", rawURL, err))
+					failedURLs = append(failedURLs, rawURL)
+				}
 			}
-			tk, err := svc.AddTask(api.AddTaskInput{
-				URL:          rawURL,
-				SavePath:     taskPath,
-				Protocol:     kind,
-				ChunkCount:   GlobalSettings.DefaultThreads,
-				MinChunkSize: GlobalSettings.MinChunkSize,
-				Auth:         taskAuth,
+			fyne.Do(func() {
+				submitLabel.Hide()
+				if len(failures) > 0 {
+					resetSubmit()
+					showError(parent, fmt.Errorf("%s", strings.Join(failures, "\n")))
+					urlEntry.SetText(strings.Join(failedURLs, "\n"))
+					return
+				}
+				if closeWin != nil {
+					closeWin()
+				}
 			})
-			if err == nil {
-				err = svc.Start(tk.ID)
-			}
-			if err != nil {
-				failures = append(failures, fmt.Sprintf("%s: %v", rawURL, err))
-				failedURLs = append(failedURLs, rawURL)
-			}
 		}
-		if len(failures) > 0 {
-			resetSubmit()
-			showError(parent, fmt.Errorf("%s", strings.Join(failures, "\n")))
-			urlEntry.SetText(strings.Join(failedURLs, "\n"))
+		if asyncTaskSubmit {
+			go submit()
 			return
 		}
-		if closeWin != nil {
-			closeWin()
-		}
+		// 测试路径：就地提交，语义与后台一致。
+		submit()
 	}
 
 	confirmBtn = widget.NewButtonWithIcon(ilocale.T("addTask.start"), theme.ConfirmIcon(), startDownload)
@@ -543,6 +582,14 @@ func batchTaskPath(rawURL, directory string, used map[string]struct{}) string {
 	}
 	return filepath.Join(directory, name)
 }
+
+// asyncTaskSubmit 控制「开始下载」是否在后台协程里逐条提交。
+//
+// 生产环境始终为 true：批量链接要逐条 AddTask + Start，每条都是一次
+// 阻塞往返，放在 UI 线程上窗口会整段无响应。测试里关掉它，是因为 Fyne
+// 的测试驱动会直接在被调协程上执行 fyne.Do，后台提交期间的界面更新会
+// 与测试线程交叠（-race 下必然报错）。
+var asyncTaskSubmit = true
 
 // errEmpty 在每次 Error() 时取 ilocale 当前翻译——切语言后下一次校验
 // 失败就会用新语言的「必填」措辞显示,无需重建对话框。

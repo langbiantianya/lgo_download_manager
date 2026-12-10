@@ -52,6 +52,27 @@ type taskList struct {
 	cache      []*api.Task
 	cacheKey   string
 	cacheValid bool
+
+	// cacheGen 是缓存版本：就地修改（状态事件）或整体失效（集合变化）
+	// 时递增。后台取数若在取数期间发现版本变了，说明结果已过期，丢弃
+	// 后重新取一轮，避免把旧快照盖到新状态上。
+	cacheGen uint64
+
+	// 后台取数的单飞状态：fetching 表示已有一个取数协程在跑，
+	// fetchWant 是最近一次请求的过滤键，fetchKey 是正在取数的键。
+	// 取值期间过滤条件可能又变了，取完一轮后若 fetchWant 已不同，
+	// 直接接着取最新的一轮，避免为中间的每一次变化各起一个协程。
+	fetching  bool
+	fetchWant string
+
+	// closed 在窗口关闭后置位：后台取数不再切回 Fyne 线程刷新，
+	// 避免应用退出后还往已销毁的界面写数据。
+	closed bool
+
+	// uiMu 串行化列表控件的整体刷新。生产环境里这些调用都在 Fyne 线程上，
+	// 但后台取数完成后经 fyne.Do 派发的刷新仍可能与一次显式 refresh 交叠
+	// （测试驱动更是直接在调用方协程上执行 fyne.Do），用它兜底。
+	uiMu sync.Mutex
 }
 
 func newTaskList(svc rpc.Client, filter binding.String) *taskList {
@@ -68,15 +89,6 @@ func newTaskList(svc rpc.Client, filter binding.String) *taskList {
 
 func (tl *taskList) container() *fyne.Container { return tl.panel }
 
-// allTasks 直接向后端取一次当前状态筛选下的全部任务。
-// 用于「暂停全部/恢复全部」这类一次性用户操作——它们要的是后端权威快照，
-// 且不受搜索框影响，因此不走 filtered() 的缓存。
-func (tl *taskList) allTasks() []*api.Task {
-	fv, _ := tl.filter.Get()
-	tks, _ := tl.svc.List(api.StatusFilter(fv), GlobalSettings.TaskSort)
-	return tks
-}
-
 // filterKey 返回过滤条件的组合键：状态筛选 + 排序 + 搜索文本。
 // 三者任一变化都必须重新向后端取数。
 func (tl *taskList) filterKey() string {
@@ -85,13 +97,48 @@ func (tl *taskList) filterKey() string {
 	return string(fv) + "\x00" + string(GlobalSettings.TaskSort) + "\x00" + sv
 }
 
+// syncListFetch 让 filtered() 就地取数，仅供测试使用。
+//
+// Fyne 的测试驱动会在调用方协程上直接执行 fyne.Do，后台刷新因此会与
+// 测试线程的布局、读取交叠（-race 下必然报错）。测试默认打开它以保证
+// 确定性；需要验证异步行为的用例会显式关掉。生产环境始终为 false。
+var syncListFetch bool
+
 // filtered 返回当前过滤条件下的任务快照。
 //
 // 结果被缓存：状态过滤由业务侧（SQL）完成，搜索框匹配 URL 或保存路径，
 // 在内存里完成。只有过滤条件本身变化，或集合发生变化（added/deleted、
 // 状态筛选下的归属变化）时才会重新调用 svc.List。
+//
+// 关键约束：这个方法会在 Fyne 的渲染回调（widget.List 的 Length 与
+// UpdateItem）里被调用，而 svc.List 是一次阻塞往返（最长 30s）。因此
+// 这里只读缓存，绝不在 UI 线程上等 RPC：缓存过期就先用上一次的快照
+// 顶着，同时在后台取数，取完再切回 UI 线程刷新列表。
 func (tl *taskList) filtered() []*api.Task {
 	key := tl.filterKey()
+	if syncListFetch {
+		return tl.loadSync(key)
+	}
+	tl.cacheMu.Lock()
+	if tl.cacheKey == key {
+		tasks, valid := tl.cache, tl.cacheValid
+		tl.cacheMu.Unlock()
+		if valid {
+			return tasks
+		}
+		// 过滤键没变但缓存过期（例如刚 added/deleted）：先显示旧快照，
+		// 避免列表在数据回来之前闪成空白。
+		tl.fetchAsync(key)
+		return tasks
+	}
+	tl.cacheMu.Unlock()
+	// 过滤键变了：旧快照属于另一个过滤条件，不能拿来冒充新结果。
+	tl.fetchAsync(key)
+	return nil
+}
+
+// loadSync 是测试专用的同步取数路径，语义与后台取数一致。
+func (tl *taskList) loadSync(key string) []*api.Task {
 	tl.cacheMu.Lock()
 	if tl.cacheValid && tl.cacheKey == key {
 		tasks := tl.cache
@@ -100,16 +147,124 @@ func (tl *taskList) filtered() []*api.Task {
 	}
 	tl.cacheMu.Unlock()
 
-	// 取数在锁外进行：svc.List 是阻塞调用，不应阻塞事件派发路径。
-	fv, _ := tl.filter.Get()
-	tasks, _ := tl.svc.List(api.StatusFilter(fv), GlobalSettings.TaskSort)
-	sv, _ := tl.searchQ.Get()
-	tasks = filterBySearch(tasks, strings.ToLower(sv))
+	tasks := tl.load(key)
 
 	tl.cacheMu.Lock()
 	tl.cache, tl.cacheKey, tl.cacheValid = tasks, key, true
 	tl.cacheMu.Unlock()
 	return tasks
+}
+
+// fetchAsync 在后台按 key 取数。单飞 + 最新键优先：同一时刻最多一个
+// 取数协程；取数期间又来了新的键，本轮结束后接着取最新的那一轮。
+func (tl *taskList) fetchAsync(key string) {
+	tl.cacheMu.Lock()
+	tl.fetchWant = key
+	if tl.fetching {
+		tl.cacheMu.Unlock()
+		return
+	}
+	tl.fetching = true
+	tl.cacheMu.Unlock()
+
+	go tl.fetchLoop()
+}
+
+// fetchLoop 是后台取数协程：取一轮、写回缓存、在 UI 线程刷新，
+// 直到没有更新的请求为止。
+func (tl *taskList) fetchLoop() {
+	for {
+		tl.cacheMu.Lock()
+		if tl.closed {
+			tl.fetching = false
+			tl.cacheMu.Unlock()
+			return
+		}
+		key := tl.fetchWant
+		gen := tl.cacheGen
+		tl.cacheMu.Unlock()
+
+		tasks := tl.load(key)
+
+		tl.cacheMu.Lock()
+		// 取数期间过滤条件变了，或者缓存被状态事件就地改写过：这一轮
+		// 的结果已经过期，丢弃并重取，不能把旧状态盖回去。
+		stale := tl.cacheGen != gen || tl.fetchWant != key
+		closed := tl.closed
+		if !stale {
+			tl.cache = tasks
+			tl.cacheKey = key
+			tl.cacheValid = true
+		}
+		tl.cacheMu.Unlock()
+
+		if !closed && !stale {
+			tl.postReload()
+		}
+
+		if stale && !closed {
+			continue
+		}
+		if closed {
+			tl.cacheMu.Lock()
+			tl.fetching = false
+			tl.cacheMu.Unlock()
+			return
+		}
+		// 收尾放在刷新之后：fetching 为 false 时，列表已经按新数据重绘过，
+		// 测试与调用方可以据此判断「这一轮真的结束了」。
+		tl.cacheMu.Lock()
+		tl.fetching = false
+		tl.cacheMu.Unlock()
+		return
+	}
+}
+
+// load 按过滤键取一次任务列表：状态过滤交给业务侧，搜索在本地完成。
+// 取数失败时返回 nil，界面保持「无数据」而不是陈旧结果。
+func (tl *taskList) load(key string) []*api.Task {
+	filterVal, sortVal, searchVal := splitFilterKey(key)
+	tasks, err := tl.svc.List(api.StatusFilter(filterVal), api.TaskSort(sortVal))
+	if err != nil {
+		return nil
+	}
+	return filterBySearch(tasks, strings.ToLower(searchVal))
+}
+
+// splitFilterKey 把 filterKey 拆回三个组成部分。
+func splitFilterKey(key string) (filter, sort, search string) {
+	parts := strings.SplitN(key, "\x00", 3)
+	for len(parts) < 3 {
+		parts = append(parts, "")
+	}
+	return parts[0], parts[1], parts[2]
+}
+
+// postReload 在后台取数完成后切回 Fyne 线程刷新列表。
+// 列表还没构造时（单元测试里的部分构造）直接跳过。
+func (tl *taskList) postReload() {
+	if tl.list == nil {
+		return
+	}
+	tl.cacheMu.Lock()
+	closed := tl.closed
+	tl.cacheMu.Unlock()
+	if closed {
+		return
+	}
+	fyne.Do(func() {
+		tl.uiMu.Lock()
+		tl.list.Refresh()
+		tl.refreshEmptyState()
+		tl.uiMu.Unlock()
+	})
+}
+
+// stop 停止后台取数，窗口关闭时调用。
+func (tl *taskList) stop() {
+	tl.cacheMu.Lock()
+	tl.closed = true
+	tl.cacheMu.Unlock()
 }
 
 // filterBySearch 返回匹配搜索关键字（URL 或保存路径，大小写不敏感）的任务。
@@ -134,15 +289,31 @@ func matchesSearch(t *api.Task, needle string) bool {
 }
 
 // invalidate 标记过滤缓存失效：下一次 filtered() 重新向后端取数。
+// 递增版本，让正在飞行中的取数结果作废并重取。
 func (tl *taskList) invalidate() {
 	tl.cacheMu.Lock()
 	tl.cacheValid = false
+	tl.cacheGen++
 	tl.cacheMu.Unlock()
+}
+
+// patchProgress 把进度事件就地写进缓存，不递增版本。
+//
+// 进度事件每个 tick 都会来，而且下一拍就会自愈：为了它作废一次在飞的
+// 取数只会让界面反复重取。
+func (tl *taskList) patchProgress(t *api.Task) bool {
+	return tl.patch(t, false)
+}
+
+// patchStatus 应用状态事件并递增缓存版本：状态是权威信息，必须保证
+// 正在飞行的取数不会用取数开始前的旧快照把它盖回去。
+func (tl *taskList) patchStatus(t *api.Task) bool {
+	return tl.patch(t, true)
 }
 
 // patch 用事件携带的任务快照就地更新缓存，避免为一次变化重跑整表查询。
 // 返回 true 表示缓存的归属/顺序需要后端重新确认（调用方应 invalidate）。
-func (tl *taskList) patch(t *api.Task) bool {
+func (tl *taskList) patch(t *api.Task, touchVersion bool) bool {
 	sv, _ := tl.searchQ.Get()
 	needle := strings.ToLower(sv)
 	fv, _ := tl.filter.Get()
@@ -150,6 +321,9 @@ func (tl *taskList) patch(t *api.Task) bool {
 
 	tl.cacheMu.Lock()
 	defer tl.cacheMu.Unlock()
+	if touchVersion {
+		tl.cacheGen++
+	}
 	if !tl.cacheValid {
 		// 还没有缓存，下一次 filtered() 会整体取数。
 		return false
@@ -213,7 +387,7 @@ func (tl *taskList) build() *fyne.Container {
 // rowState 标脏,强制下一轮 refresh 走完整路径覆盖所有翻译字段。
 func (tl *taskList) applyLanguage() {
 	if tl.emptyLabel != nil {
-		tl.emptyLabel.SetText(ilocale.T("taskList.empty"))
+		tl.emptyLabel.SetText(tl.emptyText())
 	}
 	if tl.headerName != nil {
 		tl.headerName.SetText(ilocale.T("taskList.header.name"))
@@ -272,17 +446,44 @@ func (tl *taskList) setSearch(s string) {
 	tl.refresh()
 }
 
+// refresh 在过滤条件或集合变化后重绘列表。数据本身由后台取数协程
+// 补齐（filtered 只读缓存），这里不等待 RPC。
 func (tl *taskList) refresh() {
+	tl.filtered() // 必要时派发后台取数
+	tl.uiMu.Lock()
 	tl.list.Refresh()
 	tl.refreshEmptyState()
+	tl.uiMu.Unlock()
 }
 
+// refreshEmptyState 只在「当前过滤条件确实已加载完成且结果为空」时
+// 显示空状态：取数还没返回就显示空状态，会先闪一下「暂无任务」。
 func (tl *taskList) refreshEmptyState() {
-	if len(tl.filtered()) == 0 {
-		tl.emptyLabel.Show()
-	} else {
-		tl.emptyLabel.Hide()
+	if tl.emptyLabel == nil {
+		return
 	}
+	key := tl.filterKey()
+	tl.cacheMu.Lock()
+	ready := tl.cacheValid && tl.cacheKey == key
+	empty := len(tl.cache) == 0
+	tl.cacheMu.Unlock()
+	if !ready || !empty {
+		tl.emptyLabel.Hide()
+		return
+	}
+	tl.emptyLabel.SetText(tl.emptyText())
+	tl.emptyLabel.Show()
+}
+
+// emptyText 根据当前是否处于搜索/状态筛选选择空状态措辞：
+// 有筛选条件却一个任务都没有，意思不是「还没有任务」。
+func (tl *taskList) emptyText() string {
+	fv, _ := tl.filter.Get()
+	sv, _ := tl.searchQ.Get()
+	if strings.TrimSpace(sv) != "" || (fv != "" && fv != string(api.FilterAll)) {
+		return ilocale.T("taskList.emptyFiltered")
+	}
+	return ilocale.T("taskList.empty")
 }
 
 // onEvent 把事件反应到列表与对应的行上。
@@ -309,7 +510,7 @@ func (tl *taskList) onEvent(ev api.Event) {
 	if ev.Why == "progress" {
 		// 进度事件只影响该行的进度显示：就地打补丁后直接派发，
 		// 不触碰列表本身。
-		tl.patch(ev.Task)
+		tl.patchProgress(ev.Task)
 		if ok {
 			row.onProgress(ev)
 		}
@@ -319,7 +520,7 @@ func (tl *taskList) onEvent(ev api.Event) {
 	if ok && row.optimisticStatus != nil && *row.optimisticStatus == ev.Task.Status {
 		row.optimisticStatus = nil
 	}
-	if ev.Why == "added" || tl.patch(ev.Task) {
+	if ev.Why == "added" || tl.patchStatus(ev.Task) {
 		tl.invalidate()
 	}
 	tl.refresh()

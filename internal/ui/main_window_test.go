@@ -7,11 +7,66 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+
+	"lgo_download_manager/internal/api"
 )
+
+// bulkActionService 记录「暂停全部 / 恢复全部」实际下发的任务 ID。
+type bulkActionService struct {
+	nopClient
+	tasks   []*api.Task
+	paused  []string
+	started []string
+}
+
+func (s *bulkActionService) List(api.StatusFilter, api.TaskSort) ([]*api.Task, error) {
+	return s.tasks, nil
+}
+
+func (s *bulkActionService) Pause(id string) error {
+	s.paused = append(s.paused, id)
+	return nil
+}
+
+func (s *bulkActionService) Start(id string) error {
+	s.started = append(s.started, id)
+	return nil
+}
+
+// TestPauseAllTasksOnlyTargetsRunning 回归测试。
+//
+// 旧实现把「暂停全部」下发给列表里的每一个任务，包括已完成、失败、
+// 甚至本来就暂停着的任务——它们只会返回「不在运行」的错误，既浪费
+// 一串往返，也把真正的意图（别下新任务）埋在噪声里。现在只针对
+// 下载中与等待中的任务。
+func TestPauseAllTasksOnlyTargetsRunning(t *testing.T) {
+	test.NewApp()
+	defer test.NewApp()
+
+	svc := &bulkActionService{tasks: []*api.Task{
+		{ID: "run", Status: api.StatusDownloading},
+		{ID: "wait", Status: api.StatusPending},
+		{ID: "paused", Status: api.StatusPaused},
+		{ID: "done", Status: api.StatusCompleted},
+		{ID: "fail", Status: api.StatusFailed},
+	}}
+	m := &MainWindow{svc: svc, taskList: &taskList{rowMap: map[string]*taskRow{}}}
+
+	m.pauseAllTasks(api.SortCreatedDesc)
+	if got, want := strings.Join(svc.paused, ","), "run,wait"; got != want {
+		t.Fatalf("暂停全部下发的任务 = %q, want %q", got, want)
+	}
+
+	m.resumeAllTasks(api.SortCreatedDesc)
+	if got, want := strings.Join(svc.started, ","), "paused,fail"; got != want {
+		t.Fatalf("恢复全部下发的任务 = %q, want %q", got, want)
+	}
+}
 
 // TestDiskBar_RefreshUpdatesFillWidth 回归测试。
 //

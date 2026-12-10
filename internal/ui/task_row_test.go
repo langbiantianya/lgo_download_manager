@@ -143,3 +143,80 @@ func TestShowConfirm_NoWindowDoesNothing(t *testing.T) {
 		t.Error("onConfirm ran although no dialog could be shown")
 	}
 }
+
+// preparingService 统计 IsPreparing 的调用次数。
+type preparingService struct {
+	nopClient
+	mu    sync.Mutex
+	calls int
+}
+
+func (s *preparingService) IsPreparing(string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls++
+	return true
+}
+
+func (s *preparingService) callCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
+}
+
+// TestTaskRowCachesIsPreparing 回归测试。
+//
+// effectiveStatus 在每次 refresh 里都会问一次 IsPreparing，而它是一次
+// 阻塞 RPC、refresh 又跑在渲染路径上。等待中的任务一多，界面就会为了
+// 同一个判定反复往返。缓存窗口内只许问一次。
+func TestTaskRowCachesIsPreparing(t *testing.T) {
+	test.NewApp()
+	defer test.NewApp()
+
+	svc := &preparingService{}
+	tk := &api.Task{
+		ID: "t1", URL: "https://example.com/a.bin", SavePath: "/tmp/a.bin",
+		Status: api.StatusPending,
+	}
+	row := newTaskRow(tk)
+	row.bind(tk, svc)
+	for i := 0; i < 5; i++ {
+		row.refresh()
+	}
+	if got := svc.callCount(); got != 1 {
+		t.Fatalf("IsPreparing 调用 = %d 次, want 1（缓存窗口内不应重复询问）", got)
+	}
+}
+
+// preparingByID 让 IsPreparing 按任务 ID 返回不同结果。
+type preparingByID struct {
+	nopClient
+	ids map[string]bool
+}
+
+func (s *preparingByID) IsPreparing(id string) bool { return s.ids[id] }
+
+// TestTaskRowPreparingCacheFollowsTaskID 回归测试。
+//
+// 「准备中」缓存挂在行控件上，而 Fyne 会把滚出视口的行复用给别的任务。
+// 缓存必须带上任务 ID，否则新任务会继承上一个任务的判定，最多错 500ms。
+func TestTaskRowPreparingCacheFollowsTaskID(t *testing.T) {
+	test.NewApp()
+	defer test.NewApp()
+
+	svc := &preparingByID{ids: map[string]bool{"a": true}}
+	a := &api.Task{ID: "a", URL: "https://e/a", SavePath: "/tmp/a", Status: api.StatusPending}
+	b := &api.Task{ID: "b", URL: "https://e/b", SavePath: "/tmp/b", Status: api.StatusPending}
+
+	row := newTaskRow(a)
+	row.bind(a, svc)
+	if !row.st.preparing {
+		t.Fatal("任务 a 已预留 slot，应显示「准备中」")
+	}
+
+	// 同一行被复用给任务 b（不在准备中）：不能沿用 a 的缓存。
+	row.bind(b, svc)
+	if row.st.preparing {
+		t.Fatal("行复用后仍显示上一个任务的「准备中」")
+	}
+}
