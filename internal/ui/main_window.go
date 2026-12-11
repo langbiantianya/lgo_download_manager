@@ -143,62 +143,75 @@ func (m *MainWindow) attach(win *mygo.Window) {
 }
 
 // view 是主窗口的根视图：工具栏 + 侧边栏/列表 + 状态栏。
-// 它只在窗口显示时运行一次。
+// 窗口里只有两个互斥的整窗页面:主视图与设置页。
+//
+// 必须整窗切换,不能只替换中间那块:迁移前的 Fyne 版是
+// win.SetContent(设置页) 直接换掉整个内容,工具栏与状态栏随之消失;改成
+// 「工具栏固定 + 下面换内容」之后,设置页上方还浮着新建/暂停/恢复/设置
+// 一排按钮,而且仍然可点——点了会真的去暂停全部任务。
 func (m *MainWindow) view() {
 	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill))).Children(func() {
-		// 工具栏
-		ui.Toolbar(func() {
-			iconButton(iconPlus, locales.MainToolbarNew(), locales.MainToolbarNew(), func() {
-				showAddTaskDialog(m.win, m.svc)
-			})
-			iconButton(iconPause, locales.MainToolbarPauseAll(), locales.MainToolbarPauseAll(), func() {
-				go m.pauseAllTasks(GlobalSettings.TaskSort)
-			})
-			iconButton(iconPlay, locales.MainToolbarResumeAll(), locales.MainToolbarResumeAll(), func() {
-				go m.resumeAllTasks(GlobalSettings.TaskSort)
-			})
-			ui.Spacer()
-			ui.TextInput(m.searchDraft).
-				Placeholder(locales.MainToolbarSearchPlaceholder()).
-				Style(s.Width(260)).
-				OnChange(func() {
-					// OnChange 不带参数：草稿已经在 m.searchDraft 里了。
-					// 防抖回调跑在 time.AfterFunc 的 goroutine 上，写信号前
-					// 必须切回主线程。
-					m.searchDebounce.Trigger(func(uint64) {
-						m.post(func() {
-							v := m.searchDraft.Peek()
-							m.searchApplied.Set(v)
-							m.taskList.setSearch(v)
-						})
-					})
-				})
-			iconButton(iconSettings, locales.MainToolbarSettings(), locales.MainToolbarSettings(), func() {
-				m.settingsPage.Set(true)
-			})
-		}).Label(locales.MainWindowTitle()).Style(s.Width(s.Fill))
-
-		// 主视图 / 设置页
 		ui.Show(func() bool { return m.settingsPage.Get() }, func() {
 			m.viewSettings()
 		}, func() {
-			ui.Row().Style(s.Of(s.Grow(1), s.Width(s.Fill))).Children(func() {
-				m.viewSidebar()
-				ui.Column().Style(s.Of(s.Grow(1), s.Height(s.Fill))).Children(func() {
-					m.taskList.view()
-				})
-			})
-		})
-
-		// 状态栏：磁盘空间文案 + 占用条
-		ui.Divider()
-		ui.Row().Style(s.Of(s.Gap(8), s.Padding(s.Pad(4, 12)), s.Align(s.Center))).Children(func() {
-			ui.Text(func() string { return m.diskLabel.Get() }).
-				Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1)))
-			ui.ProgressBar(func() float64 { return m.diskPct.Get() }).
-				Style(s.Of(s.Width(200), s.Height(4)))
+			m.viewMain()
 		})
 	})
+}
+
+// viewMain 渲染主视图:工具栏 + 侧边栏/任务列表 + 状态栏。
+func (m *MainWindow) viewMain() {
+	m.viewToolbar()
+	ui.Row().Style(s.Of(s.Grow(1), s.Width(s.Fill))).Children(func() {
+		m.viewSidebar()
+		ui.Column().Style(s.Of(s.Grow(1), s.Height(s.Fill))).Children(func() {
+			m.taskList.view()
+		})
+	})
+	// 状态栏：磁盘空间文案 + 占用条
+	ui.Divider()
+	ui.Row().Style(s.Of(s.Gap(8), s.Padding(s.Pad(4, 12)), s.Align(s.Center))).Children(func() {
+		ui.Text(func() string { return m.diskLabel.Get() }).
+			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1)))
+		ui.ProgressBar(func() float64 { return m.diskPct.Get() }).
+			Style(s.Of(s.Width(200), s.Height(4)))
+	})
+}
+
+// viewToolbar 渲染顶部工具栏:新建 / 暂停全部 / 恢复全部 / 搜索 / 设置。
+//
+// 它只属于主视图:设置页有自己的标题栏(返回 + 标题),不叠工具栏。
+func (m *MainWindow) viewToolbar() {
+	ui.Toolbar(func() {
+		iconButton(iconPlus, locales.MainToolbarNew(), locales.MainToolbarNew(), func() {
+			showAddTaskDialog(m.win, m.svc)
+		})
+		iconButton(iconPause, locales.MainToolbarPauseAll(), locales.MainToolbarPauseAll(), func() {
+			go m.pauseAllTasks(GlobalSettings.TaskSort)
+		})
+		iconButton(iconPlay, locales.MainToolbarResumeAll(), locales.MainToolbarResumeAll(), func() {
+			go m.resumeAllTasks(GlobalSettings.TaskSort)
+		})
+		ui.Spacer()
+		ui.TextInput(m.searchDraft).
+			Placeholder(locales.MainToolbarSearchPlaceholder()).
+			Style(s.Width(260)).
+			OnChange(func() {
+				// OnChange 不带参数：草稿已经在 m.searchDraft 里了。
+				// 防抖回调跑在 time.AfterFunc 的 goroutine 上，写信号前
+				// 必须切回主线程。
+				m.searchDebounce.Trigger(func(uint64) {
+					m.post(func() {
+						v := m.searchDraft.Peek()
+						m.searchApplied.Set(v)
+						m.taskList.setSearch(v)
+					})
+				})
+			})
+		iconButton(iconSettings, locales.MainToolbarSettings(), locales.MainToolbarSettings(), func() {
+			m.settingsPage.Set(true)
+		})
+	}).Label(locales.MainWindowTitle()).Style(s.Width(s.Fill))
 }
 
 // viewSidebar 渲染筛选侧边栏。
