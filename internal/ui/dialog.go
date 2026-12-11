@@ -88,7 +88,9 @@ func showConfirm(parent *mygo.Window, title, message, confirmText string, onConf
 			return
 		}
 		if res.Button == 0 && onConfirm != nil {
-			onConfirm()
+			// 对话框阻塞在一个独立 goroutine 上，回来时不在主线程：动作里
+			// 通常会写信号、改任务，必须切回主线程再执行。
+			postMain(onConfirm)
 		}
 	}()
 }

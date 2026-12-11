@@ -137,8 +137,8 @@ func newSaveDirEntry(persist func()) (*ui.TextInputElement, *ui.Signal[string]) 
 
 // browseSaveDir 打开系统的目录选择器,选中的目录写回 dir 信号。
 //
-// mygo 的 Open 会阻塞到用户应答,所以放到独立 goroutine;goroutine 里
-// 只写信号,由 mygo 把改动送回 UI 线程。
+// mygo 的 Open 会阻塞到用户应答,所以放到独立 goroutine;选中之后经
+// postMain 切回主线程再写信号(signal 只能在主线程写)。
 func browseSaveDir(dir *ui.Signal[string]) {
 	parent := globalWin
 	go func() {
@@ -157,7 +157,7 @@ func browseSaveDir(dir *ui.Signal[string]) {
 		if len(paths) == 0 {
 			return
 		}
-		dir.Set(paths[0])
+		postMain(func() { dir.Set(paths[0]) })
 	}()
 }
 
@@ -296,11 +296,13 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 				// 用户又改了端口,这次的结果作废。
 				return
 			}
-			if busy {
-				btPortHint.Set(locales.SettingsBtPortBusy(strconv.Itoa(port)))
-			} else {
-				btPortHint.Set("")
-			}
+			postMain(func() {
+				if busy {
+					btPortHint.Set(locales.SettingsBtPortBusy(strconv.Itoa(port)))
+				} else {
+					btPortHint.Set("")
+				}
+			})
 		}()
 	}
 

@@ -98,20 +98,34 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 		},
 	}
 	m.taskList = newTaskList(svc, m.filter)
-	// 首屏数据：视图函数只读信号、不写信号，所以这里（视图之外）先把
-	// 条目算一次，否则第一帧会是空列表。
-	m.taskList.refresh()
-	m.subscribe()
 	m.applyLanguage()
-	m.refreshDiskSpace()
-	m.startDiskTicker()
+	// 会起 goroutine 的活（事件订阅、磁盘探测、列表取数）全部留到 attach：
+	// 那时窗口已存在，后台回调才能安全地把信号写入投递回主线程。
 	return m
+}
+
+// post 把这个 MainWindow 的信号写入排到主线程上。
+//
+// 主窗口还没建好时退回 postMain(有窗口就投递,没有就就地执行),这样无头
+// 测试里行为不变,而真实运行时后台 goroutine 一律切回主线程再写信号。
+func (m *MainWindow) post(fn func()) {
+	if m.win != nil {
+		m.win.Update(fn)
+		return
+	}
+	postMain(fn)
 }
 
 // attach 把已创建好的窗口交给 MainWindow：登记全局引用、接上关闭行为。
 func (m *MainWindow) attach(win *mygo.Window) {
 	m.win = win
 	setGlobalWindow(win)
+	// 从这里开始才能起后台任务:它们回来时经 win.Update 切回主线程写信号。
+	// 顺序很重要——窗口引用必须在这些 goroutine 启动之前就绪。
+	m.taskList.refresh()
+	m.subscribe()
+	m.refreshDiskSpace()
+	m.startDiskTicker()
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if GlobalSettings.LightMode {
 			// LightMode（默认）：整个 UI 子进程退出，内存由操作系统彻底
@@ -149,10 +163,14 @@ func (m *MainWindow) view() {
 				Style(s.Width(260)).
 				OnChange(func() {
 					// OnChange 不带参数：草稿已经在 m.searchDraft 里了。
+					// 防抖回调跑在 time.AfterFunc 的 goroutine 上，写信号前
+					// 必须切回主线程。
 					m.searchDebounce.Trigger(func(uint64) {
-						v := m.searchDraft.Peek()
-						m.searchApplied.Set(v)
-						m.taskList.setSearch(v)
+						m.post(func() {
+							v := m.searchDraft.Peek()
+							m.searchApplied.Set(v)
+							m.taskList.setSearch(v)
+						})
 					})
 				})
 			iconButton(iconSettings, locales.MainToolbarSettings(), locales.MainToolbarSettings(), func() {
@@ -387,7 +405,8 @@ func (m *MainWindow) startDiskTicker() {
 			case <-done:
 				return
 			case <-ticker.C:
-				m.refreshDiskSpace()
+				// refreshDiskSpace 会读 GlobalSettings 并写信号，都在主线程做。
+				m.post(m.refreshDiskSpace)
 			}
 		}
 	}()
@@ -407,12 +426,12 @@ func (m *MainWindow) stopDiskTicker() {
 
 // subscribe 把业务事件流接进任务列表。
 //
-// mygo 的信号可以从任意 goroutine 写，所以这里不再需要 fyne.Do 那种
-// 「切回 UI 线程」的调度；事件泵只负责把同一批事件合并成一次刷新。
+// 事件的读循环跑在 RPC 的 goroutine 上，而 mygo 的信号只能在主线程写，
+// 所以交给事件泵的调度器是 m.post：合并完一批之后投递到主线程再刷新。
 func (m *MainWindow) subscribe() {
 	ch, unsub := m.svc.Subscribe()
 	m.unsub = unsub
-	events := newUIEventPump(func(f func()) { f() }, func(ev api.Event) {
+	events := newUIEventPump(m.post, func(ev api.Event) {
 		m.taskList.onEvent(ev)
 	})
 	m.events = events
@@ -437,19 +456,22 @@ func (m *MainWindow) refreshDiskSpace() {
 		d = "."
 	}
 	go func() {
+		// Usage 是阻塞的文件系统调用:在后台算,算完把结果投递回主线程写信号。
 		free, total, err := diskstat.Usage(d)
-		if err != nil {
-			m.diskLabel.Set(locales.MainStatusDiskError(err.Error()))
-			m.diskPct.Set(0)
-			return
-		}
-		if total == 0 {
-			m.diskLabel.Set(locales.MainStatusDiskUnavailable())
-			m.diskPct.Set(0)
-			return
-		}
-		frac := 1.0 - float64(free)/float64(total)
-		m.diskPct.Set(frac)
-		m.diskLabel.Set(locales.MainStatusDiskFormat(formatBytes(free), formatBytes(total)))
+		m.post(func() {
+			if err != nil {
+				m.diskLabel.Set(locales.MainStatusDiskError(err.Error()))
+				m.diskPct.Set(0)
+				return
+			}
+			if total == 0 {
+				m.diskLabel.Set(locales.MainStatusDiskUnavailable())
+				m.diskPct.Set(0)
+				return
+			}
+			frac := 1.0 - float64(free)/float64(total)
+			m.diskPct.Set(frac)
+			m.diskLabel.Set(locales.MainStatusDiskFormat(formatBytes(free), formatBytes(total)))
+		})
 	}()
 }

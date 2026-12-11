@@ -40,6 +40,11 @@ type taskList struct {
 	emptyText    *ui.Signal[string]
 	showEmpty    *ui.Signal[bool]
 
+	// post 把后台协程的写信号动作投递到主线程。mygo 的信号只能在主线程
+	// 写，取数循环跑在自己的 goroutine 上，发布必须经它。
+	// 无头测试里没有窗口，它就是就地执行，行为与之前一致。
+	post func(func())
+
 	// rowMap 将 taskID 映射到该行的信号容器，以便 O(1) 地派发事件。
 	// ui.List 的行视图可能被重建，但信号容器按任务 ID 复用，状态不丢。
 	rowMu  sync.Mutex
@@ -79,6 +84,7 @@ func newTaskList(svc rpc.Client, filter *ui.Signal[string]) *taskList {
 		headerStatus: ui.NewSignal(""),
 		emptyText:    ui.NewSignal(""),
 		showEmpty:    ui.NewSignal(false),
+		post:         postMain,
 		rowMap:       map[string]*taskRowSignals{},
 	}
 }
@@ -237,7 +243,8 @@ func (tl *taskList) fetchLoop() {
 		tl.cacheMu.Unlock()
 
 		if !closed && !stale {
-			tl.publish()
+			// 取数在后台协程上,而 items 是主线程所有的信号:发布要投递回去。
+			tl.post(tl.publish)
 		}
 		if stale && !closed {
 			continue

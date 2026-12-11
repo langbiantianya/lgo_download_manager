@@ -113,9 +113,15 @@ jobs:
 
       # race 只对本分支新增/改造的包强制。
       #
-      # internal/ui 仍然不进 race 门禁：普通 go test ./... 已经覆盖了它。
-      # （历史上的理由是 -race 在 Fyne 的文本整形库里 flaky；Fyne 已经换掉，
-      # 但把 internal/ui 放进 race 门禁属于另一件事，需要单独验证稳定性。）
+      # internal/ui 现在也在门禁里。以前它被排除，理由是 -race 在 Fyne 的
+      # 文本整形库里 flaky（Fyne 已换掉）；真正把它加进来之后，-race 立刻
+      # 抓到一批真实的数据竞争：mygo 的信号内部没有同步，定时器、RPC 读
+      # 循环、磁盘探测这些后台 goroutine 直接 Set 就会和数据渲染抢同一块
+      # 内存。那些路径已经改成一律经 Window.Update 切回主线程再写（见
+      # internal/ui/thread.go 与 attach 里的启动顺序），所以这里必须设卡，
+      # 免得下一个提交又把信号写回后台 goroutine。
+      #
+      # 代价：这一步现在要 ~10s。
       - name: go test -race (contract + boundary packages)
         run: |
           set -euo pipefail
@@ -124,7 +130,8 @@ jobs:
             ./internal/appservice/ \
             ./internal/uimgr/... \
             ./internal/api/ \
-            ./internal/urlkind/
+            ./internal/urlkind/ \
+            ./internal/ui/...
 
   proto-sync:
     name: protobuf generated code is up to date

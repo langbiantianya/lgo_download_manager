@@ -76,30 +76,32 @@ func RunChild() int {
 
 	m := NewMainWindow(c)
 
-	// 控制消息的回调跑在 rpc.Client 的读循环里。写信号本身是安全的，
-	// 但创建窗口/元素必须在主线程上——mygo 的 WhenReady 在应用已就绪时
-	// 就是"投递到主线程执行"，正好用来做这件事。
+	// 控制消息的回调跑在 rpc.Client 的读循环里，不在主线程上。mygo 的约定是
+	// package ui 的一切（视图、信号、Context）只在主线程访问，后台 goroutine
+	// 直接写信号就是数据竞争，所以每个回调都先经 WhenReady 投递过去——应用
+	// 已就绪时它就是"投递到主线程执行"。
+	onMain := func(fn func()) { mygo.App.WhenReady(fn) }
 	c.SetOnShow(func() {
-		m.ShowFromTray()
+		onMain(m.ShowFromTray)
 	})
 	// 业务侧收到 lgom:// 转发后 → 显示主窗口并弹出「新建下载任务」对话框。
 	c.SetOnShowAddTask(func(p api.ShowAddTaskParams) {
-		mygo.App.WhenReady(func() {
+		onMain(func() {
 			m.ShowFromTray()
 			ShowAddTaskDialogForURL(c, p)
 		})
 	})
 	// 语言变更：业务进程推 MessageKindLanguage 后重译当前界面的信号。
 	c.SetOnLanguage(func() {
-		m.applyLanguage()
+		onMain(m.applyLanguage)
 	})
-	// 业务侧退出 / 连接断开 → 结束 UI 进程。
+	// 业务侧退出 / 连接断开 → 结束 UI 进程。Quit 自己会投递到主线程。
 	c.SetOnClose(func() {
 		mygo.App.Quit()
 	})
 	// 连接重建（重连成功）后重拉一次状态：断线期间的事件都丢了。
 	c.SetOnResync(func() {
-		m.resync()
+		onMain(m.resync)
 	})
 
 	mygo.App.WhenReady(func() {

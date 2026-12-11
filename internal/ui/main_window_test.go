@@ -183,23 +183,30 @@ func TestSearchDebounceCoalescesTyping(t *testing.T) {
 	t.Cleanup(m.searchDebounce.Stop)
 
 	var runs atomic.Int32
+	// done 把「回调已执行完」这件事带回来。防抖回调跑在 time.AfterFunc 的
+	// goroutine 上，而 searchApplied 是 mygo 信号——它内部没有同步，测试线程
+	// 一边 Peek 一边让定时器 goroutine Set 就是数据竞争（-race 会报）。
+	// 收到 done 之后才有 happens-before，那时读信号才是安全的。
+	done := make(chan struct{}, 1)
 	apply := func(uint64) {
 		runs.Add(1)
 		m.searchApplied.Set(m.searchDraft.Peek())
+		done <- struct{}{}
 	}
 
 	for _, s := range []string{"a", "ab", "abc"} {
 		m.searchDraft.Set(s)
 		m.searchDebounce.Trigger(apply)
 	}
-	// 去抖窗口内不许查询：此时生效的搜索词还是空的。
-	if got := m.searchApplied.Peek(); got != "" {
-		t.Fatalf("输入过程中就应用了搜索词 %q，去抖没有生效", got)
+	// 去抖窗口内不许查询。这里只看原子计数，不去 Peek 信号。
+	if got := runs.Load(); got != 0 {
+		t.Fatalf("输入过程中就执行了 %d 次查询，去抖没有生效", got)
 	}
 
-	deadline := time.Now().Add(2 * time.Second)
-	for m.searchApplied.Peek() != "abc" && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("停下来之后没有执行查询（去抖没有收尾）")
 	}
 	if got := m.searchApplied.Peek(); got != "abc" {
 		t.Fatalf("停下来之后生效的搜索词 = %q, want abc", got)
