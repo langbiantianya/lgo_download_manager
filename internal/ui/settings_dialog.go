@@ -141,11 +141,14 @@ func newSaveDirEntry(persist func()) (*ui.TextInputElement, *ui.Signal[string]) 
 // postMain 切回主线程再写信号(signal 只能在主线程写)。
 func browseSaveDir(dir *ui.Signal[string]) {
 	parent := globalWin
+	// 当前值必须在主线程读出来:信号只能在主线程访问,goroutine 里 Peek
+	// 会和界面线程的写入抢同一块内存。
+	cur := dir.Peek()
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:            parent,
 			Title:             locales.SettingsLabelSaveDir(),
-			DefaultPath:       dir.Peek(),
+			DefaultPath:       cur,
 			ButtonLabel:       locales.SettingsBrowse(),
 			Directory:         true,
 			CreateDirectories: true,
@@ -292,11 +295,13 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	checkBTPort := func(port int) {
 		go func() {
 			busy := portBusy(port)
-			if GlobalSettings.BTPort != port {
-				// 用户又改了端口,这次的结果作废。
-				return
-			}
 			postMain(func() {
+				// GlobalSettings 由主线程维护,这个「还是不是当前端口」的判断
+				// 必须在投递回来之后做,不能在后台 goroutine 上读。
+				if GlobalSettings.BTPort != port {
+					// 用户又改了端口,这次的结果作废。
+					return
+				}
 				if busy {
 					btPortHint.Set(locales.SettingsBtPortBusy(strconv.Itoa(port)))
 				} else {
