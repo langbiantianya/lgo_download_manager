@@ -7,12 +7,47 @@
 package main
 
 import (
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"lgo_download_manager/internal/downloaddir"
 	"lgo_download_manager/internal/store"
 )
+
+// TestBusinessProcessDoesNotLinkUI 守住「业务进程不链接 internal/ui」这条
+// 边界——它是拆掉 UI 依赖省内存的收益所在，一旦被重新引入（比如为了
+// 恢复自我复刻回退而加回 ui.RunChild），常驻内存会悄悄退回原样。
+//
+// 托盘（internal/tray）不在禁止之列：它按设计常驻业务进程。
+func TestBusinessProcessDoesNotLinkUI(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatalf("go list -deps 失败: %v", err)
+	}
+	const uiPkg = "lgo_download_manager/internal/ui"
+	for _, dep := range strings.Split(string(out), "\n") {
+		if strings.TrimSpace(dep) == uiPkg {
+			t.Fatalf("业务进程不得依赖 %s（UI 只能由独立的 lgdm-ui 提供）", uiPkg)
+		}
+	}
+}
+
+// TestBusinessProcessStillLinksTray 守住另一半约束：托盘必须留在业务进程。
+func TestBusinessProcessStillLinksTray(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatalf("go list -deps 失败: %v", err)
+	}
+	const trayPkg = "lgo_download_manager/internal/tray"
+	for _, dep := range strings.Split(string(out), "\n") {
+		if strings.TrimSpace(dep) == trayPkg {
+			return
+		}
+	}
+	t.Fatalf("业务进程必须保留托盘依赖 %s", trayPkg)
+}
 
 func TestStartupModeAutostartOnlyHidesInitialWindow(t *testing.T) {
 	mode := startupMode{autostart: true}

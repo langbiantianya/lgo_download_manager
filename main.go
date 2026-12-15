@@ -10,14 +10,18 @@
 //     URL 转发 socket server + UI 管理器（拉起 UI 子进程）。
 //     主 goroutine 交给 mygo 的事件循环——托盘要在 mygo App 就绪后才能
 //     创建（见 internal/tray 的包注释）。
-//  2. UI 子进程：优先使用同目录的独立 lgdm-ui；为了兼容旧安装包和
-//     单目标 go build，找不到独立程序时仍可回退到本进程的自我复刻模式。
+//  2. UI 子进程：固定使用同目录的独立 lgdm-ui，不存在自我复刻回退。
 //     UI 与托盘都跑 mygo（原生控件，CGO_ENABLED=0 可构建）；迁移记录见
 //     docs/superpowers/plans/2026-12-10-mygo-ui-migration.md。
 //
+// 业务进程刻意不链接 internal/ui：窗口、对话框、分片马赛克等 UI 代码
+// 全部留在 lgdm-ui 里。业务进程只保留托盘（internal/tray）所需的 mygo
+// 运行时，省掉整包 UI 的代码段与包级初始化。找不到同目录 lgdm-ui 时
+// uimgr 明确报错，而不是回退到业务二进制自我复刻。
+//
 // UI 子进程通过 gRPC 或 net/http 连回业务进程，关闭即由操作系统回收其
-// 内存。回退角色通过 rpc.EnvUIChild 环境变量分派：业务进程拉起子进程时
-// 会把 EnvUIChild=1 与监听地址/token/传输协议名一并注入。
+// 内存。业务进程拉起子进程时会把 rpc.EnvUIChild=1 与监听地址/token/
+// 传输协议名一并注入；本进程见到该变量会直接退出并提示改用 lgdm-ui。
 //
 // 浏览器接力有两条通道，扩展侧按这个优先级尝试：
 //
@@ -46,7 +50,6 @@ import (
 	"lgo_download_manager/internal/settings"
 	"lgo_download_manager/internal/store"
 	"lgo_download_manager/internal/tray"
-	"lgo_download_manager/internal/ui"
 	"lgo_download_manager/internal/uimgr"
 	"lgo_download_manager/internal/urlkind"
 	"lgo_download_manager/internal/urllauncher"
@@ -145,9 +148,16 @@ func main() {
 
 	logging.Printf("lgdm %s", version.String())
 
-	// 这样业务子进程即便被误调用也不会去解析业务 flag 或拉起 store。
+	// 业务进程不再链接 internal/ui：UI 只能由独立的 lgdm-ui 进程提供。
+	// 自我复刻回退（业务二进制带 LDM_UI_CHILD 扮演 UI）已经移除，否则
+	// 业务进程必须整包链接 mygo/UI 栈，常驻内存与运行时初始化都白付。
+	//
+	// 这里仍要识别 LDM_UI_CHILD：旧安装包或脚本可能仍以该环境变量拉起
+	// 业务二进制当 UI 用，此时必须明确失败并提示，而不是继续解析业务
+	// flag、拉起 store 后变成一个没有窗口的僵尸业务进程。
 	if os.Getenv(rpc.EnvUIChild) == "1" {
-		os.Exit(ui.RunChild())
+		fmt.Fprintln(os.Stderr, "lgdm: UI 角色已迁移到独立进程 lgdm-ui；请改用同目录的 lgdm-ui 可执行文件")
+		os.Exit(2)
 	}
 
 	// 收集 URL：--open-url 与位置参数两种来源都支持。

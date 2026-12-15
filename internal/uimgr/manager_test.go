@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,7 +27,6 @@ import (
 
 func TestResolveUIExecutablePrefersSibling(t *testing.T) {
 	dir := t.TempDir()
-	self := filepath.Join(dir, "lgdm")
 	uiName := "lgdm-ui"
 	if runtime.GOOS == "windows" {
 		uiName += ".exe"
@@ -36,21 +36,30 @@ func TestResolveUIExecutablePrefersSibling(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := resolveUIExecutable(self); got != uiExe {
-		t.Fatalf("resolveUIExecutable() = %q, want %q", got, uiExe)
+	got, err := resolveUIExecutableIn(dir)
+	if err != nil {
+		t.Fatalf("resolveUIExecutableIn() 意外报错: %v", err)
+	}
+	if got != uiExe {
+		t.Fatalf("resolveUIExecutableIn() = %q, want %q", got, uiExe)
 	}
 }
 
-func TestResolveUIExecutableFallsBackToSelf(t *testing.T) {
-	self := filepath.Join(t.TempDir(), "lgdm")
-	if got := resolveUIExecutable(self); got != self {
-		t.Fatalf("resolveUIExecutable() = %q, want fallback %q", got, self)
-	}
-}
-
-func TestResolveUIExecutableIgnoresDirectory(t *testing.T) {
+// 业务进程不再链接 internal/ui：找不到独立 lgdm-ui 时必须报错，
+// 而不是回退到业务二进制自我复刻（那条回退已随 UI 依赖一起移除）。
+func TestResolveUIExecutableErrorsWhenMissing(t *testing.T) {
 	dir := t.TempDir()
-	self := filepath.Join(dir, "lgdm")
+	got, err := resolveUIExecutableIn(dir)
+	if err == nil {
+		t.Fatalf("resolveUIExecutableIn() = %q, want error（缺失 lgdm-ui 时不得回退）", got)
+	}
+	if !strings.Contains(err.Error(), "lgdm-ui") {
+		t.Fatalf("错误信息应点名 lgdm-ui 以便排查, got %v", err)
+	}
+}
+
+func TestResolveUIExecutableRejectsDirectory(t *testing.T) {
+	dir := t.TempDir()
 	uiName := "lgdm-ui"
 	if runtime.GOOS == "windows" {
 		uiName += ".exe"
@@ -59,8 +68,8 @@ func TestResolveUIExecutableIgnoresDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := resolveUIExecutable(self); got != self {
-		t.Fatalf("resolveUIExecutable() = %q, want fallback %q", got, self)
+	if got, err := resolveUIExecutableIn(dir); err == nil {
+		t.Fatalf("resolveUIExecutableIn() = %q, want error（同名目录不是可执行文件）", got)
 	}
 }
 

@@ -7,12 +7,12 @@
 // Package uimgr 管理 Fyne UI 子进程的生命周期，并在业务主进程里对外
 // 提供业务接口服务。
 //
-// 它运行在业务主进程中：负责生成监听地址与 token、优先 spawn 同目录的
-// 独立 lgdm-ui（旧安装包则回退到业务二进制自我复刻）、用 rpc.Serve 起
-// 传输层服务（gRPC 或 net/http），并把控制消息（显示窗口 / 弹对话框 /
-// 语言变更 / 退出）推进业务服务的控制通道。业务调用本身由
-// internal/appservice 承担——本包不再自己实现线协议，只做「进程与通道」
-// 的装配。
+// 它运行在业务主进程中：负责生成监听地址与 token、spawn 同目录的独立
+// lgdm-ui（业务进程不再链接 internal/ui，因此没有自我复刻回退）、
+// 用 rpc.Serve 起传输层服务（gRPC 或 net/http），并把控制消息
+// （显示窗口 / 弹对话框 / 语言变更 / 退出）推进业务服务的控制通道。
+// 业务调用本身由 internal/appservice 承担——本包不再自己实现线协议，
+// 只做「进程与通道」的装配。
 package uimgr
 
 import (
@@ -236,8 +236,8 @@ func (m *Manager) Open() {
 	}
 }
 
-// Start 生成监听地址与 token、起传输层服务并拉起 UI 子进程。正式安装包
-// 使用同目录的独立 lgdm-ui；找不到时才回退到当前业务二进制的自我复刻。
+// Start 生成监听地址与 token、起传输层服务并拉起 UI 子进程。UI 固定使用
+// 同目录的独立 lgdm-ui；找不到它时直接报错（业务进程不再自带 UI）。
 //
 // 顺序很关键：先让传输层监听就绪，再拉子进程。UI 子进程连不上业务
 // 进程就直接退出（rpc.Dial 不重试），先拉子进程的话它会「出生即死」。
@@ -270,12 +270,11 @@ func (m *Manager) Start() error {
 	// 服务模式与子进程的首选协议是两件事：auto 模式下业务两种都讲，但
 	// 子进程仍要有一个「先试哪个」的答案。
 	preferred := m.preferredTransport()
-	self, err := os.Executable()
+	uiExecutable, err := resolveUIExecutable()
 	if err != nil {
 		m.mu.Unlock()
-		return fmt.Errorf("uimgr: resolve self executable: %w", err)
+		return err
 	}
-	uiExecutable := resolveUIExecutable(self)
 	ctx, cancel := context.WithCancel(context.Background())
 	m.gen++
 	gen := m.gen
@@ -335,22 +334,37 @@ func (m *Manager) Start() error {
 	return nil
 }
 
-// resolveUIExecutable 优先返回与业务程序同目录的独立 UI 可执行文件。
+// resolveUIExecutable 返回与业务程序同目录的独立 UI 可执行文件路径。
 //
-// 独立文件不存在（旧安装包、直接 go build .、只构建了业务目标的开发环境）
-// 时返回业务程序自身，保留 LDM_UI_CHILD 自我复刻回退。只接受普通文件，
-// 防止同名的目录让 exec 失败。
-func resolveUIExecutable(self string) string {
+// 业务进程不再链接 internal/ui，因此不存在「回退到业务二进制自我复刻」
+// 这条路：找不到独立 lgdm-ui 时必须明确报错。若静默回退到业务进程自身，
+// 拉起的会是一个见到 LDM_UI_CHILD 就立刻退出的进程，用户看到的是
+// 「点了没反应」而不是「UI 文件缺失」。
+func resolveUIExecutable() (string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("uimgr: resolve self executable: %w", err)
+	}
+	return resolveUIExecutableIn(filepath.Dir(self))
+}
+
+// resolveUIExecutableIn 在 dir 里找独立 UI 程序。拆出目录参数是为了让
+// 测试能脱离 os.Executable()（测试二进制的目录里本来就没有 lgdm-ui）。
+func resolveUIExecutableIn(dir string) (string, error) {
 	name := "lgdm-ui"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	candidate := filepath.Join(filepath.Dir(self), name)
+	candidate := filepath.Join(dir, name)
 	info, err := os.Stat(candidate)
-	if err == nil && info.Mode().IsRegular() {
-		return candidate
+	if err != nil {
+		return "", fmt.Errorf("uimgr: 找不到独立 UI 程序 %s（业务进程不再自带 UI）: %w", candidate, err)
 	}
-	return self
+	// 只接受普通文件，防止同名的目录让 exec 失败。
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("uimgr: %s 不是普通文件（业务进程不再自带 UI）", candidate)
+	}
+	return candidate, nil
 }
 
 // serve 在监听地址上启动传输层服务。它是会话 gen 的唯一结束者：
