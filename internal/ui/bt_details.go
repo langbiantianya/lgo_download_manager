@@ -24,9 +24,10 @@ import (
 	"lgo_download_manager/locales"
 )
 
-// btPollInterval 是 BT 详情面板的刷新周期。peer 数与上下行速度每秒都在
-// 变,1s 足够看清变化;再密只是徒增往返。
-const btPollInterval = time.Second
+// btPollInterval 是 BT 详情面板的刷新周期。peer 数与上下行速度在变,
+// 2s 足够看清变化;每次刷新都要取一次全量分片游程与文件清单,再密
+// 只是徒增业务进程的采样开销与 IPC 往返。
+const btPollInterval = 2 * time.Second
 
 // btDetailsPanel 是「任务详情」窗口里的 BT 专属面板。
 //

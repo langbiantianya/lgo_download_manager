@@ -350,6 +350,28 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		GlobalSettings.BTMaxPeers = n
 	}, persist)
 
+	// 内存相关参数:未校验数据上限(MiB)、每连接请求缓冲(KiB)、
+	// 每种子候选 peer 地址上限。均属于客户端构造期参数,改动后等
+	// BT 客户端可安全重建时生效(见 scheduler.BittorrentConfigFrom)。
+	//
+	// 上下限与 internal/store 的 Min/Max 一致:下限是硬要求(见
+	// settings_effective.go 的说明),越界的输入直接不采纳,用户能立刻
+	// 看到自己的输入没生效,而不是存进库后被业务侧静默夹取。
+	btMaxUnverified := ui.NewSignal(fmt.Sprintf("%d", effectiveBTMaxUnverifiedMiB(GlobalSettings)))
+	bindIntSetting(btMaxUnverified, minBTMaxUnverifiedMiB, maxBTMaxUnverifiedMiB, func(n int) {
+		GlobalSettings.BTMaxUnverifiedMiB = n
+	}, persist)
+
+	btMaxPeerReq := ui.NewSignal(fmt.Sprintf("%d", effectiveBTMaxPeerReqKiB(GlobalSettings)))
+	bindIntSetting(btMaxPeerReq, minBTMaxPeerReqKiB, maxBTMaxPeerReqKiB, func(n int) {
+		GlobalSettings.BTMaxPeerReqKiB = n
+	}, persist)
+
+	btPeersHighWater := ui.NewSignal(fmt.Sprintf("%d", effectiveBTPeersHighWater(GlobalSettings)))
+	bindIntSetting(btPeersHighWater, minBTPeersHighWater, maxBTPeersHighWater, func(n int) {
+		GlobalSettings.BTPeersHighWater = n
+	}, persist)
+
 	btDHT := ui.NewSignal(GlobalSettings.BTDHT)
 	watchChange(btDHT, func(on bool) {
 		GlobalSettings.BTDHT = on
@@ -547,6 +569,15 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			})
 			ui.Field(locales.SettingsLabelBtPeers(), func() {
 				ui.TextInput(btPeers).Placeholder(locales.SettingsBtPeersPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelBtMaxUnverified(), func() {
+				ui.TextInput(btMaxUnverified).Placeholder(locales.SettingsBtMaxUnverifiedPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelBtMaxPeerReq(), func() {
+				ui.TextInput(btMaxPeerReq).Placeholder(locales.SettingsBtMaxPeerReqPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelBtPeersHighWater(), func() {
+				ui.TextInput(btPeersHighWater).Placeholder(locales.SettingsBtPeersHighWaterPlaceholder())
 			})
 			ui.Field(locales.SettingsLabelBtDHT(), func() {
 				ui.Switch(btDHT, "")

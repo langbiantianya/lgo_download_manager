@@ -87,6 +87,9 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 		persisted.BTMaxSeeding = store.DefaultBTMaxSeeding
 		persisted.BTMaxConcurrent = store.DefaultBTMaxConcurrent
 		persisted.BTTrackers = ""
+		persisted.BTMaxUnverifiedMiB = store.DefaultBTMaxUnverifiedMiB
+		persisted.BTMaxPeerReqKiB = store.DefaultBTMaxPeerReqKiB
+		persisted.BTPeersHighWater = store.DefaultBTPeersHighWater
 	}
 	if forceLight {
 		persisted.LightMode = true
@@ -99,6 +102,11 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 	if persisted.BTMaxConcurrent <= 0 {
 		persisted.BTMaxConcurrent = store.DefaultBTMaxConcurrent
 	}
+	// 内存相关参数同理:走 store 的 Effective*(含 [Min, Max] 夹取),
+	// UI/库里都不留 0 或越界值。
+	persisted.BTMaxUnverifiedMiB = persisted.EffectiveBTMaxUnverifiedMiB()
+	persisted.BTMaxPeerReqKiB = persisted.EffectiveBTMaxPeerReqKiB()
+	persisted.BTPeersHighWater = persisted.EffectiveBTPeersHighWater()
 	// Language 归一:非空值折叠到目录里的一种语言,空值/非法值/匹配不到
 	// 的都归一成 "「跟随系统」"(mygo.App.SetLocale 对 "" 就是这么解释的)。
 	// 归一还顺手把过期/未知标签替换成有效值,旧用户升级后不会因 db 里
@@ -165,6 +173,11 @@ func pickAvailableBTPort() int {
 func Save(st *store.Store, s store.Settings) error {
 	// 落库前归一,库里就不会出现第三个值。
 	s.RpcTransport = NormalizeRPCTransport(s.RpcTransport)
+	// 内存相关参数夹到 [Min, Max]:UI 之外的调用方(RPC 直连、旧版本
+	// 客户端)可能提交越界值,不能让它们原样落库。
+	s.BTMaxUnverifiedMiB = s.EffectiveBTMaxUnverifiedMiB()
+	s.BTMaxPeerReqKiB = s.EffectiveBTMaxPeerReqKiB()
+	s.BTPeersHighWater = s.EffectiveBTPeersHighWater()
 	ApplyProxy(s)
 	if s.ProxyMode == protocol.ProxyModeSystem {
 		protocol.InvalidateProxyCache()

@@ -1909,6 +1909,78 @@ func (msgs Messages) SettingsBtPeersPlaceholder() string {
 	return Catalog.Format(msgs.locale, "settingsBtPeersPlaceholder", nil)
 }
 
+// SettingsLabelBtMaxUnverified says "未校验数据上限 (MiB)"
+// in the language the app shows.
+func SettingsLabelBtMaxUnverified() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtMaxUnverified() })
+}
+
+// SettingsLabelBtMaxUnverified says "未校验数据上限 (MiB)"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtMaxUnverified() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtMaxUnverified", nil)
+}
+
+// SettingsBtMaxUnverifiedPlaceholder says "默认 32 MiB"
+// in the language the app shows.
+func SettingsBtMaxUnverifiedPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsBtMaxUnverifiedPlaceholder() })
+}
+
+// SettingsBtMaxUnverifiedPlaceholder says "默认 32 MiB"
+// in the language of msgs.
+func (msgs Messages) SettingsBtMaxUnverifiedPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsBtMaxUnverifiedPlaceholder", nil)
+}
+
+// SettingsLabelBtMaxPeerReq says "每连接请求缓冲 (KiB)"
+// in the language the app shows.
+func SettingsLabelBtMaxPeerReq() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtMaxPeerReq() })
+}
+
+// SettingsLabelBtMaxPeerReq says "每连接请求缓冲 (KiB)"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtMaxPeerReq() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtMaxPeerReq", nil)
+}
+
+// SettingsBtMaxPeerReqPlaceholder says "默认 256 KiB"
+// in the language the app shows.
+func SettingsBtMaxPeerReqPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsBtMaxPeerReqPlaceholder() })
+}
+
+// SettingsBtMaxPeerReqPlaceholder says "默认 256 KiB"
+// in the language of msgs.
+func (msgs Messages) SettingsBtMaxPeerReqPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsBtMaxPeerReqPlaceholder", nil)
+}
+
+// SettingsLabelBtPeersHighWater says "候选节点上限"
+// in the language the app shows.
+func SettingsLabelBtPeersHighWater() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtPeersHighWater() })
+}
+
+// SettingsLabelBtPeersHighWater says "候选节点上限"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtPeersHighWater() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtPeersHighWater", nil)
+}
+
+// SettingsBtPeersHighWaterPlaceholder says "默认 200"
+// in the language the app shows.
+func SettingsBtPeersHighWaterPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsBtPeersHighWaterPlaceholder() })
+}
+
+// SettingsBtPeersHighWaterPlaceholder says "默认 200"
+// in the language of msgs.
+func (msgs Messages) SettingsBtPeersHighWaterPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsBtPeersHighWaterPlaceholder", nil)
+}
+
 // SettingsLabelBtDHT says "DHT 网络"
 // in the language the app shows.
 func SettingsLabelBtDHT() string {

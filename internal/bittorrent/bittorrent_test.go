@@ -517,3 +517,22 @@ func TestApplyConfigRestart(t *testing.T) {
 		t.Error("restartPending should be cleared after the restart")
 	}
 }
+
+// TestRequiresRestartCoversMemoryParams 校验内存相关参数属于客户端构造期
+// 参数:改动它们必须触发客户端重建,否则设置页改了也不会生效。
+func TestRequiresRestartCoversMemoryParams(t *testing.T) {
+	base := Config{ListenPort: 6881, MaxPeersPerTorrent: 50}
+	if requiresRestart(base, base) {
+		t.Fatal("identical config must not restart")
+	}
+	cases := []Config{
+		{ListenPort: 6881, MaxPeersPerTorrent: 50, MaxUnverifiedBytes: 16 << 20},
+		{ListenPort: 6881, MaxPeersPerTorrent: 50, MaxAllocPeerRequestDataPerConn: 128 << 10},
+		{ListenPort: 6881, MaxPeersPerTorrent: 50, TorrentPeersHighWater: 100},
+	}
+	for i, changed := range cases {
+		if !requiresRestart(base, changed) {
+			t.Errorf("case %d: changing a memory param must require a client restart", i)
+		}
+	}
+}

@@ -206,6 +206,11 @@ message Settings {
   int32 bt_max_seeding = 25;
   int32 bt_max_concurrent = 26;
   string bt_trackers = 27;
+  // BT 客户端内存相关参数:未校验数据上限(MiB)、每连接请求缓冲上限
+  // (KiB)、每种子候选 peer 地址上限。
+  int32 bt_max_unverified_mib = 28;
+  int32 bt_max_peer_req_kib = 29;
+  int32 bt_peers_high_water = 30;
 }
 
 // GetSettingsResponse 返回设置快照。

@@ -14,13 +14,19 @@ import (
 	"lgo_download_manager/internal/store"
 )
 
-// TestEffectiveSettingsMatchStoreDefaults 用硬编码期望值锁住四个
+// TestEffectiveSettingsMatchStoreDefaults 用硬编码期望值锁住
 // Effective* 助手：默认值必须与 internal/store/store.go 的
 // DefaultMaxConcurrent=3 / DefaultBTMaxPeers=50 /
-// DefaultBTMaxSeeding=2 / DefaultBTMaxConcurrent=2 逐字相同。
+// DefaultBTMaxSeeding=2 / DefaultBTMaxConcurrent=2 /
+// DefaultBTMaxUnverifiedMiB=32 / DefaultBTMaxPeerReqKiB=256 /
+// DefaultBTPeersHighWater=200 逐字相同。
 //
 // 期望值刻意写成字面量而不是引用被测常量——如果测试拿被测常量当期望，
 // 把默认值调小（或调成 0）时断言基数会跟着一起变，改坏也抓不到。
+//
+// 注意三个内存参数与前四个不同：它们带 [Min, Max] 夹取，所以「正常小值」
+// 这两档期望的是夹取后的下限（16 / 256 / 100），而不是原样返回。
+// 夹取的必要性见 settings_effective.go 里 min/max 常量的说明。
 func TestEffectiveSettingsMatchStoreDefaults(t *testing.T) {
 	cases := []struct {
 		name string
@@ -52,6 +58,24 @@ func TestEffectiveSettingsMatchStoreDefaults(t *testing.T) {
 			fn:   effectiveBTMaxConcurrent,
 			set:  func(s *api.Settings, v int) { s.BTMaxConcurrent = v },
 			want: [4]int{2, 2, 1, 8},
+		},
+		{
+			name: "EffectiveBTMaxUnverifiedMiB",
+			fn:   effectiveBTMaxUnverifiedMiB,
+			set:  func(s *api.Settings, v int) { s.BTMaxUnverifiedMiB = v },
+			want: [4]int{32, 32, 16, 16},
+		},
+		{
+			name: "EffectiveBTMaxPeerReqKiB",
+			fn:   effectiveBTMaxPeerReqKiB,
+			set:  func(s *api.Settings, v int) { s.BTMaxPeerReqKiB = v },
+			want: [4]int{256, 256, 256, 256},
+		},
+		{
+			name: "EffectiveBTPeersHighWater",
+			fn:   effectiveBTPeersHighWater,
+			set:  func(s *api.Settings, v int) { s.BTPeersHighWater = v },
+			want: [4]int{200, 200, 100, 100},
 		},
 	}
 	inputs := [4]int{-1, 0, 1, 8}
@@ -113,16 +137,22 @@ func TestIsBittorrentTaskMatchesSchedulerSemantics(t *testing.T) {
 func TestEffectiveSettingsCrossCheckWithStore(t *testing.T) {
 	for _, in := range []int{-5, -1, 0, 1, 2, 3, 8, 64} {
 		st := store.Settings{
-			MaxConcurrent:   in,
-			BTMaxConcurrent: in,
-			BTMaxSeeding:    in,
-			BTMaxPeers:      in,
+			MaxConcurrent:      in,
+			BTMaxConcurrent:    in,
+			BTMaxSeeding:       in,
+			BTMaxPeers:         in,
+			BTMaxUnverifiedMiB: in,
+			BTMaxPeerReqKiB:    in,
+			BTPeersHighWater:   in,
 		}
 		ap := api.Settings{
-			MaxConcurrent:   in,
-			BTMaxConcurrent: in,
-			BTMaxSeeding:    in,
-			BTMaxPeers:      in,
+			MaxConcurrent:      in,
+			BTMaxConcurrent:    in,
+			BTMaxSeeding:       in,
+			BTMaxPeers:         in,
+			BTMaxUnverifiedMiB: in,
+			BTMaxPeerReqKiB:    in,
+			BTPeersHighWater:   in,
 		}
 		checks := []struct {
 			name      string
@@ -132,6 +162,9 @@ func TestEffectiveSettingsCrossCheckWithStore(t *testing.T) {
 			{"EffectiveBTMaxConcurrent", effectiveBTMaxConcurrent(ap), st.EffectiveBTMaxConcurrent()},
 			{"EffectiveBTMaxSeeding", effectiveBTMaxSeeding(ap), st.EffectiveBTMaxSeeding()},
 			{"EffectiveBTMaxPeers", effectiveBTMaxPeers(ap), st.EffectiveBTMaxPeers()},
+			{"EffectiveBTMaxUnverifiedMiB", effectiveBTMaxUnverifiedMiB(ap), st.EffectiveBTMaxUnverifiedMiB()},
+			{"EffectiveBTMaxPeerReqKiB", effectiveBTMaxPeerReqKiB(ap), st.EffectiveBTMaxPeerReqKiB()},
+			{"EffectiveBTPeersHighWater", effectiveBTPeersHighWater(ap), st.EffectiveBTPeersHighWater()},
 		}
 		for _, c := range checks {
 			if c.ui != c.store {

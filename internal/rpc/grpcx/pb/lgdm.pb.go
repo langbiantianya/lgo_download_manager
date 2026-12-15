@@ -1156,6 +1156,11 @@ type Settings struct {
 	BtMaxSeeding       int32                  `protobuf:"varint,25,opt,name=bt_max_seeding,json=btMaxSeeding,proto3" json:"bt_max_seeding,omitempty"`
 	BtMaxConcurrent    int32                  `protobuf:"varint,26,opt,name=bt_max_concurrent,json=btMaxConcurrent,proto3" json:"bt_max_concurrent,omitempty"`
 	BtTrackers         string                 `protobuf:"bytes,27,opt,name=bt_trackers,json=btTrackers,proto3" json:"bt_trackers,omitempty"`
+	// BT 客户端内存相关参数:未校验数据上限(MiB)、每连接请求缓冲上限
+	// (KiB)、每种子候选 peer 地址上限。
+	BtMaxUnverifiedMib int32 `protobuf:"varint,28,opt,name=bt_max_unverified_mib,json=btMaxUnverifiedMib,proto3" json:"bt_max_unverified_mib,omitempty"`
+	BtMaxPeerReqKib    int32 `protobuf:"varint,29,opt,name=bt_max_peer_req_kib,json=btMaxPeerReqKib,proto3" json:"bt_max_peer_req_kib,omitempty"`
+	BtPeersHighWater   int32 `protobuf:"varint,30,opt,name=bt_peers_high_water,json=btPeersHighWater,proto3" json:"bt_peers_high_water,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -1377,6 +1382,27 @@ func (x *Settings) GetBtTrackers() string {
 		return x.BtTrackers
 	}
 	return ""
+}
+
+func (x *Settings) GetBtMaxUnverifiedMib() int32 {
+	if x != nil {
+		return x.BtMaxUnverifiedMib
+	}
+	return 0
+}
+
+func (x *Settings) GetBtMaxPeerReqKib() int32 {
+	if x != nil {
+		return x.BtMaxPeerReqKib
+	}
+	return 0
+}
+
+func (x *Settings) GetBtPeersHighWater() int32 {
+	if x != nil {
+		return x.BtPeersHighWater
+	}
+	return 0
 }
 
 // GetSettingsResponse 返回设置快照。
@@ -2167,7 +2193,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18\x16 \x01(\tR\tupdatedAt\x12!\n" +
 	"\fcompleted_at\x18\x17 \x01(\tR\vcompletedAt\x12\x17\n" +
-	"\abt_file\x18\x18 \x01(\tR\x06btFile\"\xe0\a\n" +
+	"\abt_file\x18\x18 \x01(\tR\x06btFile\"\xf0\b\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -2203,7 +2229,10 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x0ebt_max_seeding\x18\x19 \x01(\x05R\fbtMaxSeeding\x12*\n" +
 	"\x11bt_max_concurrent\x18\x1a \x01(\x05R\x0fbtMaxConcurrent\x12\x1f\n" +
 	"\vbt_trackers\x18\x1b \x01(\tR\n" +
-	"btTrackers\"D\n" +
+	"btTrackers\x121\n" +
+	"\x15bt_max_unverified_mib\x18\x1c \x01(\x05R\x12btMaxUnverifiedMib\x12,\n" +
+	"\x13bt_max_peer_req_kib\x18\x1d \x01(\x05R\x0fbtMaxPeerReqKib\x12-\n" +
+	"\x13bt_peers_high_water\x18\x1e \x01(\x05R\x10btPeersHighWater\"D\n" +
 	"\x13GetSettingsResponse\x12-\n" +
 	"\bsettings\x18\x01 \x01(\v2\x11.lgdm.v1.SettingsR\bsettings\"D\n" +
 	"\x13SaveSettingsRequest\x12-\n" +

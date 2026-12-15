@@ -78,6 +78,9 @@ func toAPISettings(s store.Settings) api.Settings {
 		BTMaxSeeding:       s.BTMaxSeeding,
 		BTMaxConcurrent:    s.BTMaxConcurrent,
 		BTTrackers:         s.BTTrackers,
+		BTMaxUnverifiedMiB: s.BTMaxUnverifiedMiB,
+		BTMaxPeerReqKiB:    s.BTMaxPeerReqKiB,
+		BTPeersHighWater:   s.BTPeersHighWater,
 	}
 }
 
@@ -112,6 +115,9 @@ func toStoreSettings(s api.Settings) store.Settings {
 		BTMaxSeeding:       s.BTMaxSeeding,
 		BTMaxConcurrent:    s.BTMaxConcurrent,
 		BTTrackers:         s.BTTrackers,
+		BTMaxUnverifiedMiB: s.BTMaxUnverifiedMiB,
+		BTMaxPeerReqKiB:    s.BTMaxPeerReqKiB,
+		BTPeersHighWater:   s.BTPeersHighWater,
 	}
 }
 

@@ -101,6 +101,17 @@ type Config struct {
 	// ExtraTrackers 是追加到每个任务的 tracker 列表(逗号/换行已在
 	// scheduler 侧拆分)。磁力链接自带 tracker 较少时尤其有用。
 	ExtraTrackers []string
+	// MaxUnverifiedBytes 是跨所有种子共享的未校验数据上限(字节)。
+	// <=0 用 defaultMaxUnverifiedBytes(32 MiB,小于上游默认的 64 MiB)。
+	// 未校验数据是 BT 客户端的主要常驻内存来源之一。
+	MaxUnverifiedBytes int64
+	// MaxAllocPeerRequestDataPerConn 是每条 peer 连接的请求数据缓冲
+	// 上限(字节)。<=0 用 defaultMaxAllocPeerRequestDataPerConn
+	// (256 KiB,小于上游默认的 1 MiB)。必须不小于对端的请求块大小。
+	MaxAllocPeerRequestDataPerConn int
+	// TorrentPeersHighWater 是每个种子保留的候选 peer 地址数上限。
+	// <=0 用 defaultTorrentPeersHighWater(200,上游默认 500)。
+	TorrentPeersHighWater int
 	// HTTPProxy 供 tracker 公告 / webseed / HTTP 抓取元数据使用的代理
 	// 解析函数,通常来自 protocol.HTTPProxyFunc()。
 	HTTPProxy func(*http.Request) (*url.URL, error)
@@ -109,6 +120,15 @@ type Config struct {
 // defaultMaxPeersPerTorrent 与 anacrolix/torrent 的
 // EstablishedConnsPerTorrent 默认值保持一致。
 const defaultMaxPeersPerTorrent = 50
+
+// 内存相关参数的兜底默认值,均比 anacrolix 上游默认更省内存:
+// 未校验数据 64 MiB → 32 MiB、每连接请求缓冲 1 MiB → 256 KiB、
+// 每种子候选 peer 地址上限 500 → 200。
+const (
+	defaultMaxUnverifiedBytes             = 32 << 20
+	defaultMaxAllocPeerRequestDataPerConn = 256 << 10
+	defaultTorrentPeersHighWater          = 200
+)
 
 // minSpeedSample 是两次速度采样之间的最小间隔。低于这个间隔就沿用
 // 上一次的结果而不重置基准——调度器(每秒采一次进度)与详情面板
@@ -121,7 +141,7 @@ const minSpeedSample = 500 * time.Millisecond
 const maxPieceBuckets = 1024
 
 // maxPieceScan 是单次采样最多读取的分片数。超大体积 + 极小分片的种子
-// 会有几十万个分片,逐个读会让每秒的详情采样变得很重;超过这个数就
+// 会有几十万个分片,逐个读会让每次详情采样变得很重;超过这个数就
 // 按等距抽样(桶内的完成度用样本估算)。
 const maxPieceScan = 65536
 
@@ -211,8 +231,8 @@ type Detail struct {
 	Downloaded int64
 	Uploaded   int64
 	// SpeedBPS 是下载速度(字节/秒);UploadBPS 是上传速度(字节/秒)。
-	SpeedBPS   float64
-	UploadBPS  float64
+	SpeedBPS  float64
+	UploadBPS float64
 	// Peers 是已建立的连接数;TotalPeers 是 tracker/DHT 报告的 peer 总数;
 	// Seeders 是其中已连接的做种者;Leechers 是其余(下载者)。
 	Peers      int
@@ -313,6 +333,21 @@ func (m *Manager) startClientLocked() error {
 	if tc.HalfOpenConnsPerTorrent < 1 {
 		tc.HalfOpenConnsPerTorrent = 1
 	}
+	// 内存相关参数:不覆盖时全部沿用 anacrolix 的宽松默认
+	// (64 MiB 未校验数据 + 1 MiB × 每连接缓冲 + 500 个候选地址),
+	// 这些是 BT 客户端最值得压的水位。
+	tc.MaxUnverifiedBytes = cfg.MaxUnverifiedBytes
+	if tc.MaxUnverifiedBytes <= 0 {
+		tc.MaxUnverifiedBytes = defaultMaxUnverifiedBytes
+	}
+	tc.MaxAllocPeerRequestDataPerConn = cfg.MaxAllocPeerRequestDataPerConn
+	if tc.MaxAllocPeerRequestDataPerConn <= 0 {
+		tc.MaxAllocPeerRequestDataPerConn = defaultMaxAllocPeerRequestDataPerConn
+	}
+	tc.TorrentPeersHighWater = cfg.TorrentPeersHighWater
+	if tc.TorrentPeersHighWater <= 0 {
+		tc.TorrentPeersHighWater = defaultTorrentPeersHighWater
+	}
 	// 不主动改路由器配置(UPnP/NAT-PMP):BT 需要用户自行在路由器上做
 	// 端口映射时才开放入站连接,lgdm 不在用户不知情的情况下修改网关设置。
 	tc.NoDefaultPortForwarding = true
@@ -358,6 +393,9 @@ func requiresRestart(old, cfg Config) bool {
 		old.MaxPeersPerTorrent != cfg.MaxPeersPerTorrent ||
 		old.EnableDHT != cfg.EnableDHT ||
 		old.EnablePEX != cfg.EnablePEX ||
+		old.MaxUnverifiedBytes != cfg.MaxUnverifiedBytes ||
+		old.MaxAllocPeerRequestDataPerConn != cfg.MaxAllocPeerRequestDataPerConn ||
+		old.TorrentPeersHighWater != cfg.TorrentPeersHighWater ||
 		(old.SeedRatio > 0) != (cfg.SeedRatio > 0) ||
 		strings.Join(old.ExtraTrackers, ",") != strings.Join(cfg.ExtraTrackers, ",") ||
 		(old.HTTPProxy == nil) != (cfg.HTTPProxy == nil) {
@@ -517,13 +555,13 @@ func (m *Manager) addSpec(ctx context.Context, spec *torrent.TorrentSpec, dir st
 	}
 	m.active++
 	return &Handle{
-		m:             m,
-		t:             t,
-		dir:           dir,
-		st:            st,
-		done:          make(chan struct{}),
-		lastSample:    time.Now(),
-		lastUpSample:  time.Now(),
+		m:            m,
+		t:            t,
+		dir:          dir,
+		st:           st,
+		done:         make(chan struct{}),
+		lastSample:   time.Now(),
+		lastUpSample: time.Now(),
 	}, nil
 }
 

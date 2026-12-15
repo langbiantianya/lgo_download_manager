@@ -33,6 +33,10 @@ func TestBittorrentConfigFromSettings(t *testing.T) {
 		BTMaxSeeding:       4,
 		BTMaxConcurrent:    2,
 		BTTrackers:         "udp://a.example:6969/announce, http://b.example/announce\nudp://c.example:1337/announce",
+		BTMaxUnverifiedMiB: 48,
+		// 每连接请求缓冲取合法区间内的值(下限 256 KiB,越界会被夹取)。
+		BTMaxPeerReqKiB:  512,
+		BTPeersHighWater: 300,
 	}
 	cfg := BittorrentConfigFrom(s)
 	if cfg.ListenPort != 51413 {
@@ -62,11 +66,27 @@ func TestBittorrentConfigFromSettings(t *testing.T) {
 	if cfg.HTTPProxy == nil {
 		t.Error("HTTPProxy = nil, want the protocol package's proxy resolver")
 	}
+	if cfg.MaxUnverifiedBytes != 48<<20 {
+		t.Errorf("MaxUnverifiedBytes = %d, want %d", cfg.MaxUnverifiedBytes, 48<<20)
+	}
+	if cfg.MaxAllocPeerRequestDataPerConn != 512<<10 {
+		t.Errorf("MaxAllocPeerRequestDataPerConn = %d, want %d", cfg.MaxAllocPeerRequestDataPerConn, 512<<10)
+	}
+	if cfg.TorrentPeersHighWater != 300 {
+		t.Errorf("TorrentPeersHighWater = %d, want 300", cfg.TorrentPeersHighWater)
+	}
 
 	// MaxPeers 未配置(0)时必须落到默认值,否则客户端会以 0 连接数启动。
 	empty := BittorrentConfigFrom(store.Settings{})
 	if empty.MaxPeersPerTorrent != store.DefaultBTMaxPeers {
 		t.Errorf("default MaxPeersPerTorrent = %d, want %d", empty.MaxPeersPerTorrent, store.DefaultBTMaxPeers)
+	}
+	if empty.MaxUnverifiedBytes != int64(store.DefaultBTMaxUnverifiedMiB)<<20 ||
+		empty.MaxAllocPeerRequestDataPerConn != store.DefaultBTMaxPeerReqKiB<<10 ||
+		empty.TorrentPeersHighWater != store.DefaultBTPeersHighWater {
+		t.Errorf("default bt memory params = %d/%d/%d, want %d/%d/%d",
+			empty.MaxUnverifiedBytes, empty.MaxAllocPeerRequestDataPerConn, empty.TorrentPeersHighWater,
+			int64(store.DefaultBTMaxUnverifiedMiB)<<20, store.DefaultBTMaxPeerReqKiB<<10, store.DefaultBTPeersHighWater)
 	}
 }
 

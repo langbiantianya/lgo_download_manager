@@ -68,6 +68,11 @@ type Settings struct {
 	BTMaxSeeding       int     `json:"bt_max_seeding"`
 	BTMaxConcurrent    int     `json:"bt_max_concurrent"`
 	BTTrackers         string  `json:"bt_trackers"`
+	// 以下三项是 BT 客户端内存相关参数:未校验数据上限(MiB)、
+	// 每连接请求缓冲上限(KiB)、每种子候选 peer 地址上限。
+	BTMaxUnverifiedMiB int `json:"bt_max_unverified_mib"`
+	BTMaxPeerReqKiB    int `json:"bt_max_peer_req_kib"`
+	BTPeersHighWater   int `json:"bt_peers_high_water"`
 }
 
 // AuthOptions 是随任务一起传递的凭据。字段与 internal/protocol.AuthOptions

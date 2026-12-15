@@ -261,6 +261,9 @@ func settingsToPB(s api.Settings) *pb.Settings {
 		BtMaxSeeding:       int32(s.BTMaxSeeding),
 		BtMaxConcurrent:    int32(s.BTMaxConcurrent),
 		BtTrackers:         s.BTTrackers,
+		BtMaxUnverifiedMib: int32(s.BTMaxUnverifiedMiB),
+		BtMaxPeerReqKib:    int32(s.BTMaxPeerReqKiB),
+		BtPeersHighWater:   int32(s.BTPeersHighWater),
 	}
 }
 
@@ -297,6 +300,9 @@ func settingsFromPB(s *pb.Settings) api.Settings {
 		BTMaxSeeding:       int(s.GetBtMaxSeeding()),
 		BTMaxConcurrent:    int(s.GetBtMaxConcurrent()),
 		BTTrackers:         s.GetBtTrackers(),
+		BTMaxUnverifiedMiB: int(s.GetBtMaxUnverifiedMib()),
+		BTMaxPeerReqKiB:    int(s.GetBtMaxPeerReqKib()),
+		BTPeersHighWater:   int(s.GetBtPeersHighWater()),
 	}
 }
 

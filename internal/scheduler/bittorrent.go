@@ -54,7 +54,11 @@ func BittorrentConfigFrom(s store.Settings) bittorrent.Config {
 		MaxSeeding:         s.EffectiveBTMaxSeeding(),
 		MaxConcurrentTasks: s.EffectiveBTMaxConcurrent(),
 		ExtraTrackers:      SplitTrackers(s.BTTrackers),
-		HTTPProxy:          protocol.HTTPProxyFunc(),
+		// 内存相关参数:设置层存 MiB/KiB/个数,这里换算成上游的字节数。
+		MaxUnverifiedBytes:             int64(s.EffectiveBTMaxUnverifiedMiB()) << 20,
+		MaxAllocPeerRequestDataPerConn: s.EffectiveBTMaxPeerReqKiB() << 10,
+		TorrentPeersHighWater:          s.EffectiveBTPeersHighWater(),
+		HTTPProxy:                      protocol.HTTPProxyFunc(),
 	}
 }
 

@@ -82,6 +82,13 @@ func TestLoad_BittorrentDefaults(t *testing.T) {
 	if got.BTMaxConcurrent != store.DefaultBTMaxConcurrent {
 		t.Errorf("BTMaxConcurrent = %d, want %d", got.BTMaxConcurrent, store.DefaultBTMaxConcurrent)
 	}
+	if got.BTMaxUnverifiedMiB != store.DefaultBTMaxUnverifiedMiB ||
+		got.BTMaxPeerReqKiB != store.DefaultBTMaxPeerReqKiB ||
+		got.BTPeersHighWater != store.DefaultBTPeersHighWater {
+		t.Errorf("bt memory defaults = %d/%d/%d, want %d/%d/%d",
+			got.BTMaxUnverifiedMiB, got.BTMaxPeerReqKiB, got.BTPeersHighWater,
+			store.DefaultBTMaxUnverifiedMiB, store.DefaultBTMaxPeerReqKiB, store.DefaultBTPeersHighWater)
+	}
 
 	// 再次加载必须从库里读回同一份默认值(首启落盘过一次)。
 	again, err := Load(st, false)

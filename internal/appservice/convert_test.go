@@ -84,18 +84,25 @@ func TestSettingsRoundTrip(t *testing.T) {
 		AutoStart: true, Language: "en", BTPort: 6881, BTMaxPeers: 50,
 		BTDownloadLimitKiB: 100, BTUploadLimitKiB: 50, BTDHT: true, BTPEX: true,
 		BTSeedRatio: 1.5, BTMaxSeeding: 10, BTMaxConcurrent: 2,
-		BTTrackers: "udp://tracker.example:1337",
+		BTTrackers:         "udp://tracker.example:1337",
+		BTMaxUnverifiedMiB: 48, BTMaxPeerReqKiB: 128, BTPeersHighWater: 300,
 	}
 	got := toAPISettings(src)
 	if got.DefaultSaveDir != "/tmp" || got.TaskSort != api.SortNameAsc ||
 		got.ProxyMode != api.ProxyModeManual || got.BTSeedRatio != 1.5 ||
-		got.BTTrackers != src.BTTrackers {
+		got.BTTrackers != src.BTTrackers ||
+		got.BTMaxUnverifiedMiB != src.BTMaxUnverifiedMiB ||
+		got.BTMaxPeerReqKiB != src.BTMaxPeerReqKiB ||
+		got.BTPeersHighWater != src.BTPeersHighWater {
 		t.Fatalf("设置转换不对: %+v", got)
 	}
 	back := toStoreSettings(got)
 	if back.DefaultSaveDir != src.DefaultSaveDir || back.ProxyMode != src.ProxyMode ||
 		back.TaskSort != src.TaskSort || back.BTMaxPeers != src.BTMaxPeers ||
-		back.BTTrackers != src.BTTrackers {
+		back.BTTrackers != src.BTTrackers ||
+		back.BTMaxUnverifiedMiB != src.BTMaxUnverifiedMiB ||
+		back.BTMaxPeerReqKiB != src.BTMaxPeerReqKiB ||
+		back.BTPeersHighWater != src.BTPeersHighWater {
 		t.Fatalf("设置往返失败: %+v", back)
 	}
 }

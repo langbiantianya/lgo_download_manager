@@ -24,6 +24,26 @@ const (
 	defaultBTMaxPeers      = 50
 	defaultBTMaxSeeding    = 2
 	defaultBTMaxConcurrent = 2
+	// BT 客户端内存相关参数默认值,与 internal/store 的 DefaultBT* 常量一致。
+	defaultBTMaxUnverifiedMiB = 32
+	defaultBTMaxPeerReqKiB    = 256
+	defaultBTPeersHighWater   = 200
+)
+
+// BT 客户端内存相关参数的输入边界,与 internal/store 的 Min/Max 常量一致。
+//
+// 下限不是随便定的:每连接请求缓冲低于 256 KiB 会让上游拒绝超过上限的
+// peer 请求(做种失效);候选 peer 地址上限低于 100 会与上游的
+// TorrentPeersLowWater(50)打架,陷入「拿到地址就被裁掉」的抖动。
+// 这些值在 UI 侧拦一道,是为了让用户立刻看到输入被拒绝,而不是存进库
+// 之后由业务侧静默夹取。
+const (
+	minBTMaxUnverifiedMiB = 16
+	maxBTMaxUnverifiedMiB = 4096
+	minBTMaxPeerReqKiB    = 256
+	maxBTMaxPeerReqKiB    = 65536
+	minBTPeersHighWater   = 100
+	maxBTPeersHighWater   = 10000
 )
 
 // effectiveMaxConcurrent 返回 HTTP/FTP 并发上限的有效值：<=0 视为默认。
@@ -56,6 +76,42 @@ func effectiveBTMaxPeers(s api.Settings) int {
 		return defaultBTMaxPeers
 	}
 	return s.BTMaxPeers
+}
+
+// effectiveBTMaxUnverifiedMiB 返回未校验数据上限的有效值(MiB)：
+// <=0 视为默认，超出 [min, max] 时夹到边界（与 store 的 clamp 一致）。
+func effectiveBTMaxUnverifiedMiB(s api.Settings) int {
+	return clampEffective(s.BTMaxUnverifiedMiB, defaultBTMaxUnverifiedMiB,
+		minBTMaxUnverifiedMiB, maxBTMaxUnverifiedMiB)
+}
+
+// effectiveBTMaxPeerReqKiB 返回每连接请求缓冲上限的有效值(KiB)：
+// <=0 视为默认，超出 [min, max] 时夹到边界。
+func effectiveBTMaxPeerReqKiB(s api.Settings) int {
+	return clampEffective(s.BTMaxPeerReqKiB, defaultBTMaxPeerReqKiB,
+		minBTMaxPeerReqKiB, maxBTMaxPeerReqKiB)
+}
+
+// effectiveBTPeersHighWater 返回每种子候选 peer 地址上限的有效值：
+// <=0 视为默认，超出 [min, max] 时夹到边界。
+func effectiveBTPeersHighWater(s api.Settings) int {
+	return clampEffective(s.BTPeersHighWater, defaultBTPeersHighWater,
+		minBTPeersHighWater, maxBTPeersHighWater)
+}
+
+// clampEffective 与 internal/store 的 clampInt 同语义：<=0 落到默认值，
+// 其余夹到 [lo, hi]。
+func clampEffective(v, def, lo, hi int) int {
+	if v <= 0 {
+		return def
+	}
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
 // isBittorrentTask 报告任务是否应交给 BitTorrent 面板处理。

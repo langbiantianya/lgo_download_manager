@@ -360,6 +360,9 @@ components:
         bt_max_seeding: { type: integer }
         bt_max_concurrent: { type: integer }
         bt_trackers: { type: string }
+        bt_max_unverified_mib: { type: integer }
+        bt_max_peer_req_kib: { type: integer }
+        bt_peers_high_water: { type: integer }
     Task:
       type: object
       properties:

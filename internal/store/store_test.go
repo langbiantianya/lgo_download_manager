@@ -452,6 +452,14 @@ func TestSettingsBittorrentRoundtrip(t *testing.T) {
 	if got.EffectiveBTMaxPeers() != DefaultBTMaxPeers {
 		t.Errorf("EffectiveBTMaxPeers() = %d, want %d", got.EffectiveBTMaxPeers(), DefaultBTMaxPeers)
 	}
+	// 新增的内存参数列缺省 0 → 有效值落到默认值(32 MiB / 256 KiB / 200)。
+	if got.EffectiveBTMaxUnverifiedMiB() != DefaultBTMaxUnverifiedMiB ||
+		got.EffectiveBTMaxPeerReqKiB() != DefaultBTMaxPeerReqKiB ||
+		got.EffectiveBTPeersHighWater() != DefaultBTPeersHighWater {
+		t.Errorf("effective bt memory defaults = %d/%d/%d, want %d/%d/%d",
+			got.EffectiveBTMaxUnverifiedMiB(), got.EffectiveBTMaxPeerReqKiB(), got.EffectiveBTPeersHighWater(),
+			DefaultBTMaxUnverifiedMiB, DefaultBTMaxPeerReqKiB, DefaultBTPeersHighWater)
+	}
 	// 列级缺省值必须对「迁移后已存在的行」同样生效:老库升级上来时,
 	// settings 行早就存在,只有 ALTER 的 DEFAULT 能给它补上 DHT/PEX 开启。
 	var dht, pex int
@@ -473,6 +481,11 @@ func TestSettingsBittorrentRoundtrip(t *testing.T) {
 	want.BTMaxSeeding = 3
 	want.BTMaxConcurrent = 4
 	want.BTTrackers = "udp://tracker.example.com:6969/announce\nhttp://t.example.org/announce"
+	// 内存参数取合法区间内的值(每连接请求缓冲的下限是 256 KiB,
+	// 越界值会被夹取——见 TestSettingsBittorrentMemoryParamsClamp)。
+	want.BTMaxUnverifiedMiB = 48
+	want.BTMaxPeerReqKiB = 512
+	want.BTPeersHighWater = 300
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatal(err)
 	}
@@ -501,6 +514,13 @@ func TestSettingsBittorrentRoundtrip(t *testing.T) {
 	}
 	if got.BTTrackers != want.BTTrackers {
 		t.Errorf("BTTrackers = %q, want %q", got.BTTrackers, want.BTTrackers)
+	}
+	if got.BTMaxUnverifiedMiB != want.BTMaxUnverifiedMiB ||
+		got.BTMaxPeerReqKiB != want.BTMaxPeerReqKiB ||
+		got.BTPeersHighWater != want.BTPeersHighWater {
+		t.Errorf("bt memory params = %d/%d/%d, want %d/%d/%d",
+			got.BTMaxUnverifiedMiB, got.BTMaxPeerReqKiB, got.BTPeersHighWater,
+			want.BTMaxUnverifiedMiB, want.BTMaxPeerReqKiB, want.BTPeersHighWater)
 	}
 }
 
@@ -747,5 +767,80 @@ func TestMigrateAddsDownloadValidatorColumns(t *testing.T) {
 	}
 	if tk.ETag != "" || tk.LastModified != "" {
 		t.Fatalf("legacy validators = %q / %q, want empty", tk.ETag, tk.LastModified)
+	}
+}
+
+// TestSettingsBittorrentMemoryParamsClamp 锁住三个内存参数的 [Min, Max]
+// 夹取行为。
+//
+// 下限不是装饰:每连接请求缓冲低于 256 KiB 会让上游 waitForDataAlloc
+// 拒绝超过上限的 peer 请求(做种直接失效);候选 peer 地址上限低于 100
+// 会与上游的 TorrentPeersLowWater(50)冲突,陷入「拿到地址就被裁掉」的
+// 抖动;未校验数据低于 16 MiB 时,分片长度 4 MiB 的种子会一直卡在
+// 「一达到上限就停止请求新分片」。这些值必须夹住,不能原样透传。
+func TestSettingsBittorrentMemoryParamsClamp(t *testing.T) {
+	cases := []struct {
+		name string
+		got  int
+		want int
+	}{
+		// <=0 视为未配置 → 默认值。
+		{"unverified 未配置", Settings{}.EffectiveBTMaxUnverifiedMiB(), DefaultBTMaxUnverifiedMiB},
+		{"peerReq 未配置", Settings{}.EffectiveBTMaxPeerReqKiB(), DefaultBTMaxPeerReqKiB},
+		{"highWater 未配置", Settings{}.EffectiveBTPeersHighWater(), DefaultBTPeersHighWater},
+		// 低于下限 → 夹到下限(这三条是真正会破坏功能的情况)。
+		{"unverified 过小", Settings{BTMaxUnverifiedMiB: 1}.EffectiveBTMaxUnverifiedMiB(), MinBTMaxUnverifiedMiB},
+		{"peerReq 过小", Settings{BTMaxPeerReqKiB: 16}.EffectiveBTMaxPeerReqKiB(), MinBTMaxPeerReqKiB},
+		{"highWater 过小", Settings{BTPeersHighWater: 1}.EffectiveBTPeersHighWater(), MinBTPeersHighWater},
+		// 高于上限 → 夹到上限。
+		{"unverified 过大", Settings{BTMaxUnverifiedMiB: 1 << 20}.EffectiveBTMaxUnverifiedMiB(), MaxBTMaxUnverifiedMiB},
+		{"peerReq 过大", Settings{BTMaxPeerReqKiB: 1 << 20}.EffectiveBTMaxPeerReqKiB(), MaxBTMaxPeerReqKiB},
+		{"highWater 过大", Settings{BTPeersHighWater: 1 << 20}.EffectiveBTPeersHighWater(), MaxBTPeersHighWater},
+		// 区间内 → 原样返回。
+		{"unverified 正常", Settings{BTMaxUnverifiedMiB: 64}.EffectiveBTMaxUnverifiedMiB(), 64},
+		{"peerReq 正常", Settings{BTMaxPeerReqKiB: 512}.EffectiveBTMaxPeerReqKiB(), 512},
+		{"highWater 正常", Settings{BTPeersHighWater: 300}.EffectiveBTPeersHighWater(), 300},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.got != tc.want {
+				t.Errorf("got %d, want %d", tc.got, tc.want)
+			}
+		})
+	}
+}
+
+// TestSettingsBittorrentMemoryParamsClampOnLoad 校验越界值不会从库里
+// 原样流出:旧版本或第三方客户端可能已经写进了越界值,LoadSettingsEx
+// 必须夹住,而不是让它们一路流到 BT 客户端。
+func TestSettingsBittorrentMemoryParamsClampOnLoad(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	if err := s.SaveSettings(Settings{}); err != nil {
+		t.Fatal(err)
+	}
+	// 绕过 SaveSettings 的夹取,直接写越界值进库。
+	if _, err := s.db.Exec(`UPDATE settings SET
+		bt_max_unverified_mib = 1,
+		bt_max_peer_req_kib = 16,
+		bt_peers_high_water = 1 WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.LoadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.BTMaxUnverifiedMiB != MinBTMaxUnverifiedMiB ||
+		got.BTMaxPeerReqKiB != MinBTMaxPeerReqKiB ||
+		got.BTPeersHighWater != MinBTPeersHighWater {
+		t.Errorf("越界值未夹取: %d/%d/%d, want %d/%d/%d",
+			got.BTMaxUnverifiedMiB, got.BTMaxPeerReqKiB, got.BTPeersHighWater,
+			MinBTMaxUnverifiedMiB, MinBTMaxPeerReqKiB, MinBTPeersHighWater)
 	}
 }

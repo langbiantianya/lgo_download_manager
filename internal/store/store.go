@@ -416,6 +416,17 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if err := s.addColumnIfMissing("settings", "bt_trackers", `TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
+	// BT 客户端内存相关参数。0 是「尚未配置」哨兵,旧库升级后由
+	// settings.Load 套用默认值(预算/缓冲/候选节点上限)。
+	if err := s.addColumnIfMissing("settings", "bt_max_unverified_mib", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "bt_max_peer_req_kib", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "bt_peers_high_water", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
 	// initialized 标记「这份设置已经被保存过一次」。
 	//
 	// settings 表要求恰好一行(id=1),LoadSettings 在库里没有行时会插入
@@ -989,6 +1000,20 @@ type Settings struct {
 	// BT 任务。对磁力链接尤其有用:内置 tracker 失效时仍能靠这些
 	// tracker 找到 peer。
 	BTTrackers string
+
+	// BTMaxUnverifiedMiB 是客户端级「未校验数据」上限(MiB),跨所有
+	// 种子共享。anacrolix 默认 64 MiB;调低能压掉 BT 的峰值内存,
+	// 代价是极端网络下可能限制请求新分片的速度。<=0 表示默认值。
+	BTMaxUnverifiedMiB int
+
+	// BTMaxPeerReqKiB 是每条 peer 连接用于请求数据的缓冲上限(KiB)。
+	// anacrolix 默认 1 MiB × 连接数,是 BT 内存的另一个大头;
+	// <=0 表示默认值。
+	BTMaxPeerReqKiB int
+
+	// BTPeersHighWater 是每个种子保留的候选 peer 地址数上限。
+	// anacrolix 默认 500;调低减少地址簿占用,<=0 表示默认值。
+	BTPeersHighWater int
 }
 
 // DefaultMaxConcurrent 是 MaxConcurrent 为 0/负数时的兜底默认值;
@@ -1008,6 +1033,59 @@ const DefaultBTMaxSeeding = 2
 
 // DefaultBTMaxConcurrent 是 BTMaxConcurrent 未配置时的兜底值。
 const DefaultBTMaxConcurrent = 2
+
+// BT 客户端内存相关参数的默认值(比 anacrolix 的上游默认更省内存):
+//   - 未校验数据上限 64 MiB → 32 MiB;
+//   - 每连接请求缓冲 1 MiB → 256 KiB;
+//   - 每种子候选 peer 地址上限 500 → 200。
+const (
+	DefaultBTMaxUnverifiedMiB = 32
+	DefaultBTMaxPeerReqKiB    = 256
+	DefaultBTPeersHighWater   = 200
+)
+
+// BT 客户端内存相关参数的**硬下限**。调得比这更低不会更省内存,
+// 只会让 BT 传输退化甚至失效——这三个下限都对应上游的具体行为:
+//
+//   - 每连接请求缓冲:上游 waitForDataAlloc 在「请求长度 > 上限」时
+//     直接拒绝该请求(peerconn.go),而 peer 单次请求长度上限是
+//     4 × max(chunkSize, 16 KiB) = 64 KiB。设成 16 KiB 会让所有
+//     64 KiB 请求被 reject,做种直接失效。上游 CLI 自己也用
+//     max(值, 256 KiB) 兜底。
+//   - 候选 peer 地址上限:上游 wantPeers() 用 TorrentPeersLowWater
+//     (默认 50,lgdm 未覆盖)判断「要不要再找 peer」,而 addPeer 会把
+//     地址簿裁到 HighWater。HighWater < LowWater 时会陷入「刚拿到
+//     地址就被裁掉、于是又去要地址」的抖动。
+//   - 未校验数据上限:上游按**整片长度**累加未校验字节,一旦达到
+//     上限就停止请求新分片。设成 1 MiB 时,分片长度 4 MiB 的种子
+//     永远处于「一达到上限就停」的状态,吞吐被压到接近单分片串行。
+const (
+	MinBTMaxUnverifiedMiB = 16
+	MinBTMaxPeerReqKiB    = 256
+	MinBTPeersHighWater   = 100
+)
+
+// MaxBTMaxUnverifiedMiB 等是 UI/库允许的上限,防止手滑填出离谱的值
+// (比如把未校验数据设成 4 GiB,反而比上游默认更费内存)。
+const (
+	MaxBTMaxUnverifiedMiB = 4096
+	MaxBTMaxPeerReqKiB    = 65536
+	MaxBTPeersHighWater   = 10000
+)
+
+// clampInt 把 v 夹到 [lo, hi];v <= 0 表示「未配置」,落到 def。
+func clampInt(v, def, lo, hi int) int {
+	if v <= 0 {
+		return def
+	}
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
 
 // EffectiveMaxConcurrent 返回 MaxConcurrent 的有效值:<=0 视为默认。
 func (s Settings) EffectiveMaxConcurrent() int {
@@ -1039,6 +1117,29 @@ func (s Settings) EffectiveBTMaxPeers() int {
 		return DefaultBTMaxPeers
 	}
 	return s.BTMaxPeers
+}
+
+// EffectiveBTMaxUnverifiedMiB 返回未校验数据上限的有效值(MiB):
+// <=0 视为默认,超出 [Min, Max] 时夹到边界。
+func (s Settings) EffectiveBTMaxUnverifiedMiB() int {
+	return clampInt(s.BTMaxUnverifiedMiB, DefaultBTMaxUnverifiedMiB,
+		MinBTMaxUnverifiedMiB, MaxBTMaxUnverifiedMiB)
+}
+
+// EffectiveBTMaxPeerReqKiB 返回每连接请求缓冲上限的有效值(KiB):
+// <=0 视为默认,超出 [Min, Max] 时夹到边界。下限 256 KiB 是硬要求——
+// 低于它会让上游拒绝超过上限的 peer 请求,做种直接失效。
+func (s Settings) EffectiveBTMaxPeerReqKiB() int {
+	return clampInt(s.BTMaxPeerReqKiB, DefaultBTMaxPeerReqKiB,
+		MinBTMaxPeerReqKiB, MaxBTMaxPeerReqKiB)
+}
+
+// EffectiveBTPeersHighWater 返回每种子候选 peer 地址上限的有效值:
+// <=0 视为默认,超出 [Min, Max] 时夹到边界。下限必须高于上游的
+// TorrentPeersLowWater(50),否则会陷入「拿到地址就被裁掉」的抖动。
+func (s Settings) EffectiveBTPeersHighWater() int {
+	return clampInt(s.BTPeersHighWater, DefaultBTPeersHighWater,
+		MinBTPeersHighWater, MaxBTPeersHighWater)
 }
 
 // LoadSettings 读取持久化设置。若 settings 表里还没有 id=1 的行，
@@ -1088,6 +1189,9 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		btMaxSeeding    int
 		btMaxConcurrent int
 		btTrackers      string
+		btMaxUnverified int
+		btMaxPeerReq    int
+		btPeersHigh     int
 		rpcTransport    string
 		initialized     int
 	)
@@ -1110,12 +1214,16 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(bt_max_seeding, -1),
 		COALESCE(bt_max_concurrent, -1),
 		COALESCE(bt_trackers, ''),
+		COALESCE(bt_max_unverified_mib, 0),
+		COALESCE(bt_max_peer_req_kib, 0),
+		COALESCE(bt_peers_high_water, 0),
 		COALESCE(initialized, 0)
 		FROM settings WHERE id=1`,
 	).Scan(&saveDir, &threads, &minChunk, &ua, &cookies, &passive, &prealloc, &taskSort,
 		&proxyMode, &proxyURL, &proxyBypass, &proxyPACURL, &downloadLimit,
 		&lightMode, &maxConc, &autoStart, &language, &rpcTransport,
 		&btPort, &btMaxPeers, &btDlLimit, &btUlLimit, &btDHT, &btPEX, &btSeedRatio, &btMaxSeeding, &btMaxConcurrent, &btTrackers,
+		&btMaxUnverified, &btMaxPeerReq, &btPeersHigh,
 		&initialized)
 	if errors.Is(err, sql.ErrNoRows) {
 		// 首次运行：插入一条全零行，以便后续 LoadSettings 能读到。
@@ -1143,6 +1251,14 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 	if btMaxSeeding < 0 {
 		btMaxSeeding = DefaultBTMaxSeeding
 	}
+	// 内存相关参数夹到 [Min, Max]:库里可能存着旧版本写入的越界值
+	// (或被其它客户端直接改过),不能让它们原样流到 BT 客户端。
+	btMaxUnverified = clampInt(btMaxUnverified, DefaultBTMaxUnverifiedMiB,
+		MinBTMaxUnverifiedMiB, MaxBTMaxUnverifiedMiB)
+	btMaxPeerReq = clampInt(btMaxPeerReq, DefaultBTMaxPeerReqKiB,
+		MinBTMaxPeerReqKiB, MaxBTMaxPeerReqKiB)
+	btPeersHigh = clampInt(btPeersHigh, DefaultBTPeersHighWater,
+		MinBTPeersHighWater, MaxBTPeersHighWater)
 	mode := protocol.ParseProxyMode(proxyMode)
 	if proxyMode == "" {
 		if proxyURL != "" {
@@ -1190,6 +1306,9 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		BTMaxSeeding:       btMaxSeeding,
 		BTMaxConcurrent:    btMaxConcurrent,
 		BTTrackers:         btTrackers,
+		BTMaxUnverifiedMiB: btMaxUnverified,
+		BTMaxPeerReqKiB:    btMaxPeerReq,
+		BTPeersHighWater:   btPeersHigh,
 	}, initialized != 0, nil
 }
 
@@ -1206,8 +1325,9 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		light_mode, max_concurrent, auto_start,
 		language, rpc_transport, bt_port, bt_max_peers, bt_download_limit, bt_upload_limit,
 		bt_dht, bt_pex, bt_seeding, bt_seed_ratio, bt_max_seeding, bt_max_concurrent, bt_trackers,
+		bt_max_unverified_mib, bt_max_peer_req_kib, bt_peers_high_water,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -1238,6 +1358,9 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			bt_max_seeding=excluded.bt_max_seeding,
 			bt_max_concurrent=excluded.bt_max_concurrent,
 			bt_trackers=excluded.bt_trackers,
+			bt_max_unverified_mib=excluded.bt_max_unverified_mib,
+			bt_max_peer_req_kib=excluded.bt_max_peer_req_kib,
+			bt_peers_high_water=excluded.bt_peers_high_water,
 			initialized=excluded.initialized`,
 		s2.DefaultSaveDir, s2.DefaultThreads, s2.MinChunkSize,
 		s2.UserAgent, s2.Cookies, boolToInt(s2.FTPPassive), boolToInt(s2.Prealloc),
@@ -1260,6 +1383,9 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		s2.BTMaxSeeding,
 		s2.BTMaxConcurrent,
 		s2.BTTrackers,
+		s2.BTMaxUnverifiedMiB,
+		s2.BTMaxPeerReqKiB,
+		s2.BTPeersHighWater,
 	)
 	if err != nil {
 		return fmt.Errorf("settings save: %w", err)

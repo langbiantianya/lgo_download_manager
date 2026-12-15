@@ -36,6 +36,10 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/pprof"
+	"runtime/debug"
 
 	"github.com/egoist/mygo"
 
@@ -65,6 +69,23 @@ import (
 	"time"
 )
 
+// memoryLimitBytes 是 Go 运行时的软内存上限（GOMEMLIMIT）。
+//
+// Go 默认不限制内存：GC 的触发目标是「活跃堆 × (1+GOGC/100)」，一个
+// 正在做 BT + 多路分片下载的进程，这部分虚高可以轻松达到几十到上百 MB。
+// SetMemoryLimit 是软上限——接近或超过时运行时会更积极地回收，不会像
+// 硬限制那样直接 OOM。256 MiB 对下载管理器是很宽裕的常驻目标，
+// 极端场景下只表现为 CPU 略增而不是失败。
+const memoryLimitBytes = 256 << 20
+
+// gcPercent 把 GC 触发阈值从默认 100% 压到 50%：每次回收后堆只允许
+// 再涨到活跃堆的一半。代价是约 5-10% 的额外 CPU，换来显著更低的常驻堆。
+const gcPercent = 50
+
+// pprofAddr 是 --debug 时 pprof 端点的监听地址，只绑定回环地址，
+// 不对外暴露进程内部状态。
+const pprofAddr = "127.0.0.1:6060"
+
 const defaultDBFile = "lgdm.sqlite"
 
 // handoffInfoFile 是本地端口通道的发现文件（落在 --config 目录）：
@@ -91,11 +112,17 @@ func (m startupMode) addURLDirectly() bool {
 }
 
 func main() {
+	// GC 约束必须在任何大块分配之前设好，越早生效越稳。软上限 + 更低
+	// 的 GOGC 组合：光设 GOGC 会随活跃堆线性放大，光设软上限则堆只会
+	// 在逼近上限时才被收紧；两者一起做，常驻堆更小也更平稳。
+	debug.SetMemoryLimit(memoryLimitBytes)
+	debug.SetGCPercent(gcPercent)
+
 	configPath := flag.String("config", defaultConfigPath(), "directory for lgdm runtime files (db + logs)")
 	noGUI := flag.Bool("no-gui", false, "start without spawning the Fyne UI child")
 	openURL := flag.String("open-url", "", "download URL (lgom://... format)")
 	light := flag.Bool("light", false, "force lightweight mode (destroy UI on close)")
-	debug := flag.Bool("debug", false, "log to stderr instead of rotating file")
+	debugFlag := flag.Bool("debug", false, "log to stderr instead of rotating file (also enables pprof on 127.0.0.1:6060)")
 	autostartSilent := flag.Bool("autostart", false, "invoked by OS login autostart: start hidden in tray and open the UI on demand")
 	rpcListen := flag.String("rpc-listen", "", "UI channel listen address (unix:<path> or tcp:<host:port>)")
 	flag.Parse()
@@ -110,14 +137,14 @@ func main() {
 
 	// 把 --debug 通过环境变量传给即将拉起的 UI 子进程,
 	// 让子进程日志也走 stderr,而不是悄悄落到文件里。
-	if *debug {
+	if *debugFlag {
 		os.Setenv(logging.EnvDebug, "1")
 	}
 
 	// UI 子进程在 spawn 时也会走到这里(被业务进程自我复刻拉起),
 	// 它没有自己的 --debug,但父进程已经把 LGDM_DEBUG 传过来。
 	childDebug := os.Getenv(logging.EnvDebug) == "1"
-	debugEnabled := childDebug || *debug
+	debugEnabled := childDebug || *debugFlag
 	// 日志与 db 落在同一目录:用户传 --config 时跟 --config,否则跟 defaultConfigPath()。
 	// 这样运维上 db 与 log 总在同一处,便于打包收集。
 	logDir := *configPath
@@ -197,6 +224,12 @@ func main() {
 		os.Exit(0)
 	}
 	defer release()
+
+	// --debug 时在主实例上顺手起 pprof：没有 profile 数据就只能凭感觉调
+	// 内存参数。只绑 127.0.0.1，端口被占用时只记日志、不影响启动。
+	if debugEnabled {
+		startPprof()
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -555,6 +588,29 @@ func pickLogTarget(stderr bool, logDir string) string {
 		return ""
 	}
 	return logDir
+}
+
+// startPprof 在 pprofAddr 上起一个独立的 pprof HTTP 服务（不污染
+// http.DefaultServeMux），用于采集 heap/allocs/goroutine/profile 火焰图。
+// 监听失败只记日志：profile 是排障能力，不该阻止主进程启动。
+func startPprof() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	ln, err := net.Listen("tcp", pprofAddr)
+	if err != nil {
+		logging.Printf("pprof: listen %s: %v", pprofAddr, err)
+		return
+	}
+	logging.Printf("pprof: listening on http://%s/debug/pprof/", ln.Addr())
+	go func() {
+		if err := http.Serve(ln, mux); err != nil {
+			logging.Printf("pprof: serve: %v", err)
+		}
+	}()
 }
 
 // defaultChunks 根据用户配置的默认线程数推导分块数；并发上下限与
