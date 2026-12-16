@@ -287,6 +287,11 @@ func PeerProxyFunc() func(hostPort string) (*url.URL, error) {
 // 也不宜每个分片请求都执行 gsettings/scutil/注册表探测。
 const systemProxyCacheTTL = 30 * time.Second
 
+// systemProxyRetryTTL 是探测失败（未找到可用来源或 gsettings 临时
+// 不可用）后的重试间隔。开机自启早期会话总线尚未就绪时第一次探测会
+// 失败，若沿用 30 秒缓存，登录后的前 30 秒下载会全部绕过系统代理。
+const systemProxyRetryTTL = 2 * time.Second
+
 type systemProxySnapshot struct {
 	httpProxy  string
 	httpsProxy string
@@ -295,11 +300,23 @@ type systemProxySnapshot struct {
 	wpads      bool
 }
 
+// hasRouting 报告快照是否携带可用的代理/PAC 配置；仅有 bypass 不算。
+func (s *systemProxySnapshot) hasRouting() bool {
+	if s == nil {
+		return false
+	}
+	return s.httpProxy != "" || s.httpsProxy != "" || s.pacURL != "" || s.wpads
+}
+
 var (
 	systemProxyMu      sync.Mutex
 	systemProxyValue   *systemProxySnapshot
 	systemProxyExpires time.Time
-	detectSystemProxy  = sysproxy.Detect
+	// systemProxyLastGood 保存最近一次成功探测到的代理配置。探测临时
+	// 失败（例如 gsettings 短暂不可用）时继续沿用，避免正在下载的任务
+	// 突然退回直连；明确的「未启用代理」结果会清掉它。
+	systemProxyLastGood *systemProxySnapshot
+	detectSystemProxy   = sysproxy.Detect
 )
 
 // cachedSystemProxy 返回 30 秒内的桌面代理快照；过期后重新探测。
@@ -313,17 +330,31 @@ func cachedSystemProxy() *systemProxySnapshot {
 	}
 
 	cfg, ok := detectSystemProxy()
-	systemProxyValue = nil
-	if ok {
-		httpProxy := cfg.ProxyForScheme("http")
-		httpsProxy := cfg.ProxyForScheme("https")
-		systemProxyValue = &systemProxySnapshot{
-			httpProxy:  httpProxy,
-			httpsProxy: httpsProxy,
-			noProxy:    cfg.Bypass,
-			pacURL:     cfg.AutoConfigURL,
-			wpads:      cfg.AutoDiscover,
+	if !ok {
+		// 探测失败不等于系统没有代理：优先沿用最近一次成功结果，但用
+		// 短 TTL 尽快重试，让开机早期尚未就绪的会话自我恢复。
+		if systemProxyLastGood != nil {
+			systemProxyValue = systemProxyLastGood
+		} else {
+			systemProxyValue = nil
 		}
+		systemProxyExpires = time.Now().Add(systemProxyRetryTTL)
+		return systemProxyValue
+	}
+	httpProxy := cfg.ProxyForScheme("http")
+	httpsProxy := cfg.ProxyForScheme("https")
+	snapshot := &systemProxySnapshot{
+		httpProxy:  httpProxy,
+		httpsProxy: httpsProxy,
+		noProxy:    cfg.Bypass,
+		pacURL:     cfg.AutoConfigURL,
+		wpads:      cfg.AutoDiscover,
+	}
+	systemProxyValue = snapshot
+	if snapshot.hasRouting() {
+		systemProxyLastGood = snapshot
+	} else {
+		systemProxyLastGood = nil
 	}
 	systemProxyExpires = time.Now().Add(systemProxyCacheTTL)
 	return systemProxyValue
@@ -334,6 +365,7 @@ func cachedSystemProxy() *systemProxySnapshot {
 func InvalidateSystemProxyCache() {
 	systemProxyMu.Lock()
 	systemProxyValue = nil
+	systemProxyLastGood = nil
 	systemProxyExpires = time.Time{}
 	systemProxyMu.Unlock()
 }

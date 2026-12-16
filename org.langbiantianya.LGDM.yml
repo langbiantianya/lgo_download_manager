@@ -54,6 +54,17 @@ finish-args:
   - --device=dri
   # --- D-Bus 会话总线(托盘 StatusNotifier) ---
   - --socket=session-bus
+  # --- 读取宿主 GNOME 系统代理设置(dconf) ---
+  # Flatpak 沙箱内的 gsettings 读的是应用私有后端,org.gnome.system.proxy
+  # 恒为默认的 'none',系统代理因此为空。放行宿主 dconf 目录与 dconf
+  # D-Bus 服务,供运行时带 dconf GIO 模块时直接读取宿主设置(只读挂载,
+  # 应用不写系统设置);当前 org.gnome.Platform 运行时未打包 dconf 模块,
+  # 程序还会经已放行的 session-bus 调用 flatpak-spawn --host 到宿主执行
+  # 一次 gsettings 作为兜底(见 internal/protocol/sysproxy/sysproxy_linux.go)。
+  - --filesystem=xdg-run/dconf
+  - --filesystem=~/.config/dconf:ro
+  - --talk-name=ca.desrt.dconf
+  - --env=DCONF_USER_CONFIG_DIR=.config/dconf
   # --- 用户文件系统:下载目标由用户自选,可能在任意挂载点 ---
   - --filesystem=xdg-download
   - --filesystem=home
