@@ -8,17 +8,18 @@ package api
 
 // 方法名。沿用已删除的旧 IPC 协议的取值，两种传输共用同一张表。
 const (
-	MethodList           = "list"
-	MethodAdd            = "add"
-	MethodStart          = "start"
-	MethodPause          = "pause"
-	MethodDelete         = "delete"
-	MethodIsPreparing    = "is_preparing"
-	MethodProbe          = "probe"
-	MethodGetSettings    = "get_settings"
-	MethodSaveSettings   = "save_settings"
-	MethodBTInfo         = "bt_info"
-	MethodStreamMessages = "stream_messages"
+	MethodList                = "list"
+	MethodAdd                 = "add"
+	MethodStart               = "start"
+	MethodPause               = "pause"
+	MethodDelete              = "delete"
+	MethodIsPreparing         = "is_preparing"
+	MethodProbe               = "probe"
+	MethodGetSettings         = "get_settings"
+	MethodSaveSettings        = "save_settings"
+	MethodBTInfo              = "bt_info"
+	MethodResetSourceProfiles = "reset_source_profiles"
+	MethodStreamMessages      = "stream_messages"
 )
 
 // AllMethods 列出全部方法名，供契约测试与 OpenAPI 一致性测试遍历。
@@ -28,7 +29,7 @@ const (
 var AllMethods = []string{
 	MethodList, MethodAdd, MethodStart, MethodPause, MethodDelete,
 	MethodIsPreparing, MethodProbe, MethodGetSettings, MethodSaveSettings,
-	MethodBTInfo, MethodStreamMessages,
+	MethodBTInfo, MethodResetSourceProfiles, MethodStreamMessages,
 }
 
 // MethodSpec 描述一个方法在契约层的请求与响应类型。
@@ -93,6 +94,10 @@ var specs = map[string]*MethodSpec{
 		NewIn:  func() any { return &BTInfoParams{} },
 		NewOut: func() any { return &BTDetail{} },
 	},
+	MethodResetSourceProfiles: {
+		NewIn:  func() any { return &Empty{} },
+		NewOut: func() any { return &Empty{} },
+	},
 }
 
 // StreamMethods 列出**只能走 Transport.Stream** 的流式方法。
@@ -123,7 +128,7 @@ var StreamMethods = []string{
 var CallMethods = []string{
 	MethodList, MethodAdd, MethodStart, MethodPause, MethodDelete,
 	MethodIsPreparing, MethodProbe, MethodGetSettings, MethodSaveSettings,
-	MethodBTInfo,
+	MethodBTInfo, MethodResetSourceProfiles,
 }
 
 // IsStreamMethod 报告该方法是不是流式方法。

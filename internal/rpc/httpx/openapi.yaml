@@ -201,6 +201,25 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /lgdm.v1.DownloadService/reset_source_profiles:
+    post:
+      summary: 清空学习到的源画像与熔断冷却状态
+      operationId: resetSourceProfiles
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Empty" }
+      responses:
+        "200":
+          description: 已清空
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/InternalError" }
   /lgdm.v1.DownloadService/bt_info:
     post:
       summary: 查询 BT 任务实时详情
@@ -313,6 +332,14 @@ components:
         protocol: { type: string }
         chunk_count: { type: integer }
         min_chunk_size: { type: integer, format: int64 }
+        priority: { type: integer }
+        mirrors:
+          type: array
+          items: { type: string }
+        bt_sequential: { type: boolean }
+        bt_files:
+          type: array
+          items: { type: string }
         auth: { $ref: "#/components/schemas/AuthOptions" }
     AuthOptions:
       type: object
@@ -363,6 +390,16 @@ components:
         bt_max_unverified_mib: { type: integer }
         bt_max_peer_req_kib: { type: integer }
         bt_peers_high_water: { type: integer }
+        adaptive_enabled: { type: boolean }
+        adaptive_concurrency: { type: boolean }
+        adaptive_retry: { type: boolean }
+        multi_source: { type: boolean }
+        bandwidth_broker: { type: boolean }
+        adaptive_min_concurrency: { type: integer }
+        adaptive_max_concurrency: { type: integer }
+        bandwidth_bt_download_weight: { type: integer }
+        bandwidth_bt_upload_weight: { type: integer }
+        bandwidth_schedule: { type: string }
     Task:
       type: object
       properties:
@@ -394,6 +431,19 @@ components:
         updated_at: { type: string, format: date-time }
         completed_at: { type: string, format: date-time }
         bt_file: { type: string }
+        priority: { type: integer }
+        sched_policy: { type: string }
+        eta_seconds: { type: integer, format: int64 }
+        eta_low: { type: integer, format: int64 }
+        eta_high: { type: integer, format: int64 }
+        mirrors:
+          type: array
+          items: { type: string }
+        bt_sequential: { type: boolean }
+        bt_files:
+          type: array
+          items: { type: string }
+        final_url: { type: string }
     BTInfoParams:
       type: object
       required: [task_id]
@@ -439,6 +489,9 @@ components:
         why: { type: string }
         task: { $ref: "#/components/schemas/Task" }
         speed_bps: { type: number }
+        eta_seconds: { type: integer, format: int64 }
+        eta_low: { type: integer, format: int64 }
+        eta_high: { type: integer, format: int64 }
     Message:
       type: object
       properties:

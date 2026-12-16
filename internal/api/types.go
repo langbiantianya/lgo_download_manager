@@ -34,6 +34,15 @@ type Task struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 	CompletedAt     time.Time `json:"completed_at"`
 	BTFile          string    `json:"bt_file,omitempty"`
+	Priority        int       `json:"priority"`
+	SchedPolicy     string    `json:"sched_policy,omitempty"`
+	Mirrors         []string  `json:"mirrors,omitempty"`
+	BTSequential    bool      `json:"bt_sequential,omitempty"`
+	BTFiles         []string  `json:"bt_files,omitempty"`
+	FinalURL        string    `json:"final_url,omitempty"`
+	ETASeconds      int64     `json:"eta_seconds,omitempty"`
+	ETALow          int64     `json:"eta_low,omitempty"`
+	ETAHigh         int64     `json:"eta_high,omitempty"`
 }
 
 // Settings 是权威设置快照，字段与 internal/store.Settings 一一对应。
@@ -73,6 +82,18 @@ type Settings struct {
 	BTMaxUnverifiedMiB int `json:"bt_max_unverified_mib"`
 	BTMaxPeerReqKiB    int `json:"bt_max_peer_req_kib"`
 	BTPeersHighWater   int `json:"bt_peers_high_water"`
+
+	// 自适应下载策略开关与并发边界（默认开启自适应）。
+	AdaptiveEnabled           bool   `json:"adaptive_enabled"`
+	AdaptiveConcurrency       bool   `json:"adaptive_concurrency"`
+	AdaptiveRetry             bool   `json:"adaptive_retry"`
+	MultiSource               bool   `json:"multi_source"`
+	BandwidthBroker           bool   `json:"bandwidth_broker"`
+	AdaptiveMinConcurrency    int    `json:"adaptive_min_concurrency"`
+	AdaptiveMaxConcurrency    int    `json:"adaptive_max_concurrency"`
+	BandwidthBTDownloadWeight int    `json:"bandwidth_bt_download_weight"`
+	BandwidthBTUploadWeight   int    `json:"bandwidth_bt_upload_weight"`
+	BandwidthSchedule         string `json:"bandwidth_schedule"`
 }
 
 // AuthOptions 是随任务一起传递的凭据。字段与 internal/protocol.AuthOptions
@@ -95,6 +116,10 @@ type Event struct {
 	Why      string  `json:"why"`
 	Task     *Task   `json:"task"`
 	SpeedBPS float64 `json:"speed_bps"`
+	// ETA 与置信区间（秒），仅 progress 事件有意义。
+	ETASeconds int64 `json:"eta_seconds,omitempty"`
+	ETALow     int64 `json:"eta_low,omitempty"`
+	ETAHigh    int64 `json:"eta_high,omitempty"`
 }
 
 // FileProgress 是种子内单个文件的进度。
@@ -135,6 +160,12 @@ type AddTaskInput struct {
 	Auth         AuthOptions  `json:"auth"`
 	ChunkCount   int          `json:"chunk_count"`
 	MinChunkSize int64        `json:"min_chunk_size"`
+	Priority     int          `json:"priority"`
+	Mirrors      []string     `json:"mirrors,omitempty"`
+	// BTSequential 控制 BT 任务是否按顺序下载（边下边播）。
+	BTSequential bool `json:"bt_sequential,omitempty"`
+	// BTFiles 是 BT 任务选择性下载的文件列表（种子内相对路径）。
+	BTFiles []string `json:"bt_files,omitempty"`
 }
 
 // ListParams 是列表查询参数，语义与 store.ListTasks 的筛选一致。

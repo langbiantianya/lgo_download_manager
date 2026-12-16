@@ -24,14 +24,33 @@ import (
 func downloadFallbackWithRetry(ctx context.Context, j *Job, c *chunk, bytesDone *atomic.Int64) error {
 	backoff := 500 * time.Millisecond
 	consecutiveFails := 0
+	ctrl := j.retryControllerForSource(0)
+	budget := j.opts.MaxRetries
+	if ctrl != nil {
+		budget = ctrl.Budget(j.total)
+		if budget < 1 {
+			budget = 1
+		}
+	}
 	for {
 		if j.stopped.Load() || ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if ctrl != nil {
+			if wait, ok := ctrl.Acquire(); !ok {
+				if wait <= 0 {
+					wait = 50 * time.Millisecond
+				}
+				if waitErr := waitRetry(ctx, wait); waitErr != nil {
+					return waitErr
+				}
+				continue
+			}
+		}
 		start := atomic.LoadInt64(&c.progress)
 		readCtx, readCancel := context.WithCancel(ctx)
 		var throttleErr error
-		err := j.driver.DownloadFallback(readCtx, start, j.dest, func(n int) {
+		err := j.primaryDriver().DownloadFallback(readCtx, start, j.dest, func(n int) {
 			if throttleErr = j.throttle(readCtx, n); throttleErr != nil {
 				readCancel()
 				return
@@ -60,6 +79,9 @@ func downloadFallbackWithRetry(ctx context.Context, j *Job, c *chunk, bytesDone 
 				atomic.LoadInt64(&c.progress)-1, c.end, protocol.ErrUnexpectedEOF)
 		}
 		if err == nil {
+			if ctrl != nil {
+				ctrl.OnSuccess()
+			}
 			return nil
 		}
 		if j.stopped.Load() || ctx.Err() != nil {
@@ -68,12 +90,29 @@ func downloadFallbackWithRetry(ctx context.Context, j *Job, c *chunk, bytesDone 
 		if protocol.IsTerminal(err) {
 			return err
 		}
+		wait := retryDelay(err, backoff)
+		if ctrl != nil {
+			dir := ctrl.OnError(err, consecutiveFails+1)
+			if dir.Action == RetryActionCooldown {
+				j.sawCooldown.Store(true)
+			}
+			if dir.Action == RetryActionAbort || dir.Action == RetryActionFallback {
+				return err
+			}
+			if dir.Action == RetryActionCooldown {
+				wait = dir.Wait
+			} else if dir.Wait > wait {
+				wait = dir.Wait
+			}
+		}
 		consecutiveFails++
-		if consecutiveFails >= j.opts.MaxRetries {
+		if consecutiveFails >= budget {
 			return err
 		}
-		j.log.Warn("streaming chunk error backing off", "err", err, "backoff", backoff, "fails", consecutiveFails, "maxFails", j.opts.MaxRetries)
-		if waitErr := waitRetry(ctx, retryDelay(err, backoff)); waitErr != nil {
+		j.log.Warn("streaming chunk error backing off", "err", err,
+			"kind", protocol.ClassifyError(err).Kind,
+			"backoff", wait, "fails", consecutiveFails, "maxFails", budget)
+		if waitErr := waitRetry(ctx, wait); waitErr != nil {
 			return waitErr
 		}
 		backoff *= 2

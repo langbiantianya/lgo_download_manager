@@ -81,7 +81,7 @@ func TestAddTaskDialog_BittorrentLabelsAndSubmit(t *testing.T) {
 
 	svc := &addTaskTestSvc{}
 	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: testMagnetURL})
-	tt := ui.NewTester(f.view, 640, 300)
+	tt := ui.NewTester(f.view, 640, 480)
 
 	// 用精确匹配：BT 提示里也含「保存路径」字样，HasText 是子串匹配。
 	if !tt.HasExactText(locales.AddTaskSaveDirLabel()) {
@@ -129,7 +129,7 @@ func TestAddTaskDialog_SwitchesBetweenFileAndDirectorySemantics(t *testing.T) {
 
 	svc := &addTaskTestSvc{}
 	f := newAddTaskTestForm(t, svc, addTaskPreset{})
-	tt := ui.NewTester(f.view, 640, 300)
+	tt := ui.NewTester(f.view, 640, 480)
 
 	// 先输入普通链接：文件语义。
 	f.url.Set("https://example.com/files/plain.bin")
@@ -159,5 +159,89 @@ func TestAddTaskDialog_SwitchesBetweenFileAndDirectorySemantics(t *testing.T) {
 	}
 	if !tt.HasExactText(locales.AddTaskSaveDirLabel()) || !tt.HasText(locales.AddTaskBtHint()) {
 		t.Errorf("磁力链接应显示「保存目录」与 BT 提示; texts = %q", tt.Texts())
+	}
+}
+
+// TestAddTaskDialog_BTAdvancedOptions 验证 BT 的顺序下载与选择性下载字段：
+// 显示在对话框里，提交时透传给 AddTask；非 BT 链接即使字段有残留也不会提交。
+func TestAddTaskDialog_BTAdvancedOptions(t *testing.T) {
+	saveDir := t.TempDir()
+	withAddTaskTestSettings(t, api.Settings{
+		DefaultSaveDir: saveDir,
+		DefaultThreads: 2,
+		BTDHT:          true,
+		BTPEX:          true,
+	})
+
+	svc := &addTaskTestSvc{}
+	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: testMagnetURL})
+	tt := ui.NewTester(f.view, 800, 700)
+	tt.Frame()
+
+	if !tt.HasText(locales.AddTaskBtSequentialCheck()) {
+		t.Errorf("顺序下载复选框未显示; texts = %q", tt.Texts())
+	}
+	if !tt.HasText(locales.AddTaskBtFilesLabel()) {
+		t.Errorf("选择性下载字段未显示; texts = %q", tt.Texts())
+	}
+
+	f.btSequential.Set(true)
+	// 支持换行/逗号/分号分隔，并去重去空。
+	f.btFiles.Set("docs/a.bin, docs/b.bin\ndocs/a.bin;")
+	tt.Frame()
+	if err := tt.Click(locales.AddTaskStart()); err != nil {
+		t.Fatalf("click 开始下载: %v", err)
+	}
+	adds, _ := svc.recorded()
+	if len(adds) != 1 {
+		t.Fatalf("AddTask 次数 = %d, want 1", len(adds))
+	}
+	if !adds[0].BTSequential {
+		t.Error("BTSequential 未透传给 AddTask")
+	}
+	want := []string{"docs/a.bin", "docs/b.bin"}
+	if len(adds[0].BTFiles) != len(want) || adds[0].BTFiles[0] != want[0] || adds[0].BTFiles[1] != want[1] {
+		t.Errorf("BTFiles = %v, want %v", adds[0].BTFiles, want)
+	}
+
+	// 换成普通链接：BT 字段隐藏，残留值不得提交。
+	svc2 := &addTaskTestSvc{}
+	f2 := newAddTaskTestForm(t, svc2, addTaskPreset{})
+	tt2 := ui.NewTester(f2.view, 800, 700)
+	f2.url.Set("https://example.com/plain.bin")
+	tt2.Frame()
+	tt2.Frame()
+	f2.btSequential.Set(true)
+	f2.btFiles.Set("docs/a.bin")
+	tt2.Frame()
+	if tt2.HasText(locales.AddTaskBtSequentialCheck()) {
+		t.Errorf("普通链接不应显示 BT 顺序下载选项; texts = %q", tt2.Texts())
+	}
+	if err := tt2.Click(locales.AddTaskStart()); err != nil {
+		t.Fatalf("click 开始下载: %v", err)
+	}
+	adds2, _ := svc2.recorded()
+	if len(adds2) != 1 {
+		t.Fatalf("AddTask 次数 = %d, want 1", len(adds2))
+	}
+	if adds2[0].BTSequential || len(adds2[0].BTFiles) != 0 {
+		t.Errorf("普通链接提交了 BT 选项: seq=%v files=%v", adds2[0].BTSequential, adds2[0].BTFiles)
+	}
+}
+
+func TestParseBTFiles(t *testing.T) {
+	raw := " docs/a.bin\n\ndocs/b.bin, docs/a.bin;docs\\c.bin\t"
+	got := parseBTFiles(raw)
+	want := []string{"docs/a.bin", "docs/b.bin", "docs\\c.bin"}
+	if len(got) != len(want) {
+		t.Fatalf("parseBTFiles = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("parseBTFiles[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+	if len(parseBTFiles("  \n ;, ")) != 0 {
+		t.Error("blank input should parse to empty")
 	}
 }

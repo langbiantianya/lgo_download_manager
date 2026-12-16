@@ -89,9 +89,13 @@ func (s *Service) applyToScheduler(cur store.Settings) {
 	s.sc.SetMaxConcurrent(cur.EffectiveMaxConcurrent())
 	s.sc.SetPrealloc(cur.Prealloc)
 	s.sc.SetDownloadLimitKiB(cur.DownloadLimitKiB)
+	s.sc.SetAdaptiveConfig(scheduler.AdaptiveConfigFrom(cur))
 	// BitTorrent 设置同步：限速立即生效，端口/DHT/PEX 等在客户端可安全
 	// 重建时生效（见 scheduler.SetBittorrentConfig）。
 	s.sc.SetBittorrentConfig(scheduler.BittorrentConfigFrom(cur))
+	// 带宽预算配置最后应用：BT 配置里的显式限速会被预算器在启用时
+	// 作为 BT 类别上限纳入统一分配（见 scheduler.SetBandwidthConfig）。
+	s.sc.SetBandwidthConfig(scheduler.BandwidthConfigFrom(cur))
 }
 
 // ValidateFileExistence 校验运行中任务的落地文件是否还在。
@@ -173,7 +177,8 @@ func (s *Service) Events() (<-chan api.Event, func()) {
 func needsScheduler(method string) bool {
 	switch method {
 	case api.MethodList, api.MethodAdd, api.MethodStart, api.MethodPause,
-		api.MethodDelete, api.MethodIsPreparing, api.MethodBTInfo:
+		api.MethodDelete, api.MethodIsPreparing, api.MethodBTInfo,
+		api.MethodResetSourceProfiles:
 		return true
 	}
 	return false
@@ -230,6 +235,10 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			Auth:         toProtocolAuthOptions(p.Auth),
 			ChunkCount:   p.ChunkCount,
 			MinChunkSize: p.MinChunkSize,
+			Priority:     p.Priority,
+			Mirrors:      p.Mirrors,
+			BTSequential: p.BTSequential,
+			BTFiles:      p.BTFiles,
 		})
 		if err != nil {
 			return err
@@ -305,6 +314,15 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			return fmt.Errorf("appservice: save_settings 参数类型不对")
 		}
 		return s.saveSettings(*p)
+
+	case api.MethodResetSourceProfiles:
+		if _, ok := in.(*api.Empty); !ok {
+			return fmt.Errorf("appservice: reset_source_profiles 参数类型不对")
+		}
+		if _, ok := out.(*api.Empty); !ok {
+			return fmt.Errorf("appservice: reset_source_profiles 结果类型不对")
+		}
+		return s.sc.ResetSourceProfiles()
 
 	case api.MethodBTInfo:
 		p, ok := in.(*api.BTInfoParams)

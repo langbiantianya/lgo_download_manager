@@ -9,6 +9,7 @@
 package engine
 
 import (
+	"math"
 	"sync"
 	"time"
 )
@@ -86,4 +87,109 @@ func (m *speedMeter) reset() {
 	m.mu.Lock()
 	m.samples = m.samples[:0]
 	m.mu.Unlock()
+}
+
+// etaEstimator 实现设计文档 D6 的三层 ETA 模型：
+//  1. 最近 4 个进度节拍（≈1s）的区间吞吐，用于估计波动（方差）；
+//  2. 任务级 EWMA 平滑分片交接空窗带来的跳变；
+//  3. 尾部修正：剩余分片数少于并发上限时，可用带宽按
+//     remainingChunks/concurrency 折减（worker 吃不饱的尾部阶段），
+//     避免用满速吞吐把剩余时间算得过短。
+//
+// 输出的 ETALow/ETAHigh 来自最近窗口吞吐的变异系数（cv），并夹在基准
+// ETA 的 [0.25x, ...] 内，保证 low <= eta <= high。
+type etaEstimator struct {
+	mu        sync.Mutex
+	prevAt    time.Time
+	prevBytes int64
+	havePrev  bool
+	speeds    []float64
+	ewma      float64
+}
+
+const (
+	etaWindow = 4
+	etaAlpha  = 0.4
+)
+
+func newETAEstimator() *etaEstimator { return &etaEstimator{} }
+
+// estimate 用累计已下载字节数（含断点续传前已有的量）更新估算。
+func (e *etaEstimator) estimate(now time.Time, downloaded, remaining int64, remainingChunks, concurrency int) (eta, low, high int64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.havePrev {
+		dt := now.Sub(e.prevAt).Seconds()
+		if dt > 0 {
+			sp := float64(downloaded-e.prevBytes) / dt
+			if sp < 0 {
+				sp = 0
+			}
+			e.speeds = append(e.speeds, sp)
+			if len(e.speeds) > etaWindow {
+				e.speeds = e.speeds[len(e.speeds)-etaWindow:]
+			}
+			if e.ewma <= 0 {
+				e.ewma = sp
+			} else {
+				e.ewma = etaAlpha*sp + (1-etaAlpha)*e.ewma
+			}
+		}
+	}
+	e.prevAt = now
+	e.prevBytes = downloaded
+	e.havePrev = true
+
+	if remaining <= 0 || e.ewma <= 0 {
+		return 0, 0, 0
+	}
+
+	// 尾部修正：剩余分片少于并发上限时，吞吐按可用 worker 比例折减。
+	factor := 1.0
+	if remainingChunks > 0 && concurrency > 0 && remainingChunks < concurrency {
+		factor = float64(remainingChunks) / float64(concurrency)
+	}
+
+	// 最近窗口吞吐的均值与标准差 → 变异系数。
+	mean := e.ewma
+	cv := 0.0
+	if n := len(e.speeds); n > 0 {
+		var sum float64
+		for _, s := range e.speeds {
+			sum += s
+		}
+		mean = sum / float64(n)
+		if mean > 0 {
+			var sumSq float64
+			for _, s := range e.speeds {
+				d := s - mean
+				sumSq += d * d
+			}
+			cv = math.Sqrt(sumSq/float64(n)) / mean
+			if cv > 0.9 {
+				cv = 0.9
+			}
+		}
+	}
+
+	base := e.ewma * factor
+	lowSpeed := e.ewma * (1 - cv) * factor
+	if lowSpeed < base*0.25 {
+		lowSpeed = base * 0.25
+	}
+	highSpeed := e.ewma * (1 + cv) * factor
+
+	eta = int64(math.Ceil(float64(remaining) / base))
+	low = int64(math.Ceil(float64(remaining) / highSpeed))
+	high = int64(math.Ceil(float64(remaining) / lowSpeed))
+	if low < 0 {
+		low = 0
+	}
+	if low > eta {
+		low = eta
+	}
+	if high < eta {
+		high = eta
+	}
+	return eta, low, high
 }

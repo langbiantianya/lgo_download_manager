@@ -426,6 +426,54 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		persist()
 	})
 
+	// ---- 自适应下载策略 ----
+	adaptiveEnabled := ui.NewSignal(GlobalSettings.AdaptiveEnabled)
+	watchChange(adaptiveEnabled, func(on bool) {
+		GlobalSettings.AdaptiveEnabled = on
+		persist()
+	})
+	adaptiveConcurrency := ui.NewSignal(GlobalSettings.AdaptiveConcurrency)
+	watchChange(adaptiveConcurrency, func(on bool) {
+		GlobalSettings.AdaptiveConcurrency = on
+		persist()
+	})
+	adaptiveRetry := ui.NewSignal(GlobalSettings.AdaptiveRetry)
+	watchChange(adaptiveRetry, func(on bool) {
+		GlobalSettings.AdaptiveRetry = on
+		persist()
+	})
+	multiSource := ui.NewSignal(GlobalSettings.MultiSource)
+	watchChange(multiSource, func(on bool) {
+		GlobalSettings.MultiSource = on
+		persist()
+	})
+	bandwidthBroker := ui.NewSignal(GlobalSettings.BandwidthBroker)
+	watchChange(bandwidthBroker, func(on bool) {
+		GlobalSettings.BandwidthBroker = on
+		persist()
+	})
+	adaptiveMin := ui.NewSignal(fmt.Sprintf("%d", effectiveAdaptiveMinConcurrency(GlobalSettings)))
+	bindIntSetting(adaptiveMin, 1, maxAdaptiveConcurrency, func(n int) {
+		GlobalSettings.AdaptiveMinConcurrency = n
+	}, persist)
+	adaptiveMax := ui.NewSignal(fmt.Sprintf("%d", effectiveAdaptiveMaxConcurrency(GlobalSettings)))
+	bindIntSetting(adaptiveMax, 1, maxAdaptiveConcurrency, func(n int) {
+		GlobalSettings.AdaptiveMaxConcurrency = n
+	}, persist)
+	bwBTDl := ui.NewSignal(fmt.Sprintf("%d", effectiveBandwidthBTDownloadWeight(GlobalSettings)))
+	bindIntSetting(bwBTDl, minBandwidthWeight, maxBandwidthWeight, func(n int) {
+		GlobalSettings.BandwidthBTDownloadWeight = n
+	}, persist)
+	bwBTUl := ui.NewSignal(fmt.Sprintf("%d", effectiveBandwidthBTUploadWeight(GlobalSettings)))
+	bindIntSetting(bwBTUl, minBandwidthWeight, maxBandwidthWeight, func(n int) {
+		GlobalSettings.BandwidthBTUploadWeight = n
+	}, persist)
+	bwSchedule := ui.NewSignal(GlobalSettings.BandwidthSchedule)
+	watchChange(bwSchedule, func(v string) {
+		GlobalSettings.BandwidthSchedule = v
+		persist()
+	})
+
 	// 开机自启:启用后业务进程会在操作系统登录时以静默方式自启——
 	// 不显示主窗口,只保留调度器 + 系统托盘;用户在托盘菜单恢复 UI。
 	// UI 提交后由 settings.Save → ApplyAutoStart 在业务侧把
@@ -514,6 +562,49 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			})
 			ui.Field(locales.SettingsLabelPrealloc(), func() {
 				ui.Switch(prealloc, "")
+			})
+			ui.Field(locales.SettingsLabelAdaptiveEnabled(), func() {
+				ui.Switch(adaptiveEnabled, "")
+			})
+			ui.Field(locales.SettingsLabelAdaptiveConcurrency(), func() {
+				ui.Switch(adaptiveConcurrency, "")
+			})
+			ui.Field(locales.SettingsLabelAdaptiveRetry(), func() {
+				ui.Switch(adaptiveRetry, "")
+			})
+			ui.Field(locales.SettingsLabelMultiSource(), func() {
+				ui.Switch(multiSource, "")
+			})
+			ui.Field(locales.SettingsLabelBandwidthBroker(), func() {
+				ui.Switch(bandwidthBroker, "")
+			})
+			ui.Field(locales.SettingsLabelBandwidthBTDownloadWeight(), func() {
+				ui.TextInput(bwBTDl)
+			})
+			ui.Field(locales.SettingsLabelBandwidthBTUploadWeight(), func() {
+				ui.TextInput(bwBTUl)
+			})
+			ui.Field(locales.SettingsLabelBandwidthSchedule(), func() {
+				ui.TextInput(bwSchedule).Placeholder(locales.SettingsBandwidthSchedulePlaceholder())
+			})
+			ui.Field(locales.SettingsLabelAdaptiveMinConcurrency(), func() {
+				ui.TextInput(adaptiveMin).Placeholder(locales.SettingsAdaptiveMinPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelAdaptiveMaxConcurrency(), func() {
+				ui.TextInput(adaptiveMax).Placeholder(locales.SettingsAdaptiveMaxPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelResetSourceProfiles(), func() {
+				ui.Button(locales.SettingsResetSourceProfilesBtn()).OnClick(func() {
+					showConfirmDialog(globalWin,
+						locales.SettingsResetSourceProfilesConfirmTitle(),
+						locales.SettingsResetSourceProfilesConfirmMessage(),
+						locales.SettingsResetSourceProfilesBtn(),
+						func() {
+							if err := svc.ResetSourceProfiles(); err != nil {
+								showError(globalWin, err)
+							}
+						})
+				})
 			})
 		})
 	}

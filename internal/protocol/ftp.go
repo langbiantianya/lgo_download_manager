@@ -31,6 +31,9 @@ type ftpDriver struct {
 	auth     AuthOptions
 	mu       sync.Mutex
 	reserved bool // 服务器是否对 REST 0 响应了 350
+	// lastModified 是探测阶段由 MDTM 得到的资源版本（UTC RFC3339Nano）。
+	// 续传（start>0）前会用 MDTM 复核，避免把新旧文件的字节拼在一起。
+	lastModified string
 }
 
 // newFTPDriver 是工厂入口。
@@ -76,7 +79,7 @@ func (d *ftpDriver) dial(ctx context.Context) (*ftp.ServerConn, error) {
 	}
 	conn, err := ftp.Dial(d.host, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("ftp dial: %w", err)
+		return nil, ftpReplyError("ftp dial", err)
 	}
 	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Quit() })
 	defer stopCancel()
@@ -90,7 +93,7 @@ func (d *ftpDriver) dial(ctx context.Context) (*ftp.ServerConn, error) {
 	}
 	if err := conn.Login(user, pass); err != nil {
 		_ = conn.Quit()
-		return nil, fmt.Errorf("ftp login: %w", err)
+		return nil, ftpReplyError("ftp login", err)
 	}
 	if err := ctx.Err(); err != nil {
 		_ = conn.Quit()
@@ -110,7 +113,7 @@ func (d *ftpDriver) Probe(ctx context.Context) (*DriverCapabilities, error) {
 
 	// 切换为二进制模式以进行 size/retr。
 	if err := conn.Type("I"); err != nil {
-		return nil, fmt.Errorf("ftp TYPE I: %w", err)
+		return nil, ftpReplyError("ftp TYPE I", err)
 	}
 
 	caps := &DriverCapabilities{ServerInfo: fmt.Sprintf("FTP %s", d.host)}
@@ -124,7 +127,11 @@ func (d *ftpDriver) Probe(ctx context.Context) (*DriverCapabilities, error) {
 	// MDTM 是 FTP 唯一的通用内容版本校验器。统一转成 UTC RFC3339，
 	// 确保跨会话和跨服务器时不会因为本地时区/列表格式不同而误判。
 	if modified, err := conn.GetTime(d.path); err == nil {
-		caps.LastModified = modified.UTC().Format(time.RFC3339Nano)
+		lm := modified.UTC().Format(time.RFC3339Nano)
+		caps.LastModified = lm
+		d.mu.Lock()
+		d.lastModified = lm
+		d.mu.Unlock()
 	}
 	// 探测 RESUME：发送一条 REST 0。jlaffaye/ftp 的 ServerConn 不暴露
 	// 发送裸控制命令的入口（RetrFrom 会顺带拉起数据连接），因此这里
@@ -224,6 +231,38 @@ func (r *rawConn) cmd(_ int, format string, args ...interface{}) (int, string, e
 
 func (r *rawConn) Close() error { return r.c.Close() }
 
+// verifyMDTM 在续传前用 MDTM 复核远端文件版本与探测时一致。
+//   - 探测时没有拿到 MDTM（服务器不支持/未声明）时不做校验；
+//   - 下载途中 MDTM 不可用也不阻断，保持与旧版本兼容；
+//   - 版本变化返回同时包裹 ErrRangeUnavailable 与 ErrSourceChanged 的
+//     错误：引擎按现有「Range 不可用」语义回退整文件重下，绝不拼接
+//     新旧字节。
+//
+// ftpTimeGetter 抽象出 GetTime，便于在不启动真实 FTP 服务器的情况下单测
+// MDTM 校验逻辑（*ftp.ServerConn 天然满足该接口）。
+type ftpTimeGetter interface {
+	GetTime(path string) (time.Time, error)
+}
+
+func (d *ftpDriver) verifyMDTM(conn ftpTimeGetter) error {
+	d.mu.Lock()
+	want := d.lastModified
+	d.mu.Unlock()
+	if want == "" {
+		return nil
+	}
+	modified, err := conn.GetTime(d.path)
+	if err != nil {
+		return nil
+	}
+	got := modified.UTC().Format(time.RFC3339Nano)
+	if got != want {
+		return fmt.Errorf("ftp chunk: source MDTM changed (%s != %s): %w",
+			got, want, errors.Join(ErrRangeUnavailable, ErrSourceChanged))
+	}
+	return nil
+}
+
 // connFor 为单个分块传输打开一次全新的登录。
 //
 // 有意为每个分片单独 dial + login：FTP 控制连接是严格的串行请求/响应
@@ -249,15 +288,25 @@ func (d *ftpDriver) DownloadChunk(ctx context.Context, start, end int64, file *o
 	}()
 
 	if err := conn.Type("I"); err != nil {
-		return fmt.Errorf("ftp TYPE I: %w", err)
+		return ftpReplyError("ftp TYPE I", err)
+	}
+	if start > 0 {
+		if err := d.verifyMDTM(conn); err != nil {
+			return err
+		}
 	}
 
 	// 许多 FTP 客户端通过发送 REST 把 RETR 限制为「总大小以下的部分」。
 	// 设置起始偏移；部分服务器在此处还期望收到高位字节。
 	r, err := conn.RetrFrom(d.path, uint64(start))
 	if err != nil {
-		// 不支持 REST：直接失败，由引擎选择回退。
-		return fmt.Errorf("ftp RETR/REST: %w", err)
+		ferr := ftpReplyError("ftp RETR/REST", err)
+		// REST 不被识别（5xx 未实现）时按「不支持续传」交给引擎回退。
+		if code := FTPStatus(ferr); start > 0 &&
+			(code == 500 || code == 501 || code == 502 || code == 504) {
+			return fmt.Errorf("ftp RETR/REST: %w", errors.Join(ErrRangeUnavailable, ferr))
+		}
+		return ferr
 	}
 	defer r.Close()
 	stopCancel := context.AfterFunc(ctx, func() { _ = r.Close() })
@@ -319,12 +368,12 @@ func (d *ftpDriver) DownloadFallback(ctx context.Context, offset int64, file *os
 	}()
 
 	if err := conn.Type("I"); err != nil {
-		return fmt.Errorf("ftp TYPE I: %w", err)
+		return ftpReplyError("ftp TYPE I", err)
 	}
 
 	r, err := conn.Retr(d.path)
 	if err != nil {
-		return fmt.Errorf("ftp RETR: %w", err)
+		return ftpReplyError("ftp RETR", err)
 	}
 	defer r.Close()
 	stopCancel := context.AfterFunc(ctx, func() { _ = r.Close() })

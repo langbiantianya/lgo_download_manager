@@ -767,13 +767,20 @@ func (x *AuthOptions) GetProxyAutoConfigUrl() string {
 
 // AddTaskRequest 是「添加下载任务」的请求。
 type AddTaskRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
-	SavePath      string                 `protobuf:"bytes,2,opt,name=save_path,json=savePath,proto3" json:"save_path,omitempty"`
-	Protocol      ProtocolKind           `protobuf:"varint,3,opt,name=protocol,proto3,enum=lgdm.v1.ProtocolKind" json:"protocol,omitempty"`
-	Auth          *AuthOptions           `protobuf:"bytes,4,opt,name=auth,proto3" json:"auth,omitempty"`
-	ChunkCount    int32                  `protobuf:"varint,5,opt,name=chunk_count,json=chunkCount,proto3" json:"chunk_count,omitempty"`
-	MinChunkSize  int64                  `protobuf:"varint,6,opt,name=min_chunk_size,json=minChunkSize,proto3" json:"min_chunk_size,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Url          string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	SavePath     string                 `protobuf:"bytes,2,opt,name=save_path,json=savePath,proto3" json:"save_path,omitempty"`
+	Protocol     ProtocolKind           `protobuf:"varint,3,opt,name=protocol,proto3,enum=lgdm.v1.ProtocolKind" json:"protocol,omitempty"`
+	Auth         *AuthOptions           `protobuf:"bytes,4,opt,name=auth,proto3" json:"auth,omitempty"`
+	ChunkCount   int32                  `protobuf:"varint,5,opt,name=chunk_count,json=chunkCount,proto3" json:"chunk_count,omitempty"`
+	MinChunkSize int64                  `protobuf:"varint,6,opt,name=min_chunk_size,json=minChunkSize,proto3" json:"min_chunk_size,omitempty"`
+	// 调度优先级：0=普通，1=高，2=紧急。
+	Priority int32 `protobuf:"varint,7,opt,name=priority,proto3" json:"priority,omitempty"`
+	// 用户手动填写的镜像源（与主 URL 同协议；BT 任务不支持）。
+	Mirrors []string `protobuf:"bytes,8,rep,name=mirrors,proto3" json:"mirrors,omitempty"`
+	// BT 任务级选项：顺序下载（边下边播）与选择性下载文件列表。
+	BtSequential  bool     `protobuf:"varint,9,opt,name=bt_sequential,json=btSequential,proto3" json:"bt_sequential,omitempty"`
+	BtFiles       []string `protobuf:"bytes,10,rep,name=bt_files,json=btFiles,proto3" json:"bt_files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -850,6 +857,34 @@ func (x *AddTaskRequest) GetMinChunkSize() int64 {
 	return 0
 }
 
+func (x *AddTaskRequest) GetPriority() int32 {
+	if x != nil {
+		return x.Priority
+	}
+	return 0
+}
+
+func (x *AddTaskRequest) GetMirrors() []string {
+	if x != nil {
+		return x.Mirrors
+	}
+	return nil
+}
+
+func (x *AddTaskRequest) GetBtSequential() bool {
+	if x != nil {
+		return x.BtSequential
+	}
+	return false
+}
+
+func (x *AddTaskRequest) GetBtFiles() []string {
+	if x != nil {
+		return x.BtFiles
+	}
+	return nil
+}
+
 // AddTaskResponse 返回新建的任务。
 type AddTaskResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -920,10 +955,23 @@ type Task struct {
 	ErrorKind       string                 `protobuf:"bytes,20,opt,name=error_kind,json=errorKind,proto3" json:"error_kind,omitempty"`
 	// 时间字段用 RFC3339 字符串，而不是 google.protobuf.Timestamp：
 	// 避免为一个时间戳引入额外的 proto 依赖。
-	CreatedAt     string `protobuf:"bytes,21,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     string `protobuf:"bytes,22,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	CompletedAt   string `protobuf:"bytes,23,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
-	BtFile        string `protobuf:"bytes,24,opt,name=bt_file,json=btFile,proto3" json:"bt_file,omitempty"`
+	CreatedAt   string `protobuf:"bytes,21,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt   string `protobuf:"bytes,22,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	CompletedAt string `protobuf:"bytes,23,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
+	BtFile      string `protobuf:"bytes,24,opt,name=bt_file,json=btFile,proto3" json:"bt_file,omitempty"`
+	Priority    int32  `protobuf:"varint,25,opt,name=priority,proto3" json:"priority,omitempty"`
+	SchedPolicy string `protobuf:"bytes,26,opt,name=sched_policy,json=schedPolicy,proto3" json:"sched_policy,omitempty"`
+	// 运行中任务的 ETA（秒）与置信区间；0 表示尚无法估算。
+	EtaSeconds int64 `protobuf:"varint,27,opt,name=eta_seconds,json=etaSeconds,proto3" json:"eta_seconds,omitempty"`
+	EtaLow     int64 `protobuf:"varint,28,opt,name=eta_low,json=etaLow,proto3" json:"eta_low,omitempty"`
+	EtaHigh    int64 `protobuf:"varint,29,opt,name=eta_high,json=etaHigh,proto3" json:"eta_high,omitempty"`
+	// 用户手动填写的镜像源地址。
+	Mirrors []string `protobuf:"bytes,30,rep,name=mirrors,proto3" json:"mirrors,omitempty"`
+	// BT 任务级选项：顺序下载与选择性下载文件列表。
+	BtSequential bool     `protobuf:"varint,31,opt,name=bt_sequential,json=btSequential,proto3" json:"bt_sequential,omitempty"`
+	BtFiles      []string `protobuf:"bytes,32,rep,name=bt_files,json=btFiles,proto3" json:"bt_files,omitempty"`
+	// 探测后记录的重定向链终点地址（仅安全时复用）。
+	FinalUrl      string `protobuf:"bytes,33,opt,name=final_url,json=finalUrl,proto3" json:"final_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1126,6 +1174,69 @@ func (x *Task) GetBtFile() string {
 	return ""
 }
 
+func (x *Task) GetPriority() int32 {
+	if x != nil {
+		return x.Priority
+	}
+	return 0
+}
+
+func (x *Task) GetSchedPolicy() string {
+	if x != nil {
+		return x.SchedPolicy
+	}
+	return ""
+}
+
+func (x *Task) GetEtaSeconds() int64 {
+	if x != nil {
+		return x.EtaSeconds
+	}
+	return 0
+}
+
+func (x *Task) GetEtaLow() int64 {
+	if x != nil {
+		return x.EtaLow
+	}
+	return 0
+}
+
+func (x *Task) GetEtaHigh() int64 {
+	if x != nil {
+		return x.EtaHigh
+	}
+	return 0
+}
+
+func (x *Task) GetMirrors() []string {
+	if x != nil {
+		return x.Mirrors
+	}
+	return nil
+}
+
+func (x *Task) GetBtSequential() bool {
+	if x != nil {
+		return x.BtSequential
+	}
+	return false
+}
+
+func (x *Task) GetBtFiles() []string {
+	if x != nil {
+		return x.BtFiles
+	}
+	return nil
+}
+
+func (x *Task) GetFinalUrl() string {
+	if x != nil {
+		return x.FinalUrl
+	}
+	return ""
+}
+
 // Settings 是权威设置快照。
 type Settings struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
@@ -1161,8 +1272,20 @@ type Settings struct {
 	BtMaxUnverifiedMib int32 `protobuf:"varint,28,opt,name=bt_max_unverified_mib,json=btMaxUnverifiedMib,proto3" json:"bt_max_unverified_mib,omitempty"`
 	BtMaxPeerReqKib    int32 `protobuf:"varint,29,opt,name=bt_max_peer_req_kib,json=btMaxPeerReqKib,proto3" json:"bt_max_peer_req_kib,omitempty"`
 	BtPeersHighWater   int32 `protobuf:"varint,30,opt,name=bt_peers_high_water,json=btPeersHighWater,proto3" json:"bt_peers_high_water,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// 自适应下载策略开关与并发边界。
+	AdaptiveEnabled        bool  `protobuf:"varint,31,opt,name=adaptive_enabled,json=adaptiveEnabled,proto3" json:"adaptive_enabled,omitempty"`
+	AdaptiveConcurrency    bool  `protobuf:"varint,32,opt,name=adaptive_concurrency,json=adaptiveConcurrency,proto3" json:"adaptive_concurrency,omitempty"`
+	AdaptiveRetry          bool  `protobuf:"varint,33,opt,name=adaptive_retry,json=adaptiveRetry,proto3" json:"adaptive_retry,omitempty"`
+	MultiSource            bool  `protobuf:"varint,34,opt,name=multi_source,json=multiSource,proto3" json:"multi_source,omitempty"`
+	BandwidthBroker        bool  `protobuf:"varint,35,opt,name=bandwidth_broker,json=bandwidthBroker,proto3" json:"bandwidth_broker,omitempty"`
+	AdaptiveMinConcurrency int32 `protobuf:"varint,36,opt,name=adaptive_min_concurrency,json=adaptiveMinConcurrency,proto3" json:"adaptive_min_concurrency,omitempty"`
+	AdaptiveMaxConcurrency int32 `protobuf:"varint,37,opt,name=adaptive_max_concurrency,json=adaptiveMaxConcurrency,proto3" json:"adaptive_max_concurrency,omitempty"`
+	// 全局带宽预算权重与时段限速表（P3）。
+	BandwidthBtDownloadWeight int32  `protobuf:"varint,38,opt,name=bandwidth_bt_download_weight,json=bandwidthBtDownloadWeight,proto3" json:"bandwidth_bt_download_weight,omitempty"`
+	BandwidthBtUploadWeight   int32  `protobuf:"varint,39,opt,name=bandwidth_bt_upload_weight,json=bandwidthBtUploadWeight,proto3" json:"bandwidth_bt_upload_weight,omitempty"`
+	BandwidthSchedule         string `protobuf:"bytes,40,opt,name=bandwidth_schedule,json=bandwidthSchedule,proto3" json:"bandwidth_schedule,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -1403,6 +1526,76 @@ func (x *Settings) GetBtPeersHighWater() int32 {
 		return x.BtPeersHighWater
 	}
 	return 0
+}
+
+func (x *Settings) GetAdaptiveEnabled() bool {
+	if x != nil {
+		return x.AdaptiveEnabled
+	}
+	return false
+}
+
+func (x *Settings) GetAdaptiveConcurrency() bool {
+	if x != nil {
+		return x.AdaptiveConcurrency
+	}
+	return false
+}
+
+func (x *Settings) GetAdaptiveRetry() bool {
+	if x != nil {
+		return x.AdaptiveRetry
+	}
+	return false
+}
+
+func (x *Settings) GetMultiSource() bool {
+	if x != nil {
+		return x.MultiSource
+	}
+	return false
+}
+
+func (x *Settings) GetBandwidthBroker() bool {
+	if x != nil {
+		return x.BandwidthBroker
+	}
+	return false
+}
+
+func (x *Settings) GetAdaptiveMinConcurrency() int32 {
+	if x != nil {
+		return x.AdaptiveMinConcurrency
+	}
+	return 0
+}
+
+func (x *Settings) GetAdaptiveMaxConcurrency() int32 {
+	if x != nil {
+		return x.AdaptiveMaxConcurrency
+	}
+	return 0
+}
+
+func (x *Settings) GetBandwidthBtDownloadWeight() int32 {
+	if x != nil {
+		return x.BandwidthBtDownloadWeight
+	}
+	return 0
+}
+
+func (x *Settings) GetBandwidthBtUploadWeight() int32 {
+	if x != nil {
+		return x.BandwidthBtUploadWeight
+	}
+	return 0
+}
+
+func (x *Settings) GetBandwidthSchedule() string {
+	if x != nil {
+		return x.BandwidthSchedule
+	}
+	return ""
 }
 
 // GetSettingsResponse 返回设置快照。
@@ -1841,6 +2034,9 @@ type Event struct {
 	Why           string                 `protobuf:"bytes,1,opt,name=why,proto3" json:"why,omitempty"`
 	Task          *Task                  `protobuf:"bytes,2,opt,name=task,proto3" json:"task,omitempty"`
 	SpeedBps      float64                `protobuf:"fixed64,3,opt,name=speed_bps,json=speedBps,proto3" json:"speed_bps,omitempty"`
+	EtaSeconds    int64                  `protobuf:"varint,4,opt,name=eta_seconds,json=etaSeconds,proto3" json:"eta_seconds,omitempty"`
+	EtaLow        int64                  `protobuf:"varint,5,opt,name=eta_low,json=etaLow,proto3" json:"eta_low,omitempty"`
+	EtaHigh       int64                  `protobuf:"varint,6,opt,name=eta_high,json=etaHigh,proto3" json:"eta_high,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1892,6 +2088,27 @@ func (x *Event) GetTask() *Task {
 func (x *Event) GetSpeedBps() float64 {
 	if x != nil {
 		return x.SpeedBps
+	}
+	return 0
+}
+
+func (x *Event) GetEtaSeconds() int64 {
+	if x != nil {
+		return x.EtaSeconds
+	}
+	return 0
+}
+
+func (x *Event) GetEtaLow() int64 {
+	if x != nil {
+		return x.EtaLow
+	}
+	return 0
+}
+
+func (x *Event) GetEtaHigh() int64 {
+	if x != nil {
+		return x.EtaHigh
 	}
 	return 0
 }
@@ -2150,7 +2367,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\tproxy_url\x18\b \x01(\tR\bproxyUrl\x12!\n" +
 	"\fproxy_bypass\x18\t \x01(\tR\vproxyBypass\x121\n" +
 	"\x15proxy_auto_config_url\x18\n" +
-	" \x01(\tR\x12proxyAutoConfigUrl\"\xe3\x01\n" +
+	" \x01(\tR\x12proxyAutoConfigUrl\"\xd9\x02\n" +
 	"\x0eAddTaskRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1b\n" +
 	"\tsave_path\x18\x02 \x01(\tR\bsavePath\x121\n" +
@@ -2158,9 +2375,14 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x04auth\x18\x04 \x01(\v2\x14.lgdm.v1.AuthOptionsR\x04auth\x12\x1f\n" +
 	"\vchunk_count\x18\x05 \x01(\x05R\n" +
 	"chunkCount\x12$\n" +
-	"\x0emin_chunk_size\x18\x06 \x01(\x03R\fminChunkSize\"4\n" +
+	"\x0emin_chunk_size\x18\x06 \x01(\x03R\fminChunkSize\x12\x1a\n" +
+	"\bpriority\x18\a \x01(\x05R\bpriority\x12\x18\n" +
+	"\amirrors\x18\b \x03(\tR\amirrors\x12#\n" +
+	"\rbt_sequential\x18\t \x01(\bR\fbtSequential\x12\x19\n" +
+	"\bbt_files\x18\n" +
+	" \x03(\tR\abtFiles\"4\n" +
 	"\x0fAddTaskResponse\x12!\n" +
-	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\xf9\x05\n" +
+	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\x84\b\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x1b\n" +
@@ -2193,7 +2415,17 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18\x16 \x01(\tR\tupdatedAt\x12!\n" +
 	"\fcompleted_at\x18\x17 \x01(\tR\vcompletedAt\x12\x17\n" +
-	"\abt_file\x18\x18 \x01(\tR\x06btFile\"\xf0\b\n" +
+	"\abt_file\x18\x18 \x01(\tR\x06btFile\x12\x1a\n" +
+	"\bpriority\x18\x19 \x01(\x05R\bpriority\x12!\n" +
+	"\fsched_policy\x18\x1a \x01(\tR\vschedPolicy\x12\x1f\n" +
+	"\veta_seconds\x18\x1b \x01(\x03R\n" +
+	"etaSeconds\x12\x17\n" +
+	"\aeta_low\x18\x1c \x01(\x03R\x06etaLow\x12\x19\n" +
+	"\beta_high\x18\x1d \x01(\x03R\aetaHigh\x12\x18\n" +
+	"\amirrors\x18\x1e \x03(\tR\amirrors\x12#\n" +
+	"\rbt_sequential\x18\x1f \x01(\bR\fbtSequential\x12\x19\n" +
+	"\bbt_files\x18  \x03(\tR\abtFiles\x12\x1b\n" +
+	"\tfinal_url\x18! \x01(\tR\bfinalUrl\"\xe4\f\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -2232,7 +2464,17 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"btTrackers\x121\n" +
 	"\x15bt_max_unverified_mib\x18\x1c \x01(\x05R\x12btMaxUnverifiedMib\x12,\n" +
 	"\x13bt_max_peer_req_kib\x18\x1d \x01(\x05R\x0fbtMaxPeerReqKib\x12-\n" +
-	"\x13bt_peers_high_water\x18\x1e \x01(\x05R\x10btPeersHighWater\"D\n" +
+	"\x13bt_peers_high_water\x18\x1e \x01(\x05R\x10btPeersHighWater\x12)\n" +
+	"\x10adaptive_enabled\x18\x1f \x01(\bR\x0fadaptiveEnabled\x121\n" +
+	"\x14adaptive_concurrency\x18  \x01(\bR\x13adaptiveConcurrency\x12%\n" +
+	"\x0eadaptive_retry\x18! \x01(\bR\radaptiveRetry\x12!\n" +
+	"\fmulti_source\x18\" \x01(\bR\vmultiSource\x12)\n" +
+	"\x10bandwidth_broker\x18# \x01(\bR\x0fbandwidthBroker\x128\n" +
+	"\x18adaptive_min_concurrency\x18$ \x01(\x05R\x16adaptiveMinConcurrency\x128\n" +
+	"\x18adaptive_max_concurrency\x18% \x01(\x05R\x16adaptiveMaxConcurrency\x12?\n" +
+	"\x1cbandwidth_bt_download_weight\x18& \x01(\x05R\x19bandwidthBtDownloadWeight\x12;\n" +
+	"\x1abandwidth_bt_upload_weight\x18' \x01(\x05R\x17bandwidthBtUploadWeight\x12-\n" +
+	"\x12bandwidth_schedule\x18( \x01(\tR\x11bandwidthSchedule\"D\n" +
 	"\x13GetSettingsResponse\x12-\n" +
 	"\bsettings\x18\x01 \x01(\v2\x11.lgdm.v1.SettingsR\bsettings\"D\n" +
 	"\x13SaveSettingsRequest\x12-\n" +
@@ -2270,11 +2512,15 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x05files\x18\x12 \x03(\v2\x15.lgdm.v1.FileProgressR\x05files\x12\x1a\n" +
 	"\btrackers\x18\x13 \x03(\tR\btrackers\"=\n" +
 	"\x10BTDetailResponse\x12)\n" +
-	"\x06detail\x18\x01 \x01(\v2\x11.lgdm.v1.BTDetailR\x06detail\"Y\n" +
+	"\x06detail\x18\x01 \x01(\v2\x11.lgdm.v1.BTDetailR\x06detail\"\xae\x01\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03why\x18\x01 \x01(\tR\x03why\x12!\n" +
 	"\x04task\x18\x02 \x01(\v2\r.lgdm.v1.TaskR\x04task\x12\x1b\n" +
-	"\tspeed_bps\x18\x03 \x01(\x01R\bspeedBps\"c\n" +
+	"\tspeed_bps\x18\x03 \x01(\x01R\bspeedBps\x12\x1f\n" +
+	"\veta_seconds\x18\x04 \x01(\x03R\n" +
+	"etaSeconds\x12\x17\n" +
+	"\aeta_low\x18\x05 \x01(\x03R\x06etaLow\x12\x19\n" +
+	"\beta_high\x18\x06 \x01(\x03R\aetaHigh\"c\n" +
 	"\x11ShowAddTaskParams\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +
@@ -2322,7 +2568,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x13PROTOCOL_KIND_HTTPS\x10\x02\x12\x15\n" +
 	"\x11PROTOCOL_KIND_FTP\x10\x03\x12\x18\n" +
 	"\x14PROTOCOL_KIND_WEBDAV\x10\x04\x12\x14\n" +
-	"\x10PROTOCOL_KIND_BT\x10\x052\xf6\x04\n" +
+	"\x10PROTOCOL_KIND_BT\x10\x052\xad\x05\n" +
 	"\x0fDownloadService\x123\n" +
 	"\x04List\x12\x14.lgdm.v1.ListRequest\x1a\x15.lgdm.v1.ListResponse\x12<\n" +
 	"\aAddTask\x12\x17.lgdm.v1.AddTaskRequest\x1a\x18.lgdm.v1.AddTaskResponse\x12-\n" +
@@ -2333,7 +2579,8 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\vIsPreparing\x12\x10.lgdm.v1.TaskRef\x1a\x15.lgdm.v1.BoolResponse\x126\n" +
 	"\x05Probe\x12\x15.lgdm.v1.ProbeRequest\x1a\x16.lgdm.v1.ProbeResponse\x12;\n" +
 	"\vGetSettings\x12\x0e.lgdm.v1.Empty\x1a\x1c.lgdm.v1.GetSettingsResponse\x12<\n" +
-	"\fSaveSettings\x12\x1c.lgdm.v1.SaveSettingsRequest\x1a\x0e.lgdm.v1.Empty\x12A\n" +
+	"\fSaveSettings\x12\x1c.lgdm.v1.SaveSettingsRequest\x1a\x0e.lgdm.v1.Empty\x125\n" +
+	"\x13ResetSourceProfiles\x12\x0e.lgdm.v1.Empty\x1a\x0e.lgdm.v1.Empty\x12A\n" +
 	"\fBTTaskDetail\x12\x16.lgdm.v1.BTInfoRequest\x1a\x19.lgdm.v1.BTDetailResponse\x124\n" +
 	"\x0eStreamMessages\x12\x0e.lgdm.v1.Empty\x1a\x10.lgdm.v1.Message0\x01B/Z-lgo_download_manager/internal/rpc/grpcx/pb;pbb\x06proto3"
 
@@ -2406,21 +2653,23 @@ var file_lgdm_v1_lgdm_proto_depIdxs = []int32{
 	8,  // 23: lgdm.v1.DownloadService.Probe:input_type -> lgdm.v1.ProbeRequest
 	5,  // 24: lgdm.v1.DownloadService.GetSettings:input_type -> lgdm.v1.Empty
 	18, // 25: lgdm.v1.DownloadService.SaveSettings:input_type -> lgdm.v1.SaveSettingsRequest
-	19, // 26: lgdm.v1.DownloadService.BTTaskDetail:input_type -> lgdm.v1.BTInfoRequest
-	5,  // 27: lgdm.v1.DownloadService.StreamMessages:input_type -> lgdm.v1.Empty
-	11, // 28: lgdm.v1.DownloadService.List:output_type -> lgdm.v1.ListResponse
-	14, // 29: lgdm.v1.DownloadService.AddTask:output_type -> lgdm.v1.AddTaskResponse
-	5,  // 30: lgdm.v1.DownloadService.StartTask:output_type -> lgdm.v1.Empty
-	5,  // 31: lgdm.v1.DownloadService.PauseTask:output_type -> lgdm.v1.Empty
-	5,  // 32: lgdm.v1.DownloadService.DeleteTask:output_type -> lgdm.v1.Empty
-	7,  // 33: lgdm.v1.DownloadService.IsPreparing:output_type -> lgdm.v1.BoolResponse
-	9,  // 34: lgdm.v1.DownloadService.Probe:output_type -> lgdm.v1.ProbeResponse
-	17, // 35: lgdm.v1.DownloadService.GetSettings:output_type -> lgdm.v1.GetSettingsResponse
-	5,  // 36: lgdm.v1.DownloadService.SaveSettings:output_type -> lgdm.v1.Empty
-	22, // 37: lgdm.v1.DownloadService.BTTaskDetail:output_type -> lgdm.v1.BTDetailResponse
-	25, // 38: lgdm.v1.DownloadService.StreamMessages:output_type -> lgdm.v1.Message
-	28, // [28:39] is the sub-list for method output_type
-	17, // [17:28] is the sub-list for method input_type
+	5,  // 26: lgdm.v1.DownloadService.ResetSourceProfiles:input_type -> lgdm.v1.Empty
+	19, // 27: lgdm.v1.DownloadService.BTTaskDetail:input_type -> lgdm.v1.BTInfoRequest
+	5,  // 28: lgdm.v1.DownloadService.StreamMessages:input_type -> lgdm.v1.Empty
+	11, // 29: lgdm.v1.DownloadService.List:output_type -> lgdm.v1.ListResponse
+	14, // 30: lgdm.v1.DownloadService.AddTask:output_type -> lgdm.v1.AddTaskResponse
+	5,  // 31: lgdm.v1.DownloadService.StartTask:output_type -> lgdm.v1.Empty
+	5,  // 32: lgdm.v1.DownloadService.PauseTask:output_type -> lgdm.v1.Empty
+	5,  // 33: lgdm.v1.DownloadService.DeleteTask:output_type -> lgdm.v1.Empty
+	7,  // 34: lgdm.v1.DownloadService.IsPreparing:output_type -> lgdm.v1.BoolResponse
+	9,  // 35: lgdm.v1.DownloadService.Probe:output_type -> lgdm.v1.ProbeResponse
+	17, // 36: lgdm.v1.DownloadService.GetSettings:output_type -> lgdm.v1.GetSettingsResponse
+	5,  // 37: lgdm.v1.DownloadService.SaveSettings:output_type -> lgdm.v1.Empty
+	5,  // 38: lgdm.v1.DownloadService.ResetSourceProfiles:output_type -> lgdm.v1.Empty
+	22, // 39: lgdm.v1.DownloadService.BTTaskDetail:output_type -> lgdm.v1.BTDetailResponse
+	25, // 40: lgdm.v1.DownloadService.StreamMessages:output_type -> lgdm.v1.Message
+	29, // [29:41] is the sub-list for method output_type
+	17, // [17:29] is the sub-list for method input_type
 	17, // [17:17] is the sub-list for extension type_name
 	17, // [17:17] is the sub-list for extension extendee
 	0,  // [0:17] is the sub-list for field type_name

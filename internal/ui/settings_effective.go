@@ -44,6 +44,15 @@ const (
 	maxBTMaxPeerReqKiB    = 65536
 	minBTPeersHighWater   = 100
 	maxBTPeersHighWater   = 10000
+	// 自适应并发边界默认值与上限,与 internal/store 常量一致。
+	defaultAdaptiveMinConcurrency = 1
+	defaultAdaptiveMaxConcurrency = 32
+	maxAdaptiveConcurrency        = 64
+	// 带宽预算权重默认值与边界,与 internal/store 常量一致。
+	defaultBandwidthBTDownloadWeight = 2
+	defaultBandwidthBTUploadWeight   = 1
+	minBandwidthWeight               = 1
+	maxBandwidthWeight               = 16
 )
 
 // effectiveMaxConcurrent 返回 HTTP/FTP 并发上限的有效值：<=0 视为默认。
@@ -112,6 +121,35 @@ func clampEffective(v, def, lo, hi int) int {
 		return hi
 	}
 	return v
+}
+
+// effectiveAdaptiveMaxConcurrency / effectiveAdaptiveMinConcurrency 返回
+// 自适应并发边界的有效值（与 store.Effective* 一致，并保证 min <= max）。
+func effectiveAdaptiveMaxConcurrency(s api.Settings) int {
+	return clampEffective(s.AdaptiveMaxConcurrency, defaultAdaptiveMaxConcurrency,
+		1, maxAdaptiveConcurrency)
+}
+
+func effectiveAdaptiveMinConcurrency(s api.Settings) int {
+	hi := effectiveAdaptiveMaxConcurrency(s)
+	v := clampEffective(s.AdaptiveMinConcurrency, defaultAdaptiveMinConcurrency,
+		1, maxAdaptiveConcurrency)
+	if v > hi {
+		v = hi
+	}
+	return v
+}
+
+// effectiveBandwidthBTDownloadWeight / effectiveBandwidthBTUploadWeight
+// 返回 BT 在全局带宽预算中权重的有效值，与 store.Effective* 一致。
+func effectiveBandwidthBTDownloadWeight(s api.Settings) int {
+	return clampEffective(s.BandwidthBTDownloadWeight, defaultBandwidthBTDownloadWeight,
+		minBandwidthWeight, maxBandwidthWeight)
+}
+
+func effectiveBandwidthBTUploadWeight(s api.Settings) int {
+	return clampEffective(s.BandwidthBTUploadWeight, defaultBandwidthBTUploadWeight,
+		minBandwidthWeight, maxBandwidthWeight)
 }
 
 // isBittorrentTask 报告任务是否应交给 BitTorrent 面板处理。

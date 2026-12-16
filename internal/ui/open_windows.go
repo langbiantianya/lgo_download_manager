@@ -42,7 +42,7 @@ func shellOpen(target string) error {
 	}
 
 	r, _, _ := procShellExecuteW.Call(
-		0,                          // hwnd:无父窗口
+		0, // hwnd:无父窗口
 		uintptr(unsafe.Pointer(verbPtr)),
 		uintptr(unsafe.Pointer(pathPtr)),
 		0, // lpParameters(命令行参数,文件打开场景不用)
@@ -57,5 +57,5 @@ func shellOpen(target string) error {
 	return nil
 }
 
-func platformOpenFolder(dir string)  { _ = shellOpen(dir) }
+func platformOpenFolder(dir string) { _ = shellOpen(dir) }
 func platformOpenFile(file string)  { _ = shellOpen(file) }

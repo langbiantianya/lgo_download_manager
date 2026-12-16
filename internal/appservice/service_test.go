@@ -333,6 +333,7 @@ func TestCallWithoutSchedulerReturnsError(t *testing.T) {
 		api.MethodDelete,
 		api.MethodIsPreparing,
 		api.MethodBTInfo,
+		api.MethodResetSourceProfiles,
 	}
 	for _, m := range methods {
 		t.Run(m, func(t *testing.T) {
@@ -389,4 +390,34 @@ func TestEventsUnsubWithoutSchedulerIsSafe(t *testing.T) {
 	_, unsub := s.Events()
 	unsub()
 	unsub() // 退订应当幂等
+}
+
+// TestCallResetSourceProfiles 确认 reset_source_profiles 经契约层落到
+// 调度器的源画像注册表：seed 进 store 的画像在调用后被清空。
+func TestCallResetSourceProfiles(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	now := time.Now().UTC()
+	if err := st.UpsertSourceProfiles([]store.SourceProfile{{
+		Host: "cdn.example.com", SizeBucket: 1, SupportsRange: true, VerifiedAt: now,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	sc := scheduler.New(st)
+	svc := New(st, sc)
+
+	if err := svc.Call(context.Background(), api.MethodResetSourceProfiles, &api.Empty{}, &api.Empty{}); err != nil {
+		t.Fatalf("reset_source_profiles: %v", err)
+	}
+	got, err := st.LoadSourceProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("重置后源画像表应清空, got %d 条", len(got))
+	}
 }

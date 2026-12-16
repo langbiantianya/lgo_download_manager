@@ -190,6 +190,28 @@ type Task struct {
 	// (例如 "ubuntu.iso");多文件种子为空——UI 据此决定「打开文件」按钮
 	// 是打开这个文件还是打开任务目录。非 BT 任务恒为空。
 	BTFile string `json:"bt_file,omitempty"`
+
+	// Priority 是调度优先级：0=普通，1=高，2=紧急。promotePending 按
+	// 优先级降序选取 Pending 任务（带宽预算关闭时回退为 FIFO）。
+	Priority int `json:"priority"`
+	// SchedPolicy 是任务级调度策略（保留字段，空串表示继承全局策略）。
+	SchedPolicy string `json:"sched_policy,omitempty"`
+	// Mirrors 是用户手动填写的镜像源地址（与主 URL 同协议类型、不含 BT）。
+	// 仅在多源开关开启且任务支持 Range 时参与分片调度。
+	Mirrors []string `json:"mirrors,omitempty"`
+	// BTSequential 控制 BT 任务是否按顺序下载（边下边播）。
+	BTSequential bool `json:"bt_sequential,omitempty"`
+	// BTFiles 是 BT 选择性下载的文件列表（种子内相对路径）；为空表示
+	// 下载种子内全部文件。
+	BTFiles []string `json:"bt_files,omitempty"`
+	// FinalURL 是探测后记录的重定向链终点地址（仅安全时复用，见
+	// protocol.DriverCapabilities.FinalURL）。
+	FinalURL string `json:"final_url,omitempty"`
+	// ETASeconds / ETALow / ETAHigh 是运行中任务的剩余时间估算（秒）与
+	// 置信区间，由调度器在进度回调里写入；不落库，重新加载后为 0。
+	ETASeconds int64 `json:"eta_seconds,omitempty"`
+	ETALow     int64 `json:"eta_low,omitempty"`
+	ETAHigh    int64 `json:"eta_high,omitempty"`
 }
 
 // Store 封装 *sql.DB，并缓存进度刷盘用的 prepared statement。
@@ -281,6 +303,12 @@ func (s *Store) migrate() error {
 		error_message   TEXT NOT NULL DEFAULT '',
 		error_kind      TEXT NOT NULL DEFAULT '',
 		bt_file         TEXT NOT NULL DEFAULT '',
+		priority        INTEGER NOT NULL DEFAULT 0,
+		sched_policy    TEXT NOT NULL DEFAULT '',
+		mirrors         TEXT NOT NULL DEFAULT '[]',
+		bt_sequential   INTEGER NOT NULL DEFAULT 0,
+		bt_files        TEXT NOT NULL DEFAULT '[]',
+		final_url       TEXT NOT NULL DEFAULT '',
 		created_at      DATETIME NOT NULL,
 		updated_at      DATETIME NOT NULL
 	);
@@ -311,6 +339,9 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if _, err := s.db.Exec(ddl); err != nil {
 		return err
 	}
+	if _, err := s.db.Exec(sourceProfileDDL); err != nil {
+		return err
+	}
 	// 幂等的列迁移：向已存在的 tasks 表新增列，且不丢数据。
 	if err := s.addColumnIfMissing("tasks", "min_chunk_size", "INTEGER NOT NULL DEFAULT 1048576"); err != nil {
 		return err
@@ -334,6 +365,24 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 		return err
 	}
 	if err := s.addColumnIfMissing("tasks", "bt_file", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("tasks", "priority", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("tasks", "sched_policy", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("tasks", "mirrors", `TEXT NOT NULL DEFAULT '[]'`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("tasks", "bt_sequential", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("tasks", "bt_files", `TEXT NOT NULL DEFAULT '[]'`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("tasks", "final_url", `TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
 	if err := s.addColumnIfMissing("tasks", "error_kind", `TEXT NOT NULL DEFAULT ''`); err != nil {
@@ -427,6 +476,30 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if err := s.addColumnIfMissing("settings", "bt_peers_high_water", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
+	// 自适应下载策略开关与并发边界。布尔列默认 1（默认开启），
+	// 旧库升级后老用户体验与「计划默认开启」一致；整数列 0 由
+	// settings.Load / Effective* 落到默认值。
+	for _, col := range []string{"adaptive_enabled", "adaptive_concurrency", "adaptive_retry", "multi_source", "bandwidth_broker"} {
+		if err := s.addColumnIfMissing("settings", col, `INTEGER NOT NULL DEFAULT 1`); err != nil {
+			return err
+		}
+	}
+	if err := s.addColumnIfMissing("settings", "adaptive_min_concurrency", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "adaptive_max_concurrency", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	// 带宽预算权重与时段限速表（P3）。权重 0 表示未配置，Effective* 落到默认值。
+	if err := s.addColumnIfMissing("settings", "bandwidth_bt_download_weight", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "bandwidth_bt_upload_weight", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "bandwidth_schedule", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
 	// initialized 标记「这份设置已经被保存过一次」。
 	//
 	// settings 表要求恰好一行(id=1),LoadSettings 在库里没有行时会插入
@@ -517,13 +590,23 @@ func (s *Store) CreateTask(t *Task) error {
 	}
 	cpJSON, _ := json.Marshal(t.ChunkProgress)
 	rgJSON, _ := json.Marshal(t.ChunkRanges)
+	mirrors := t.Mirrors
+	if mirrors == nil {
+		mirrors = []string{}
+	}
+	mirrorsJSON, _ := json.Marshal(mirrors)
+	btFiles := t.BTFiles
+	if btFiles == nil {
+		btFiles = []string{}
+	}
+	btFilesJSON, _ := json.Marshal(btFiles)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`INSERT INTO tasks (
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,final_url
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ID, t.URL, t.SavePath, t.Protocol, t.TotalSize, t.Downloaded,
 		boolToInt(t.SupportRange), t.ETag, t.LastModified,
 		t.DigestAlgorithm, t.Digest,
@@ -531,6 +614,8 @@ func (s *Store) CreateTask(t *Task) error {
 		t.MinChunkSize,
 		string(cpJSON), string(rgJSON), string(t.Status), t.AuthData,
 		t.ErrorMessage, t.ErrorKind, t.CreatedAt, t.UpdatedAt, nil, t.BTFile,
+		t.Priority, t.SchedPolicy, string(mirrorsJSON),
+		boolToInt(t.BTSequential), string(btFilesJSON), t.FinalURL,
 	)
 	if err != nil {
 		return fmt.Errorf("store insert: %w", err)
@@ -667,6 +752,15 @@ func (s *Store) UpdateTaskIntegrity(id, algorithm, digest string) error {
 	return err
 }
 
+// UpdateTaskFinalURL 持久化探测得到的重定向链终点地址。
+func (s *Store) UpdateTaskFinalURL(id, finalURL string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`UPDATE tasks SET final_url=?, updated_at=? WHERE id=?`,
+		finalURL, time.Now().UTC(), id)
+	return err
+}
+
 // UpdateTaskErrorKind 持久化面向 UI 的错误分类。原始错误仍保留在
 // ErrorMessage，供日志和高级排障使用。
 func (s *Store) UpdateTaskErrorKind(id, kind string) error {
@@ -682,7 +776,7 @@ func (s *Store) GetTask(id string) (*Task, error) {
 	row := s.db.QueryRow(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,final_url
 		FROM tasks WHERE id=?`, id)
 	return scanTask(row)
 }
@@ -695,7 +789,7 @@ func (s *Store) ListTasks(filter StatusFilter, sort TaskSort) ([]*Task, error) {
 	query := `SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,final_url
 		FROM tasks`
 	if useWhere {
 		query += ` WHERE status = ?`
@@ -735,7 +829,7 @@ func (s *Store) ListPendingTasks(limit int) ([]*Task, error) {
 	rows, err := s.db.Query(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,final_url
 		FROM tasks WHERE status=? ORDER BY created_at ASC, id ASC LIMIT ?`,
 		string(TaskStatus.Pending), limit)
 	if err != nil {
@@ -757,6 +851,14 @@ func (s *Store) ListPendingTasks(limit int) ([]*Task, error) {
 // 调度器分别取少量两类候选再合并 FIFO，避免 BT 专用名额已满时，队列
 // 前部的大量 BT 任务把后面的 HTTP/FTP 候选挡在单次 LIMIT 之外。
 func (s *Store) ListPendingTasksByProtocol(limit int, bittorrent bool) ([]*Task, error) {
+	return s.ListPendingTasksByProtocolOrdered(limit, bittorrent, false)
+}
+
+// ListPendingTasksByProtocolOrdered 与 ListPendingTasksByProtocol 相同，
+// 但 priorityFirst 为 true 时按 priority DESC, created_at ASC 取候选，
+// 让高优先级任务即使创建较晚也能进入这一批候选（带宽预算关闭时保持
+// 纯 FIFO 顺序）。
+func (s *Store) ListPendingTasksByProtocolOrdered(limit int, bittorrent, priorityFirst bool) ([]*Task, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -765,12 +867,16 @@ func (s *Store) ListPendingTasksByProtocol(limit int, bittorrent bool) ([]*Task,
 	if !bittorrent {
 		condition = `protocol<>?`
 	}
+	order := `created_at ASC, id ASC`
+	if priorityFirst {
+		order = `priority DESC, created_at ASC, id ASC`
+	}
 	rows, err := s.db.Query(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,final_url
 		FROM tasks WHERE status=? AND `+condition+`
-		ORDER BY created_at ASC, id ASC LIMIT ?`,
+		ORDER BY `+order+` LIMIT ?`,
 		string(TaskStatus.Pending), arg, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store list pending by protocol: %w", err)
@@ -799,6 +905,12 @@ func (t *Task) Clone() *Task {
 	}
 	if t.ChunkRanges != nil {
 		cp.ChunkRanges = append([]int64(nil), t.ChunkRanges...)
+	}
+	if t.Mirrors != nil {
+		cp.Mirrors = append([]string(nil), t.Mirrors...)
+	}
+	if t.BTFiles != nil {
+		cp.BTFiles = append([]string(nil), t.BTFiles...)
 	}
 	return &cp
 }
@@ -873,6 +985,22 @@ func (s *Store) UpdateTaskChunkRanges(id string, ranges []int64) error {
 	return err
 }
 
+// UpdateTaskPriority 更新任务调度优先级（0=普通，1=高，2=紧急）。
+// 越界值夹到 [0,2]。
+func (s *Store) UpdateTaskPriority(id string, priority int) error {
+	if priority < 0 {
+		priority = 0
+	}
+	if priority > 2 {
+		priority = 2
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`UPDATE tasks SET priority=?, updated_at=? WHERE id=?`,
+		priority, time.Now().UTC(), id)
+	return err
+}
+
 type scanner interface {
 	Scan(dest ...any) error
 }
@@ -880,9 +1008,11 @@ type scanner interface {
 func scanTask(s scanner) (*Task, error) {
 	var (
 		t             Task
-		cp, rg        string
+		cp, rg, mir   string
+		btf           string
 		support       int
 		alloc         int
+		seq           int
 		total, dwn    int64
 		completedAtNS sql.NullTime
 	)
@@ -890,7 +1020,8 @@ func scanTask(s scanner) (*Task, error) {
 		&support, &t.ETag, &t.LastModified, &t.DigestAlgorithm, &t.Digest,
 		&alloc, &t.ChunkCount, &t.MinChunkSize,
 		&cp, &rg, &t.Status, &t.AuthData,
-		&t.ErrorMessage, &t.ErrorKind, &t.CreatedAt, &t.UpdatedAt, &completedAtNS, &t.BTFile)
+		&t.ErrorMessage, &t.ErrorKind, &t.CreatedAt, &t.UpdatedAt, &completedAtNS, &t.BTFile,
+		&t.Priority, &t.SchedPolicy, &mir, &seq, &btf, &t.FinalURL)
 	if err != nil {
 		return nil, err
 	}
@@ -901,6 +1032,7 @@ func scanTask(s scanner) (*Task, error) {
 	t.Downloaded = dwn
 	t.SupportRange = support != 0
 	t.IsAllocated = alloc != 0
+	t.BTSequential = seq != 0
 	t.ChunkProgress = []int64{}
 	if cp != "" {
 		_ = json.Unmarshal([]byte(cp), &t.ChunkProgress)
@@ -908,6 +1040,12 @@ func scanTask(s scanner) (*Task, error) {
 	t.ChunkRanges = []int64{}
 	if rg != "" {
 		_ = json.Unmarshal([]byte(rg), &t.ChunkRanges)
+	}
+	if mir != "" && mir != "[]" {
+		_ = json.Unmarshal([]byte(mir), &t.Mirrors)
+	}
+	if btf != "" && btf != "[]" {
+		_ = json.Unmarshal([]byte(btf), &t.BTFiles)
 	}
 	return &t, nil
 }
@@ -1014,6 +1152,29 @@ type Settings struct {
 	// BTPeersHighWater 是每个种子保留的候选 peer 地址数上限。
 	// anacrolix 默认 500;调低减少地址簿占用,<=0 表示默认值。
 	BTPeersHighWater int
+
+	// ---- 自适应下载策略（见 docs/superpowers/specs/2026-12-15-smart-download-engine-design.md）----
+
+	// AdaptiveEnabled 是自适应总开关；关闭时并发/重试/预算全部退回旧行为。
+	AdaptiveEnabled bool
+	// AdaptiveConcurrency 控制是否启用 AIMD 自适应并发（P1）。
+	AdaptiveConcurrency bool
+	// AdaptiveRetry 控制是否启用按错误类型分派与源级熔断（P2）。
+	AdaptiveRetry bool
+	// MultiSource 控制是否允许用户手填的镜像源参与下载（P4）。
+	MultiSource bool
+	// BandwidthBroker 控制是否启用全局带宽预算调度（P3）。
+	BandwidthBroker bool
+	// AdaptiveMinConcurrency / AdaptiveMaxConcurrency 是 AIMD 的并发边界。
+	AdaptiveMinConcurrency int
+	AdaptiveMaxConcurrency int
+	// BandwidthBTDownloadWeight / BandwidthBTUploadWeight 是 BT 下载/上传
+	// 在全局带宽预算中的权重（普通 HTTP 任务权重为 1）。
+	BandwidthBTDownloadWeight int
+	BandwidthBTUploadWeight   int
+	// BandwidthSchedule 是时段限速表 JSON（[]adaptive.BandwidthScheduleEntry）。
+	// 空串表示不启用时段策略。
+	BandwidthSchedule string
 }
 
 // DefaultMaxConcurrent 是 MaxConcurrent 为 0/负数时的兜底默认值;
@@ -1072,6 +1233,47 @@ const (
 	MaxBTMaxPeerReqKiB    = 65536
 	MaxBTPeersHighWater   = 10000
 )
+
+// 自适应并发的默认边界。自适应开关默认开启（见设计文档决策 1），
+// 用户可在设置页单独关闭或回退到旧行为。
+const (
+	DefaultAdaptiveMinConcurrency = 1
+	DefaultAdaptiveMaxConcurrency = 32
+	MaxAdaptiveConcurrencyLimit   = 64
+)
+
+// EffectiveAdaptiveMinConcurrency / EffectiveAdaptiveMaxConcurrency 返回
+// 有效的并发边界，并保证 min <= max。
+func (s Settings) EffectiveAdaptiveMinConcurrency() int {
+	hi := clampInt(s.AdaptiveMaxConcurrency, DefaultAdaptiveMaxConcurrency, 1, MaxAdaptiveConcurrencyLimit)
+	lo := clampInt(s.AdaptiveMinConcurrency, DefaultAdaptiveMinConcurrency, 1, MaxAdaptiveConcurrencyLimit)
+	if lo > hi {
+		lo = hi
+	}
+	return lo
+}
+
+func (s Settings) EffectiveAdaptiveMaxConcurrency() int {
+	return clampInt(s.AdaptiveMaxConcurrency, DefaultAdaptiveMaxConcurrency, 1, MaxAdaptiveConcurrencyLimit)
+}
+
+// 带宽预算权重默认值与允许范围。
+const (
+	DefaultBandwidthBTDownloadWeight = 2
+	DefaultBandwidthBTUploadWeight   = 1
+	MinBandwidthWeight               = 1
+	MaxBandwidthWeight               = 16
+)
+
+// EffectiveBandwidthBTDownloadWeight / EffectiveBandwidthBTUploadWeight
+// 把未配置（<=0）与越界值夹到默认值/允许范围内。
+func (s Settings) EffectiveBandwidthBTDownloadWeight() int {
+	return clampInt(s.BandwidthBTDownloadWeight, DefaultBandwidthBTDownloadWeight, MinBandwidthWeight, MaxBandwidthWeight)
+}
+
+func (s Settings) EffectiveBandwidthBTUploadWeight() int {
+	return clampInt(s.BandwidthBTUploadWeight, DefaultBandwidthBTUploadWeight, MinBandwidthWeight, MaxBandwidthWeight)
+}
 
 // clampInt 把 v 夹到 [lo, hi];v <= 0 表示「未配置」,落到 def。
 func clampInt(v, def, lo, hi int) int {
@@ -1162,38 +1364,48 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 	defer s.mu.Unlock()
 
 	var (
-		saveDir         string
-		threads         int
-		minChunk        int64
-		ua              string
-		cookies         string
-		passive         int
-		prealloc        int
-		taskSort        string
-		proxyMode       string
-		proxyURL        string
-		proxyBypass     string
-		proxyPACURL     string
-		downloadLimit   int
-		lightMode       int
-		maxConc         int
-		autoStart       int
-		language        string
-		btPort          int
-		btMaxPeers      int
-		btDlLimit       int
-		btUlLimit       int
-		btDHT           int
-		btPEX           int
-		btSeedRatio     float64
-		btMaxSeeding    int
-		btMaxConcurrent int
-		btTrackers      string
-		btMaxUnverified int
-		btMaxPeerReq    int
-		btPeersHigh     int
-		rpcTransport    string
-		initialized     int
+		saveDir             string
+		threads             int
+		minChunk            int64
+		ua                  string
+		cookies             string
+		passive             int
+		prealloc            int
+		taskSort            string
+		proxyMode           string
+		proxyURL            string
+		proxyBypass         string
+		proxyPACURL         string
+		downloadLimit       int
+		lightMode           int
+		maxConc             int
+		autoStart           int
+		language            string
+		btPort              int
+		btMaxPeers          int
+		btDlLimit           int
+		btUlLimit           int
+		btDHT               int
+		btPEX               int
+		btSeedRatio         float64
+		btMaxSeeding        int
+		btMaxConcurrent     int
+		btTrackers          string
+		btMaxUnverified     int
+		btMaxPeerReq        int
+		btPeersHigh         int
+		adaptiveEnabled     int
+		adaptiveConc        int
+		adaptiveRetry       int
+		multiSource         int
+		bandwidthBroker     int
+		adaptiveMinConc     int
+		adaptiveMaxConc     int
+		bandwidthBTDlWeight int
+		bandwidthBTUlWeight int
+		bandwidthSchedule   string
+		rpcTransport        string
+		initialized         int
 	)
 	err := s.db.QueryRow(`SELECT default_save_dir, default_threads, min_chunk_size,
 		user_agent, cookies, ftp_passive, prealloc, task_sort,
@@ -1217,6 +1429,16 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(bt_max_unverified_mib, 0),
 		COALESCE(bt_max_peer_req_kib, 0),
 		COALESCE(bt_peers_high_water, 0),
+		COALESCE(adaptive_enabled, 1),
+		COALESCE(adaptive_concurrency, 1),
+		COALESCE(adaptive_retry, 1),
+		COALESCE(multi_source, 1),
+		COALESCE(bandwidth_broker, 1),
+		COALESCE(adaptive_min_concurrency, 0),
+		COALESCE(adaptive_max_concurrency, 0),
+		COALESCE(bandwidth_bt_download_weight, 0),
+		COALESCE(bandwidth_bt_upload_weight, 0),
+		COALESCE(bandwidth_schedule, ''),
 		COALESCE(initialized, 0)
 		FROM settings WHERE id=1`,
 	).Scan(&saveDir, &threads, &minChunk, &ua, &cookies, &passive, &prealloc, &taskSort,
@@ -1224,6 +1446,9 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		&lightMode, &maxConc, &autoStart, &language, &rpcTransport,
 		&btPort, &btMaxPeers, &btDlLimit, &btUlLimit, &btDHT, &btPEX, &btSeedRatio, &btMaxSeeding, &btMaxConcurrent, &btTrackers,
 		&btMaxUnverified, &btMaxPeerReq, &btPeersHigh,
+		&adaptiveEnabled, &adaptiveConc, &adaptiveRetry, &multiSource, &bandwidthBroker,
+		&adaptiveMinConc, &adaptiveMaxConc,
+		&bandwidthBTDlWeight, &bandwidthBTUlWeight, &bandwidthSchedule,
 		&initialized)
 	if errors.Is(err, sql.ErrNoRows) {
 		// 首次运行：插入一条全零行，以便后续 LoadSettings 能读到。
@@ -1296,19 +1521,29 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		RpcTransport: rpcTransport,
 		// BT 列的缺省值只表达「尚未配置」;首次运行默认值由 settings.Load
 		// 套用,旧库的 bt_seeding 布尔开关在上方迁移为分享率/并发默认值。
-		BTPort:             btPort,
-		BTMaxPeers:         btMaxPeers,
-		BTDownloadLimitKiB: btDlLimit,
-		BTUploadLimitKiB:   btUlLimit,
-		BTDHT:              btDHT != 0,
-		BTPEX:              btPEX != 0,
-		BTSeedRatio:        btSeedRatio,
-		BTMaxSeeding:       btMaxSeeding,
-		BTMaxConcurrent:    btMaxConcurrent,
-		BTTrackers:         btTrackers,
-		BTMaxUnverifiedMiB: btMaxUnverified,
-		BTMaxPeerReqKiB:    btMaxPeerReq,
-		BTPeersHighWater:   btPeersHigh,
+		BTPort:                    btPort,
+		BTMaxPeers:                btMaxPeers,
+		BTDownloadLimitKiB:        btDlLimit,
+		BTUploadLimitKiB:          btUlLimit,
+		BTDHT:                     btDHT != 0,
+		BTPEX:                     btPEX != 0,
+		BTSeedRatio:               btSeedRatio,
+		BTMaxSeeding:              btMaxSeeding,
+		BTMaxConcurrent:           btMaxConcurrent,
+		BTTrackers:                btTrackers,
+		BTMaxUnverifiedMiB:        btMaxUnverified,
+		BTMaxPeerReqKiB:           btMaxPeerReq,
+		BTPeersHighWater:          btPeersHigh,
+		AdaptiveEnabled:           adaptiveEnabled != 0,
+		AdaptiveConcurrency:       adaptiveConc != 0,
+		AdaptiveRetry:             adaptiveRetry != 0,
+		MultiSource:               multiSource != 0,
+		BandwidthBroker:           bandwidthBroker != 0,
+		AdaptiveMinConcurrency:    adaptiveMinConc,
+		AdaptiveMaxConcurrency:    adaptiveMaxConc,
+		BandwidthBTDownloadWeight: bandwidthBTDlWeight,
+		BandwidthBTUploadWeight:   bandwidthBTUlWeight,
+		BandwidthSchedule:         bandwidthSchedule,
 	}, initialized != 0, nil
 }
 
@@ -1326,8 +1561,11 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		language, rpc_transport, bt_port, bt_max_peers, bt_download_limit, bt_upload_limit,
 		bt_dht, bt_pex, bt_seeding, bt_seed_ratio, bt_max_seeding, bt_max_concurrent, bt_trackers,
 		bt_max_unverified_mib, bt_max_peer_req_kib, bt_peers_high_water,
+		adaptive_enabled, adaptive_concurrency, adaptive_retry, multi_source, bandwidth_broker,
+		adaptive_min_concurrency, adaptive_max_concurrency,
+		bandwidth_bt_download_weight, bandwidth_bt_upload_weight, bandwidth_schedule,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -1361,6 +1599,16 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			bt_max_unverified_mib=excluded.bt_max_unverified_mib,
 			bt_max_peer_req_kib=excluded.bt_max_peer_req_kib,
 			bt_peers_high_water=excluded.bt_peers_high_water,
+			adaptive_enabled=excluded.adaptive_enabled,
+			adaptive_concurrency=excluded.adaptive_concurrency,
+			adaptive_retry=excluded.adaptive_retry,
+			multi_source=excluded.multi_source,
+			bandwidth_broker=excluded.bandwidth_broker,
+			adaptive_min_concurrency=excluded.adaptive_min_concurrency,
+			adaptive_max_concurrency=excluded.adaptive_max_concurrency,
+			bandwidth_bt_download_weight=excluded.bandwidth_bt_download_weight,
+			bandwidth_bt_upload_weight=excluded.bandwidth_bt_upload_weight,
+			bandwidth_schedule=excluded.bandwidth_schedule,
 			initialized=excluded.initialized`,
 		s2.DefaultSaveDir, s2.DefaultThreads, s2.MinChunkSize,
 		s2.UserAgent, s2.Cookies, boolToInt(s2.FTPPassive), boolToInt(s2.Prealloc),
@@ -1386,6 +1634,16 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		s2.BTMaxUnverifiedMiB,
 		s2.BTMaxPeerReqKiB,
 		s2.BTPeersHighWater,
+		boolToInt(s2.AdaptiveEnabled),
+		boolToInt(s2.AdaptiveConcurrency),
+		boolToInt(s2.AdaptiveRetry),
+		boolToInt(s2.MultiSource),
+		boolToInt(s2.BandwidthBroker),
+		s2.AdaptiveMinConcurrency,
+		s2.AdaptiveMaxConcurrency,
+		s2.BandwidthBTDownloadWeight,
+		s2.BandwidthBTUploadWeight,
+		s2.BandwidthSchedule,
 	)
 	if err != nil {
 		return fmt.Errorf("settings save: %w", err)

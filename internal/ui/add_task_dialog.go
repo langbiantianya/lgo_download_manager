@@ -204,6 +204,20 @@ type addTaskForm struct {
 	// 探测的结果会被采纳。
 	probe *debouncer
 
+	// priority 是调度优先级下拉框的显示文案（本地化标签）。
+	priority *ui.Signal[string]
+
+	// mirrors 是用户手动填写的镜像源（每行/逗号分隔）。BT 任务与批量
+	// 任务不显示该字段；showMirrors 控制可见性。
+	mirrors     *ui.Signal[string]
+	showMirrors *ui.Signal[bool]
+
+	// BT 任务级选项：顺序下载（边下边播）与选择性下载文件列表。
+	// showBT 仅在单条 BT 链接时置真。
+	btSequential *ui.Signal[bool]
+	btFiles      *ui.Signal[string]
+	showBT       *ui.Signal[bool]
+
 	defaultName string
 }
 
@@ -224,21 +238,27 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 	initialSavePath := uniqueSavePath(filepath.Join(GlobalSettings.DefaultSaveDir, defaultName))
 
 	f := &addTaskForm{
-		parent:      parent,
-		svc:         svc,
-		preset:      preset,
-		url:         ui.NewSignal(preset.URL),
-		savePath:    ui.NewSignal(initialSavePath),
-		autoPath:    ui.NewSignal(initialSavePath),
-		sizeText:    ui.NewSignal(""),
-		isDir:       ui.NewSignal(false),
-		btHint:      ui.NewSignal(false),
-		submitText:  ui.NewSignal(""),
-		submitShown: ui.NewSignal(false),
-		submitting:  ui.NewSignal(false),
-		touched:     ui.NewSignal(false),
-		probe:       &debouncer{delay: probeDebounce},
-		defaultName: defaultName,
+		parent:       parent,
+		svc:          svc,
+		preset:       preset,
+		url:          ui.NewSignal(preset.URL),
+		savePath:     ui.NewSignal(initialSavePath),
+		autoPath:     ui.NewSignal(initialSavePath),
+		sizeText:     ui.NewSignal(""),
+		isDir:        ui.NewSignal(false),
+		btHint:       ui.NewSignal(false),
+		submitText:   ui.NewSignal(""),
+		submitShown:  ui.NewSignal(false),
+		submitting:   ui.NewSignal(false),
+		touched:      ui.NewSignal(false),
+		probe:        &debouncer{delay: probeDebounce},
+		priority:     ui.NewSignal(locales.AddTaskPriorityNormal()),
+		mirrors:      ui.NewSignal(""),
+		showMirrors:  ui.NewSignal(true),
+		btSequential: ui.NewSignal(false),
+		btFiles:      ui.NewSignal(""),
+		showBT:       ui.NewSignal(false),
+		defaultName:  defaultName,
 	}
 	if preset.URL != "" {
 		f.updateFromURL(preset.URL)
@@ -293,6 +313,39 @@ func (f *addTaskForm) view() {
 
 				ui.Field(locales.AddTaskSizeLabel(), func() {
 					ui.Text(f.sizeText).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				})
+
+				ui.Field(locales.AddTaskPriorityLabel(), func() {
+					ui.Select(f.priority, []string{
+						locales.AddTaskPriorityNormal(),
+						locales.AddTaskPriorityHigh(),
+						locales.AddTaskPriorityUrgent(),
+					})
+				})
+
+				ui.DynamicOn(f.showMirrors.Get, func(show bool) {
+					if !show {
+						return
+					}
+					ui.Field(locales.AddTaskMirrorsLabel(), func() {
+						ui.TextArea(f.mirrors).
+							Placeholder(locales.AddTaskMirrorsPlaceholder()).
+							Lines(2, 4)
+					})
+				})
+
+				ui.DynamicOn(f.showBT.Get, func(show bool) {
+					if !show {
+						return
+					}
+					ui.Field(locales.AddTaskBtSequentialLabel(), func() {
+						ui.Checkbox(f.btSequential, locales.AddTaskBtSequentialCheck())
+					})
+					ui.Field(locales.AddTaskBtFilesLabel(), func() {
+						ui.TextArea(f.btFiles).
+							Placeholder(locales.AddTaskBtFilesPlaceholder()).
+							Lines(2, 4)
+					})
 				})
 
 				// 保存路径的标签会随 URL 形态切换:普通任务是「保存路径」
@@ -382,6 +435,8 @@ func (f *addTaskForm) updateFromURL(rawURL string) {
 	if len(urls) > 1 {
 		f.isDir.Set(true)
 		f.btHint.Set(false)
+		f.showMirrors.Set(false)
+		f.showBT.Set(false)
 		nextDefault := GlobalSettings.DefaultSaveDir
 		// 单任务输入框表示文件路径；切到批量后改为目录。若用户此前
 		// 手选过文件，保留它所在的目录而不是把文件名当成目录名。
@@ -404,6 +459,8 @@ func (f *addTaskForm) updateFromURL(rawURL string) {
 		// (没有则 infohash 前缀),.torrent 用去掉后缀的文件名。
 		f.isDir.Set(true)
 		f.btHint.Set(true)
+		f.showMirrors.Set(false)
+		f.showBT.Set(true)
 		dirName := urlkind.BittorrentDefaultDir(rawURL)
 		if dirName == "" {
 			dirName = "bt-task"
@@ -412,6 +469,8 @@ func (f *addTaskForm) updateFromURL(rawURL string) {
 	} else {
 		f.isDir.Set(false)
 		f.btHint.Set(false)
+		f.showMirrors.Set(true)
+		f.showBT.Set(false)
 		if name := urlkind.Filename(rawURL); name != "" {
 			nextDefault = filepath.Join(GlobalSettings.DefaultSaveDir, name)
 		}
@@ -530,6 +589,18 @@ func (f *addTaskForm) startDownload() {
 	threads := GlobalSettings.DefaultThreads
 	minChunk := GlobalSettings.MinChunkSize
 	total := len(urls)
+	// 镜像只对单条非 BT 任务生效；批量或 BT 任务忽略隐藏字段里的残留内容。
+	var mirrors []string
+	if len(urls) == 1 && !urlkind.IsBitTorrent(urls[0]) {
+		mirrors = parseMirrorURLs(f.mirrors.Peek())
+	}
+	// BT 任务级选项同样只对单条 BT 链接生效。
+	var btSequential bool
+	var btFiles []string
+	if len(urls) == 1 && urlkind.IsBitTorrent(urls[0]) {
+		btSequential = f.btSequential.Peek()
+		btFiles = parseBTFiles(f.btFiles.Peek())
+	}
 	svc := f.svc
 
 	// 每条链接都要 AddTask + Start 两次阻塞往返。批量粘贴几十条时
@@ -566,6 +637,10 @@ func (f *addTaskForm) startDownload() {
 				Protocol:     kind,
 				ChunkCount:   threads,
 				MinChunkSize: minChunk,
+				Priority:     addTaskPriorityValue(f.priority.Get()),
+				Mirrors:      mirrors,
+				BTSequential: btSequential,
+				BTFiles:      btFiles,
 				Auth:         taskAuth,
 			})
 			if err == nil && tk != nil {
@@ -608,7 +683,7 @@ func showAddTaskDialogWithPreset(parent *mygo.Window, svc rpc.Client, preset add
 	f.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:     locales.AddTaskWindowTitle(),
 		Width:     640,
-		Height:    260,
+		Height:    540,
 		MinWidth:  520,
 		MinHeight: 220,
 		Content:   ui.View(f.view),
@@ -656,6 +731,54 @@ func parseDownloadURLs(raw string) []string {
 	return urls
 }
 
+// parseMirrorURLs 解析镜像输入框：支持每行一个或逗号/空白分隔，去空并
+// 按出现顺序去重。最终仍由服务端做协议/URL 校验。
+func parseMirrorURLs(raw string) []string {
+	fields := strings.FieldsFunc(raw, func(r rune) bool {
+		switch r {
+		case '\n', '\r', '\t', ',', ' ', ';':
+			return true
+		}
+		return false
+	})
+	seen := make(map[string]struct{}, len(fields))
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if _, ok := seen[f]; ok {
+			continue
+		}
+		seen[f] = struct{}{}
+		out = append(out, f)
+	}
+	return out
+}
+
+// parseBTFiles 解析 BT 选择性下载文件列表：支持每行一个或逗号/分号
+// 分隔，去掉空项与重复项；最终由服务端校验路径是否合法。
+func parseBTFiles(raw string) []string {
+	fields := strings.FieldsFunc(raw, func(r rune) bool {
+		switch r {
+		case '\n', '\r', '\t', ',', ';':
+			return true
+		}
+		return false
+	})
+	seen := make(map[string]struct{}, len(fields))
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if _, ok := seen[f]; ok {
+			continue
+		}
+		seen[f] = struct{}{}
+		out = append(out, f)
+	}
+	return out
+}
+
 func batchTaskPath(rawURL, directory string, used map[string]struct{}) string {
 	var name string
 	if urlkind.IsBitTorrent(rawURL) {
@@ -694,3 +817,15 @@ var errEmpty = errEmptyField{}
 type errEmptyField struct{}
 
 func (errEmptyField) Error() string { return locales.AddTaskRequired() }
+
+// addTaskPriorityValue 把优先级下拉框的本地化标签映射回 0/1/2。
+func addTaskPriorityValue(label string) int {
+	switch label {
+	case locales.AddTaskPriorityUrgent():
+		return 2
+	case locales.AddTaskPriorityHigh():
+		return 1
+	default:
+		return 0
+	}
+}

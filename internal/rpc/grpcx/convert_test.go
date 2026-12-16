@@ -34,6 +34,9 @@ func normTask(t *api.Task) *api.Task {
 	if len(c.ChunkRanges) == 0 {
 		c.ChunkRanges = nil
 	}
+	if len(c.Mirrors) == 0 {
+		c.Mirrors = nil
+	}
 	return &c
 }
 
@@ -66,6 +69,7 @@ func TestTaskRoundTrip(t *testing.T) {
 		Status: api.StatusDownloading, AuthData: "{}", ErrorMessage: "m",
 		ErrorKind: "k", CreatedAt: testTime, UpdatedAt: testTime,
 		CompletedAt: testTime, BTFile: "f",
+		Mirrors: []string{"https://m1.example/a", "https://m2.example/a"},
 	}
 	got := taskFromPB(taskToPB(&in))
 	if !reflect.DeepEqual(normTask(got), normTask(&in)) {
@@ -403,6 +407,7 @@ func TestAddTaskInputRoundTrip(t *testing.T) {
 			ProxyURL: "http://p", ProxyBypass: "b", ProxyAutoConfigURL: "u",
 		},
 		ChunkCount: 8, MinChunkSize: 1024,
+		Mirrors: []string{"https://m1.example/x"},
 	}
 	got := addTaskInputFromPB(addTaskInputToPB(&in))
 	if !reflect.DeepEqual(*got, in) {

@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -59,6 +61,7 @@ func BittorrentConfigFrom(s store.Settings) bittorrent.Config {
 		MaxAllocPeerRequestDataPerConn: s.EffectiveBTMaxPeerReqKiB() << 10,
 		TorrentPeersHighWater:          s.EffectiveBTPeersHighWater(),
 		HTTPProxy:                      protocol.HTTPProxyFunc(),
+		PeerProxy:                      protocol.PeerProxyFunc(),
 	}
 }
 
@@ -486,6 +489,27 @@ func (s *Scheduler) startBittorrent(taskID string, tk *store.Task, rj *runningJo
 			s.releaseSlot(taskID)
 			return
 		}
+		// 透传任务级 BT 选项，再开始下载：元数据可能还没到（磁力链接），
+		// Handle 会先记录选项，等 info 就绪后统一生效。
+		if tk.BTSequential {
+			handle.SetSequential(true)
+		}
+		if len(tk.BTFiles) > 0 {
+			if err := handle.SetFilePriority(tk.BTFiles); err != nil {
+				logging.Printf("scheduler: bt set file selection: %v", err)
+			}
+		}
+		// 磁盘空间预检：元数据已在（.torrent / 缓存 info）时立即检查；
+		// 磁力链接要等 runBittorrent 拿到元数据后再补一次。
+		diskChecked := false
+		if snap := handle.Snapshot(); snap.Total > 0 {
+			if err := s.preflightBittorrentDisk(tk, snap); err != nil {
+				s.fail(tk, err)
+				s.releaseSlot(taskID)
+				return
+			}
+			diskChecked = true
+		}
 		// 请求下载全部内容。磁力链接的元数据可能还没到,这一步会在
 		// 元数据就绪后再标记分片(见 bittorrent.Handle.StartDownloading)。
 		handle.StartDownloading()
@@ -503,9 +527,22 @@ func (s *Scheduler) startBittorrent(taskID string, tk *store.Task, rj *runningJo
 		}
 		s.publish(Event{Why: "started", Task: started})
 
-		s.runBittorrent(ctx, taskID, tk, rjRef, handle, &seedingKept)
+		s.runBittorrent(ctx, taskID, tk, rjRef, handle, &seedingKept, diskChecked)
 	}()
 	return true
+}
+
+// preflightBittorrentDisk 在 BT 数据写入前检查任务目录所在磁盘的剩余
+// 空间，与 HTTP 路径的 checkAvailableDiskSpace 对齐。required 取
+// 「种子总大小 - 已落盘字节」：已完成的片段不需要重新占用空间。
+func (s *Scheduler) preflightBittorrentDisk(tk *store.Task, snap bittorrent.Snapshot) error {
+	required := snap.Total - snap.Downloaded
+	if required <= 0 {
+		return nil
+	}
+	// checkAvailableDiskSpace 取 filepath.Dir(path) 作为检查目录；传入
+	// 任务目录下的占位路径，正好检查任务目录自身（不存在时向上找父目录）。
+	return checkAvailableDiskSpace(filepath.Join(tk.SavePath, ".bt-disk-check"), required)
 }
 
 // runBittorrent 是 BT 任务的进度循环:缓存元数据 → 周期采样 → 完成/暂停。
@@ -516,6 +553,7 @@ func (s *Scheduler) runBittorrent(
 	rj *runningJob,
 	handle *bittorrent.Handle,
 	seedingKept *bool,
+	diskChecked bool,
 ) {
 	metaSaved := false
 	ticker := time.NewTicker(btProgressEvery)
@@ -535,6 +573,16 @@ func (s *Scheduler) runBittorrent(
 		}
 
 		snap := handle.Snapshot()
+		// 磁力链接在元数据到达前不知道总大小；拿到后补一次磁盘空间预检，
+		// 不足时立即失败，避免下载到一半才因磁盘写满反复报错。
+		if !diskChecked && snap.Total > 0 {
+			if err := s.preflightBittorrentDisk(tk, snap); err != nil {
+				s.fail(tk, err)
+				s.releaseSlot(taskID)
+				return
+			}
+			diskChecked = true
+		}
 		if !metaSaved && len(snap.Files) == 0 && time.Now().After(nextMetaLog) {
 			logging.Printf("scheduler: bt task %s waiting for metadata (peers=%d)", taskID, snap.Peers)
 			nextMetaLog = time.Now().Add(btMetadataLogEvery)
@@ -699,6 +747,39 @@ func torrentFileBytes(ctx context.Context, raw string) ([]byte, bool, error) {
 	}
 	data, err := bittorrent.FetchTorrentFile(ctx, raw, protocol.HTTPProxyFunc())
 	return data, true, err
+}
+
+// normalizeBTFiles 校验并规范化 BT 选择性下载的文件列表。只接受种子内
+// 相对路径（统一为 '/' 分隔），去掉首尾空白、前导 "./" 与重复项；拒绝
+// 绝对路径与 ".." 段，避免后续与存储根目录拼接时逃逸出任务目录。
+func normalizeBTFiles(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, p := range raw {
+		p = strings.TrimSpace(strings.ReplaceAll(p, "\\", "/"))
+		for strings.HasPrefix(p, "./") {
+			p = strings.TrimPrefix(p, "./")
+		}
+		p = path.Clean(p)
+		if p == "" || p == "." {
+			continue
+		}
+		if strings.HasPrefix(p, "/") || p == ".." || strings.HasPrefix(p, "../") || strings.Contains(p, "/../") {
+			return nil, fmt.Errorf("scheduler: invalid bt file path %q", p)
+		}
+		if _, ok := seen[p]; ok {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 // magnetTrackers 从磁力链接里取出自带的 tracker 列表(从缓存的元数据

@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -115,6 +116,11 @@ type transportLease struct {
 const (
 	maxCachedTransports    = 2
 	defaultProbeRequestTTL = 10 * time.Second
+	// probeThroughputMinSize 以下跳过探测测速：额外 0.5 MiB 流量对小文件
+	// 不划算；同时避免测试里的小文件 mock 服务器被打扰。
+	probeThroughputMinSize = 1 << 20
+	// probeThroughputRangeSize 是探测测速时每段 Range 的长度。
+	probeThroughputRangeSize = 256 << 10
 )
 
 var (
@@ -427,18 +433,62 @@ func (d *httpBase) DownloadChunk(ctx context.Context, start, end int64, file *os
 // 预取的价值在于「响应头与连接建立」这一段延迟被当前分片的传输时间
 // 掩盖；因此这里不做任何读取，读完与关闭都交给调用方。
 func (d *httpBase) OpenChunk(ctx context.Context, start, end int64) (io.ReadCloser, error) {
+	body, _, _, err := d.OpenChunkWithDigest(ctx, start, end)
+	return body, err
+}
+
+// OpenChunkWithDigest 实现 ChunkDigestStreamer：在打开区间流的同时返回
+// 响应头声明的区间摘要。只取 Content-Digest/Digest/Content-MD5（它们描述
+// 本次响应体，即请求区间的字节）；Repr-Digest 描述完整表示，不能用于
+// 分片级校验。
+func (d *httpBase) OpenChunkWithDigest(ctx context.Context, start, end int64) (io.ReadCloser, string, string, error) {
 	if start < 0 || end < start {
-		return nil, fmt.Errorf("%s chunk: invalid range [%d,%d]", d.kind, start, end)
+		return nil, "", "", fmt.Errorf("%s chunk: invalid range [%d,%d]", d.kind, start, end)
 	}
 	req, err := d.newRangeRequest(ctx, start, end)
 	if err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
 	resp, err := d.chunkResponse(req, start, end)
 	if err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
-	return newBodyStallGuard(ctx, resp.Body, bodyStallTimeout), nil
+	alg, digest := parseRangeDigestHeader(resp.Header)
+	return newBodyStallGuard(ctx, resp.Body, bodyStallTimeout), alg, digest, nil
+}
+
+// RangeDigest 实现 RangeDigestSource：请求指定区间但只读取响应头声明的
+// 区间摘要，不读取响应体。
+func (d *httpBase) RangeDigest(ctx context.Context, start, end int64) (string, string, error) {
+	if start < 0 || end < start {
+		return "", "", fmt.Errorf("%s range digest: invalid range [%d,%d]", d.kind, start, end)
+	}
+	req, err := d.newRangeRequest(ctx, start, end)
+	if err != nil {
+		return "", "", err
+	}
+	resp, err := d.chunkResponse(req, start, end)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	alg, digest := parseRangeDigestHeader(resp.Header)
+	return alg, digest, nil
+}
+
+// parseRangeDigestHeader 解析区间响应上的摘要头。忽略 Repr-Digest（它是
+// 完整表示的摘要，不是区间字节的摘要）。
+func parseRangeDigestHeader(header http.Header) (algorithm, digest string) {
+	alg, dig := ParseDigestHeader(
+		header.Get("Content-Digest"),
+		header.Get("Digest"),
+	)
+	if alg == "" {
+		if legacyMD5 := strings.TrimSpace(header.Get("Content-MD5")); legacyMD5 != "" {
+			alg, dig = "md5", legacyMD5
+		}
+	}
+	return alg, dig
 }
 
 // DownloadFallback 是针对不支持 Range 的服务器的单流回退方案，
@@ -677,6 +727,9 @@ func (d *httpDriver) Probe(ctx context.Context) (*DriverCapabilities, error) {
 	if err != nil && isHTTP2OnlyError(err) {
 		d.enableHTTP2Fallback()
 		caps, err = d.probeOnce(ctx)
+		if err == nil && caps != nil {
+			caps.HTTP2Only = true
+		}
 	}
 	return caps, err
 }
@@ -711,11 +764,14 @@ func (d *httpDriver) probeOnce(ctx context.Context) (*DriverCapabilities, error)
 		return nil, newHTTPStatusError("http probe", resp)
 	}
 
+	finalURL, crossHost := d.adoptFinalURL(resp)
 	caps := &DriverCapabilities{
-		ServerInfo:   strings.Join(resp.Header["Server"], ", "),
-		SupportRange: supportsRanges(resp),
-		TotalSize:    parseInt64(resp.Header.Get("Content-Length")),
-		Filename:     dispositionFilename(resp.Header.Values("Content-Disposition")),
+		ServerInfo:        strings.Join(resp.Header["Server"], ", "),
+		SupportRange:      supportsRanges(resp),
+		TotalSize:         parseInt64(resp.Header.Get("Content-Length")),
+		Filename:          dispositionFilename(resp.Header.Values("Content-Disposition")),
+		FinalURL:          finalURL,
+		CrossHostRedirect: crossHost,
 	}
 	captureValidators(caps, resp.Header)
 	captureDigest(caps, resp.Header)
@@ -734,6 +790,15 @@ func (d *httpDriver) probeOnce(ctx context.Context) (*DriverCapabilities, error)
 	if caps.TotalSize < 0 {
 		caps.TotalSize = rangeCaps.TotalSize
 	}
+	if rangeCaps.TTFB > 0 {
+		caps.TTFB = rangeCaps.TTFB
+	}
+	if rangeCaps.FinalURL != "" {
+		caps.FinalURL = rangeCaps.FinalURL
+	}
+	if rangeCaps.CrossHostRedirect {
+		caps.CrossHostRedirect = true
+	}
 	if rangeCaps.ETag != "" {
 		caps.ETag = rangeCaps.ETag
 	}
@@ -749,7 +814,92 @@ func (d *httpDriver) probeOnce(ctx context.Context) (*DriverCapabilities, error)
 	// 只有 HEAD 的 200 响应才可信地代表完整表示摘要。1 字节 Range
 	// 响应上的 Content-Digest 可能只是该分片的摘要，不能用于整文件校验。
 	d.setValidators(caps.ETag, caps.LastModified)
+	// 模拟真实分片的短 Range 测一次带宽上界，给自适应并发一个可信的
+	// 初始值。失败不影响探测结果（留 0 表示未知）。
+	if caps.SupportRange && caps.TotalSize >= probeThroughputMinSize {
+		if rate := d.measureProbeThroughput(ctx, caps.TotalSize); rate > 0 {
+			caps.ProbeThroughput = rate
+		}
+	}
 	return caps, nil
+}
+
+// adoptFinalURL 记录重定向链终点，并在安全时把它设为后续请求的地址。
+//
+// 只有终点与原始 URL 同 host 且 scheme 未降级时才直接复用终点——标准库
+// 在跨域重定向时会剥离 Authorization/Cookie，若我们绕过重定向直连终点，
+// 等于把凭据发给本不该收到的服务器。跨域时保留原始 URL 让重定向照常发生。
+func (d *httpBase) adoptFinalURL(resp *http.Response) (final string, crossHost bool) {
+	if resp == nil || resp.Request == nil || resp.Request.URL == nil {
+		return "", false
+	}
+	f := resp.Request.URL
+	final = f.String()
+	orig, err := url.Parse(d.url)
+	if err != nil || orig.Hostname() == "" {
+		return "", false
+	}
+	if !strings.EqualFold(orig.Hostname(), f.Hostname()) || !strings.EqualFold(orig.Scheme, f.Scheme) {
+		return "", true
+	}
+	if final != d.url {
+		d.url = final
+	}
+	return final, false
+}
+
+// measureProbeThroughput 并发发起两段不重叠的短 Range，用总字节/墙钟时间
+// 估算真实吞吐（字节/秒）。任何一段失败都返回 0（未知），绝不影响探测。
+func (d *httpBase) measureProbeThroughput(ctx context.Context, total int64) float64 {
+	size := int64(probeThroughputRangeSize)
+	if size > total/4 {
+		size = total / 4
+	}
+	if size <= 0 {
+		return 0
+	}
+	ranges := [2][2]int64{{0, size - 1}, {total - size, total - 1}}
+	type result struct {
+		n   int64
+		err error
+	}
+	ch := make(chan result, 2)
+	start := time.Now()
+	for _, r := range ranges {
+		go func(first, last int64) {
+			req, err := d.newRangeRequest(ctx, first, last)
+			if err != nil {
+				ch <- result{err: err}
+				return
+			}
+			resp, err := d.cli.Do(req)
+			if err != nil {
+				ch <- result{err: err}
+				return
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusPartialContent {
+				ch <- result{err: fmt.Errorf("probe throughput: status %d", resp.StatusCode)}
+				return
+			}
+			want := last - first + 1
+			n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, want))
+			ch <- result{n: n, err: err}
+		}(r[0], r[1])
+	}
+	var totalBytes int64
+	for i := 0; i < 2; i++ {
+		res := <-ch
+		if res.err != nil || res.n != size {
+			return 0
+		}
+		totalBytes += res.n
+	}
+	elapsed := time.Since(start)
+	if elapsed <= 0 || totalBytes <= 0 {
+		return 0
+	}
+	return float64(totalBytes) / elapsed.Seconds()
 }
 
 // probeWithRange 发起 1 字节的区间 GET，以促使服务器同时返回
@@ -762,18 +912,24 @@ func (d *httpBase) probeWithRange(ctx context.Context) (*DriverCapabilities, err
 	d.decorate(req)
 	req.Header.Set("Range", "bytes=0-0")
 
+	started := time.Now()
 	resp, err := d.cli.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("http probe range do: %w", err)
 	}
+	ttfb := time.Since(started)
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
 		return nil, newHTTPStatusError("http probe range", resp)
 	}
+	finalURL, crossHost := d.adoptFinalURL(resp)
 	caps := &DriverCapabilities{
-		SupportRange: resp.StatusCode == http.StatusPartialContent,
-		ServerInfo:   strings.Join(resp.Header["Server"], ", "),
-		Filename:     dispositionFilename(resp.Header.Values("Content-Disposition")),
+		SupportRange:      resp.StatusCode == http.StatusPartialContent,
+		ServerInfo:        strings.Join(resp.Header["Server"], ", "),
+		Filename:          dispositionFilename(resp.Header.Values("Content-Disposition")),
+		TTFB:              ttfb,
+		FinalURL:          finalURL,
+		CrossHostRedirect: crossHost,
 	}
 	captureValidators(caps, resp.Header)
 	d.setValidators(caps.ETag, caps.LastModified)

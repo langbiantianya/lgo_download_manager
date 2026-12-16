@@ -281,6 +281,18 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 		}
 		return nil
 
+	case api.MethodResetSourceProfiles:
+		if _, ok := asPtr[api.Empty](in); !ok {
+			return badIn(method, in, "*api.Empty")
+		}
+		if _, ok := asPtr[api.Empty](out); !ok {
+			return badOut(method, out, "*api.Empty")
+		}
+		if _, err := c.cli.ResetSourceProfiles(ctx, &pb.Empty{}); err != nil {
+			return methodErrorf(method, err)
+		}
+		return nil
+
 	case api.MethodBTInfo:
 		p, ok := asPtr[api.BTInfoParams](in)
 		if !ok {

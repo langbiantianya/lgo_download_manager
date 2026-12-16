@@ -260,6 +260,7 @@ func main() {
 	sc := scheduler.New(st)
 	sc.SetPrealloc(cur.Prealloc)
 	sc.SetDownloadLimitKiB(cur.DownloadLimitKiB)
+	sc.SetAdaptiveConfig(scheduler.AdaptiveConfigFrom(cur))
 
 	// 把设置中的并发上限推到 scheduler。SetMaxConcurrent 还会触发一次
 	// promotePending,确保上次进程残留的 Pending 任务在当前 cap 下被
@@ -270,6 +271,7 @@ func main() {
 	// BitTorrent 设置推到 scheduler。BT 客户端是懒创建的:没有 BT 任务
 	// 时不会监听端口、不会建 DHT 路由表,因此这里只是登记配置。
 	sc.SetBittorrentConfig(scheduler.BittorrentConfigFrom(cur))
+	sc.SetBandwidthConfig(scheduler.BandwidthConfigFrom(cur))
 
 	// 冷启动兜底：上次进程崩溃/被 kill -9 时,残留的 Downloading 任务
 	// 没有 engine 在跑,必须在 Run 之前把它们回收成 Paused,否则 UI 会

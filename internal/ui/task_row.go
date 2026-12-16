@@ -53,11 +53,12 @@ type taskRowSignals struct {
 	// 在事件之间缓存的速度（进度事件带的就是当前速度，可能为 0）。
 	curSpeed float64
 
-	// 第一行：名称、大小、状态。
-	name    *ui.Signal[string]
-	size    *ui.Signal[string]
-	created *ui.Signal[string]
-	status  *ui.Signal[string]
+	// 第一行：名称、大小、状态、优先级标记。
+	name     *ui.Signal[string]
+	priority *ui.Signal[string]
+	size     *ui.Signal[string]
+	created  *ui.Signal[string]
+	status   *ui.Signal[string]
 
 	// 第二行：进度条。
 	pct *ui.Signal[float64]
@@ -86,6 +87,7 @@ func newTaskRowSignals(t *api.Task, svc rpc.Client) *taskRowSignals {
 		svc:          svc,
 		task:         t,
 		name:         ui.NewSignal(v.name),
+		priority:     ui.NewSignal(v.priority),
 		size:         ui.NewSignal(v.size),
 		created:      ui.NewSignal(v.created),
 		status:       ui.NewSignal(v.status),
@@ -178,7 +180,7 @@ func (s *taskRowSignals) isPreparingCached(id string) bool {
 // 里写，不能在视图体/effect 里写。所以「算值」与「写信号」分两步：
 // 构造行时用算出来的初始值直接建信号（不需要写），之后由事件触发 apply。
 type rowValues struct {
-	name, size, created, status, speed, eta               string
+	name, priority, size, created, status, speed, eta     string
 	pct                                                   float64
 	startKind                                             startKind
 	showStart, showPause, showFolder, showFile, showSpeed bool
@@ -194,6 +196,12 @@ func (s *taskRowSignals) computeValues() rowValues {
 	eff, preparing := s.effectiveStatus(t)
 
 	v.name = displayName(t)
+	switch {
+	case t.Priority >= 2:
+		v.priority = locales.AddTaskPriorityUrgent()
+	case t.Priority == 1:
+		v.priority = locales.AddTaskPriorityHigh()
+	}
 	v.created = locales.TaskRowCreatedAtPrefix() + formatTime(t.CreatedAt)
 	v.size = taskSizeText(t.TotalSize)
 	if t.TotalSize > 0 {
@@ -248,6 +256,7 @@ func (s *taskRowSignals) computeValues() rowValues {
 // apply 把算好的值写进信号。只能在事件处理器或 Watch 的 apply 里调用。
 func (s *taskRowSignals) apply(v rowValues) {
 	s.name.Set(v.name)
+	s.priority.Set(v.priority)
 	s.size.Set(v.size)
 	s.created.Set(v.created)
 	s.status.Set(v.status)
@@ -272,6 +281,9 @@ func buildTaskRow(s *taskRowSignals) {
 		ui.Row().Style(st.Of(st.Gap(8), st.Align(st.Center))).Children(func() {
 			ui.Text(func() string { return s.name.Get() }).
 				Style(st.Grow(1), st.FontWeight(st.Bold), st.SingleLine(true))
+			ui.Show(func() bool { return s.priority.Get() != "" }, func() {
+				ui.Text(func() string { return s.priority.Get() }).Style(muted, st.NoWrap(true))
+			})
 			ui.Text(func() string { return s.size.Get() }).Style(muted, st.NoWrap(true))
 			ui.Text(func() string { return s.status.Get() }).Style(muted, st.NoWrap(true))
 		})
@@ -497,14 +509,25 @@ func formatBPS(bps float64) string {
 	return formatBytes(int64(bps)) + "/s"
 }
 
-// etaText 估算正在运行任务的剩余时间。
+// etaText 估算正在运行任务的剩余时间。优先使用引擎三层模型给出的
+// ETASeconds（带置信区间），尚未算出时退回按当前速度的简单估算。
 func etaText(t *api.Task, bps float64) string {
-	if bps <= 0 || t.TotalSize <= 0 {
+	if t.TotalSize <= 0 {
 		return locales.TaskRowEtaUnknown()
 	}
 	remaining := t.TotalSize - t.Downloaded
 	if remaining <= 0 {
 		return locales.TaskRowEtaDone()
+	}
+	if t.ETASeconds > 0 {
+		eta := formatRemainingTime(int(t.ETASeconds))
+		if t.ETALow > 0 && t.ETAHigh > t.ETALow {
+			return locales.TaskRowEtaRangeFormat(eta, formatRemainingTime(int(t.ETALow)), formatRemainingTime(int(t.ETAHigh)))
+		}
+		return locales.TaskRowEtaFormat(eta)
+	}
+	if bps <= 0 {
+		return locales.TaskRowEtaUnknown()
 	}
 	secs := int(float64(remaining) / bps)
 	if secs < 0 {

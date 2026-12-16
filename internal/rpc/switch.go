@@ -562,6 +562,14 @@ func (s *Switcher) SaveSettings(v api.Settings) error {
 	return c.SaveSettings(v)
 }
 
+func (s *Switcher) ResetSourceProfiles() error {
+	c := s.current()
+	if c == nil {
+		return errSwitcherClosed
+	}
+	return c.ResetSourceProfiles()
+}
+
 // Close 结束会话：停掉读循环与事件转发，并通知一次 onClose。
 func (s *Switcher) Close() error {
 	s.mu.Lock()

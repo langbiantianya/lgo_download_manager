@@ -16,5 +16,5 @@ package ui
 //
 // 错误一律吞掉:打开类按钮的最佳行为是失败时不弹错(用户会重试),
 // 否则每次点一个不存在的路径都跳错窗,体验差。
-func openFolder(dir string)  { platformOpenFolder(dir) }
+func openFolder(dir string) { platformOpenFolder(dir) }
 func openFile(file string)  { platformOpenFile(file) }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo/i18n"
 
+	"lgo_download_manager/internal/adaptive"
 	"lgo_download_manager/internal/autostart"
 	"lgo_download_manager/internal/downloaddir"
 	"lgo_download_manager/internal/logging"
@@ -90,10 +91,28 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 		persisted.BTMaxUnverifiedMiB = store.DefaultBTMaxUnverifiedMiB
 		persisted.BTMaxPeerReqKiB = store.DefaultBTMaxPeerReqKiB
 		persisted.BTPeersHighWater = store.DefaultBTPeersHighWater
+		// 自适应下载策略默认开启（设计文档决策 1）。
+		persisted.AdaptiveEnabled = true
+		persisted.AdaptiveConcurrency = true
+		persisted.AdaptiveRetry = true
+		persisted.MultiSource = true
+		persisted.BandwidthBroker = true
+		persisted.AdaptiveMinConcurrency = store.DefaultAdaptiveMinConcurrency
+		persisted.AdaptiveMaxConcurrency = store.DefaultAdaptiveMaxConcurrency
+		persisted.BandwidthBTDownloadWeight = store.DefaultBandwidthBTDownloadWeight
+		persisted.BandwidthBTUploadWeight = store.DefaultBandwidthBTUploadWeight
+		persisted.BandwidthSchedule = ""
 	}
 	if forceLight {
 		persisted.LightMode = true
 	}
+	// 自适应并发边界归一：<=0 落到默认值，越界值夹到 [1, MaxAdaptiveConcurrencyLimit]，
+	// 并保证 min <= max。
+	persisted.AdaptiveMaxConcurrency = persisted.EffectiveAdaptiveMaxConcurrency()
+	persisted.AdaptiveMinConcurrency = persisted.EffectiveAdaptiveMinConcurrency()
+	persisted.BandwidthBTDownloadWeight = persisted.EffectiveBandwidthBTDownloadWeight()
+	persisted.BandwidthBTUploadWeight = persisted.EffectiveBandwidthBTUploadWeight()
+	persisted.BandwidthSchedule = normalizeBandwidthSchedule(persisted.BandwidthSchedule)
 	// BT 专用并发/做种上限 <=0 视为未配置,统一落到默认值;这样 UI 和
 	// 持久化都不会显示/保存 0 这种需要 scheduler 再兜底的值。
 	if persisted.BTMaxSeeding <= 0 {
@@ -178,6 +197,11 @@ func Save(st *store.Store, s store.Settings) error {
 	s.BTMaxUnverifiedMiB = s.EffectiveBTMaxUnverifiedMiB()
 	s.BTMaxPeerReqKiB = s.EffectiveBTMaxPeerReqKiB()
 	s.BTPeersHighWater = s.EffectiveBTPeersHighWater()
+	s.AdaptiveMaxConcurrency = s.EffectiveAdaptiveMaxConcurrency()
+	s.AdaptiveMinConcurrency = s.EffectiveAdaptiveMinConcurrency()
+	s.BandwidthBTDownloadWeight = s.EffectiveBandwidthBTDownloadWeight()
+	s.BandwidthBTUploadWeight = s.EffectiveBandwidthBTUploadWeight()
+	s.BandwidthSchedule = normalizeBandwidthSchedule(s.BandwidthSchedule)
 	ApplyProxy(s)
 	if s.ProxyMode == protocol.ProxyModeSystem {
 		protocol.InvalidateProxyCache()
@@ -188,6 +212,21 @@ func Save(st *store.Store, s store.Settings) error {
 		logging.Printf("settings: apply autostart: %v", err)
 	}
 	return st.SaveSettings(s)
+}
+
+// normalizeBandwidthSchedule 校验时段限速表 JSON：非法内容（坏 JSON、
+// 越界小时或负数限速）归一为空串并记日志，避免一个手填错误让整个预算
+// 器每个节拍都报错。合法输入原样保留（去掉首尾空白）。
+func normalizeBandwidthSchedule(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if _, err := adaptive.ParseBandwidthSchedule(trimmed); err != nil {
+		logging.Printf("settings: ignore invalid bandwidth schedule: %v", err)
+		return ""
+	}
+	return trimmed
 }
 
 // NormalizeRPCTransport 把持久化值或 UI 提交的协议名归一为 grpc / http。

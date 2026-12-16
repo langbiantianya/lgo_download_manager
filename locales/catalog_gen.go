@@ -39,9 +39,7 @@ func In(locale string) Messages { return Messages{locale} }
 
 // LangZhHans says "简体中文"
 // in the language the app shows.
-func LangZhHans() string {
-	return i18n.Say(func(l string) string { return In(l).LangZhHans() })
-}
+func LangZhHans() string { return In(i18n.Locale()).LangZhHans() }
 
 // LangZhHans says "简体中文"
 // in the language of msgs.
@@ -51,9 +49,7 @@ func (msgs Messages) LangZhHans() string {
 
 // LangZhHant says "繁體中文"
 // in the language the app shows.
-func LangZhHant() string {
-	return i18n.Say(func(l string) string { return In(l).LangZhHant() })
-}
+func LangZhHant() string { return In(i18n.Locale()).LangZhHant() }
 
 // LangZhHant says "繁體中文"
 // in the language of msgs.
@@ -63,9 +59,7 @@ func (msgs Messages) LangZhHant() string {
 
 // LangEn says "English"
 // in the language the app shows.
-func LangEn() string {
-	return i18n.Say(func(l string) string { return In(l).LangEn() })
-}
+func LangEn() string { return In(i18n.Locale()).LangEn() }
 
 // LangEn says "English"
 // in the language of msgs.
@@ -75,9 +69,7 @@ func (msgs Messages) LangEn() string {
 
 // LangJa says "日本語"
 // in the language the app shows.
-func LangJa() string {
-	return i18n.Say(func(l string) string { return In(l).LangJa() })
-}
+func LangJa() string { return In(i18n.Locale()).LangJa() }
 
 // LangJa says "日本語"
 // in the language of msgs.
@@ -87,9 +79,7 @@ func (msgs Messages) LangJa() string {
 
 // LangDe says "Deutsch"
 // in the language the app shows.
-func LangDe() string {
-	return i18n.Say(func(l string) string { return In(l).LangDe() })
-}
+func LangDe() string { return In(i18n.Locale()).LangDe() }
 
 // LangDe says "Deutsch"
 // in the language of msgs.
@@ -99,9 +89,7 @@ func (msgs Messages) LangDe() string {
 
 // LangRu says "Русский"
 // in the language the app shows.
-func LangRu() string {
-	return i18n.Say(func(l string) string { return In(l).LangRu() })
-}
+func LangRu() string { return In(i18n.Locale()).LangRu() }
 
 // LangRu says "Русский"
 // in the language of msgs.
@@ -111,9 +99,7 @@ func (msgs Messages) LangRu() string {
 
 // MainWindowTitle says "下载管理器"
 // in the language the app shows.
-func MainWindowTitle() string {
-	return i18n.Say(func(l string) string { return In(l).MainWindowTitle() })
-}
+func MainWindowTitle() string { return In(i18n.Locale()).MainWindowTitle() }
 
 // MainWindowTitle says "下载管理器"
 // in the language of msgs.
@@ -123,9 +109,7 @@ func (msgs Messages) MainWindowTitle() string {
 
 // MainToolbarNew says "新建任务"
 // in the language the app shows.
-func MainToolbarNew() string {
-	return i18n.Say(func(l string) string { return In(l).MainToolbarNew() })
-}
+func MainToolbarNew() string { return In(i18n.Locale()).MainToolbarNew() }
 
 // MainToolbarNew says "新建任务"
 // in the language of msgs.
@@ -135,9 +119,7 @@ func (msgs Messages) MainToolbarNew() string {
 
 // MainToolbarPauseAll says "暂停全部"
 // in the language the app shows.
-func MainToolbarPauseAll() string {
-	return i18n.Say(func(l string) string { return In(l).MainToolbarPauseAll() })
-}
+func MainToolbarPauseAll() string { return In(i18n.Locale()).MainToolbarPauseAll() }
 
 // MainToolbarPauseAll says "暂停全部"
 // in the language of msgs.
@@ -147,9 +129,7 @@ func (msgs Messages) MainToolbarPauseAll() string {
 
 // MainToolbarResumeAll says "恢复全部"
 // in the language the app shows.
-func MainToolbarResumeAll() string {
-	return i18n.Say(func(l string) string { return In(l).MainToolbarResumeAll() })
-}
+func MainToolbarResumeAll() string { return In(i18n.Locale()).MainToolbarResumeAll() }
 
 // MainToolbarResumeAll says "恢复全部"
 // in the language of msgs.
@@ -159,9 +139,7 @@ func (msgs Messages) MainToolbarResumeAll() string {
 
 // MainToolbarSettings says "设置"
 // in the language the app shows.
-func MainToolbarSettings() string {
-	return i18n.Say(func(l string) string { return In(l).MainToolbarSettings() })
-}
+func MainToolbarSettings() string { return In(i18n.Locale()).MainToolbarSettings() }
 
 // MainToolbarSettings says "设置"
 // in the language of msgs.
@@ -171,9 +149,7 @@ func (msgs Messages) MainToolbarSettings() string {
 
 // MainToolbarSearchPlaceholder says "搜索 URL 或保存路径…"
 // in the language the app shows.
-func MainToolbarSearchPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).MainToolbarSearchPlaceholder() })
-}
+func MainToolbarSearchPlaceholder() string { return In(i18n.Locale()).MainToolbarSearchPlaceholder() }
 
 // MainToolbarSearchPlaceholder says "搜索 URL 或保存路径…"
 // in the language of msgs.
@@ -183,9 +159,7 @@ func (msgs Messages) MainToolbarSearchPlaceholder() string {
 
 // MainSidebarHeader says "任务筛选"
 // in the language the app shows.
-func MainSidebarHeader() string {
-	return i18n.Say(func(l string) string { return In(l).MainSidebarHeader() })
-}
+func MainSidebarHeader() string { return In(i18n.Locale()).MainSidebarHeader() }
 
 // MainSidebarHeader says "任务筛选"
 // in the language of msgs.
@@ -195,9 +169,7 @@ func (msgs Messages) MainSidebarHeader() string {
 
 // MainFilterAll says "全部"
 // in the language the app shows.
-func MainFilterAll() string {
-	return i18n.Say(func(l string) string { return In(l).MainFilterAll() })
-}
+func MainFilterAll() string { return In(i18n.Locale()).MainFilterAll() }
 
 // MainFilterAll says "全部"
 // in the language of msgs.
@@ -207,9 +179,7 @@ func (msgs Messages) MainFilterAll() string {
 
 // MainFilterDownloading says "下载中"
 // in the language the app shows.
-func MainFilterDownloading() string {
-	return i18n.Say(func(l string) string { return In(l).MainFilterDownloading() })
-}
+func MainFilterDownloading() string { return In(i18n.Locale()).MainFilterDownloading() }
 
 // MainFilterDownloading says "下载中"
 // in the language of msgs.
@@ -219,9 +189,7 @@ func (msgs Messages) MainFilterDownloading() string {
 
 // MainFilterPaused says "已暂停"
 // in the language the app shows.
-func MainFilterPaused() string {
-	return i18n.Say(func(l string) string { return In(l).MainFilterPaused() })
-}
+func MainFilterPaused() string { return In(i18n.Locale()).MainFilterPaused() }
 
 // MainFilterPaused says "已暂停"
 // in the language of msgs.
@@ -231,9 +199,7 @@ func (msgs Messages) MainFilterPaused() string {
 
 // MainFilterCompleted says "已完成"
 // in the language the app shows.
-func MainFilterCompleted() string {
-	return i18n.Say(func(l string) string { return In(l).MainFilterCompleted() })
-}
+func MainFilterCompleted() string { return In(i18n.Locale()).MainFilterCompleted() }
 
 // MainFilterCompleted says "已完成"
 // in the language of msgs.
@@ -243,9 +209,7 @@ func (msgs Messages) MainFilterCompleted() string {
 
 // MainFilterFailed says "失败"
 // in the language the app shows.
-func MainFilterFailed() string {
-	return i18n.Say(func(l string) string { return In(l).MainFilterFailed() })
-}
+func MainFilterFailed() string { return In(i18n.Locale()).MainFilterFailed() }
 
 // MainFilterFailed says "失败"
 // in the language of msgs.
@@ -255,9 +219,7 @@ func (msgs Messages) MainFilterFailed() string {
 
 // MainFilterFilelost says "文件丢失"
 // in the language the app shows.
-func MainFilterFilelost() string {
-	return i18n.Say(func(l string) string { return In(l).MainFilterFilelost() })
-}
+func MainFilterFilelost() string { return In(i18n.Locale()).MainFilterFilelost() }
 
 // MainFilterFilelost says "文件丢失"
 // in the language of msgs.
@@ -267,9 +229,7 @@ func (msgs Messages) MainFilterFilelost() string {
 
 // MainStatusDiskDetecting says "磁盘空间: 检测中..."
 // in the language the app shows.
-func MainStatusDiskDetecting() string {
-	return i18n.Say(func(l string) string { return In(l).MainStatusDiskDetecting() })
-}
+func MainStatusDiskDetecting() string { return In(i18n.Locale()).MainStatusDiskDetecting() }
 
 // MainStatusDiskDetecting says "磁盘空间: 检测中..."
 // in the language of msgs.
@@ -279,9 +239,7 @@ func (msgs Messages) MainStatusDiskDetecting() string {
 
 // MainStatusDiskUnavailable says "磁盘空间: 不可用"
 // in the language the app shows.
-func MainStatusDiskUnavailable() string {
-	return i18n.Say(func(l string) string { return In(l).MainStatusDiskUnavailable() })
-}
+func MainStatusDiskUnavailable() string { return In(i18n.Locale()).MainStatusDiskUnavailable() }
 
 // MainStatusDiskUnavailable says "磁盘空间: 不可用"
 // in the language of msgs.
@@ -292,7 +250,7 @@ func (msgs Messages) MainStatusDiskUnavailable() string {
 // MainStatusDiskFormat says "磁盘空间: 可用 {free} / 总计 {total}"
 // in the language the app shows.
 func MainStatusDiskFormat(free string, total string) string {
-	return i18n.Say(func(l string) string { return In(l).MainStatusDiskFormat(free, total) })
+	return In(i18n.Locale()).MainStatusDiskFormat(free, total)
 }
 
 // MainStatusDiskFormat says "磁盘空间: 可用 {free} / 总计 {total}"
@@ -303,9 +261,7 @@ func (msgs Messages) MainStatusDiskFormat(free string, total string) string {
 
 // MainStatusDiskUnset says "未设置"
 // in the language the app shows.
-func MainStatusDiskUnset() string {
-	return i18n.Say(func(l string) string { return In(l).MainStatusDiskUnset() })
-}
+func MainStatusDiskUnset() string { return In(i18n.Locale()).MainStatusDiskUnset() }
 
 // MainStatusDiskUnset says "未设置"
 // in the language of msgs.
@@ -315,9 +271,7 @@ func (msgs Messages) MainStatusDiskUnset() string {
 
 // MainStatusDiskError says "不可用 ({err})"
 // in the language the app shows.
-func MainStatusDiskError(err string) string {
-	return i18n.Say(func(l string) string { return In(l).MainStatusDiskError(err) })
-}
+func MainStatusDiskError(err string) string { return In(i18n.Locale()).MainStatusDiskError(err) }
 
 // MainStatusDiskError says "不可用 ({err})"
 // in the language of msgs.
@@ -327,9 +281,7 @@ func (msgs Messages) MainStatusDiskError(err string) string {
 
 // SettingsHeaderTitle says "设置"
 // in the language the app shows.
-func SettingsHeaderTitle() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsHeaderTitle() })
-}
+func SettingsHeaderTitle() string { return In(i18n.Locale()).SettingsHeaderTitle() }
 
 // SettingsHeaderTitle says "设置"
 // in the language of msgs.
@@ -339,9 +291,7 @@ func (msgs Messages) SettingsHeaderTitle() string {
 
 // SettingsHeaderBack says "返回"
 // in the language the app shows.
-func SettingsHeaderBack() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsHeaderBack() })
-}
+func SettingsHeaderBack() string { return In(i18n.Locale()).SettingsHeaderBack() }
 
 // SettingsHeaderBack says "返回"
 // in the language of msgs.
@@ -351,9 +301,7 @@ func (msgs Messages) SettingsHeaderBack() string {
 
 // SettingsTabGeneral says "通用"
 // in the language the app shows.
-func SettingsTabGeneral() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsTabGeneral() })
-}
+func SettingsTabGeneral() string { return In(i18n.Locale()).SettingsTabGeneral() }
 
 // SettingsTabGeneral says "通用"
 // in the language of msgs.
@@ -363,9 +311,7 @@ func (msgs Messages) SettingsTabGeneral() string {
 
 // SettingsTabDownload says "下载"
 // in the language the app shows.
-func SettingsTabDownload() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsTabDownload() })
-}
+func SettingsTabDownload() string { return In(i18n.Locale()).SettingsTabDownload() }
 
 // SettingsTabDownload says "下载"
 // in the language of msgs.
@@ -375,9 +321,7 @@ func (msgs Messages) SettingsTabDownload() string {
 
 // SettingsTabNetwork says "网络"
 // in the language the app shows.
-func SettingsTabNetwork() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsTabNetwork() })
-}
+func SettingsTabNetwork() string { return In(i18n.Locale()).SettingsTabNetwork() }
 
 // SettingsTabNetwork says "网络"
 // in the language of msgs.
@@ -387,9 +331,7 @@ func (msgs Messages) SettingsTabNetwork() string {
 
 // SettingsTabBittorrent says "BitTorrent"
 // in the language the app shows.
-func SettingsTabBittorrent() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsTabBittorrent() })
-}
+func SettingsTabBittorrent() string { return In(i18n.Locale()).SettingsTabBittorrent() }
 
 // SettingsTabBittorrent says "BitTorrent"
 // in the language of msgs.
@@ -399,9 +341,7 @@ func (msgs Messages) SettingsTabBittorrent() string {
 
 // SettingsLabelSaveDir says "默认保存目录"
 // in the language the app shows.
-func SettingsLabelSaveDir() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelSaveDir() })
-}
+func SettingsLabelSaveDir() string { return In(i18n.Locale()).SettingsLabelSaveDir() }
 
 // SettingsLabelSaveDir says "默认保存目录"
 // in the language of msgs.
@@ -411,9 +351,7 @@ func (msgs Messages) SettingsLabelSaveDir() string {
 
 // SettingsLabelThreads says "默认并发线程数"
 // in the language the app shows.
-func SettingsLabelThreads() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelThreads() })
-}
+func SettingsLabelThreads() string { return In(i18n.Locale()).SettingsLabelThreads() }
 
 // SettingsLabelThreads says "默认并发线程数"
 // in the language of msgs.
@@ -423,9 +361,7 @@ func (msgs Messages) SettingsLabelThreads() string {
 
 // SettingsLabelMaxConcurrent says "同时下载任务数"
 // in the language the app shows.
-func SettingsLabelMaxConcurrent() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelMaxConcurrent() })
-}
+func SettingsLabelMaxConcurrent() string { return In(i18n.Locale()).SettingsLabelMaxConcurrent() }
 
 // SettingsLabelMaxConcurrent says "同时下载任务数"
 // in the language of msgs.
@@ -435,9 +371,7 @@ func (msgs Messages) SettingsLabelMaxConcurrent() string {
 
 // SettingsLabelDownloadLimit says "HTTP/FTP 总限速"
 // in the language the app shows.
-func SettingsLabelDownloadLimit() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelDownloadLimit() })
-}
+func SettingsLabelDownloadLimit() string { return In(i18n.Locale()).SettingsLabelDownloadLimit() }
 
 // SettingsLabelDownloadLimit says "HTTP/FTP 总限速"
 // in the language of msgs.
@@ -448,7 +382,7 @@ func (msgs Messages) SettingsLabelDownloadLimit() string {
 // SettingsDownloadLimitPlaceholder says "0 表示不限速"
 // in the language the app shows.
 func SettingsDownloadLimitPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsDownloadLimitPlaceholder() })
+	return In(i18n.Locale()).SettingsDownloadLimitPlaceholder()
 }
 
 // SettingsDownloadLimitPlaceholder says "0 表示不限速"
@@ -459,9 +393,7 @@ func (msgs Messages) SettingsDownloadLimitPlaceholder() string {
 
 // SettingsDownloadLimitUnit says "KiB/s"
 // in the language the app shows.
-func SettingsDownloadLimitUnit() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsDownloadLimitUnit() })
-}
+func SettingsDownloadLimitUnit() string { return In(i18n.Locale()).SettingsDownloadLimitUnit() }
 
 // SettingsDownloadLimitUnit says "KiB/s"
 // in the language of msgs.
@@ -471,9 +403,7 @@ func (msgs Messages) SettingsDownloadLimitUnit() string {
 
 // SettingsLabelMinChunk says "最小分块大小"
 // in the language the app shows.
-func SettingsLabelMinChunk() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelMinChunk() })
-}
+func SettingsLabelMinChunk() string { return In(i18n.Locale()).SettingsLabelMinChunk() }
 
 // SettingsLabelMinChunk says "最小分块大小"
 // in the language of msgs.
@@ -483,9 +413,7 @@ func (msgs Messages) SettingsLabelMinChunk() string {
 
 // SettingsLabelMinChunkUnit says "MB"
 // in the language the app shows.
-func SettingsLabelMinChunkUnit() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelMinChunkUnit() })
-}
+func SettingsLabelMinChunkUnit() string { return In(i18n.Locale()).SettingsLabelMinChunkUnit() }
 
 // SettingsLabelMinChunkUnit says "MB"
 // in the language of msgs.
@@ -495,9 +423,7 @@ func (msgs Messages) SettingsLabelMinChunkUnit() string {
 
 // SettingsLabelUa says "默认 User-Agent"
 // in the language the app shows.
-func SettingsLabelUa() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelUa() })
-}
+func SettingsLabelUa() string { return In(i18n.Locale()).SettingsLabelUa() }
 
 // SettingsLabelUa says "默认 User-Agent"
 // in the language of msgs.
@@ -507,9 +433,7 @@ func (msgs Messages) SettingsLabelUa() string {
 
 // SettingsUaPlaceholder says "可选，自定义 User-Agent"
 // in the language the app shows.
-func SettingsUaPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsUaPlaceholder() })
-}
+func SettingsUaPlaceholder() string { return In(i18n.Locale()).SettingsUaPlaceholder() }
 
 // SettingsUaPlaceholder says "可选，自定义 User-Agent"
 // in the language of msgs.
@@ -519,9 +443,7 @@ func (msgs Messages) SettingsUaPlaceholder() string {
 
 // SettingsLabelCookies says "默认 Cookie"
 // in the language the app shows.
-func SettingsLabelCookies() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelCookies() })
-}
+func SettingsLabelCookies() string { return In(i18n.Locale()).SettingsLabelCookies() }
 
 // SettingsLabelCookies says "默认 Cookie"
 // in the language of msgs.
@@ -531,9 +453,7 @@ func (msgs Messages) SettingsLabelCookies() string {
 
 // SettingsCookiesPlaceholder says "可选，Cookie 字符串"
 // in the language the app shows.
-func SettingsCookiesPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsCookiesPlaceholder() })
-}
+func SettingsCookiesPlaceholder() string { return In(i18n.Locale()).SettingsCookiesPlaceholder() }
 
 // SettingsCookiesPlaceholder says "可选，Cookie 字符串"
 // in the language of msgs.
@@ -543,9 +463,7 @@ func (msgs Messages) SettingsCookiesPlaceholder() string {
 
 // SettingsLabelProxyMode says "HTTP/HTTPS 代理模式"
 // in the language the app shows.
-func SettingsLabelProxyMode() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelProxyMode() })
-}
+func SettingsLabelProxyMode() string { return In(i18n.Locale()).SettingsLabelProxyMode() }
 
 // SettingsLabelProxyMode says "HTTP/HTTPS 代理模式"
 // in the language of msgs.
@@ -555,9 +473,7 @@ func (msgs Messages) SettingsLabelProxyMode() string {
 
 // SettingsProxyModeSystem says "使用系统代理（默认）"
 // in the language the app shows.
-func SettingsProxyModeSystem() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsProxyModeSystem() })
-}
+func SettingsProxyModeSystem() string { return In(i18n.Locale()).SettingsProxyModeSystem() }
 
 // SettingsProxyModeSystem says "使用系统代理（默认）"
 // in the language of msgs.
@@ -567,9 +483,7 @@ func (msgs Messages) SettingsProxyModeSystem() string {
 
 // SettingsProxyModeDisabled says "不使用代理（始终直连）"
 // in the language the app shows.
-func SettingsProxyModeDisabled() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsProxyModeDisabled() })
-}
+func SettingsProxyModeDisabled() string { return In(i18n.Locale()).SettingsProxyModeDisabled() }
 
 // SettingsProxyModeDisabled says "不使用代理（始终直连）"
 // in the language of msgs.
@@ -579,9 +493,7 @@ func (msgs Messages) SettingsProxyModeDisabled() string {
 
 // SettingsProxyModeManual says "手动设置代理"
 // in the language the app shows.
-func SettingsProxyModeManual() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsProxyModeManual() })
-}
+func SettingsProxyModeManual() string { return In(i18n.Locale()).SettingsProxyModeManual() }
 
 // SettingsProxyModeManual says "手动设置代理"
 // in the language of msgs.
@@ -591,9 +503,7 @@ func (msgs Messages) SettingsProxyModeManual() string {
 
 // SettingsLabelProxyURL says "代理地址"
 // in the language the app shows.
-func SettingsLabelProxyURL() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelProxyURL() })
-}
+func SettingsLabelProxyURL() string { return In(i18n.Locale()).SettingsLabelProxyURL() }
 
 // SettingsLabelProxyURL says "代理地址"
 // in the language of msgs.
@@ -603,9 +513,7 @@ func (msgs Messages) SettingsLabelProxyURL() string {
 
 // SettingsProxyURLPlaceholder says "例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080"
 // in the language the app shows.
-func SettingsProxyURLPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsProxyURLPlaceholder() })
-}
+func SettingsProxyURLPlaceholder() string { return In(i18n.Locale()).SettingsProxyURLPlaceholder() }
 
 // SettingsProxyURLPlaceholder says "例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080"
 // in the language of msgs.
@@ -615,9 +523,7 @@ func (msgs Messages) SettingsProxyURLPlaceholder() string {
 
 // SettingsLabelProxyBypass says "代理绕过列表"
 // in the language the app shows.
-func SettingsLabelProxyBypass() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelProxyBypass() })
-}
+func SettingsLabelProxyBypass() string { return In(i18n.Locale()).SettingsLabelProxyBypass() }
 
 // SettingsLabelProxyBypass says "代理绕过列表"
 // in the language of msgs.
@@ -628,7 +534,7 @@ func (msgs Messages) SettingsLabelProxyBypass() string {
 // SettingsProxyBypassPlaceholder says "逗号分隔，例如 example.com,*.lan"
 // in the language the app shows.
 func SettingsProxyBypassPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsProxyBypassPlaceholder() })
+	return In(i18n.Locale()).SettingsProxyBypassPlaceholder()
 }
 
 // SettingsProxyBypassPlaceholder says "逗号分隔，例如 example.com,*.lan"
@@ -639,9 +545,7 @@ func (msgs Messages) SettingsProxyBypassPlaceholder() string {
 
 // SettingsLabelProxyPAC says "PAC/WPAD 脚本地址"
 // in the language the app shows.
-func SettingsLabelProxyPAC() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelProxyPAC() })
-}
+func SettingsLabelProxyPAC() string { return In(i18n.Locale()).SettingsLabelProxyPAC() }
 
 // SettingsLabelProxyPAC says "PAC/WPAD 脚本地址"
 // in the language of msgs.
@@ -651,9 +555,7 @@ func (msgs Messages) SettingsLabelProxyPAC() string {
 
 // SettingsProxyPACPlaceholder says "留空使用系统自动配置；填 wpad 自动发现"
 // in the language the app shows.
-func SettingsProxyPACPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsProxyPACPlaceholder() })
-}
+func SettingsProxyPACPlaceholder() string { return In(i18n.Locale()).SettingsProxyPACPlaceholder() }
 
 // SettingsProxyPACPlaceholder says "留空使用系统自动配置；填 wpad 自动发现"
 // in the language of msgs.
@@ -663,9 +565,7 @@ func (msgs Messages) SettingsProxyPACPlaceholder() string {
 
 // SettingsLabelFtp says "FTP 模式"
 // in the language the app shows.
-func SettingsLabelFtp() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelFtp() })
-}
+func SettingsLabelFtp() string { return In(i18n.Locale()).SettingsLabelFtp() }
 
 // SettingsLabelFtp says "FTP 模式"
 // in the language of msgs.
@@ -675,9 +575,7 @@ func (msgs Messages) SettingsLabelFtp() string {
 
 // SettingsFtpPasv says "启用 FTP PASV 被动模式"
 // in the language the app shows.
-func SettingsFtpPasv() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsFtpPasv() })
-}
+func SettingsFtpPasv() string { return In(i18n.Locale()).SettingsFtpPasv() }
 
 // SettingsFtpPasv says "启用 FTP PASV 被动模式"
 // in the language of msgs.
@@ -687,9 +585,7 @@ func (msgs Messages) SettingsFtpPasv() string {
 
 // SettingsLabelPrealloc says "磁盘预分配"
 // in the language the app shows.
-func SettingsLabelPrealloc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelPrealloc() })
-}
+func SettingsLabelPrealloc() string { return In(i18n.Locale()).SettingsLabelPrealloc() }
 
 // SettingsLabelPrealloc says "磁盘预分配"
 // in the language of msgs.
@@ -699,9 +595,7 @@ func (msgs Messages) SettingsLabelPrealloc() string {
 
 // SettingsPreallocDesc says "下载时磁盘预分配（连续大文件更稳定）"
 // in the language the app shows.
-func SettingsPreallocDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsPreallocDesc() })
-}
+func SettingsPreallocDesc() string { return In(i18n.Locale()).SettingsPreallocDesc() }
 
 // SettingsPreallocDesc says "下载时磁盘预分配（连续大文件更稳定）"
 // in the language of msgs.
@@ -711,9 +605,7 @@ func (msgs Messages) SettingsPreallocDesc() string {
 
 // SettingsLabelLightMode says "轻量模式"
 // in the language the app shows.
-func SettingsLabelLightMode() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelLightMode() })
-}
+func SettingsLabelLightMode() string { return In(i18n.Locale()).SettingsLabelLightMode() }
 
 // SettingsLabelLightMode says "轻量模式"
 // in the language of msgs.
@@ -723,9 +615,7 @@ func (msgs Messages) SettingsLabelLightMode() string {
 
 // SettingsLightModeDesc says "轻量模式（关闭主窗口时退出 UI 进程并释放内存）"
 // in the language the app shows.
-func SettingsLightModeDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLightModeDesc() })
-}
+func SettingsLightModeDesc() string { return In(i18n.Locale()).SettingsLightModeDesc() }
 
 // SettingsLightModeDesc says "轻量模式（关闭主窗口时退出 UI 进程并释放内存）"
 // in the language of msgs.
@@ -735,9 +625,7 @@ func (msgs Messages) SettingsLightModeDesc() string {
 
 // SettingsLabelAutoStart says "开机自启"
 // in the language the app shows.
-func SettingsLabelAutoStart() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelAutoStart() })
-}
+func SettingsLabelAutoStart() string { return In(i18n.Locale()).SettingsLabelAutoStart() }
 
 // SettingsLabelAutoStart says "开机自启"
 // in the language of msgs.
@@ -747,9 +635,7 @@ func (msgs Messages) SettingsLabelAutoStart() string {
 
 // SettingsAutoStartDesc says "开机自启（静默拉起,不显示主窗口）"
 // in the language the app shows.
-func SettingsAutoStartDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsAutoStartDesc() })
-}
+func SettingsAutoStartDesc() string { return In(i18n.Locale()).SettingsAutoStartDesc() }
 
 // SettingsAutoStartDesc says "开机自启（静默拉起,不显示主窗口）"
 // in the language of msgs.
@@ -759,9 +645,7 @@ func (msgs Messages) SettingsAutoStartDesc() string {
 
 // SettingsLabelSort says "任务列表排序"
 // in the language the app shows.
-func SettingsLabelSort() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelSort() })
-}
+func SettingsLabelSort() string { return In(i18n.Locale()).SettingsLabelSort() }
 
 // SettingsLabelSort says "任务列表排序"
 // in the language of msgs.
@@ -771,9 +655,7 @@ func (msgs Messages) SettingsLabelSort() string {
 
 // SettingsSortCreatedDesc says "添加时间倒序（最新在前）"
 // in the language the app shows.
-func SettingsSortCreatedDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSortCreatedDesc() })
-}
+func SettingsSortCreatedDesc() string { return In(i18n.Locale()).SettingsSortCreatedDesc() }
 
 // SettingsSortCreatedDesc says "添加时间倒序（最新在前）"
 // in the language of msgs.
@@ -783,9 +665,7 @@ func (msgs Messages) SettingsSortCreatedDesc() string {
 
 // SettingsSortCreatedAsc says "添加时间正序（最老在前）"
 // in the language the app shows.
-func SettingsSortCreatedAsc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSortCreatedAsc() })
-}
+func SettingsSortCreatedAsc() string { return In(i18n.Locale()).SettingsSortCreatedAsc() }
 
 // SettingsSortCreatedAsc says "添加时间正序（最老在前）"
 // in the language of msgs.
@@ -795,9 +675,7 @@ func (msgs Messages) SettingsSortCreatedAsc() string {
 
 // SettingsSortNameAsc says "文件名正序（A-Z）"
 // in the language the app shows.
-func SettingsSortNameAsc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSortNameAsc() })
-}
+func SettingsSortNameAsc() string { return In(i18n.Locale()).SettingsSortNameAsc() }
 
 // SettingsSortNameAsc says "文件名正序（A-Z）"
 // in the language of msgs.
@@ -807,9 +685,7 @@ func (msgs Messages) SettingsSortNameAsc() string {
 
 // SettingsSortNameDesc says "文件名倒序（Z-A）"
 // in the language the app shows.
-func SettingsSortNameDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSortNameDesc() })
-}
+func SettingsSortNameDesc() string { return In(i18n.Locale()).SettingsSortNameDesc() }
 
 // SettingsSortNameDesc says "文件名倒序（Z-A）"
 // in the language of msgs.
@@ -819,9 +695,7 @@ func (msgs Messages) SettingsSortNameDesc() string {
 
 // SettingsLabelLanguage says "语言"
 // in the language the app shows.
-func SettingsLabelLanguage() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelLanguage() })
-}
+func SettingsLabelLanguage() string { return In(i18n.Locale()).SettingsLabelLanguage() }
 
 // SettingsLabelLanguage says "语言"
 // in the language of msgs.
@@ -831,9 +705,7 @@ func (msgs Messages) SettingsLabelLanguage() string {
 
 // SettingsLabelRpcTransport says "连接协议"
 // in the language the app shows.
-func SettingsLabelRpcTransport() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelRpcTransport() })
-}
+func SettingsLabelRpcTransport() string { return In(i18n.Locale()).SettingsLabelRpcTransport() }
 
 // SettingsLabelRpcTransport says "连接协议"
 // in the language of msgs.
@@ -843,9 +715,7 @@ func (msgs Messages) SettingsLabelRpcTransport() string {
 
 // SettingsRpcGrpc says "gRPC（推荐）"
 // in the language the app shows.
-func SettingsRpcGrpc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsRpcGrpc() })
-}
+func SettingsRpcGrpc() string { return In(i18n.Locale()).SettingsRpcGrpc() }
 
 // SettingsRpcGrpc says "gRPC（推荐）"
 // in the language of msgs.
@@ -855,9 +725,7 @@ func (msgs Messages) SettingsRpcGrpc() string {
 
 // SettingsRpcHttp says "HTTP（JSON）"
 // in the language the app shows.
-func SettingsRpcHttp() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsRpcHttp() })
-}
+func SettingsRpcHttp() string { return In(i18n.Locale()).SettingsRpcHttp() }
 
 // SettingsRpcHttp says "HTTP（JSON）"
 // in the language of msgs.
@@ -867,9 +735,7 @@ func (msgs Messages) SettingsRpcHttp() string {
 
 // SettingsRpcUsingGrpc says "实际连接：gRPC"
 // in the language the app shows.
-func SettingsRpcUsingGrpc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsRpcUsingGrpc() })
-}
+func SettingsRpcUsingGrpc() string { return In(i18n.Locale()).SettingsRpcUsingGrpc() }
 
 // SettingsRpcUsingGrpc says "实际连接：gRPC"
 // in the language of msgs.
@@ -879,9 +745,7 @@ func (msgs Messages) SettingsRpcUsingGrpc() string {
 
 // SettingsRpcUsingHTTP says "实际连接：HTTP"
 // in the language the app shows.
-func SettingsRpcUsingHTTP() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsRpcUsingHTTP() })
-}
+func SettingsRpcUsingHTTP() string { return In(i18n.Locale()).SettingsRpcUsingHTTP() }
 
 // SettingsRpcUsingHTTP says "实际连接：HTTP"
 // in the language of msgs.
@@ -891,9 +755,7 @@ func (msgs Messages) SettingsRpcUsingHTTP() string {
 
 // SettingsRpcUsingGrpcFallback says "实际连接：gRPC（首选协议连不上，已自动兜底）"
 // in the language the app shows.
-func SettingsRpcUsingGrpcFallback() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsRpcUsingGrpcFallback() })
-}
+func SettingsRpcUsingGrpcFallback() string { return In(i18n.Locale()).SettingsRpcUsingGrpcFallback() }
 
 // SettingsRpcUsingGrpcFallback says "实际连接：gRPC（首选协议连不上，已自动兜底）"
 // in the language of msgs.
@@ -903,9 +765,7 @@ func (msgs Messages) SettingsRpcUsingGrpcFallback() string {
 
 // SettingsRpcUsingHTTPFallback says "实际连接：HTTP（首选协议连不上，已自动兜底）"
 // in the language the app shows.
-func SettingsRpcUsingHTTPFallback() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsRpcUsingHTTPFallback() })
-}
+func SettingsRpcUsingHTTPFallback() string { return In(i18n.Locale()).SettingsRpcUsingHTTPFallback() }
 
 // SettingsRpcUsingHTTPFallback says "实际连接：HTTP（首选协议连不上，已自动兜底）"
 // in the language of msgs.
@@ -915,9 +775,7 @@ func (msgs Messages) SettingsRpcUsingHTTPFallback() string {
 
 // SettingsRpcSwitchFailed says "切换连接协议失败，已保留原连接"
 // in the language the app shows.
-func SettingsRpcSwitchFailed() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsRpcSwitchFailed() })
-}
+func SettingsRpcSwitchFailed() string { return In(i18n.Locale()).SettingsRpcSwitchFailed() }
 
 // SettingsRpcSwitchFailed says "切换连接协议失败，已保留原连接"
 // in the language of msgs.
@@ -927,9 +785,7 @@ func (msgs Messages) SettingsRpcSwitchFailed() string {
 
 // SettingsBrowse says "浏览..."
 // in the language the app shows.
-func SettingsBrowse() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBrowse() })
-}
+func SettingsBrowse() string { return In(i18n.Locale()).SettingsBrowse() }
 
 // SettingsBrowse says "浏览..."
 // in the language of msgs.
@@ -939,9 +795,7 @@ func (msgs Messages) SettingsBrowse() string {
 
 // AddTaskWindowTitle says "新建下载任务"
 // in the language the app shows.
-func AddTaskWindowTitle() string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskWindowTitle() })
-}
+func AddTaskWindowTitle() string { return In(i18n.Locale()).AddTaskWindowTitle() }
 
 // AddTaskWindowTitle says "新建下载任务"
 // in the language of msgs.
@@ -951,9 +805,7 @@ func (msgs Messages) AddTaskWindowTitle() string {
 
 // AddTaskUrlLabel says "下载链接 (URL)"
 // in the language the app shows.
-func AddTaskUrlLabel() string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskUrlLabel() })
-}
+func AddTaskUrlLabel() string { return In(i18n.Locale()).AddTaskUrlLabel() }
 
 // AddTaskUrlLabel says "下载链接 (URL)"
 // in the language of msgs.
@@ -963,9 +815,7 @@ func (msgs Messages) AddTaskUrlLabel() string {
 
 // AddTaskUrlPlaceholder says "https://..."
 // in the language the app shows.
-func AddTaskUrlPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskUrlPlaceholder() })
-}
+func AddTaskUrlPlaceholder() string { return In(i18n.Locale()).AddTaskUrlPlaceholder() }
 
 // AddTaskUrlPlaceholder says "https://..."
 // in the language of msgs.
@@ -975,9 +825,7 @@ func (msgs Messages) AddTaskUrlPlaceholder() string {
 
 // AddTaskSizeLabel says "文件大小"
 // in the language the app shows.
-func AddTaskSizeLabel() string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskSizeLabel() })
-}
+func AddTaskSizeLabel() string { return In(i18n.Locale()).AddTaskSizeLabel() }
 
 // AddTaskSizeLabel says "文件大小"
 // in the language of msgs.
@@ -987,9 +835,7 @@ func (msgs Messages) AddTaskSizeLabel() string {
 
 // AddTaskSavePathLabel says "保存路径"
 // in the language the app shows.
-func AddTaskSavePathLabel() string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskSavePathLabel() })
-}
+func AddTaskSavePathLabel() string { return In(i18n.Locale()).AddTaskSavePathLabel() }
 
 // AddTaskSavePathLabel says "保存路径"
 // in the language of msgs.
@@ -999,9 +845,7 @@ func (msgs Messages) AddTaskSavePathLabel() string {
 
 // AddTaskBrowse says "浏览..."
 // in the language the app shows.
-func AddTaskBrowse() string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskBrowse() })
-}
+func AddTaskBrowse() string { return In(i18n.Locale()).AddTaskBrowse() }
 
 // AddTaskBrowse says "浏览..."
 // in the language of msgs.
@@ -1011,9 +855,7 @@ func (msgs Messages) AddTaskBrowse() string {
 
 // AddTaskStart says "开始下载"
 // in the language the app shows.
-func AddTaskStart() string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskStart() })
-}
+func AddTaskStart() string { return In(i18n.Locale()).AddTaskStart() }
 
 // AddTaskStart says "开始下载"
 // in the language of msgs.
@@ -1023,9 +865,7 @@ func (msgs Messages) AddTaskStart() string {
 
 // AddTaskCancel says "取消"
 // in the language the app shows.
-func AddTaskCancel() string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskCancel() })
-}
+func AddTaskCancel() string { return In(i18n.Locale()).AddTaskCancel() }
 
 // AddTaskCancel says "取消"
 // in the language of msgs.
@@ -1035,9 +875,7 @@ func (msgs Messages) AddTaskCancel() string {
 
 // AddTaskRequired says "此项必填"
 // in the language the app shows.
-func AddTaskRequired() string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskRequired() })
-}
+func AddTaskRequired() string { return In(i18n.Locale()).AddTaskRequired() }
 
 // AddTaskRequired says "此项必填"
 // in the language of msgs.
@@ -1048,7 +886,7 @@ func (msgs Messages) AddTaskRequired() string {
 // AddTaskSubmitting says "正在添加 {done}/{total}…"
 // in the language the app shows.
 func AddTaskSubmitting(done string, total string) string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskSubmitting(done, total) })
+	return In(i18n.Locale()).AddTaskSubmitting(done, total)
 }
 
 // AddTaskSubmitting says "正在添加 {done}/{total}…"
@@ -1059,9 +897,7 @@ func (msgs Messages) AddTaskSubmitting(done string, total string) string {
 
 // AddTaskMultiple says "{count} 个链接（批量添加）"
 // in the language the app shows.
-func AddTaskMultiple(count string) string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskMultiple(count) })
-}
+func AddTaskMultiple(count string) string { return In(i18n.Locale()).AddTaskMultiple(count) }
 
 // AddTaskMultiple says "{count} 个链接（批量添加）"
 // in the language of msgs.
@@ -1071,9 +907,7 @@ func (msgs Messages) AddTaskMultiple(count string) string {
 
 // TaskListEmpty says "暂无任务，点击「新建任务」开始"
 // in the language the app shows.
-func TaskListEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).TaskListEmpty() })
-}
+func TaskListEmpty() string { return In(i18n.Locale()).TaskListEmpty() }
 
 // TaskListEmpty says "暂无任务，点击「新建任务」开始"
 // in the language of msgs.
@@ -1083,9 +917,7 @@ func (msgs Messages) TaskListEmpty() string {
 
 // TaskListEmptyFiltered says "没有匹配的任务"
 // in the language the app shows.
-func TaskListEmptyFiltered() string {
-	return i18n.Say(func(l string) string { return In(l).TaskListEmptyFiltered() })
-}
+func TaskListEmptyFiltered() string { return In(i18n.Locale()).TaskListEmptyFiltered() }
 
 // TaskListEmptyFiltered says "没有匹配的任务"
 // in the language of msgs.
@@ -1095,9 +927,7 @@ func (msgs Messages) TaskListEmptyFiltered() string {
 
 // TaskListHeaderName says "任务"
 // in the language the app shows.
-func TaskListHeaderName() string {
-	return i18n.Say(func(l string) string { return In(l).TaskListHeaderName() })
-}
+func TaskListHeaderName() string { return In(i18n.Locale()).TaskListHeaderName() }
 
 // TaskListHeaderName says "任务"
 // in the language of msgs.
@@ -1107,9 +937,7 @@ func (msgs Messages) TaskListHeaderName() string {
 
 // TaskListHeaderSize says "大小"
 // in the language the app shows.
-func TaskListHeaderSize() string {
-	return i18n.Say(func(l string) string { return In(l).TaskListHeaderSize() })
-}
+func TaskListHeaderSize() string { return In(i18n.Locale()).TaskListHeaderSize() }
 
 // TaskListHeaderSize says "大小"
 // in the language of msgs.
@@ -1119,9 +947,7 @@ func (msgs Messages) TaskListHeaderSize() string {
 
 // TaskListHeaderStatus says "状态"
 // in the language the app shows.
-func TaskListHeaderStatus() string {
-	return i18n.Say(func(l string) string { return In(l).TaskListHeaderStatus() })
-}
+func TaskListHeaderStatus() string { return In(i18n.Locale()).TaskListHeaderStatus() }
 
 // TaskListHeaderStatus says "状态"
 // in the language of msgs.
@@ -1131,9 +957,7 @@ func (msgs Messages) TaskListHeaderStatus() string {
 
 // TaskRowCreatedAtPrefix says "添加于: "
 // in the language the app shows.
-func TaskRowCreatedAtPrefix() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowCreatedAtPrefix() })
-}
+func TaskRowCreatedAtPrefix() string { return In(i18n.Locale()).TaskRowCreatedAtPrefix() }
 
 // TaskRowCreatedAtPrefix says "添加于: "
 // in the language of msgs.
@@ -1143,9 +967,7 @@ func (msgs Messages) TaskRowCreatedAtPrefix() string {
 
 // TaskRowSizeUnknown says "未知大小"
 // in the language the app shows.
-func TaskRowSizeUnknown() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowSizeUnknown() })
-}
+func TaskRowSizeUnknown() string { return In(i18n.Locale()).TaskRowSizeUnknown() }
 
 // TaskRowSizeUnknown says "未知大小"
 // in the language of msgs.
@@ -1155,9 +977,7 @@ func (msgs Messages) TaskRowSizeUnknown() string {
 
 // TaskRowStatusPreparing says "准备中"
 // in the language the app shows.
-func TaskRowStatusPreparing() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowStatusPreparing() })
-}
+func TaskRowStatusPreparing() string { return In(i18n.Locale()).TaskRowStatusPreparing() }
 
 // TaskRowStatusPreparing says "准备中"
 // in the language of msgs.
@@ -1167,9 +987,7 @@ func (msgs Messages) TaskRowStatusPreparing() string {
 
 // TaskRowStatusPending says "等待中"
 // in the language the app shows.
-func TaskRowStatusPending() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowStatusPending() })
-}
+func TaskRowStatusPending() string { return In(i18n.Locale()).TaskRowStatusPending() }
 
 // TaskRowStatusPending says "等待中"
 // in the language of msgs.
@@ -1179,9 +997,7 @@ func (msgs Messages) TaskRowStatusPending() string {
 
 // TaskRowStatusDownloading says "下载中"
 // in the language the app shows.
-func TaskRowStatusDownloading() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowStatusDownloading() })
-}
+func TaskRowStatusDownloading() string { return In(i18n.Locale()).TaskRowStatusDownloading() }
 
 // TaskRowStatusDownloading says "下载中"
 // in the language of msgs.
@@ -1191,9 +1007,7 @@ func (msgs Messages) TaskRowStatusDownloading() string {
 
 // TaskRowStatusPaused says "已暂停"
 // in the language the app shows.
-func TaskRowStatusPaused() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowStatusPaused() })
-}
+func TaskRowStatusPaused() string { return In(i18n.Locale()).TaskRowStatusPaused() }
 
 // TaskRowStatusPaused says "已暂停"
 // in the language of msgs.
@@ -1203,9 +1017,7 @@ func (msgs Messages) TaskRowStatusPaused() string {
 
 // TaskRowStatusCompleted says "已完成"
 // in the language the app shows.
-func TaskRowStatusCompleted() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowStatusCompleted() })
-}
+func TaskRowStatusCompleted() string { return In(i18n.Locale()).TaskRowStatusCompleted() }
 
 // TaskRowStatusCompleted says "已完成"
 // in the language of msgs.
@@ -1215,9 +1027,7 @@ func (msgs Messages) TaskRowStatusCompleted() string {
 
 // TaskRowStatusFailed says "失败"
 // in the language the app shows.
-func TaskRowStatusFailed() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowStatusFailed() })
-}
+func TaskRowStatusFailed() string { return In(i18n.Locale()).TaskRowStatusFailed() }
 
 // TaskRowStatusFailed says "失败"
 // in the language of msgs.
@@ -1228,7 +1038,7 @@ func (msgs Messages) TaskRowStatusFailed() string {
 // TaskRowStatusFailedWith says "失败：{reason}"
 // in the language the app shows.
 func TaskRowStatusFailedWith(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowStatusFailedWith(reason) })
+	return In(i18n.Locale()).TaskRowStatusFailedWith(reason)
 }
 
 // TaskRowStatusFailedWith says "失败：{reason}"
@@ -1239,9 +1049,7 @@ func (msgs Messages) TaskRowStatusFailedWith(reason string) string {
 
 // TaskRowErrorDiskFull says "磁盘空间不足，请清理空间或更换保存目录"
 // in the language the app shows.
-func TaskRowErrorDiskFull() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorDiskFull() })
-}
+func TaskRowErrorDiskFull() string { return In(i18n.Locale()).TaskRowErrorDiskFull() }
 
 // TaskRowErrorDiskFull says "磁盘空间不足，请清理空间或更换保存目录"
 // in the language of msgs.
@@ -1251,9 +1059,7 @@ func (msgs Messages) TaskRowErrorDiskFull() string {
 
 // TaskRowErrorChecksumMismatch says "内容校验失败，请重试或检查来源"
 // in the language the app shows.
-func TaskRowErrorChecksumMismatch() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorChecksumMismatch() })
-}
+func TaskRowErrorChecksumMismatch() string { return In(i18n.Locale()).TaskRowErrorChecksumMismatch() }
 
 // TaskRowErrorChecksumMismatch says "内容校验失败，请重试或检查来源"
 // in the language of msgs.
@@ -1263,9 +1069,7 @@ func (msgs Messages) TaskRowErrorChecksumMismatch() string {
 
 // TaskRowErrorSourceStalled says "来源长时间无响应，请检查网络后重试"
 // in the language the app shows.
-func TaskRowErrorSourceStalled() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorSourceStalled() })
-}
+func TaskRowErrorSourceStalled() string { return In(i18n.Locale()).TaskRowErrorSourceStalled() }
 
 // TaskRowErrorSourceStalled says "来源长时间无响应，请检查网络后重试"
 // in the language of msgs.
@@ -1275,9 +1079,7 @@ func (msgs Messages) TaskRowErrorSourceStalled() string {
 
 // TaskRowErrorTimeout says "连接超时，请检查网络或代理"
 // in the language the app shows.
-func TaskRowErrorTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorTimeout() })
-}
+func TaskRowErrorTimeout() string { return In(i18n.Locale()).TaskRowErrorTimeout() }
 
 // TaskRowErrorTimeout says "连接超时，请检查网络或代理"
 // in the language of msgs.
@@ -1287,9 +1089,7 @@ func (msgs Messages) TaskRowErrorTimeout() string {
 
 // TaskRowErrorPermission says "没有文件写入权限，请更换保存目录"
 // in the language the app shows.
-func TaskRowErrorPermission() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorPermission() })
-}
+func TaskRowErrorPermission() string { return In(i18n.Locale()).TaskRowErrorPermission() }
 
 // TaskRowErrorPermission says "没有文件写入权限，请更换保存目录"
 // in the language of msgs.
@@ -1299,9 +1099,7 @@ func (msgs Messages) TaskRowErrorPermission() string {
 
 // TaskRowErrorResumeUnsupported says "来源不支持安全续传，请重试"
 // in the language the app shows.
-func TaskRowErrorResumeUnsupported() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorResumeUnsupported() })
-}
+func TaskRowErrorResumeUnsupported() string { return In(i18n.Locale()).TaskRowErrorResumeUnsupported() }
 
 // TaskRowErrorResumeUnsupported says "来源不支持安全续传，请重试"
 // in the language of msgs.
@@ -1311,9 +1109,7 @@ func (msgs Messages) TaskRowErrorResumeUnsupported() string {
 
 // TaskRowErrorTlsCertificate says "TLS 证书无效，请检查系统时间或证书"
 // in the language the app shows.
-func TaskRowErrorTlsCertificate() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorTlsCertificate() })
-}
+func TaskRowErrorTlsCertificate() string { return In(i18n.Locale()).TaskRowErrorTlsCertificate() }
 
 // TaskRowErrorTlsCertificate says "TLS 证书无效，请检查系统时间或证书"
 // in the language of msgs.
@@ -1323,9 +1119,7 @@ func (msgs Messages) TaskRowErrorTlsCertificate() string {
 
 // TaskRowErrorDns says "无法解析服务器地址，请检查 DNS 或网络"
 // in the language the app shows.
-func TaskRowErrorDns() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorDns() })
-}
+func TaskRowErrorDns() string { return In(i18n.Locale()).TaskRowErrorDns() }
 
 // TaskRowErrorDns says "无法解析服务器地址，请检查 DNS 或网络"
 // in the language of msgs.
@@ -1335,9 +1129,7 @@ func (msgs Messages) TaskRowErrorDns() string {
 
 // TaskRowErrorTlsHandshake says "TLS 握手失败，请检查代理或服务器"
 // in the language the app shows.
-func TaskRowErrorTlsHandshake() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorTlsHandshake() })
-}
+func TaskRowErrorTlsHandshake() string { return In(i18n.Locale()).TaskRowErrorTlsHandshake() }
 
 // TaskRowErrorTlsHandshake says "TLS 握手失败，请检查代理或服务器"
 // in the language of msgs.
@@ -1347,9 +1139,7 @@ func (msgs Messages) TaskRowErrorTlsHandshake() string {
 
 // TaskRowErrorAuthentication says "认证失败，请检查用户名和密码"
 // in the language the app shows.
-func TaskRowErrorAuthentication() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorAuthentication() })
-}
+func TaskRowErrorAuthentication() string { return In(i18n.Locale()).TaskRowErrorAuthentication() }
 
 // TaskRowErrorAuthentication says "认证失败，请检查用户名和密码"
 // in the language of msgs.
@@ -1359,9 +1149,7 @@ func (msgs Messages) TaskRowErrorAuthentication() string {
 
 // TaskRowErrorForbidden says "服务器拒绝访问，请检查链接权限"
 // in the language the app shows.
-func TaskRowErrorForbidden() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorForbidden() })
-}
+func TaskRowErrorForbidden() string { return In(i18n.Locale()).TaskRowErrorForbidden() }
 
 // TaskRowErrorForbidden says "服务器拒绝访问，请检查链接权限"
 // in the language of msgs.
@@ -1371,9 +1159,7 @@ func (msgs Messages) TaskRowErrorForbidden() string {
 
 // TaskRowErrorNotFound says "资源不存在或已删除，请检查链接"
 // in the language the app shows.
-func TaskRowErrorNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorNotFound() })
-}
+func TaskRowErrorNotFound() string { return In(i18n.Locale()).TaskRowErrorNotFound() }
 
 // TaskRowErrorNotFound says "资源不存在或已删除，请检查链接"
 // in the language of msgs.
@@ -1383,9 +1169,7 @@ func (msgs Messages) TaskRowErrorNotFound() string {
 
 // TaskRowErrorRateLimited says "服务器限流，请稍后重试"
 // in the language the app shows.
-func TaskRowErrorRateLimited() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorRateLimited() })
-}
+func TaskRowErrorRateLimited() string { return In(i18n.Locale()).TaskRowErrorRateLimited() }
 
 // TaskRowErrorRateLimited says "服务器限流，请稍后重试"
 // in the language of msgs.
@@ -1395,9 +1179,7 @@ func (msgs Messages) TaskRowErrorRateLimited() string {
 
 // TaskRowErrorServerError says "服务器暂时故障，请稍后重试"
 // in the language the app shows.
-func TaskRowErrorServerError() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorServerError() })
-}
+func TaskRowErrorServerError() string { return In(i18n.Locale()).TaskRowErrorServerError() }
 
 // TaskRowErrorServerError says "服务器暂时故障，请稍后重试"
 // in the language of msgs.
@@ -1408,7 +1190,7 @@ func (msgs Messages) TaskRowErrorServerError() string {
 // TaskRowErrorConnectionInterrupted says "连接中断，可点击重试续传"
 // in the language the app shows.
 func TaskRowErrorConnectionInterrupted() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorConnectionInterrupted() })
+	return In(i18n.Locale()).TaskRowErrorConnectionInterrupted()
 }
 
 // TaskRowErrorConnectionInterrupted says "连接中断，可点击重试续传"
@@ -1419,9 +1201,7 @@ func (msgs Messages) TaskRowErrorConnectionInterrupted() string {
 
 // TaskRowErrorNetwork says "网络连接失败，请检查网络或代理"
 // in the language the app shows.
-func TaskRowErrorNetwork() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorNetwork() })
-}
+func TaskRowErrorNetwork() string { return In(i18n.Locale()).TaskRowErrorNetwork() }
 
 // TaskRowErrorNetwork says "网络连接失败，请检查网络或代理"
 // in the language of msgs.
@@ -1431,9 +1211,7 @@ func (msgs Messages) TaskRowErrorNetwork() string {
 
 // TaskRowErrorSourceChanged says "来源内容已变化，请重新开始任务"
 // in the language the app shows.
-func TaskRowErrorSourceChanged() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowErrorSourceChanged() })
-}
+func TaskRowErrorSourceChanged() string { return In(i18n.Locale()).TaskRowErrorSourceChanged() }
 
 // TaskRowErrorSourceChanged says "来源内容已变化，请重新开始任务"
 // in the language of msgs.
@@ -1443,9 +1221,7 @@ func (msgs Messages) TaskRowErrorSourceChanged() string {
 
 // TaskRowStatusFilelost says "文件丢失"
 // in the language the app shows.
-func TaskRowStatusFilelost() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowStatusFilelost() })
-}
+func TaskRowStatusFilelost() string { return In(i18n.Locale()).TaskRowStatusFilelost() }
 
 // TaskRowStatusFilelost says "文件丢失"
 // in the language of msgs.
@@ -1455,9 +1231,7 @@ func (msgs Messages) TaskRowStatusFilelost() string {
 
 // TaskRowSpeedNone says "--"
 // in the language the app shows.
-func TaskRowSpeedNone() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowSpeedNone() })
-}
+func TaskRowSpeedNone() string { return In(i18n.Locale()).TaskRowSpeedNone() }
 
 // TaskRowSpeedNone says "--"
 // in the language of msgs.
@@ -1467,9 +1241,7 @@ func (msgs Messages) TaskRowSpeedNone() string {
 
 // TaskRowEtaUnknown says "ETA --"
 // in the language the app shows.
-func TaskRowEtaUnknown() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowEtaUnknown() })
-}
+func TaskRowEtaUnknown() string { return In(i18n.Locale()).TaskRowEtaUnknown() }
 
 // TaskRowEtaUnknown says "ETA --"
 // in the language of msgs.
@@ -1479,9 +1251,7 @@ func (msgs Messages) TaskRowEtaUnknown() string {
 
 // TaskRowEtaDone says "ETA 0 秒"
 // in the language the app shows.
-func TaskRowEtaDone() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowEtaDone() })
-}
+func TaskRowEtaDone() string { return In(i18n.Locale()).TaskRowEtaDone() }
 
 // TaskRowEtaDone says "ETA 0 秒"
 // in the language of msgs.
@@ -1491,9 +1261,7 @@ func (msgs Messages) TaskRowEtaDone() string {
 
 // TaskRowEtaFormat says "剩余 {time}"
 // in the language the app shows.
-func TaskRowEtaFormat(time_ string) string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowEtaFormat(time_) })
-}
+func TaskRowEtaFormat(time_ string) string { return In(i18n.Locale()).TaskRowEtaFormat(time_) }
 
 // TaskRowEtaFormat says "剩余 {time}"
 // in the language of msgs.
@@ -1503,9 +1271,7 @@ func (msgs Messages) TaskRowEtaFormat(time_ string) string {
 
 // TaskRowActionStart says "开始"
 // in the language the app shows.
-func TaskRowActionStart() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowActionStart() })
-}
+func TaskRowActionStart() string { return In(i18n.Locale()).TaskRowActionStart() }
 
 // TaskRowActionStart says "开始"
 // in the language of msgs.
@@ -1515,9 +1281,7 @@ func (msgs Messages) TaskRowActionStart() string {
 
 // TaskRowActionPause says "暂停"
 // in the language the app shows.
-func TaskRowActionPause() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowActionPause() })
-}
+func TaskRowActionPause() string { return In(i18n.Locale()).TaskRowActionPause() }
 
 // TaskRowActionPause says "暂停"
 // in the language of msgs.
@@ -1527,9 +1291,7 @@ func (msgs Messages) TaskRowActionPause() string {
 
 // TaskRowActionDetails says "详情"
 // in the language the app shows.
-func TaskRowActionDetails() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowActionDetails() })
-}
+func TaskRowActionDetails() string { return In(i18n.Locale()).TaskRowActionDetails() }
 
 // TaskRowActionDetails says "详情"
 // in the language of msgs.
@@ -1539,9 +1301,7 @@ func (msgs Messages) TaskRowActionDetails() string {
 
 // TaskRowActionDelete says "删除"
 // in the language the app shows.
-func TaskRowActionDelete() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowActionDelete() })
-}
+func TaskRowActionDelete() string { return In(i18n.Locale()).TaskRowActionDelete() }
 
 // TaskRowActionDelete says "删除"
 // in the language of msgs.
@@ -1551,9 +1311,7 @@ func (msgs Messages) TaskRowActionDelete() string {
 
 // TaskRowActionOpenFolder says "打开文件夹"
 // in the language the app shows.
-func TaskRowActionOpenFolder() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowActionOpenFolder() })
-}
+func TaskRowActionOpenFolder() string { return In(i18n.Locale()).TaskRowActionOpenFolder() }
 
 // TaskRowActionOpenFolder says "打开文件夹"
 // in the language of msgs.
@@ -1563,9 +1321,7 @@ func (msgs Messages) TaskRowActionOpenFolder() string {
 
 // TaskRowActionOpenFile says "打开文件"
 // in the language the app shows.
-func TaskRowActionOpenFile() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowActionOpenFile() })
-}
+func TaskRowActionOpenFile() string { return In(i18n.Locale()).TaskRowActionOpenFile() }
 
 // TaskRowActionOpenFile says "打开文件"
 // in the language of msgs.
@@ -1575,9 +1331,7 @@ func (msgs Messages) TaskRowActionOpenFile() string {
 
 // DetailsTitle says "任务详情: {name}"
 // in the language the app shows.
-func DetailsTitle(name string) string {
-	return i18n.Say(func(l string) string { return In(l).DetailsTitle(name) })
-}
+func DetailsTitle(name string) string { return In(i18n.Locale()).DetailsTitle(name) }
 
 // DetailsTitle says "任务详情: {name}"
 // in the language of msgs.
@@ -1587,9 +1341,7 @@ func (msgs Messages) DetailsTitle(name string) string {
 
 // DetailsUrl says "URL: {uRL}"
 // in the language the app shows.
-func DetailsUrl(uRL string) string {
-	return i18n.Say(func(l string) string { return In(l).DetailsUrl(uRL) })
-}
+func DetailsUrl(uRL string) string { return In(i18n.Locale()).DetailsUrl(uRL) }
 
 // DetailsUrl says "URL: {uRL}"
 // in the language of msgs.
@@ -1599,9 +1351,7 @@ func (msgs Messages) DetailsUrl(uRL string) string {
 
 // DetailsProtocol says "协议: {protocol}"
 // in the language the app shows.
-func DetailsProtocol(protocol string) string {
-	return i18n.Say(func(l string) string { return In(l).DetailsProtocol(protocol) })
-}
+func DetailsProtocol(protocol string) string { return In(i18n.Locale()).DetailsProtocol(protocol) }
 
 // DetailsProtocol says "协议: {protocol}"
 // in the language of msgs.
@@ -1611,9 +1361,7 @@ func (msgs Messages) DetailsProtocol(protocol string) string {
 
 // DetailsPath says "路径: {path}"
 // in the language the app shows.
-func DetailsPath(path string) string {
-	return i18n.Say(func(l string) string { return In(l).DetailsPath(path) })
-}
+func DetailsPath(path string) string { return In(i18n.Locale()).DetailsPath(path) }
 
 // DetailsPath says "路径: {path}"
 // in the language of msgs.
@@ -1623,9 +1371,7 @@ func (msgs Messages) DetailsPath(path string) string {
 
 // DetailsTotal says "总计: {size}"
 // in the language the app shows.
-func DetailsTotal(size string) string {
-	return i18n.Say(func(l string) string { return In(l).DetailsTotal(size) })
-}
+func DetailsTotal(size string) string { return In(i18n.Locale()).DetailsTotal(size) }
 
 // DetailsTotal says "总计: {size}"
 // in the language of msgs.
@@ -1635,9 +1381,7 @@ func (msgs Messages) DetailsTotal(size string) string {
 
 // DetailsCreatedAt says "添加时间: {time}"
 // in the language the app shows.
-func DetailsCreatedAt(time_ string) string {
-	return i18n.Say(func(l string) string { return In(l).DetailsCreatedAt(time_) })
-}
+func DetailsCreatedAt(time_ string) string { return In(i18n.Locale()).DetailsCreatedAt(time_) }
 
 // DetailsCreatedAt says "添加时间: {time}"
 // in the language of msgs.
@@ -1647,9 +1391,7 @@ func (msgs Messages) DetailsCreatedAt(time_ string) string {
 
 // DetailsCompletedAt says "下载完成时间: {time}"
 // in the language the app shows.
-func DetailsCompletedAt(time_ string) string {
-	return i18n.Say(func(l string) string { return In(l).DetailsCompletedAt(time_) })
-}
+func DetailsCompletedAt(time_ string) string { return In(i18n.Locale()).DetailsCompletedAt(time_) }
 
 // DetailsCompletedAt says "下载完成时间: {time}"
 // in the language of msgs.
@@ -1659,9 +1401,7 @@ func (msgs Messages) DetailsCompletedAt(time_ string) string {
 
 // DetailsSectionChunks says "文件分块详情"
 // in the language the app shows.
-func DetailsSectionChunks() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsSectionChunks() })
-}
+func DetailsSectionChunks() string { return In(i18n.Locale()).DetailsSectionChunks() }
 
 // DetailsSectionChunks says "文件分块详情"
 // in the language of msgs.
@@ -1671,9 +1411,7 @@ func (msgs Messages) DetailsSectionChunks() string {
 
 // DetailsUaUsed says "UA: {uA}"
 // in the language the app shows.
-func DetailsUaUsed(uA string) string {
-	return i18n.Say(func(l string) string { return In(l).DetailsUaUsed(uA) })
-}
+func DetailsUaUsed(uA string) string { return In(i18n.Locale()).DetailsUaUsed(uA) }
 
 // DetailsUaUsed says "UA: {uA}"
 // in the language of msgs.
@@ -1683,9 +1421,7 @@ func (msgs Messages) DetailsUaUsed(uA string) string {
 
 // DetailsUaDefault says "UA: Wget/1.21.3 (default)"
 // in the language the app shows.
-func DetailsUaDefault() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsUaDefault() })
-}
+func DetailsUaDefault() string { return In(i18n.Locale()).DetailsUaDefault() }
 
 // DetailsUaDefault says "UA: Wget/1.21.3 (default)"
 // in the language of msgs.
@@ -1695,9 +1431,7 @@ func (msgs Messages) DetailsUaDefault() string {
 
 // TrayMenuOpen says "显示窗口"
 // in the language the app shows.
-func TrayMenuOpen() string {
-	return i18n.Say(func(l string) string { return In(l).TrayMenuOpen() })
-}
+func TrayMenuOpen() string { return In(i18n.Locale()).TrayMenuOpen() }
 
 // TrayMenuOpen says "显示窗口"
 // in the language of msgs.
@@ -1707,9 +1441,7 @@ func (msgs Messages) TrayMenuOpen() string {
 
 // TrayMenuOpenTooltip says "显示主窗口"
 // in the language the app shows.
-func TrayMenuOpenTooltip() string {
-	return i18n.Say(func(l string) string { return In(l).TrayMenuOpenTooltip() })
-}
+func TrayMenuOpenTooltip() string { return In(i18n.Locale()).TrayMenuOpenTooltip() }
 
 // TrayMenuOpenTooltip says "显示主窗口"
 // in the language of msgs.
@@ -1719,9 +1451,7 @@ func (msgs Messages) TrayMenuOpenTooltip() string {
 
 // TrayMenuQuit says "退出"
 // in the language the app shows.
-func TrayMenuQuit() string {
-	return i18n.Say(func(l string) string { return In(l).TrayMenuQuit() })
-}
+func TrayMenuQuit() string { return In(i18n.Locale()).TrayMenuQuit() }
 
 // TrayMenuQuit says "退出"
 // in the language of msgs.
@@ -1731,9 +1461,7 @@ func (msgs Messages) TrayMenuQuit() string {
 
 // TrayMenuQuitTooltip says "退出下载管理器"
 // in the language the app shows.
-func TrayMenuQuitTooltip() string {
-	return i18n.Say(func(l string) string { return In(l).TrayMenuQuitTooltip() })
-}
+func TrayMenuQuitTooltip() string { return In(i18n.Locale()).TrayMenuQuitTooltip() }
 
 // TrayMenuQuitTooltip says "退出下载管理器"
 // in the language of msgs.
@@ -1743,9 +1471,7 @@ func (msgs Messages) TrayMenuQuitTooltip() string {
 
 // TimeSeconds says "{n} 秒"
 // in the language the app shows.
-func TimeSeconds(n string) string {
-	return i18n.Say(func(l string) string { return In(l).TimeSeconds(n) })
-}
+func TimeSeconds(n string) string { return In(i18n.Locale()).TimeSeconds(n) }
 
 // TimeSeconds says "{n} 秒"
 // in the language of msgs.
@@ -1755,9 +1481,7 @@ func (msgs Messages) TimeSeconds(n string) string {
 
 // TimeMinutes says "{n} 分钟"
 // in the language the app shows.
-func TimeMinutes(n string) string {
-	return i18n.Say(func(l string) string { return In(l).TimeMinutes(n) })
-}
+func TimeMinutes(n string) string { return In(i18n.Locale()).TimeMinutes(n) }
 
 // TimeMinutes says "{n} 分钟"
 // in the language of msgs.
@@ -1767,9 +1491,7 @@ func (msgs Messages) TimeMinutes(n string) string {
 
 // TimeHours says "{n} 小时"
 // in the language the app shows.
-func TimeHours(n string) string {
-	return i18n.Say(func(l string) string { return In(l).TimeHours(n) })
-}
+func TimeHours(n string) string { return In(i18n.Locale()).TimeHours(n) }
 
 // TimeHours says "{n} 小时"
 // in the language of msgs.
@@ -1779,9 +1501,7 @@ func (msgs Messages) TimeHours(n string) string {
 
 // TimeHoursMinutes says "{h} 小时 {m} 分"
 // in the language the app shows.
-func TimeHoursMinutes(h string, m string) string {
-	return i18n.Say(func(l string) string { return In(l).TimeHoursMinutes(h, m) })
-}
+func TimeHoursMinutes(h string, m string) string { return In(i18n.Locale()).TimeHoursMinutes(h, m) }
 
 // TimeHoursMinutes says "{h} 小时 {m} 分"
 // in the language of msgs.
@@ -1791,9 +1511,7 @@ func (msgs Messages) TimeHoursMinutes(h string, m string) string {
 
 // SettingsLabelBtPort says "监听端口"
 // in the language the app shows.
-func SettingsLabelBtPort() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtPort() })
-}
+func SettingsLabelBtPort() string { return In(i18n.Locale()).SettingsLabelBtPort() }
 
 // SettingsLabelBtPort says "监听端口"
 // in the language of msgs.
@@ -1803,9 +1521,7 @@ func (msgs Messages) SettingsLabelBtPort() string {
 
 // SettingsBtPortPlaceholder says "0 = 由系统随机分配"
 // in the language the app shows.
-func SettingsBtPortPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtPortPlaceholder() })
-}
+func SettingsBtPortPlaceholder() string { return In(i18n.Locale()).SettingsBtPortPlaceholder() }
 
 // SettingsBtPortPlaceholder says "0 = 由系统随机分配"
 // in the language of msgs.
@@ -1815,9 +1531,7 @@ func (msgs Messages) SettingsBtPortPlaceholder() string {
 
 // SettingsLabelBtMaxConcurrent says "同时下载任务数"
 // in the language the app shows.
-func SettingsLabelBtMaxConcurrent() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtMaxConcurrent() })
-}
+func SettingsLabelBtMaxConcurrent() string { return In(i18n.Locale()).SettingsLabelBtMaxConcurrent() }
 
 // SettingsLabelBtMaxConcurrent says "同时下载任务数"
 // in the language of msgs.
@@ -1828,7 +1542,7 @@ func (msgs Messages) SettingsLabelBtMaxConcurrent() string {
 // SettingsBtMaxConcurrentPlaceholder says "默认 2"
 // in the language the app shows.
 func SettingsBtMaxConcurrentPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtMaxConcurrentPlaceholder() })
+	return In(i18n.Locale()).SettingsBtMaxConcurrentPlaceholder()
 }
 
 // SettingsBtMaxConcurrentPlaceholder says "默认 2"
@@ -1839,9 +1553,7 @@ func (msgs Messages) SettingsBtMaxConcurrentPlaceholder() string {
 
 // SettingsLabelBtDownloadLimit says "下载限速"
 // in the language the app shows.
-func SettingsLabelBtDownloadLimit() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtDownloadLimit() })
-}
+func SettingsLabelBtDownloadLimit() string { return In(i18n.Locale()).SettingsLabelBtDownloadLimit() }
 
 // SettingsLabelBtDownloadLimit says "下载限速"
 // in the language of msgs.
@@ -1851,9 +1563,7 @@ func (msgs Messages) SettingsLabelBtDownloadLimit() string {
 
 // SettingsLabelBtUploadLimit says "上传限速"
 // in the language the app shows.
-func SettingsLabelBtUploadLimit() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtUploadLimit() })
-}
+func SettingsLabelBtUploadLimit() string { return In(i18n.Locale()).SettingsLabelBtUploadLimit() }
 
 // SettingsLabelBtUploadLimit says "上传限速"
 // in the language of msgs.
@@ -1863,9 +1573,7 @@ func (msgs Messages) SettingsLabelBtUploadLimit() string {
 
 // SettingsBtLimitPlaceholder says "0 = 不限速"
 // in the language the app shows.
-func SettingsBtLimitPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtLimitPlaceholder() })
-}
+func SettingsBtLimitPlaceholder() string { return In(i18n.Locale()).SettingsBtLimitPlaceholder() }
 
 // SettingsBtLimitPlaceholder says "0 = 不限速"
 // in the language of msgs.
@@ -1875,9 +1583,7 @@ func (msgs Messages) SettingsBtLimitPlaceholder() string {
 
 // SettingsBtLimitUnit says "KiB/s"
 // in the language the app shows.
-func SettingsBtLimitUnit() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtLimitUnit() })
-}
+func SettingsBtLimitUnit() string { return In(i18n.Locale()).SettingsBtLimitUnit() }
 
 // SettingsBtLimitUnit says "KiB/s"
 // in the language of msgs.
@@ -1887,9 +1593,7 @@ func (msgs Messages) SettingsBtLimitUnit() string {
 
 // SettingsLabelBtPeers says "每任务最大连接数"
 // in the language the app shows.
-func SettingsLabelBtPeers() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtPeers() })
-}
+func SettingsLabelBtPeers() string { return In(i18n.Locale()).SettingsLabelBtPeers() }
 
 // SettingsLabelBtPeers says "每任务最大连接数"
 // in the language of msgs.
@@ -1899,9 +1603,7 @@ func (msgs Messages) SettingsLabelBtPeers() string {
 
 // SettingsBtPeersPlaceholder says "默认 50"
 // in the language the app shows.
-func SettingsBtPeersPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtPeersPlaceholder() })
-}
+func SettingsBtPeersPlaceholder() string { return In(i18n.Locale()).SettingsBtPeersPlaceholder() }
 
 // SettingsBtPeersPlaceholder says "默认 50"
 // in the language of msgs.
@@ -1911,9 +1613,7 @@ func (msgs Messages) SettingsBtPeersPlaceholder() string {
 
 // SettingsLabelBtMaxUnverified says "未校验数据上限 (MiB)"
 // in the language the app shows.
-func SettingsLabelBtMaxUnverified() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtMaxUnverified() })
-}
+func SettingsLabelBtMaxUnverified() string { return In(i18n.Locale()).SettingsLabelBtMaxUnverified() }
 
 // SettingsLabelBtMaxUnverified says "未校验数据上限 (MiB)"
 // in the language of msgs.
@@ -1921,13 +1621,13 @@ func (msgs Messages) SettingsLabelBtMaxUnverified() string {
 	return Catalog.Format(msgs.locale, "settingsLabelBtMaxUnverified", nil)
 }
 
-// SettingsBtMaxUnverifiedPlaceholder says "默认 32 MiB"
+// SettingsBtMaxUnverifiedPlaceholder says "默认 32，范围 16–4096"
 // in the language the app shows.
 func SettingsBtMaxUnverifiedPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtMaxUnverifiedPlaceholder() })
+	return In(i18n.Locale()).SettingsBtMaxUnverifiedPlaceholder()
 }
 
-// SettingsBtMaxUnverifiedPlaceholder says "默认 32 MiB"
+// SettingsBtMaxUnverifiedPlaceholder says "默认 32，范围 16–4096"
 // in the language of msgs.
 func (msgs Messages) SettingsBtMaxUnverifiedPlaceholder() string {
 	return Catalog.Format(msgs.locale, "settingsBtMaxUnverifiedPlaceholder", nil)
@@ -1935,9 +1635,7 @@ func (msgs Messages) SettingsBtMaxUnverifiedPlaceholder() string {
 
 // SettingsLabelBtMaxPeerReq says "每连接请求缓冲 (KiB)"
 // in the language the app shows.
-func SettingsLabelBtMaxPeerReq() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtMaxPeerReq() })
-}
+func SettingsLabelBtMaxPeerReq() string { return In(i18n.Locale()).SettingsLabelBtMaxPeerReq() }
 
 // SettingsLabelBtMaxPeerReq says "每连接请求缓冲 (KiB)"
 // in the language of msgs.
@@ -1945,13 +1643,13 @@ func (msgs Messages) SettingsLabelBtMaxPeerReq() string {
 	return Catalog.Format(msgs.locale, "settingsLabelBtMaxPeerReq", nil)
 }
 
-// SettingsBtMaxPeerReqPlaceholder says "默认 256 KiB"
+// SettingsBtMaxPeerReqPlaceholder says "默认 256，范围 256–65536"
 // in the language the app shows.
 func SettingsBtMaxPeerReqPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtMaxPeerReqPlaceholder() })
+	return In(i18n.Locale()).SettingsBtMaxPeerReqPlaceholder()
 }
 
-// SettingsBtMaxPeerReqPlaceholder says "默认 256 KiB"
+// SettingsBtMaxPeerReqPlaceholder says "默认 256，范围 256–65536"
 // in the language of msgs.
 func (msgs Messages) SettingsBtMaxPeerReqPlaceholder() string {
 	return Catalog.Format(msgs.locale, "settingsBtMaxPeerReqPlaceholder", nil)
@@ -1959,9 +1657,7 @@ func (msgs Messages) SettingsBtMaxPeerReqPlaceholder() string {
 
 // SettingsLabelBtPeersHighWater says "候选节点上限"
 // in the language the app shows.
-func SettingsLabelBtPeersHighWater() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtPeersHighWater() })
-}
+func SettingsLabelBtPeersHighWater() string { return In(i18n.Locale()).SettingsLabelBtPeersHighWater() }
 
 // SettingsLabelBtPeersHighWater says "候选节点上限"
 // in the language of msgs.
@@ -1969,13 +1665,13 @@ func (msgs Messages) SettingsLabelBtPeersHighWater() string {
 	return Catalog.Format(msgs.locale, "settingsLabelBtPeersHighWater", nil)
 }
 
-// SettingsBtPeersHighWaterPlaceholder says "默认 200"
+// SettingsBtPeersHighWaterPlaceholder says "默认 200，范围 100–10000"
 // in the language the app shows.
 func SettingsBtPeersHighWaterPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtPeersHighWaterPlaceholder() })
+	return In(i18n.Locale()).SettingsBtPeersHighWaterPlaceholder()
 }
 
-// SettingsBtPeersHighWaterPlaceholder says "默认 200"
+// SettingsBtPeersHighWaterPlaceholder says "默认 200，范围 100–10000"
 // in the language of msgs.
 func (msgs Messages) SettingsBtPeersHighWaterPlaceholder() string {
 	return Catalog.Format(msgs.locale, "settingsBtPeersHighWaterPlaceholder", nil)
@@ -1983,9 +1679,7 @@ func (msgs Messages) SettingsBtPeersHighWaterPlaceholder() string {
 
 // SettingsLabelBtDHT says "DHT 网络"
 // in the language the app shows.
-func SettingsLabelBtDHT() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtDHT() })
-}
+func SettingsLabelBtDHT() string { return In(i18n.Locale()).SettingsLabelBtDHT() }
 
 // SettingsLabelBtDHT says "DHT 网络"
 // in the language of msgs.
@@ -1995,9 +1689,7 @@ func (msgs Messages) SettingsLabelBtDHT() string {
 
 // SettingsBtDHTDesc says "启用 DHT（磁力链接没有 tracker 时靠它找节点）"
 // in the language the app shows.
-func SettingsBtDHTDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtDHTDesc() })
-}
+func SettingsBtDHTDesc() string { return In(i18n.Locale()).SettingsBtDHTDesc() }
 
 // SettingsBtDHTDesc says "启用 DHT（磁力链接没有 tracker 时靠它找节点）"
 // in the language of msgs.
@@ -2007,9 +1699,7 @@ func (msgs Messages) SettingsBtDHTDesc() string {
 
 // SettingsLabelBtPEX says "节点交换（PEX）"
 // in the language the app shows.
-func SettingsLabelBtPEX() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtPEX() })
-}
+func SettingsLabelBtPEX() string { return In(i18n.Locale()).SettingsLabelBtPEX() }
 
 // SettingsLabelBtPEX says "节点交换（PEX）"
 // in the language of msgs.
@@ -2019,9 +1709,7 @@ func (msgs Messages) SettingsLabelBtPEX() string {
 
 // SettingsBtPEXDesc says "启用节点交换（与 peer 互相交换可用节点）"
 // in the language the app shows.
-func SettingsBtPEXDesc() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtPEXDesc() })
-}
+func SettingsBtPEXDesc() string { return In(i18n.Locale()).SettingsBtPEXDesc() }
 
 // SettingsBtPEXDesc says "启用节点交换（与 peer 互相交换可用节点）"
 // in the language of msgs.
@@ -2031,9 +1719,7 @@ func (msgs Messages) SettingsBtPEXDesc() string {
 
 // SettingsLabelBtSeeding says "做种分享率"
 // in the language the app shows.
-func SettingsLabelBtSeeding() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtSeeding() })
-}
+func SettingsLabelBtSeeding() string { return In(i18n.Locale()).SettingsLabelBtSeeding() }
 
 // SettingsLabelBtSeeding says "做种分享率"
 // in the language of msgs.
@@ -2043,9 +1729,7 @@ func (msgs Messages) SettingsLabelBtSeeding() string {
 
 // SettingsBtSeedingPlaceholder says "0 = 下载完成后不做种，默认 2"
 // in the language the app shows.
-func SettingsBtSeedingPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtSeedingPlaceholder() })
-}
+func SettingsBtSeedingPlaceholder() string { return In(i18n.Locale()).SettingsBtSeedingPlaceholder() }
 
 // SettingsBtSeedingPlaceholder says "0 = 下载完成后不做种，默认 2"
 // in the language of msgs.
@@ -2055,9 +1739,7 @@ func (msgs Messages) SettingsBtSeedingPlaceholder() string {
 
 // SettingsLabelBtMaxSeeding says "同时做种任务数"
 // in the language the app shows.
-func SettingsLabelBtMaxSeeding() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtMaxSeeding() })
-}
+func SettingsLabelBtMaxSeeding() string { return In(i18n.Locale()).SettingsLabelBtMaxSeeding() }
 
 // SettingsLabelBtMaxSeeding says "同时做种任务数"
 // in the language of msgs.
@@ -2068,7 +1750,7 @@ func (msgs Messages) SettingsLabelBtMaxSeeding() string {
 // SettingsBtMaxSeedingPlaceholder says "默认 2"
 // in the language the app shows.
 func SettingsBtMaxSeedingPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtMaxSeedingPlaceholder() })
+	return In(i18n.Locale()).SettingsBtMaxSeedingPlaceholder()
 }
 
 // SettingsBtMaxSeedingPlaceholder says "默认 2"
@@ -2079,9 +1761,7 @@ func (msgs Messages) SettingsBtMaxSeedingPlaceholder() string {
 
 // SettingsLabelBtTrackers says "附加 Tracker"
 // in the language the app shows.
-func SettingsLabelBtTrackers() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsLabelBtTrackers() })
-}
+func SettingsLabelBtTrackers() string { return In(i18n.Locale()).SettingsLabelBtTrackers() }
 
 // SettingsLabelBtTrackers says "附加 Tracker"
 // in the language of msgs.
@@ -2091,9 +1771,7 @@ func (msgs Messages) SettingsLabelBtTrackers() string {
 
 // SettingsBtTrackersPlaceholder says "每行一个，例如 udp://tracker.example.com:6969/announce"
 // in the language the app shows.
-func SettingsBtTrackersPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtTrackersPlaceholder() })
-}
+func SettingsBtTrackersPlaceholder() string { return In(i18n.Locale()).SettingsBtTrackersPlaceholder() }
 
 // SettingsBtTrackersPlaceholder says "每行一个，例如 udp://tracker.example.com:6969/announce"
 // in the language of msgs.
@@ -2103,9 +1781,7 @@ func (msgs Messages) SettingsBtTrackersPlaceholder() string {
 
 // AddTaskSaveDirLabel says "保存目录"
 // in the language the app shows.
-func AddTaskSaveDirLabel() string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskSaveDirLabel() })
-}
+func AddTaskSaveDirLabel() string { return In(i18n.Locale()).AddTaskSaveDirLabel() }
 
 // AddTaskSaveDirLabel says "保存目录"
 // in the language of msgs.
@@ -2115,9 +1791,7 @@ func (msgs Messages) AddTaskSaveDirLabel() string {
 
 // AddTaskBtHint says "BitTorrent 任务的保存路径是一个目录，种子内容会下载到该目录下（未完成的文件带 .part …"
 // in the language the app shows.
-func AddTaskBtHint() string {
-	return i18n.Say(func(l string) string { return In(l).AddTaskBtHint() })
-}
+func AddTaskBtHint() string { return In(i18n.Locale()).AddTaskBtHint() }
 
 // AddTaskBtHint says "BitTorrent 任务的保存路径是一个目录，种子内容会下载到该目录下（未完成的文件带 .part …"
 // in the language of msgs.
@@ -2127,9 +1801,7 @@ func (msgs Messages) AddTaskBtHint() string {
 
 // DetailsBtSection says "种子信息"
 // in the language the app shows.
-func DetailsBtSection() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtSection() })
-}
+func DetailsBtSection() string { return In(i18n.Locale()).DetailsBtSection() }
 
 // DetailsBtSection says "种子信息"
 // in the language of msgs.
@@ -2139,9 +1811,7 @@ func (msgs Messages) DetailsBtSection() string {
 
 // DetailsBtSectionPieces says "分片进度"
 // in the language the app shows.
-func DetailsBtSectionPieces() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtSectionPieces() })
-}
+func DetailsBtSectionPieces() string { return In(i18n.Locale()).DetailsBtSectionPieces() }
 
 // DetailsBtSectionPieces says "分片进度"
 // in the language of msgs.
@@ -2151,9 +1821,7 @@ func (msgs Messages) DetailsBtSectionPieces() string {
 
 // DetailsBtSectionTrackers says "Tracker"
 // in the language the app shows.
-func DetailsBtSectionTrackers() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtSectionTrackers() })
-}
+func DetailsBtSectionTrackers() string { return In(i18n.Locale()).DetailsBtSectionTrackers() }
 
 // DetailsBtSectionTrackers says "Tracker"
 // in the language of msgs.
@@ -2163,9 +1831,7 @@ func (msgs Messages) DetailsBtSectionTrackers() string {
 
 // DetailsBtSectionFiles says "文件"
 // in the language the app shows.
-func DetailsBtSectionFiles() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtSectionFiles() })
-}
+func DetailsBtSectionFiles() string { return In(i18n.Locale()).DetailsBtSectionFiles() }
 
 // DetailsBtSectionFiles says "文件"
 // in the language of msgs.
@@ -2175,9 +1841,7 @@ func (msgs Messages) DetailsBtSectionFiles() string {
 
 // DetailsBtInfoHash says "种子哈希"
 // in the language the app shows.
-func DetailsBtInfoHash() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtInfoHash() })
-}
+func DetailsBtInfoHash() string { return In(i18n.Locale()).DetailsBtInfoHash() }
 
 // DetailsBtInfoHash says "种子哈希"
 // in the language of msgs.
@@ -2187,9 +1851,7 @@ func (msgs Messages) DetailsBtInfoHash() string {
 
 // DetailsBtTotal says "总大小"
 // in the language the app shows.
-func DetailsBtTotal() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtTotal() })
-}
+func DetailsBtTotal() string { return In(i18n.Locale()).DetailsBtTotal() }
 
 // DetailsBtTotal says "总大小"
 // in the language of msgs.
@@ -2199,9 +1861,7 @@ func (msgs Messages) DetailsBtTotal() string {
 
 // DetailsBtDownloaded says "已下载"
 // in the language the app shows.
-func DetailsBtDownloaded() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtDownloaded() })
-}
+func DetailsBtDownloaded() string { return In(i18n.Locale()).DetailsBtDownloaded() }
 
 // DetailsBtDownloaded says "已下载"
 // in the language of msgs.
@@ -2211,9 +1871,7 @@ func (msgs Messages) DetailsBtDownloaded() string {
 
 // DetailsBtUploaded says "已上传"
 // in the language the app shows.
-func DetailsBtUploaded() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtUploaded() })
-}
+func DetailsBtUploaded() string { return In(i18n.Locale()).DetailsBtUploaded() }
 
 // DetailsBtUploaded says "已上传"
 // in the language of msgs.
@@ -2223,9 +1881,7 @@ func (msgs Messages) DetailsBtUploaded() string {
 
 // DetailsBtRatio says "分享率"
 // in the language the app shows.
-func DetailsBtRatio() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtRatio() })
-}
+func DetailsBtRatio() string { return In(i18n.Locale()).DetailsBtRatio() }
 
 // DetailsBtRatio says "分享率"
 // in the language of msgs.
@@ -2235,9 +1891,7 @@ func (msgs Messages) DetailsBtRatio() string {
 
 // DetailsBtDownloadSpeed says "下载速度"
 // in the language the app shows.
-func DetailsBtDownloadSpeed() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtDownloadSpeed() })
-}
+func DetailsBtDownloadSpeed() string { return In(i18n.Locale()).DetailsBtDownloadSpeed() }
 
 // DetailsBtDownloadSpeed says "下载速度"
 // in the language of msgs.
@@ -2247,9 +1901,7 @@ func (msgs Messages) DetailsBtDownloadSpeed() string {
 
 // DetailsBtUploadSpeed says "上传速度"
 // in the language the app shows.
-func DetailsBtUploadSpeed() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtUploadSpeed() })
-}
+func DetailsBtUploadSpeed() string { return In(i18n.Locale()).DetailsBtUploadSpeed() }
 
 // DetailsBtUploadSpeed says "上传速度"
 // in the language of msgs.
@@ -2259,9 +1911,7 @@ func (msgs Messages) DetailsBtUploadSpeed() string {
 
 // DetailsBtPeers says "连接数"
 // in the language the app shows.
-func DetailsBtPeers() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtPeers() })
-}
+func DetailsBtPeers() string { return In(i18n.Locale()).DetailsBtPeers() }
 
 // DetailsBtPeers says "连接数"
 // in the language of msgs.
@@ -2271,9 +1921,7 @@ func (msgs Messages) DetailsBtPeers() string {
 
 // DetailsBtTotalPeers says "节点总数"
 // in the language the app shows.
-func DetailsBtTotalPeers() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtTotalPeers() })
-}
+func DetailsBtTotalPeers() string { return In(i18n.Locale()).DetailsBtTotalPeers() }
 
 // DetailsBtTotalPeers says "节点总数"
 // in the language of msgs.
@@ -2283,9 +1931,7 @@ func (msgs Messages) DetailsBtTotalPeers() string {
 
 // DetailsBtSeeders says "做种者"
 // in the language the app shows.
-func DetailsBtSeeders() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtSeeders() })
-}
+func DetailsBtSeeders() string { return In(i18n.Locale()).DetailsBtSeeders() }
 
 // DetailsBtSeeders says "做种者"
 // in the language of msgs.
@@ -2295,9 +1941,7 @@ func (msgs Messages) DetailsBtSeeders() string {
 
 // DetailsBtLeechers says "下载者"
 // in the language the app shows.
-func DetailsBtLeechers() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtLeechers() })
-}
+func DetailsBtLeechers() string { return In(i18n.Locale()).DetailsBtLeechers() }
 
 // DetailsBtLeechers says "下载者"
 // in the language of msgs.
@@ -2307,9 +1951,7 @@ func (msgs Messages) DetailsBtLeechers() string {
 
 // DetailsBtPieceLength says "分片大小"
 // in the language the app shows.
-func DetailsBtPieceLength() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtPieceLength() })
-}
+func DetailsBtPieceLength() string { return In(i18n.Locale()).DetailsBtPieceLength() }
 
 // DetailsBtPieceLength says "分片大小"
 // in the language of msgs.
@@ -2319,9 +1961,7 @@ func (msgs Messages) DetailsBtPieceLength() string {
 
 // DetailsBtPieces says "分片数"
 // in the language the app shows.
-func DetailsBtPieces() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtPieces() })
-}
+func DetailsBtPieces() string { return In(i18n.Locale()).DetailsBtPieces() }
 
 // DetailsBtPieces says "分片数"
 // in the language of msgs.
@@ -2331,9 +1971,7 @@ func (msgs Messages) DetailsBtPieces() string {
 
 // DetailsBtPiecesDone says "已完成分片"
 // in the language the app shows.
-func DetailsBtPiecesDone() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtPiecesDone() })
-}
+func DetailsBtPiecesDone() string { return In(i18n.Locale()).DetailsBtPiecesDone() }
 
 // DetailsBtPiecesDone says "已完成分片"
 // in the language of msgs.
@@ -2343,9 +1981,7 @@ func (msgs Messages) DetailsBtPiecesDone() string {
 
 // DetailsBtState says "状态"
 // in the language the app shows.
-func DetailsBtState() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtState() })
-}
+func DetailsBtState() string { return In(i18n.Locale()).DetailsBtState() }
 
 // DetailsBtState says "状态"
 // in the language of msgs.
@@ -2355,9 +1991,7 @@ func (msgs Messages) DetailsBtState() string {
 
 // DetailsBtCreatedAt says "添加时间"
 // in the language the app shows.
-func DetailsBtCreatedAt() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtCreatedAt() })
-}
+func DetailsBtCreatedAt() string { return In(i18n.Locale()).DetailsBtCreatedAt() }
 
 // DetailsBtCreatedAt says "添加时间"
 // in the language of msgs.
@@ -2367,9 +2001,7 @@ func (msgs Messages) DetailsBtCreatedAt() string {
 
 // DetailsBtCompletedAt says "完成时间"
 // in the language the app shows.
-func DetailsBtCompletedAt() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtCompletedAt() })
-}
+func DetailsBtCompletedAt() string { return In(i18n.Locale()).DetailsBtCompletedAt() }
 
 // DetailsBtCompletedAt says "完成时间"
 // in the language of msgs.
@@ -2379,9 +2011,7 @@ func (msgs Messages) DetailsBtCompletedAt() string {
 
 // DetailsBtStateWaiting says "等待中"
 // in the language the app shows.
-func DetailsBtStateWaiting() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtStateWaiting() })
-}
+func DetailsBtStateWaiting() string { return In(i18n.Locale()).DetailsBtStateWaiting() }
 
 // DetailsBtStateWaiting says "等待中"
 // in the language of msgs.
@@ -2391,9 +2021,7 @@ func (msgs Messages) DetailsBtStateWaiting() string {
 
 // DetailsBtStateDownloading says "下载中"
 // in the language the app shows.
-func DetailsBtStateDownloading() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtStateDownloading() })
-}
+func DetailsBtStateDownloading() string { return In(i18n.Locale()).DetailsBtStateDownloading() }
 
 // DetailsBtStateDownloading says "下载中"
 // in the language of msgs.
@@ -2403,9 +2031,7 @@ func (msgs Messages) DetailsBtStateDownloading() string {
 
 // DetailsBtStateSeeding says "做种中"
 // in the language the app shows.
-func DetailsBtStateSeeding() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtStateSeeding() })
-}
+func DetailsBtStateSeeding() string { return In(i18n.Locale()).DetailsBtStateSeeding() }
 
 // DetailsBtStateSeeding says "做种中"
 // in the language of msgs.
@@ -2415,9 +2041,7 @@ func (msgs Messages) DetailsBtStateSeeding() string {
 
 // DetailsBtStateComplete says "已完成"
 // in the language the app shows.
-func DetailsBtStateComplete() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtStateComplete() })
-}
+func DetailsBtStateComplete() string { return In(i18n.Locale()).DetailsBtStateComplete() }
 
 // DetailsBtStateComplete says "已完成"
 // in the language of msgs.
@@ -2427,9 +2051,7 @@ func (msgs Messages) DetailsBtStateComplete() string {
 
 // DetailsBtStateInactive says "会话已结束"
 // in the language the app shows.
-func DetailsBtStateInactive() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtStateInactive() })
-}
+func DetailsBtStateInactive() string { return In(i18n.Locale()).DetailsBtStateInactive() }
 
 // DetailsBtStateInactive says "会话已结束"
 // in the language of msgs.
@@ -2439,9 +2061,7 @@ func (msgs Messages) DetailsBtStateInactive() string {
 
 // DetailsBtTrackersEmpty says "（无）"
 // in the language the app shows.
-func DetailsBtTrackersEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtTrackersEmpty() })
-}
+func DetailsBtTrackersEmpty() string { return In(i18n.Locale()).DetailsBtTrackersEmpty() }
 
 // DetailsBtTrackersEmpty says "（无）"
 // in the language of msgs.
@@ -2452,7 +2072,7 @@ func (msgs Messages) DetailsBtTrackersEmpty() string {
 // DetailsBtFileProgress says "{done} / {total} ({pct}%)"
 // in the language the app shows.
 func DetailsBtFileProgress(done string, total string, pct string) string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtFileProgress(done, total, pct) })
+	return In(i18n.Locale()).DetailsBtFileProgress(done, total, pct)
 }
 
 // DetailsBtFileProgress says "{done} / {total} ({pct}%)"
@@ -2463,9 +2083,7 @@ func (msgs Messages) DetailsBtFileProgress(done string, total string, pct string
 
 // DetailsBtNote says "提示: {err}"
 // in the language the app shows.
-func DetailsBtNote(err string) string {
-	return i18n.Say(func(l string) string { return In(l).DetailsBtNote(err) })
-}
+func DetailsBtNote(err string) string { return In(i18n.Locale()).DetailsBtNote(err) }
 
 // DetailsBtNote says "提示: {err}"
 // in the language of msgs.
@@ -2475,9 +2093,7 @@ func (msgs Messages) DetailsBtNote(err string) string {
 
 // PickerTitle says "选择保存位置"
 // in the language the app shows.
-func PickerTitle() string {
-	return i18n.Say(func(l string) string { return In(l).PickerTitle() })
-}
+func PickerTitle() string { return In(i18n.Locale()).PickerTitle() }
 
 // PickerTitle says "选择保存位置"
 // in the language of msgs.
@@ -2487,9 +2103,7 @@ func (msgs Messages) PickerTitle() string {
 
 // CommonCancel says "取消"
 // in the language the app shows.
-func CommonCancel() string {
-	return i18n.Say(func(l string) string { return In(l).CommonCancel() })
-}
+func CommonCancel() string { return In(i18n.Locale()).CommonCancel() }
 
 // CommonCancel says "取消"
 // in the language of msgs.
@@ -2499,9 +2113,7 @@ func (msgs Messages) CommonCancel() string {
 
 // TaskRowDeleteTitle says "删除任务"
 // in the language the app shows.
-func TaskRowDeleteTitle() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowDeleteTitle() })
-}
+func TaskRowDeleteTitle() string { return In(i18n.Locale()).TaskRowDeleteTitle() }
 
 // TaskRowDeleteTitle says "删除任务"
 // in the language of msgs.
@@ -2511,9 +2123,7 @@ func (msgs Messages) TaskRowDeleteTitle() string {
 
 // TaskRowDeleteConfirm says "确定删除任务「{name}」吗？已下载的内容也会一并删除。"
 // in the language the app shows.
-func TaskRowDeleteConfirm(name string) string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowDeleteConfirm(name) })
-}
+func TaskRowDeleteConfirm(name string) string { return In(i18n.Locale()).TaskRowDeleteConfirm(name) }
 
 // TaskRowDeleteConfirm says "确定删除任务「{name}」吗？已下载的内容也会一并删除。"
 // in the language of msgs.
@@ -2523,9 +2133,7 @@ func (msgs Messages) TaskRowDeleteConfirm(name string) string {
 
 // TaskRowDeleteConfirmBtn says "删除"
 // in the language the app shows.
-func TaskRowDeleteConfirmBtn() string {
-	return i18n.Say(func(l string) string { return In(l).TaskRowDeleteConfirmBtn() })
-}
+func TaskRowDeleteConfirmBtn() string { return In(i18n.Locale()).TaskRowDeleteConfirmBtn() }
 
 // TaskRowDeleteConfirmBtn says "删除"
 // in the language of msgs.
@@ -2535,9 +2143,7 @@ func (msgs Messages) TaskRowDeleteConfirmBtn() string {
 
 // SettingsBtPortBusy says "端口 {port} 已被占用，BT 客户端可能无法启动"
 // in the language the app shows.
-func SettingsBtPortBusy(port string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsBtPortBusy(port) })
-}
+func SettingsBtPortBusy(port string) string { return In(i18n.Locale()).SettingsBtPortBusy(port) }
 
 // SettingsBtPortBusy says "端口 {port} 已被占用，BT 客户端可能无法启动"
 // in the language of msgs.
@@ -2547,9 +2153,7 @@ func (msgs Messages) SettingsBtPortBusy(port string) string {
 
 // CommonOk says "确定"
 // in the language the app shows.
-func CommonOk() string {
-	return i18n.Say(func(l string) string { return In(l).CommonOk() })
-}
+func CommonOk() string { return In(i18n.Locale()).CommonOk() }
 
 // CommonOk says "确定"
 // in the language of msgs.
@@ -2559,12 +2163,318 @@ func (msgs Messages) CommonOk() string {
 
 // CommonError says "出错了"
 // in the language the app shows.
-func CommonError() string {
-	return i18n.Say(func(l string) string { return In(l).CommonError() })
-}
+func CommonError() string { return In(i18n.Locale()).CommonError() }
 
 // CommonError says "出错了"
 // in the language of msgs.
 func (msgs Messages) CommonError() string {
 	return Catalog.Format(msgs.locale, "commonError", nil)
+}
+
+// SettingsLabelAdaptiveEnabled says "自适应下载引擎"
+// in the language the app shows.
+func SettingsLabelAdaptiveEnabled() string { return In(i18n.Locale()).SettingsLabelAdaptiveEnabled() }
+
+// SettingsLabelAdaptiveEnabled says "自适应下载引擎"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelAdaptiveEnabled() string {
+	return Catalog.Format(msgs.locale, "settingsLabelAdaptiveEnabled", nil)
+}
+
+// SettingsLabelAdaptiveConcurrency says "自适应并发 (AIMD)"
+// in the language the app shows.
+func SettingsLabelAdaptiveConcurrency() string {
+	return In(i18n.Locale()).SettingsLabelAdaptiveConcurrency()
+}
+
+// SettingsLabelAdaptiveConcurrency says "自适应并发 (AIMD)"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelAdaptiveConcurrency() string {
+	return Catalog.Format(msgs.locale, "settingsLabelAdaptiveConcurrency", nil)
+}
+
+// SettingsLabelAdaptiveRetry says "智能重试与源级熔断"
+// in the language the app shows.
+func SettingsLabelAdaptiveRetry() string { return In(i18n.Locale()).SettingsLabelAdaptiveRetry() }
+
+// SettingsLabelAdaptiveRetry says "智能重试与源级熔断"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelAdaptiveRetry() string {
+	return Catalog.Format(msgs.locale, "settingsLabelAdaptiveRetry", nil)
+}
+
+// SettingsLabelMultiSource says "多源镜像"
+// in the language the app shows.
+func SettingsLabelMultiSource() string { return In(i18n.Locale()).SettingsLabelMultiSource() }
+
+// SettingsLabelMultiSource says "多源镜像"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelMultiSource() string {
+	return Catalog.Format(msgs.locale, "settingsLabelMultiSource", nil)
+}
+
+// SettingsLabelBandwidthBroker says "全局带宽预算"
+// in the language the app shows.
+func SettingsLabelBandwidthBroker() string { return In(i18n.Locale()).SettingsLabelBandwidthBroker() }
+
+// SettingsLabelBandwidthBroker says "全局带宽预算"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBandwidthBroker() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBandwidthBroker", nil)
+}
+
+// SettingsLabelAdaptiveMinConcurrency says "并发下限"
+// in the language the app shows.
+func SettingsLabelAdaptiveMinConcurrency() string {
+	return In(i18n.Locale()).SettingsLabelAdaptiveMinConcurrency()
+}
+
+// SettingsLabelAdaptiveMinConcurrency says "并发下限"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelAdaptiveMinConcurrency() string {
+	return Catalog.Format(msgs.locale, "settingsLabelAdaptiveMinConcurrency", nil)
+}
+
+// SettingsLabelAdaptiveMaxConcurrency says "并发上限"
+// in the language the app shows.
+func SettingsLabelAdaptiveMaxConcurrency() string {
+	return In(i18n.Locale()).SettingsLabelAdaptiveMaxConcurrency()
+}
+
+// SettingsLabelAdaptiveMaxConcurrency says "并发上限"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelAdaptiveMaxConcurrency() string {
+	return Catalog.Format(msgs.locale, "settingsLabelAdaptiveMaxConcurrency", nil)
+}
+
+// SettingsAdaptiveMinPlaceholder says "默认 1"
+// in the language the app shows.
+func SettingsAdaptiveMinPlaceholder() string {
+	return In(i18n.Locale()).SettingsAdaptiveMinPlaceholder()
+}
+
+// SettingsAdaptiveMinPlaceholder says "默认 1"
+// in the language of msgs.
+func (msgs Messages) SettingsAdaptiveMinPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsAdaptiveMinPlaceholder", nil)
+}
+
+// SettingsAdaptiveMaxPlaceholder says "默认 32"
+// in the language the app shows.
+func SettingsAdaptiveMaxPlaceholder() string {
+	return In(i18n.Locale()).SettingsAdaptiveMaxPlaceholder()
+}
+
+// SettingsAdaptiveMaxPlaceholder says "默认 32"
+// in the language of msgs.
+func (msgs Messages) SettingsAdaptiveMaxPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsAdaptiveMaxPlaceholder", nil)
+}
+
+// SettingsLabelResetSourceProfiles says "学习到的源画像"
+// in the language the app shows.
+func SettingsLabelResetSourceProfiles() string {
+	return In(i18n.Locale()).SettingsLabelResetSourceProfiles()
+}
+
+// SettingsLabelResetSourceProfiles says "学习到的源画像"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelResetSourceProfiles() string {
+	return Catalog.Format(msgs.locale, "settingsLabelResetSourceProfiles", nil)
+}
+
+// SettingsResetSourceProfilesBtn says "重置"
+// in the language the app shows.
+func SettingsResetSourceProfilesBtn() string {
+	return In(i18n.Locale()).SettingsResetSourceProfilesBtn()
+}
+
+// SettingsResetSourceProfilesBtn says "重置"
+// in the language of msgs.
+func (msgs Messages) SettingsResetSourceProfilesBtn() string {
+	return Catalog.Format(msgs.locale, "settingsResetSourceProfilesBtn", nil)
+}
+
+// SettingsResetSourceProfilesConfirmTitle says "重置学习到的源画像"
+// in the language the app shows.
+func SettingsResetSourceProfilesConfirmTitle() string {
+	return In(i18n.Locale()).SettingsResetSourceProfilesConfirmTitle()
+}
+
+// SettingsResetSourceProfilesConfirmTitle says "重置学习到的源画像"
+// in the language of msgs.
+func (msgs Messages) SettingsResetSourceProfilesConfirmTitle() string {
+	return Catalog.Format(msgs.locale, "settingsResetSourceProfilesConfirmTitle", nil)
+}
+
+// SettingsResetSourceProfilesConfirmMessage says "清空所有学习到的源性能数据与熔断状态？之后的下载会从头重新学习。"
+// in the language the app shows.
+func SettingsResetSourceProfilesConfirmMessage() string {
+	return In(i18n.Locale()).SettingsResetSourceProfilesConfirmMessage()
+}
+
+// SettingsResetSourceProfilesConfirmMessage says "清空所有学习到的源性能数据与熔断状态？之后的下载会从头重新学习。"
+// in the language of msgs.
+func (msgs Messages) SettingsResetSourceProfilesConfirmMessage() string {
+	return Catalog.Format(msgs.locale, "settingsResetSourceProfilesConfirmMessage", nil)
+}
+
+// SettingsLabelBandwidthBTDownloadWeight says "BT 下载权重"
+// in the language the app shows.
+func SettingsLabelBandwidthBTDownloadWeight() string {
+	return In(i18n.Locale()).SettingsLabelBandwidthBTDownloadWeight()
+}
+
+// SettingsLabelBandwidthBTDownloadWeight says "BT 下载权重"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBandwidthBTDownloadWeight() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBandwidthBTDownloadWeight", nil)
+}
+
+// SettingsLabelBandwidthBTUploadWeight says "BT 上传权重"
+// in the language the app shows.
+func SettingsLabelBandwidthBTUploadWeight() string {
+	return In(i18n.Locale()).SettingsLabelBandwidthBTUploadWeight()
+}
+
+// SettingsLabelBandwidthBTUploadWeight says "BT 上传权重"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBandwidthBTUploadWeight() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBandwidthBTUploadWeight", nil)
+}
+
+// SettingsLabelBandwidthSchedule says "时段限速表"
+// in the language the app shows.
+func SettingsLabelBandwidthSchedule() string {
+	return In(i18n.Locale()).SettingsLabelBandwidthSchedule()
+}
+
+// SettingsLabelBandwidthSchedule says "时段限速表"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBandwidthSchedule() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBandwidthSchedule", nil)
+}
+
+// SettingsBandwidthSchedulePlaceholder says "JSON 条目：start_hour、end_hour、limit_kib（例如 0/7/0 表示夜间不限速）"
+// in the language the app shows.
+func SettingsBandwidthSchedulePlaceholder() string {
+	return In(i18n.Locale()).SettingsBandwidthSchedulePlaceholder()
+}
+
+// SettingsBandwidthSchedulePlaceholder says "JSON 条目：start_hour、end_hour、limit_kib（例如 0/7/0 表示夜间不限速）"
+// in the language of msgs.
+func (msgs Messages) SettingsBandwidthSchedulePlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsBandwidthSchedulePlaceholder", nil)
+}
+
+// AddTaskPriorityLabel says "优先级"
+// in the language the app shows.
+func AddTaskPriorityLabel() string { return In(i18n.Locale()).AddTaskPriorityLabel() }
+
+// AddTaskPriorityLabel says "优先级"
+// in the language of msgs.
+func (msgs Messages) AddTaskPriorityLabel() string {
+	return Catalog.Format(msgs.locale, "addTaskPriorityLabel", nil)
+}
+
+// AddTaskPriorityNormal says "普通"
+// in the language the app shows.
+func AddTaskPriorityNormal() string { return In(i18n.Locale()).AddTaskPriorityNormal() }
+
+// AddTaskPriorityNormal says "普通"
+// in the language of msgs.
+func (msgs Messages) AddTaskPriorityNormal() string {
+	return Catalog.Format(msgs.locale, "addTaskPriorityNormal", nil)
+}
+
+// AddTaskPriorityHigh says "高"
+// in the language the app shows.
+func AddTaskPriorityHigh() string { return In(i18n.Locale()).AddTaskPriorityHigh() }
+
+// AddTaskPriorityHigh says "高"
+// in the language of msgs.
+func (msgs Messages) AddTaskPriorityHigh() string {
+	return Catalog.Format(msgs.locale, "addTaskPriorityHigh", nil)
+}
+
+// AddTaskPriorityUrgent says "紧急"
+// in the language the app shows.
+func AddTaskPriorityUrgent() string { return In(i18n.Locale()).AddTaskPriorityUrgent() }
+
+// AddTaskPriorityUrgent says "紧急"
+// in the language of msgs.
+func (msgs Messages) AddTaskPriorityUrgent() string {
+	return Catalog.Format(msgs.locale, "addTaskPriorityUrgent", nil)
+}
+
+// TaskRowEtaRangeFormat says "剩余 {time}（{low}–{high}）"
+// in the language the app shows.
+func TaskRowEtaRangeFormat(time_ string, low string, high string) string {
+	return In(i18n.Locale()).TaskRowEtaRangeFormat(time_, low, high)
+}
+
+// TaskRowEtaRangeFormat says "剩余 {time}（{low}–{high}）"
+// in the language of msgs.
+func (msgs Messages) TaskRowEtaRangeFormat(time_ string, low string, high string) string {
+	return Catalog.Format(msgs.locale, "taskRowEtaRangeFormat", map[string]any{"time": time_, "low": low, "high": high})
+}
+
+// AddTaskMirrorsLabel says "镜像地址（可选）"
+// in the language the app shows.
+func AddTaskMirrorsLabel() string { return In(i18n.Locale()).AddTaskMirrorsLabel() }
+
+// AddTaskMirrorsLabel says "镜像地址（可选）"
+// in the language of msgs.
+func (msgs Messages) AddTaskMirrorsLabel() string {
+	return Catalog.Format(msgs.locale, "addTaskMirrorsLabel", nil)
+}
+
+// AddTaskMirrorsPlaceholder says "每行一个或逗号分隔（须与主地址同协议）"
+// in the language the app shows.
+func AddTaskMirrorsPlaceholder() string { return In(i18n.Locale()).AddTaskMirrorsPlaceholder() }
+
+// AddTaskMirrorsPlaceholder says "每行一个或逗号分隔（须与主地址同协议）"
+// in the language of msgs.
+func (msgs Messages) AddTaskMirrorsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "addTaskMirrorsPlaceholder", nil)
+}
+
+// AddTaskBtSequentialLabel says "顺序下载"
+// in the language the app shows.
+func AddTaskBtSequentialLabel() string { return In(i18n.Locale()).AddTaskBtSequentialLabel() }
+
+// AddTaskBtSequentialLabel says "顺序下载"
+// in the language of msgs.
+func (msgs Messages) AddTaskBtSequentialLabel() string {
+	return Catalog.Format(msgs.locale, "addTaskBtSequentialLabel", nil)
+}
+
+// AddTaskBtSequentialCheck says "按分片顺序下载（边下边播）"
+// in the language the app shows.
+func AddTaskBtSequentialCheck() string { return In(i18n.Locale()).AddTaskBtSequentialCheck() }
+
+// AddTaskBtSequentialCheck says "按分片顺序下载（边下边播）"
+// in the language of msgs.
+func (msgs Messages) AddTaskBtSequentialCheck() string {
+	return Catalog.Format(msgs.locale, "addTaskBtSequentialCheck", nil)
+}
+
+// AddTaskBtFilesLabel says "选择性下载文件（可选）"
+// in the language the app shows.
+func AddTaskBtFilesLabel() string { return In(i18n.Locale()).AddTaskBtFilesLabel() }
+
+// AddTaskBtFilesLabel says "选择性下载文件（可选）"
+// in the language of msgs.
+func (msgs Messages) AddTaskBtFilesLabel() string {
+	return Catalog.Format(msgs.locale, "addTaskBtFilesLabel", nil)
+}
+
+// AddTaskBtFilesPlaceholder says "每行一个种子内相对路径或逗号分隔；留空下载全部文件"
+// in the language the app shows.
+func AddTaskBtFilesPlaceholder() string { return In(i18n.Locale()).AddTaskBtFilesPlaceholder() }
+
+// AddTaskBtFilesPlaceholder says "每行一个种子内相对路径或逗号分隔；留空下载全部文件"
+// in the language of msgs.
+func (msgs Messages) AddTaskBtFilesPlaceholder() string {
+	return Catalog.Format(msgs.locale, "addTaskBtFilesPlaceholder", nil)
 }

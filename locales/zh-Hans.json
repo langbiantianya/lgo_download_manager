@@ -379,5 +379,33 @@
         "type": "String"
       }
     }
-  }
+  },
+  "settingsLabelAdaptiveEnabled": "自适应下载引擎",
+  "settingsLabelAdaptiveConcurrency": "自适应并发 (AIMD)",
+  "settingsLabelAdaptiveRetry": "智能重试与源级熔断",
+  "settingsLabelMultiSource": "多源镜像",
+  "settingsLabelBandwidthBroker": "全局带宽预算",
+  "settingsLabelAdaptiveMinConcurrency": "并发下限",
+  "settingsLabelAdaptiveMaxConcurrency": "并发上限",
+  "settingsAdaptiveMinPlaceholder": "默认 1",
+  "settingsAdaptiveMaxPlaceholder": "默认 32",
+  "settingsLabelResetSourceProfiles": "学习到的源画像",
+  "settingsResetSourceProfilesBtn": "重置",
+  "settingsResetSourceProfilesConfirmTitle": "重置学习到的源画像",
+  "settingsResetSourceProfilesConfirmMessage": "清空所有学习到的源性能数据与熔断状态？之后的下载会从头重新学习。",
+  "settingsLabelBandwidthBTDownloadWeight": "BT 下载权重",
+  "settingsLabelBandwidthBTUploadWeight": "BT 上传权重",
+  "settingsLabelBandwidthSchedule": "时段限速表",
+  "settingsBandwidthSchedulePlaceholder": "JSON 条目：start_hour、end_hour、limit_kib（例如 0/7/0 表示夜间不限速）",
+  "addTaskPriorityLabel": "优先级",
+  "addTaskPriorityNormal": "普通",
+  "addTaskPriorityHigh": "高",
+  "addTaskPriorityUrgent": "紧急",
+  "taskRowEtaRangeFormat": "剩余 {time}（{low}–{high}）",
+  "addTaskMirrorsLabel": "镜像地址（可选）",
+  "addTaskMirrorsPlaceholder": "每行一个或逗号分隔（须与主地址同协议）",
+  "addTaskBtSequentialLabel": "顺序下载",
+  "addTaskBtSequentialCheck": "按分片顺序下载（边下边播）",
+  "addTaskBtFilesLabel": "选择性下载文件（可选）",
+  "addTaskBtFilesPlaceholder": "每行一个种子内相对路径或逗号分隔；留空下载全部文件"
 }

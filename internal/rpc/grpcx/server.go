@@ -257,6 +257,13 @@ func (s *server) SaveSettings(ctx context.Context, req *pb.SaveSettingsRequest) 
 	return &pb.Empty{}, nil
 }
 
+func (s *server) ResetSourceProfiles(ctx context.Context, _ *pb.Empty) (*pb.Empty, error) {
+	if err := s.h.Call(ctx, api.MethodResetSourceProfiles, &api.Empty{}, &api.Empty{}); err != nil {
+		return nil, internalErr(err)
+	}
+	return &pb.Empty{}, nil
+}
+
 func (s *server) BTTaskDetail(ctx context.Context, req *pb.BTInfoRequest) (*pb.BTDetailResponse, error) {
 	out := &api.BTDetail{}
 	if err := s.h.Call(ctx, api.MethodBTInfo, &api.BTInfoParams{TaskID: req.GetTaskId()}, out); err != nil {

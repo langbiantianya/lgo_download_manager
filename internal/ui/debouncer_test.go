@@ -15,8 +15,9 @@ import (
 // TestDebouncer_CoalescesBurst 回归测试。
 //
 // 「新建任务」对话框原先在 URL 每变化一个字符时就发一次探测请求:
-//  键入一个 60 字符的网址就会打出 60 个请求,业务进程每个都要真的
-//  连一次服务器。合并之后,连续触发只执行最后一次。
+//
+//	键入一个 60 字符的网址就会打出 60 个请求,业务进程每个都要真的
+//	连一次服务器。合并之后,连续触发只执行最后一次。
 func TestDebouncer_CoalescesBurst(t *testing.T) {
 	d := &debouncer{delay: 60 * time.Millisecond}
 

@@ -55,8 +55,15 @@ func TestSchedulerEndToEnd(t *testing.T) {
 
 	sc := New(st)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	tk, err := sc.Add(AddTaskInput{
 		URL: srv.URL, SavePath: filepath.Join(dir, "out.bin"),
@@ -307,8 +314,15 @@ func TestSchedulerResume(t *testing.T) {
 	defer st.Close()
 	sc := New(st)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	tk, err := sc.Add(AddTaskInput{
 		URL: srv.URL, SavePath: filepath.Join(dir, "out.bin"),
@@ -412,8 +426,15 @@ func TestSchedulerDisabledPreallocKeepsPartialSmall(t *testing.T) {
 	sc := New(st)
 	sc.SetPrealloc(false)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	tk, err := sc.Add(AddTaskInput{
 		URL: srv.URL, SavePath: filepath.Join(dir, "out.bin"),
@@ -497,8 +518,15 @@ func TestSchedulerResetsChangedSourceSize(t *testing.T) {
 	defer st.Close()
 	sc := New(st)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	tk, err := sc.Add(AddTaskInput{
 		URL: srv.URL, SavePath: filepath.Join(dir, "out.bin"),
@@ -594,8 +622,15 @@ func TestSchedulerResetsChangedETagWithSameSize(t *testing.T) {
 	defer st.Close()
 	sc := New(st)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	tk, err := sc.Add(AddTaskInput{
 		URL: srv.URL, SavePath: filepath.Join(dir, "out.bin"),
@@ -689,8 +724,15 @@ func TestSchedulerResetsProgressWhenPartFileWasDeleted(t *testing.T) {
 	defer st.Close()
 	sc := New(st)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	tk, err := sc.Add(AddTaskInput{
 		URL: srv.URL, SavePath: filepath.Join(dir, "out.bin"),
@@ -859,8 +901,15 @@ func TestStartIsAsync(t *testing.T) {
 
 	sc := New(st)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	// Add 一个指向不存在端口的任务；探测会失败（连接被拒）。
 	tk, err := sc.Add(AddTaskInput{
@@ -961,8 +1010,15 @@ func TestSchedulerRetriesRateLimitedProbe(t *testing.T) {
 	defer st.Close()
 	sc := New(st)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	tk, err := sc.Add(AddTaskInput{
 		URL: srv.URL, SavePath: filepath.Join(dir, "out.bin"),
@@ -1193,8 +1249,15 @@ func TestPauseAll(t *testing.T) {
 
 	sc := New(st)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	tk, err := sc.Add(AddTaskInput{
 		URL: srv.URL, SavePath: filepath.Join(dir, "out.bin"),
@@ -1340,8 +1403,15 @@ func TestPauseDuringPrepare(t *testing.T) {
 
 	sc := New(st)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	tk, err := sc.Add(AddTaskInput{
 		URL: srv.URL, SavePath: filepath.Join(dir, "out.bin"),
@@ -1433,8 +1503,15 @@ func TestPauseAllDuringPrepare(t *testing.T) {
 
 	sc := New(st)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	var ids []string
 	for i := range 3 {
@@ -1525,9 +1602,14 @@ func newTestScheduler(t *testing.T, st *store.Store, cap int) (sc *Scheduler, cl
 	sc = New(st)
 	sc.SetMaxConcurrent(cap)
 	ctx, cancel := context.WithCancel(context.Background())
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
 	return sc, func() {
 		cancel()
+		<-runDone
 		sc.PauseAll(context.Background())
 	}
 }
@@ -1548,8 +1630,15 @@ func TestMaxConcurrent_QueuesNewTasksBeyondCap(t *testing.T) {
 	sc := New(st)
 	sc.SetMaxConcurrent(1) // 单 slot
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	a, err := sc.Add(AddTaskInput{
 		URL: url, SavePath: filepath.Join(dir, "a.bin"),
@@ -1612,8 +1701,15 @@ func TestMaxConcurrent_PromotesFIFOOnCompletion(t *testing.T) {
 	sc := New(st)
 	sc.SetMaxConcurrent(1)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	// 创建 A、B、C,串行调用 newID 需要至少 1ms 间隔,避免 ts- 同。
 	mk := func(name string) string {
@@ -1692,8 +1788,15 @@ func TestMaxConcurrent_RaiseCapPromotesPending(t *testing.T) {
 	sc := New(st)
 	sc.SetMaxConcurrent(1)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go sc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		sc.Run(ctx)
+		close(runDone)
+	}()
+	defer func() {
+		cancel()
+		<-runDone
+	}()
 
 	mk := func(name string) string {
 		t.Helper()

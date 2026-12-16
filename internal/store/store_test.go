@@ -844,3 +844,243 @@ func TestSettingsBittorrentMemoryParamsClampOnLoad(t *testing.T) {
 			MinBTMaxUnverifiedMiB, MinBTMaxPeerReqKiB, MinBTPeersHighWater)
 	}
 }
+
+// TestTaskPriorityUpdateAndOrderedPending 覆盖 D6 的优先级列：
+// CreateTask/GetTask 往返、UpdateTaskPriority 越界夹取、以及
+// ListPendingTasksByProtocolOrdered 的 FIFO / priority-first 两种顺序。
+func TestTaskPriorityUpdateAndOrderedPending(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	base := time.Now().UTC()
+	seed := []*Task{
+		{ID: "p0-old", URL: "https://example.com/a", SavePath: "/tmp/a", Protocol: "HTTPS", Status: TaskStatus.Pending, CreatedAt: base},
+		{ID: "p0-new", URL: "https://example.com/b", SavePath: "/tmp/b", Protocol: "HTTPS", Status: TaskStatus.Pending, CreatedAt: base.Add(5 * time.Second)},
+		{ID: "p1-new", URL: "https://example.com/c", SavePath: "/tmp/c", Protocol: "HTTPS", Status: TaskStatus.Pending, CreatedAt: base.Add(10 * time.Second), Priority: 1, SchedPolicy: "priority"},
+		{ID: "bt-p1", URL: "magnet:?xt=urn:btih:x", SavePath: "/tmp/bt", Protocol: "BT", Status: TaskStatus.Pending, CreatedAt: base.Add(time.Second), Priority: 1},
+		{ID: "done-p2", URL: "https://example.com/d", SavePath: "/tmp/d", Protocol: "HTTPS", Status: TaskStatus.Completed, CreatedAt: base, Priority: 2},
+	}
+	for _, tk := range seed {
+		tk.ChunkProgress = []int64{}
+		if err := s.CreateTask(tk); err != nil {
+			t.Fatalf("CreateTask %s: %v", tk.ID, err)
+		}
+	}
+
+	got, err := s.GetTask("p1-new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Priority != 1 || got.SchedPolicy != "priority" {
+		t.Fatalf("priority/sched_policy 往返 = %d/%q", got.Priority, got.SchedPolicy)
+	}
+
+	// FIFO（带宽预算关闭）：只看创建时间。
+	fifo, err := s.ListPendingTasksByProtocolOrdered(10, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fifoTarget := []string{"p0-old", "p0-new", "p1-new"}
+	for i, id := range fifoTarget {
+		if len(fifo) != len(fifoTarget) || fifo[i].ID != id {
+			t.Fatalf("FIFO = %v, want %v", taskIDs(fifo), fifoTarget)
+		}
+	}
+
+	// priority-first：带宽预算开启，高优先级任务即使创建更晚也排在前面。
+	prio, err := s.ListPendingTasksByProtocolOrdered(10, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prioTarget := []string{"p1-new", "p0-old", "p0-new"}
+	for i, id := range prioTarget {
+		if len(prio) != len(prioTarget) || prio[i].ID != id {
+			t.Fatalf("priority-first = %v, want %v", taskIDs(prio), prioTarget)
+		}
+	}
+
+	// BT 过滤保持独立。
+	bt, err := s.ListPendingTasksByProtocolOrdered(10, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bt) != 1 || bt[0].ID != "bt-p1" {
+		t.Fatalf("BT pending = %v, want [bt-p1]", taskIDs(bt))
+	}
+
+	// 越界值夹到 [0,2]。
+	if err := s.UpdateTaskPriority("p0-old", 99); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetTask("p0-old"); got.Priority != 2 {
+		t.Errorf("优先级上限夹取 = %d, want 2", got.Priority)
+	}
+	if err := s.UpdateTaskPriority("p0-old", -5); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetTask("p0-old"); got.Priority != 0 {
+		t.Errorf("优先级下限夹取 = %d, want 0", got.Priority)
+	}
+}
+
+func taskIDs(tasks []*Task) []string {
+	out := make([]string, len(tasks))
+	for i, tk := range tasks {
+		out[i] = tk.ID
+	}
+	return out
+}
+
+// TestSettingsBandwidthFieldsRoundtrip 覆盖 D5 新增的三个设置列往返与
+// 权重夹取。
+func TestSettingsBandwidthFieldsRoundtrip(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	const schedule = `[{"start_hour":22,"end_hour":6,"limit_kib":256}]`
+	want := Settings{
+		BandwidthBTDownloadWeight: 3,
+		BandwidthBTUploadWeight:   5,
+		BandwidthSchedule:         schedule,
+	}
+	if err := s.SaveSettings(want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LoadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.BandwidthBTDownloadWeight != 3 || got.BandwidthBTUploadWeight != 5 {
+		t.Errorf("权重往返 = %d/%d, want 3/5", got.BandwidthBTDownloadWeight, got.BandwidthBTUploadWeight)
+	}
+	if got.BandwidthSchedule != schedule {
+		t.Errorf("时段表往返 = %q, want %q", got.BandwidthSchedule, schedule)
+	}
+
+	// 全新库默认值为 0（由 settings.Load 首启默认套用）。
+	if (Settings{}).EffectiveBandwidthBTDownloadWeight() != DefaultBandwidthBTDownloadWeight ||
+		(Settings{}).EffectiveBandwidthBTUploadWeight() != DefaultBandwidthBTUploadWeight {
+		t.Error("零值权重应回落默认值")
+	}
+	if (Settings{BandwidthBTDownloadWeight: 99}).EffectiveBandwidthBTDownloadWeight() != MaxBandwidthWeight ||
+		(Settings{BandwidthBTUploadWeight: 99}).EffectiveBandwidthBTUploadWeight() != MaxBandwidthWeight {
+		t.Error("超上限权重应夹到 MaxBandwidthWeight")
+	}
+}
+
+// TestMigrateAddsPriorityColumns 验证旧库（没有 priority / sched_policy 列）
+// 升级后新列有默认值，且后续更新优先级可用。
+func TestMigrateAddsPriorityColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	raw, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`CREATE TABLE tasks (
+		id TEXT PRIMARY KEY,
+		url TEXT NOT NULL,
+		save_path TEXT NOT NULL,
+		protocol TEXT NOT NULL,
+		total_size INTEGER NOT NULL DEFAULT -1,
+		downloaded INTEGER NOT NULL DEFAULT 0,
+		support_range INTEGER NOT NULL DEFAULT 0,
+		is_allocated INTEGER NOT NULL DEFAULT 0,
+		chunk_count INTEGER NOT NULL DEFAULT 4,
+		chunk_progress TEXT NOT NULL DEFAULT '[]',
+		status TEXT NOT NULL DEFAULT 'Pending',
+		auth_data TEXT NOT NULL DEFAULT '{}',
+		error_message TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	);
+	INSERT INTO tasks (id,url,save_path,protocol,created_at,updated_at)
+	VALUES ('legacy','https://example/file','/tmp/file','HTTP',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);`)
+	if err != nil {
+		raw.Close()
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	tk, err := s.GetTask("legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Priority != 0 || tk.SchedPolicy != "" {
+		t.Fatalf("legacy priority/sched_policy = %d/%q, want 0/\"\"", tk.Priority, tk.SchedPolicy)
+	}
+	if err := s.UpdateTaskPriority("legacy", 2); err != nil {
+		t.Fatalf("UpdateTaskPriority: %v", err)
+	}
+	if got, _ := s.GetTask("legacy"); got.Priority != 2 {
+		t.Errorf("迁移后更新优先级 = %d, want 2", got.Priority)
+	}
+	if len(tk.Mirrors) != 0 {
+		t.Errorf("legacy mirrors = %v, want empty", tk.Mirrors)
+	}
+}
+
+// TestTaskMirrorsRoundtrip 验证 mirrors 列表能随任务落库并原样读回。
+func TestTaskMirrorsRoundtrip(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	mirrors := []string{"https://m1.example.com/a.bin", "https://m2.example.com/a.bin"}
+	tk := &Task{
+		ID:         "task-mirrors",
+		URL:        "https://primary.example.com/a.bin",
+		SavePath:   filepath.Join(dir, "a.bin"),
+		Protocol:   "HTTPS",
+		ChunkCount: 4,
+		Status:     TaskStatus.Pending,
+		AuthData:   `{}`,
+		Mirrors:    mirrors,
+	}
+	if err := s.CreateTask(tk); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	got, err := s.GetTask("task-mirrors")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Mirrors) != len(mirrors) || got.Mirrors[0] != mirrors[0] || got.Mirrors[1] != mirrors[1] {
+		t.Fatalf("mirrors = %v, want %v", got.Mirrors, mirrors)
+	}
+	// Clone 必须深拷贝镜像切片。
+	clone := got.Clone()
+	clone.Mirrors[0] = "changed"
+	if got.Mirrors[0] != mirrors[0] {
+		t.Errorf("Clone 未深拷贝 Mirrors: %v", got.Mirrors)
+	}
+	// 未设置镜像的任务读回为空切片。
+	plain := &Task{
+		ID: "plain", URL: "https://example.com/b", SavePath: filepath.Join(dir, "b"),
+		Protocol: "HTTPS", ChunkCount: 1, Status: TaskStatus.Pending, AuthData: `{}`,
+	}
+	if err := s.CreateTask(plain); err != nil {
+		t.Fatal(err)
+	}
+	gotPlain, err := s.GetTask("plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gotPlain.Mirrors) != 0 {
+		t.Errorf("plain mirrors = %v, want empty", gotPlain.Mirrors)
+	}
+}

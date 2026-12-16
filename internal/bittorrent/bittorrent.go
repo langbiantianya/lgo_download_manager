@@ -115,6 +115,10 @@ type Config struct {
 	// HTTPProxy 供 tracker 公告 / webseed / HTTP 抓取元数据使用的代理
 	// 解析函数,通常来自 protocol.HTTPProxyFunc()。
 	HTTPProxy func(*http.Request) (*url.URL, error)
+	// PeerProxy 解析 peer 连接(host:port)应使用的代理地址,通常来自
+	// protocol.PeerProxyFunc()。每次拨号动态解析，与 HTTPProxy 共用同一
+	// 套代理策略；nil 表示 peer 连接沿用 anacrolix 默认直连拨号器。
+	PeerProxy func(hostPort string) (*url.URL, error)
 }
 
 // defaultMaxPeersPerTorrent 与 anacrolix/torrent 的
@@ -174,6 +178,15 @@ type Handle struct {
 	once sync.Once
 	// done 在 Close 时关闭,用于让「等元数据再标记下载」的 goroutine 退出。
 	done chan struct{}
+
+	// 任务级下载选项（顺序下载 / 选择性下载）与其唤醒通道。选项由
+	// SetSequential / SetFilePriority 写入，downloadLoop 统一应用。
+	downloadOnce sync.Once
+	optsMu       sync.Mutex
+	sequential   bool
+	files        []string
+	optsVer      uint64
+	wake         chan struct{}
 
 	sampleMu   sync.Mutex
 	lastBytes  int64
@@ -291,6 +304,21 @@ func (m *Manager) ApplyConfig(cfg Config) {
 	}
 }
 
+// SetLimits 原地调整客户端级下载/上传限速（字节/秒，<=0 表示不限速）。
+// 它同时更新 cfg 中的限速字段，使后续 ApplyConfig 不会用旧限速覆盖当前
+// 分配，也保证客户端重建后沿用最新值。供全局带宽预算器按节拍调用。
+func (m *Manager) SetLimits(dl, ul int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cfg.DownloadLimit = dl
+	m.cfg.UploadLimit = ul
+	if m.cl == nil || m.closed {
+		return
+	}
+	setLimit(m.dl, dl, 1<<20)
+	setLimit(m.ul, ul, 1<<17)
+}
+
 // Close 关闭底层客户端并结束所有任务。之后不应再调用其它方法。
 func (m *Manager) Close() error {
 	m.mu.Lock()
@@ -352,6 +380,12 @@ func (m *Manager) startClientLocked() error {
 	// 端口映射时才开放入站连接,lgdm 不在用户不知情的情况下修改网关设置。
 	tc.NoDefaultPortForwarding = true
 	tc.HTTPProxy = cfg.HTTPProxy
+	if cfg.PeerProxy != nil {
+		// peer 拨号全部交给下面的 proxyDialer 处理（每次拨号按当前代理
+		// 配置决定直连/走代理），不再把监听 socket 直接当成拨号器，
+		// 否则本地 socket 会绕过代理直连 peer。
+		tc.DialForPeerConns = false
+	}
 	// 客户端级默认存储:每个任务都会在 spec.Storage 里指定自己的任务目录,
 	// 这里只是「没有显式存储时」的兜底。必须显式设置——anacrolix 在
 	// DefaultStorage 为 nil 时会构造一个「按目录的 bolt 分片完成库」,
@@ -374,6 +408,9 @@ func (m *Manager) startClientLocked() error {
 	cl, err := torrent.NewClient(tc)
 	if err != nil {
 		return fmt.Errorf("bittorrent: new client: %w", err)
+	}
+	if cfg.PeerProxy != nil {
+		cl.AddDialer(&proxyDialer{resolve: cfg.PeerProxy})
 	}
 	m.cl = cl
 	m.restartPending = false
@@ -398,7 +435,8 @@ func requiresRestart(old, cfg Config) bool {
 		old.TorrentPeersHighWater != cfg.TorrentPeersHighWater ||
 		(old.SeedRatio > 0) != (cfg.SeedRatio > 0) ||
 		strings.Join(old.ExtraTrackers, ",") != strings.Join(cfg.ExtraTrackers, ",") ||
-		(old.HTTPProxy == nil) != (cfg.HTTPProxy == nil) {
+		(old.HTTPProxy == nil) != (cfg.HTTPProxy == nil) ||
+		(old.PeerProxy == nil) != (cfg.PeerProxy == nil) {
 		return true
 	}
 	return false
@@ -560,6 +598,7 @@ func (m *Manager) addSpec(ctx context.Context, spec *torrent.TorrentSpec, dir st
 		dir:          dir,
 		st:           st,
 		done:         make(chan struct{}),
+		wake:         make(chan struct{}, 1),
 		lastSample:   time.Now(),
 		lastUpSample: time.Now(),
 	}, nil
@@ -578,24 +617,20 @@ func (h *Handle) WaitInfo(ctx context.Context) error {
 	}
 }
 
-// StartDownloading 让客户端开始下载种子的全部内容。
+// StartDownloading 让客户端开始下载种子的内容。
 //
-// 元数据已在(.torrent / 缓存的 info)时立即标记;磁力链接需要先抓到
-// info 字典——此时挂一个 goroutine 等元数据到达后再标记(anacrolix
-// 的 Torrent.DownloadAll 在 info 就绪前会解引用空 info 直接 panic,
-// 因此绝不能无条件调用)。句柄关闭时该 goroutine 会退出。
+// 实际下载计划由 downloadLoop 在元数据就绪后统一应用：普通模式下载
+// 全部文件（或选择性下载列表中选中的文件）；开启顺序下载时按分片窗口
+// 顺序推进。磁力链接需要先抓到 info 字典，因此等待元数据在后台 goroutine
+// 里完成（anacrolix 的 Torrent.DownloadAll 在 info 就绪前会解引用空 info
+// 直接 panic，绝不能无条件调用）；句柄关闭时该 goroutine 会退出。
 func (h *Handle) StartDownloading() {
-	if h.t.Info() != nil {
-		h.t.DownloadAll()
+	if h == nil || h.t == nil {
 		return
 	}
-	go func() {
-		select {
-		case <-h.t.GotInfo():
-			h.t.DownloadAll()
-		case <-h.done:
-		}
-	}()
+	h.downloadOnce.Do(func() {
+		go h.downloadLoop()
+	})
 }
 
 // Dir 返回任务的存储根目录。
@@ -665,7 +700,7 @@ func (h *Handle) Snapshot() Snapshot {
 		snap.SpeedBPS = h.measureSpeed(0)
 		return snap
 	}
-	files := h.t.Files()
+	files, selActive, selRanges := h.selectedFilesForRead()
 	snap.Files = make([]FileProgress, 0, len(files))
 	for _, f := range files {
 		length := f.Length()
@@ -692,7 +727,11 @@ func (h *Handle) Snapshot() Snapshot {
 	stats := h.t.Stats()
 	snap.Peers = stats.ActivePeers
 	snap.Seeding = h.t.Seeding()
-	snap.Complete = h.t.Complete().Bool()
+	if selActive {
+		snap.Complete = allPiecesComplete(h.t, selRanges)
+	} else {
+		snap.Complete = h.t.Complete().Bool()
+	}
 	snap.SpeedBPS = h.measureSpeed(snap.Downloaded)
 	return snap
 }
@@ -797,7 +836,7 @@ func (h *Handle) Detail() Detail {
 	d.PiecesDone = stats.PiecesComplete
 	d.PieceBuckets = h.pieceBuckets(info.PieceLength, info.TotalLength(), info.NumPieces())
 
-	files := h.t.Files()
+	files, selActive, selRanges := h.selectedFilesForRead()
 	d.Files = make([]FileProgress, 0, len(files))
 	for _, f := range files {
 		length := f.Length()
@@ -815,7 +854,11 @@ func (h *Handle) Detail() Detail {
 	}
 
 	d.Seeding = h.t.Seeding()
-	d.Complete = h.t.Complete().Bool()
+	if selActive {
+		d.Complete = allPiecesComplete(h.t, selRanges)
+	} else {
+		d.Complete = h.t.Complete().Bool()
+	}
 	d.SpeedBPS = h.measureSpeed(d.Downloaded)
 	d.UploadBPS = h.measureUploadSpeed(d.Uploaded)
 	return d
@@ -889,8 +932,18 @@ func aggregatePieces(pieceLength, totalLength int64, numPieces int, missingFn fu
 	return out
 }
 
-// Complete 报告种子数据是否已全部完成(含做种阶段)。
-func (h *Handle) Complete() bool { return h.t.Complete().Bool() }
+// Complete 报告种子数据是否已全部完成(含做种阶段)。启用选择性下载时
+// 只统计选中的文件——未选中的文件本来就不会下载，不应阻塞任务完成。
+func (h *Handle) Complete() bool {
+	if h == nil || h.t == nil || h.closed.Load() || h.t.Info() == nil {
+		return false
+	}
+	_, active, ranges := h.selectedFilesForRead()
+	if active {
+		return allPiecesComplete(h.t, ranges)
+	}
+	return h.t.Complete().Bool()
+}
 
 // Close 从客户端摘除种子并释放其存储句柄(幂等)。磁盘上的数据保留,
 // 下次 Start 时按 .part / 正式文件名重新识别已完成的部分。

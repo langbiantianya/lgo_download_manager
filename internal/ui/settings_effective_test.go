@@ -77,6 +77,30 @@ func TestEffectiveSettingsMatchStoreDefaults(t *testing.T) {
 			set:  func(s *api.Settings, v int) { s.BTPeersHighWater = v },
 			want: [4]int{200, 200, 100, 100},
 		},
+		{
+			name: "EffectiveAdaptiveMinConcurrency",
+			fn:   effectiveAdaptiveMinConcurrency,
+			set:  func(s *api.Settings, v int) { s.AdaptiveMinConcurrency = v },
+			want: [4]int{1, 1, 1, 8},
+		},
+		{
+			name: "EffectiveAdaptiveMaxConcurrency",
+			fn:   effectiveAdaptiveMaxConcurrency,
+			set:  func(s *api.Settings, v int) { s.AdaptiveMaxConcurrency = v },
+			want: [4]int{32, 32, 1, 8},
+		},
+		{
+			name: "EffectiveBandwidthBTDownloadWeight",
+			fn:   effectiveBandwidthBTDownloadWeight,
+			set:  func(s *api.Settings, v int) { s.BandwidthBTDownloadWeight = v },
+			want: [4]int{2, 2, 1, 8},
+		},
+		{
+			name: "EffectiveBandwidthBTUploadWeight",
+			fn:   effectiveBandwidthBTUploadWeight,
+			set:  func(s *api.Settings, v int) { s.BandwidthBTUploadWeight = v },
+			want: [4]int{1, 1, 1, 8},
+		},
 	}
 	inputs := [4]int{-1, 0, 1, 8}
 
@@ -137,22 +161,30 @@ func TestIsBittorrentTaskMatchesSchedulerSemantics(t *testing.T) {
 func TestEffectiveSettingsCrossCheckWithStore(t *testing.T) {
 	for _, in := range []int{-5, -1, 0, 1, 2, 3, 8, 64} {
 		st := store.Settings{
-			MaxConcurrent:      in,
-			BTMaxConcurrent:    in,
-			BTMaxSeeding:       in,
-			BTMaxPeers:         in,
-			BTMaxUnverifiedMiB: in,
-			BTMaxPeerReqKiB:    in,
-			BTPeersHighWater:   in,
+			MaxConcurrent:             in,
+			BTMaxConcurrent:           in,
+			BTMaxSeeding:              in,
+			BTMaxPeers:                in,
+			BTMaxUnverifiedMiB:        in,
+			BTMaxPeerReqKiB:           in,
+			BTPeersHighWater:          in,
+			AdaptiveMinConcurrency:    in,
+			AdaptiveMaxConcurrency:    in,
+			BandwidthBTDownloadWeight: in,
+			BandwidthBTUploadWeight:   in,
 		}
 		ap := api.Settings{
-			MaxConcurrent:      in,
-			BTMaxConcurrent:    in,
-			BTMaxSeeding:       in,
-			BTMaxPeers:         in,
-			BTMaxUnverifiedMiB: in,
-			BTMaxPeerReqKiB:    in,
-			BTPeersHighWater:   in,
+			MaxConcurrent:             in,
+			BTMaxConcurrent:           in,
+			BTMaxSeeding:              in,
+			BTMaxPeers:                in,
+			BTMaxUnverifiedMiB:        in,
+			BTMaxPeerReqKiB:           in,
+			BTPeersHighWater:          in,
+			AdaptiveMinConcurrency:    in,
+			AdaptiveMaxConcurrency:    in,
+			BandwidthBTDownloadWeight: in,
+			BandwidthBTUploadWeight:   in,
 		}
 		checks := []struct {
 			name      string
@@ -165,6 +197,10 @@ func TestEffectiveSettingsCrossCheckWithStore(t *testing.T) {
 			{"EffectiveBTMaxUnverifiedMiB", effectiveBTMaxUnverifiedMiB(ap), st.EffectiveBTMaxUnverifiedMiB()},
 			{"EffectiveBTMaxPeerReqKiB", effectiveBTMaxPeerReqKiB(ap), st.EffectiveBTMaxPeerReqKiB()},
 			{"EffectiveBTPeersHighWater", effectiveBTPeersHighWater(ap), st.EffectiveBTPeersHighWater()},
+			{"EffectiveAdaptiveMinConcurrency", effectiveAdaptiveMinConcurrency(ap), st.EffectiveAdaptiveMinConcurrency()},
+			{"EffectiveAdaptiveMaxConcurrency", effectiveAdaptiveMaxConcurrency(ap), st.EffectiveAdaptiveMaxConcurrency()},
+			{"EffectiveBandwidthBTDownloadWeight", effectiveBandwidthBTDownloadWeight(ap), st.EffectiveBandwidthBTDownloadWeight()},
+			{"EffectiveBandwidthBTUploadWeight", effectiveBandwidthBTUploadWeight(ap), st.EffectiveBandwidthBTUploadWeight()},
 		}
 		for _, c := range checks {
 			if c.ui != c.store {

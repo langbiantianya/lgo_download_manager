@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,6 +29,7 @@ import (
 
 	"golang.org/x/time/rate"
 
+	"lgo_download_manager/internal/adaptive"
 	"lgo_download_manager/internal/bittorrent"
 	"lgo_download_manager/internal/engine"
 	"lgo_download_manager/internal/logging"
@@ -63,6 +65,18 @@ type Scheduler struct {
 	// scheduler 生命周期内保持稳定，设置变化会原地 SetLimit/SetBurst，
 	// 因而运行中的任务也会立即采用新速率。
 	downloadLimiter *rate.Limiter
+
+	// profiles 是源画像热表 + 持久化桥接（自适应策略的输入之一）。
+	profiles *adaptive.Registry
+	// adaptiveCfg 是自适应策略开关与并发边界，由设置同步。
+	adaptiveMu  sync.RWMutex
+	adaptiveCfg AdaptiveConfig
+	// bandwidthMu 保护带宽预算配置、预算器与决策日志去重串。
+	// 预算器内部另有自己的锁；这里的锁只保护调度器侧字段。
+	bandwidthMu      sync.RWMutex
+	bandwidthCfg     adaptive.BandwidthConfig
+	broker           *adaptive.BandwidthBroker
+	lastBandwidthLog string
 
 	// wg 跟踪所有由 startAsync 启动的 per-job goroutine。PauseAll 通过
 	// wg.Wait() 确保每个 job 都已落盘 Paused 后再返回,避免"已 cancel 但
@@ -128,6 +142,9 @@ type runningJob struct {
 	prepareCancel context.CancelFunc
 	cancel        context.CancelFunc
 	job           *engine.Job
+	// limiter 是任务独立的下载限速器（仅非 BT 任务非 nil）。带宽预算器
+	// 每拍按任务分配改写它；broker 关闭时它跟随全局下载限速设置。
+	limiter *rate.Limiter
 
 	// dirtyMu 保护 task 的易变字段（Downloaded/ChunkProgress/Status/
 	// ErrorMessage/ChunkRanges）以及 status/lastSnapshot。dirty 独立使用
@@ -220,6 +237,28 @@ func New(s *store.Store) *Scheduler {
 	}
 	sc.downloadLimiter = rate.NewLimiter(rate.Inf, 1)
 	sc.prealloc.Store(true)
+	sc.adaptiveCfg = AdaptiveConfig{
+		Enabled:         true,
+		Concurrency:     true,
+		Retry:           true,
+		MultiSource:     true,
+		BandwidthBroker: true,
+		MinConcurrency:  store.DefaultAdaptiveMinConcurrency,
+		MaxConcurrency:  store.DefaultAdaptiveMaxConcurrency,
+	}
+	reg, err := adaptive.NewRegistry(s)
+	if err != nil {
+		logging.Printf("scheduler: load source profiles: %v", err)
+		reg, _ = adaptive.NewRegistry(nil)
+	}
+	sc.profiles = reg
+	sc.bandwidthCfg = adaptive.BandwidthConfig{
+		Enabled:          true,
+		BTDownloadWeight: store.DefaultBandwidthBTDownloadWeight,
+		BTUploadWeight:   store.DefaultBandwidthBTUploadWeight,
+		MaxConcurrency:   store.DefaultAdaptiveMaxConcurrency,
+	}
+	sc.broker = adaptive.NewBandwidthBroker(sc.bandwidthCfg)
 	return sc
 }
 
@@ -228,21 +267,19 @@ func (s *Scheduler) SetDownloadLimitKiB(kib int) {
 	s.mu.Lock()
 	limiter := s.downloadLimiter
 	s.mu.Unlock()
-	if limiter == nil {
-		return
+	if limiter != nil {
+		applyLimiterRate(limiter, int64(kib)*1024)
 	}
-	if kib <= 0 {
-		limiter.SetLimit(rate.Inf)
-		limiter.SetBurst(1)
-		return
+	// 带宽预算器以设置里的全局下载限速为目标；同步更新配置并立刻重算
+	// （broker 关闭时同时把新限速写进每个运行中任务的独立限速器）。
+	s.bandwidthMu.Lock()
+	s.bandwidthCfg.DownloadLimitKiB = kib
+	cfg := s.bandwidthCfg
+	if s.broker != nil {
+		s.broker.SetConfig(cfg)
 	}
-	bytesPerSecond := rate.Limit(kib * 1024)
-	burst := int(bytesPerSecond)
-	if burst < 32*1024 {
-		burst = 32 * 1024
-	}
-	limiter.SetBurst(burst)
-	limiter.SetLimit(bytesPerSecond)
+	s.bandwidthMu.Unlock()
+	s.rebalanceBandwidth()
 }
 
 // SetPrealloc 把用户的磁盘预分配开关应用到后续 Start。关闭时仍会创建
@@ -309,23 +346,21 @@ func (s *Scheduler) promotePending() {
 		batch = 256
 	}
 
-	httpPending, err := s.st.ListPendingTasksByProtocol(batch, false)
+	// 带宽预算开启时按优先级取候选（否则 SQL 层纯 FIFO，保证回退行为）。
+	bwCfg, _ := s.bandwidthSnapshot()
+	priorityFirst := bwCfg.Enabled
+	httpPending, err := s.st.ListPendingTasksByProtocolOrdered(batch, false, priorityFirst)
 	if err != nil {
 		return
 	}
 	pending := httpPending
 	if btFree > 0 {
-		btPending, err := s.st.ListPendingTasksByProtocol(min(btFree, free), true)
+		btPending, err := s.st.ListPendingTasksByProtocolOrdered(min(btFree, free), true, priorityFirst)
 		if err == nil && len(btPending) > 0 {
 			pending = append(pending, btPending...)
-			sort.SliceStable(pending, func(i, j int) bool {
-				if pending[i].CreatedAt.Equal(pending[j].CreatedAt) {
-					return pending[i].ID < pending[j].ID
-				}
-				return pending[i].CreatedAt.Before(pending[j].CreatedAt)
-			})
 		}
 	}
+	s.sortPending(pending, priorityFirst)
 	for _, tk := range pending {
 		s.mu.Lock()
 		_, busy := s.jobs[tk.ID]
@@ -351,11 +386,75 @@ func (s *Scheduler) promotePending() {
 	}
 }
 
+// sortPending 对候选 Pending 任务排序：
+//   - 带宽预算关闭（priorityFirst=false）时按 created_at, id FIFO；
+//   - 开启时按设计文档 D6：priority DESC, estimated_finish ASC,
+//     created_at ASC。estimated_finish = now + remaining/max(throughput_ewma, ε)；
+//     没有新鲜吞吐画像的任务视为「预计最晚完成」，在同优先级里排在后面，
+//     彼此之间仍按创建时间 FIFO。
+func (s *Scheduler) sortPending(pending []*store.Task, priorityFirst bool) {
+	if len(pending) < 2 {
+		return
+	}
+	if !priorityFirst {
+		sort.SliceStable(pending, func(i, j int) bool {
+			if pending[i].CreatedAt.Equal(pending[j].CreatedAt) {
+				return pending[i].ID < pending[j].ID
+			}
+			return pending[i].CreatedAt.Before(pending[j].CreatedAt)
+		})
+		return
+	}
+	now := time.Now()
+	est := make(map[string]float64, len(pending))
+	for _, tk := range pending {
+		est[tk.ID] = s.estimatedFinish(tk, now)
+	}
+	sort.SliceStable(pending, func(i, j int) bool {
+		a, b := pending[i], pending[j]
+		if a.Priority != b.Priority {
+			return a.Priority > b.Priority
+		}
+		ea, eb := est[a.ID], est[b.ID]
+		if ea != eb {
+			return ea < eb
+		}
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.Before(b.CreatedAt)
+		}
+		return a.ID < b.ID
+	})
+}
+
+// estimatedFinish 估算任务完成时刻（Unix 秒级浮点）。剩余字节 / 源画像
+// 吞吐 EWMA（新鲜画像优先）；无画像或吞吐未知时返回 +Inf，表示排在同
+// 优先级任务的后面。
+func (s *Scheduler) estimatedFinish(tk *store.Task, now time.Time) float64 {
+	if tk.TotalSize <= 0 {
+		return math.Inf(1)
+	}
+	remain := tk.TotalSize - tk.Downloaded
+	if remain <= 0 {
+		return float64(now.UnixNano()) / 1e9
+	}
+	if s.profiles != nil {
+		if p, ok := s.profiles.Lookup(tk.URL, tk.TotalSize); ok && adaptive.Fresh(p, now) && p.ThroughputEWMA > 0 {
+			return float64(now.UnixNano())/1e9 + float64(remain)/p.ThroughputEWMA
+		}
+	}
+	return math.Inf(1)
+}
+
 // Event 会被发送给订阅者。Why 表示事件触发的原因。
 type Event struct {
 	Why      string      // "added"、"started"、"paused"、"resumed"、"completed"、"failed"、"progress" 之一
 	Task     *store.Task // snapshot at event time (cloned)
 	SpeedBPS float64     // 最近测得的瞬时速度;仅对 "progress" 事件有意义
+	// ETASeconds / ETALow / ETAHigh 是引擎三层模型给出的剩余时间与置信
+	// 区间（秒）；仅对 "progress" 事件有意义，0 表示尚无法估算。
+	ETASeconds int64
+	ETALow     int64
+	ETAHigh    int64
 }
 
 // AddTaskInput 是调用方在创建新任务时传入的参数。
@@ -365,7 +464,13 @@ type AddTaskInput struct {
 	Protocol     protocol.ProtocolKind
 	Auth         protocol.AuthOptions
 	ChunkCount   int
-	MinChunkSize int64 // 字节;<=0 时回退为 engine 默认值(1 MiB)
+	MinChunkSize int64    // 字节;<=0 时回退为 engine 默认值(1 MiB)
+	Priority     int      // 调度优先级：0=普通，1=高，2=紧急；越界夹到 [0,2]
+	Mirrors      []string // 用户手动填写的镜像源（同协议类型；BT 不支持）
+	// BTSequential 控制 BT 任务是否按顺序下载（边下边播）。
+	BTSequential bool
+	// BTFiles 是 BT 任务选择性下载的文件列表（种子内相对路径）；为空表示全部。
+	BTFiles []string
 }
 
 // Add 在 store 中记录一个新任务并返回其自动生成的 ID。
@@ -383,6 +488,25 @@ func (s *Scheduler) Add(in AddTaskInput) (*store.Task, error) {
 	if in.MinChunkSize <= 0 {
 		in.MinChunkSize = 1 << 20 // 1 MiB;与 engine 的默认值保持一致
 	}
+	if in.Priority < 0 {
+		in.Priority = 0
+	}
+	if in.Priority > 2 {
+		in.Priority = 2
+	}
+	normalizedMirrors, err := normalizeMirrors(in.URL, in.Protocol, in.Mirrors)
+	if err != nil {
+		return nil, err
+	}
+	var btSequential bool
+	var btFiles []string
+	if in.Protocol == protocol.ProtoBT {
+		btSequential = in.BTSequential
+		btFiles, err = normalizeBTFiles(in.BTFiles)
+		if err != nil {
+			return nil, err
+		}
+	}
 	id := newID()
 	authBlob, _ := json.Marshal(in.Auth)
 	tk := &store.Task{
@@ -392,6 +516,10 @@ func (s *Scheduler) Add(in AddTaskInput) (*store.Task, error) {
 		Protocol:      string(in.Protocol),
 		ChunkCount:    in.ChunkCount,
 		MinChunkSize:  in.MinChunkSize,
+		Priority:      in.Priority,
+		Mirrors:       normalizedMirrors,
+		BTSequential:  btSequential,
+		BTFiles:       btFiles,
 		Status:        store.TaskStatus.Pending,
 		ChunkProgress: []int64{},
 		AuthData:      string(authBlob),
@@ -498,9 +626,20 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 	// 准备阶段结束时若还没有把 session 交给 engine goroutine，就由这里
 	// 关闭它：否则等待 sess.done 的 Cancel/Delete 会一直阻塞到超时。
 	handedOver := false
+	// 多源源池（仅在存在可用镜像时非 nil，[0] 为主源）。若在创建 Job
+	// 前退出，这里负责关闭镜像驱动；主源仍由各错误分支显式 Close。
+	var sourcePool []engine.Source
+	jobCreated := false
 	defer func() {
 		if !handedOver {
 			sess.finish()
+		}
+		if !jobCreated && len(sourcePool) > 1 {
+			for _, src := range sourcePool[1:] {
+				if src.Driver != nil {
+					_ = src.Driver.Close()
+				}
+			}
 		}
 	}()
 	// 若 startAsync 一进入就已被取消（例如 Pause 在 Start 返回后立刻触发），
@@ -548,6 +687,18 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 		s.releaseSlot(taskID)
 		return
 	}
+	// 探测结果就是源画像的第一手观测：能力位、服务端指纹、测速与 TTFB。
+	s.recordProbeProfile(tk.URL, caps)
+	// 多源：探测并筛选用户手填的镜像，构建引擎源池。仅在全局自适应/
+	// multi_source 开启、任务有镜像且主源支持 Range 时启用。
+	if s.multiSourceEnabled(tk, kind) && caps.SupportRange && caps.TotalSize > 0 {
+		sourcePool = s.buildMirrorSourcePool(prepareCtx, tk, kind, auth, driver, caps, s.adaptiveConfig())
+	}
+	if s.prepareCancelled(taskID) {
+		_ = driver.Close()
+		s.abortPrepare(taskID, tk)
+		return
+	}
 	// 旧版本直接写最终文件；第一次恢复时先迁到 .part，后续的恢复数据
 	// 完整性检查与重置都只面对一个确定的文件路径。
 	if err := migrateLegacyDownloadToPart(tk); err != nil {
@@ -579,6 +730,32 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 	digestChanged := taskHasResumeState(tk) &&
 		resourceDigestChanged(tk.DigestAlgorithm, tk.Digest, caps.DigestAlgorithm, caps.Digest)
 	sourceChanged := sourceSizeChanged || validatorChanged || digestChanged || resumeDataMissing
+	// 源变化但总大小未变、旧文件仍在时，先核对已下载前缀是否仍与
+	// 新资源一致：一致则保留前缀、只重下后缀；不一致再走今天的安全
+	// 全量重下。大小变化/恢复数据丢失/不支持 Range 的来源不适用。
+	if sourceChanged && !sourceSizeChanged && !resumeDataMissing && caps.TotalSize > 0 {
+		if prefix := contiguousResumePrefix(tk.ChunkRanges, tk.ChunkProgress); prefix > 0 {
+			if f, oerr := os.Open(downloadPath); oerr == nil {
+				vctx, vcancel := context.WithTimeout(prepareCtx, 30*time.Second)
+				kept := protocol.VerifyReusablePrefix(vctx, driver, caps.TotalSize, prefix, f)
+				vcancel()
+				_ = f.Close()
+				if kept > 0 {
+					tk.Downloaded = kept
+					tk.ChunkProgress = progressWithinPrefix(tk.ChunkRanges, tk.ChunkProgress, kept)
+					if !tk.IsAllocated {
+						// 未预分配时把文件截到已校验前缀，清掉不可信的旧后缀。
+						_ = os.Truncate(downloadPath, kept)
+					}
+					if werr := s.st.UpdateTaskProgress(tk.ID, kept, tk.ChunkProgress, tk.Status, ""); werr != nil {
+						logging.Printf("scheduler: persist preserved prefix: %v", werr)
+					}
+					logging.Printf("scheduler: source changed but verified %d-byte prefix; keeping prefix", kept)
+					sourceChanged = false
+				}
+			}
+		}
+	}
 	// 准备阶段失败统一经过 fail()/releaseSlot,此处继续走预分配/启动 engine 流程。
 	if caps.TotalSize > 0 {
 		metaAllocated := tk.IsAllocated && !sourceChanged
@@ -692,12 +869,13 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 		resumeRanges = tk.ChunkRanges
 	}
 
-	job := engine.NewJob(driver, caps.TotalSize, dest, engine.Options{
+	taskLimiter := s.newTaskLimiter()
+	jobOpts := engine.Options{
 		ChunkCount:    tk.ChunkCount,
 		ChunkSizes:    resumeRanges,
 		MinChunkSize:  tk.MinChunkSize, // 0 表示使用 engine 的默认值
 		ResumeFrom:    resume,
-		RateLimiter:   s.downloadLimiter,
+		RateLimiter:   taskLimiter,
 		ProgressEvery: 250 * time.Millisecond,
 		Progress: func(p engine.Progress) {
 			s.markProgress(tk.ID, p)
@@ -714,7 +892,20 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 				logging.Printf("scheduler: persist chunk ranges: %v", err)
 			}
 		},
-	})
+		// 只有声明了整文件摘要头的来源才启用分片级校验；即使区间响应
+		// 没有摘要头，驱动只是少做一次校验，不会产生额外请求。
+		VerifyChunkDigest:    caps.DigestAlgorithm != "" && caps.Digest != "",
+		WholeDigestAlgorithm: caps.DigestAlgorithm,
+		WholeDigest:          caps.Digest,
+	}
+	s.applyAdaptiveOptions(&jobOpts, tk, caps.TotalSize)
+	if len(sourcePool) > 1 {
+		jobOpts.Sources = sourcePool
+		jobOpts.SourceSelector = adaptive.NewSourceSelector(
+			sourceSelectorURLs(sourcePool), caps.TotalSize, s.profiles)
+	}
+	job := engine.NewJob(driver, caps.TotalSize, dest, jobOpts)
+	jobCreated = true
 	// 记录 engine 实际生效的 chunk 切分(取决于 MinChunkSize 和
 	// 文件总大小,而不仅仅是 ChunkCount),以便 UI 能基于真实字节
 	// 范围绘制 chunk 进度图。
@@ -746,6 +937,7 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 	rj.task = tk
 	rj.cancel = cancel
 	rj.job = job
+	rj.limiter = taskLimiter
 	s.mu.Unlock()
 
 	rj.dirtyMu.Lock()
@@ -1423,6 +1615,9 @@ func (s *Scheduler) markProgress(taskID string, p engine.Progress) {
 	// Downloaded、各 chunk 偏移以及 status 传递给 UI 和 store。
 	rj.task.Downloaded = p.DownloadedBytes
 	rj.task.Status = store.TaskStatus.Downloading
+	rj.task.ETASeconds = p.ETASeconds
+	rj.task.ETALow = p.ETALow
+	rj.task.ETAHigh = p.ETAHigh
 	// 将 engine 的每个 chunk 偏移回写到 task,这样下次 flushAll
 	// 之前若发生快速 Pause,也能通过 rj.task 看到最新值。
 	// 复用 task 自己的数组（容量足够时零分配）；对外发布的快照都是
@@ -1436,7 +1631,10 @@ func (s *Scheduler) markProgress(taskID string, p engine.Progress) {
 	}
 	rj.dirtyMu.Unlock()
 	if snapshot != nil {
-		s.publish(Event{Why: "progress", Task: snapshot, SpeedBPS: p.SpeedBPS})
+		s.publish(Event{
+			Why: "progress", Task: snapshot, SpeedBPS: p.SpeedBPS,
+			ETASeconds: p.ETASeconds, ETALow: p.ETALow, ETAHigh: p.ETAHigh,
+		})
 	}
 }
 
@@ -1663,6 +1861,8 @@ func (s *Scheduler) Run(ctx context.Context) {
 }
 
 func (s *Scheduler) flushAll() {
+	s.flushProfiles()
+	s.rebalanceBandwidth()
 	s.mu.Lock()
 	jobs := make([]*runningJob, 0, len(s.jobs))
 	for _, rj := range s.jobs {

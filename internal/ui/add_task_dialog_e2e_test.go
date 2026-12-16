@@ -150,7 +150,7 @@ func TestAddTaskDialog_SubmitAddsAndStarts(t *testing.T) {
 
 	svc := &addTaskTestSvc{}
 	f := newAddTaskTestForm(t, svc, addTaskPreset{})
-	tt := ui.NewTester(f.view, 640, 300)
+	tt := ui.NewTester(f.view, 640, 480)
 
 	const rawURL = "https://example.com/files/out.bin"
 	// 点字段标签即可聚焦输入框（Field 的标签对控件是 <label for> 语义），
@@ -203,7 +203,7 @@ func TestAddTaskDialog_EmptyURLShowsErrorAndDoesNotSubmit(t *testing.T) {
 
 	svc := &addTaskTestSvc{}
 	f := newAddTaskTestForm(t, svc, addTaskPreset{})
-	tt := ui.NewTester(f.view, 640, 300)
+	tt := ui.NewTester(f.view, 640, 480)
 
 	if err := tt.Click(locales.AddTaskStart()); err != nil {
 		t.Fatalf("click start: %v", err)
@@ -237,7 +237,7 @@ func TestAddTaskDialog_RapidSubmitAddsOneTask(t *testing.T) {
 	const rawURL = "https://example.com/same.bin"
 	svc := &addTaskTestSvc{}
 	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: rawURL})
-	tt := ui.NewTester(f.view, 640, 300)
+	tt := ui.NewTester(f.view, 640, 480)
 
 	if err := tt.Click(locales.AddTaskStart()); err != nil {
 		t.Fatalf("click start: %v", err)
@@ -270,7 +270,7 @@ func TestAddTaskDialog_StartErrorKeepsURLForRetry(t *testing.T) {
 	const rawURL = "https://example.com/boom.bin"
 	svc := &addTaskTestSvc{startErr: errors.New("start failed: boom")}
 	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: rawURL})
-	tt := ui.NewTester(f.view, 640, 300)
+	tt := ui.NewTester(f.view, 640, 480)
 
 	if err := tt.Click(locales.AddTaskStart()); err != nil {
 		t.Fatalf("click start: %v", err)
@@ -316,7 +316,7 @@ func TestAddTaskDialog_BatchURLsUsePerFilePaths(t *testing.T) {
 	batch := "https://example.com/a/one.bin\nhttps://example.com/b/two.bin"
 	svc := &addTaskTestSvc{}
 	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: batch})
-	tt := ui.NewTester(f.view, 640, 300)
+	tt := ui.NewTester(f.view, 640, 480)
 
 	if !f.isDir.Peek() {
 		t.Error("批量链接的保存路径应为目录语义")
@@ -381,7 +381,7 @@ func TestAddTaskDialog_PresetAuthOverridesGlobal(t *testing.T) {
 		t.Fatalf("save path = %q, want %q", got, want)
 	}
 
-	tt := ui.NewTester(f.view, 640, 300)
+	tt := ui.NewTester(f.view, 640, 480)
 	if err := tt.Click(locales.AddTaskStart()); err != nil {
 		t.Fatalf("click start: %v", err)
 	}
@@ -417,7 +417,7 @@ func TestAddTaskDialog_FallsBackToGlobalAuth(t *testing.T) {
 
 	svc := &addTaskTestSvc{}
 	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: "https://example.com/x.bin"})
-	tt := ui.NewTester(f.view, 640, 300)
+	tt := ui.NewTester(f.view, 640, 480)
 	if err := tt.Click(locales.AddTaskStart()); err != nil {
 		t.Fatalf("click start: %v", err)
 	}

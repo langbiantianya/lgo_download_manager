@@ -42,6 +42,8 @@ func ClassifyError(err error) ErrorInfo {
 		return ErrorInfo{Kind: "timeout", Retryable: true}
 	case errors.Is(err, os.ErrPermission):
 		return ErrorInfo{Kind: "permission"}
+	case errors.Is(err, ErrSourceChanged):
+		return ErrorInfo{Kind: "source_changed", Retryable: true}
 	case errors.Is(err, ErrRangeUnavailable), errors.Is(err, ErrResumeUnavailable):
 		return ErrorInfo{Kind: "resume_unsupported", Retryable: true}
 	}
@@ -62,6 +64,26 @@ func ClassifyError(err error) ErrorInfo {
 	var tlsRecord tls.RecordHeaderError
 	if errors.As(err, &tlsRecord) {
 		return ErrorInfo{Kind: "tls_handshake", Retryable: true}
+	}
+
+	// FTP 应答码与 HTTP 对齐分类（见 ftp_errors.go）：550/553 终态，
+	// 421/425/450/451 归可重试并触发源级冷却，426 归连接中断。
+	switch code := FTPStatus(err); {
+	case code < 0:
+	case code == 550:
+		return ErrorInfo{Kind: "not_found"}
+	case code == 553:
+		return ErrorInfo{Kind: "permission"}
+	case code == 530:
+		return ErrorInfo{Kind: "authentication"}
+	case code == 421 || code == 425 || code == 450 || code == 451:
+		return ErrorInfo{Kind: "server_error", Retryable: true}
+	case code == 426:
+		return ErrorInfo{Kind: "connection_interrupted", Retryable: true}
+	case code >= 500:
+		return ErrorInfo{Kind: "unknown"}
+	default:
+		return ErrorInfo{Kind: "network", Retryable: true}
 	}
 
 	switch code := HTTPStatus(err); {

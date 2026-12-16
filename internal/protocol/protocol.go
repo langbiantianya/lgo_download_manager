@@ -43,8 +43,15 @@ var (
 	ErrBodyStalled = errors.New("protocol: response body stalled")
 	// ErrDigestMismatch 表示完整下载文件与来源声明的摘要不一致。
 	ErrDigestMismatch = errors.New("protocol: content digest mismatch")
+	// ErrChunkDigestMismatch 表示某个分片内容与来源为该区间声明的摘要
+	// 不一致。它属于可重试错误：引擎只需重下该分片而不是整个文件。
+	ErrChunkDigestMismatch = errors.New("protocol: chunk content digest mismatch")
 	// ErrInsufficientDiskSpace 由调度器在创建/预分配文件前返回。
 	ErrInsufficientDiskSpace = errors.New("protocol: insufficient disk space")
+	// ErrSourceChanged 表示来源内容在下载途中发生了变化（HTTP 校验器
+	// 变化或 FTP MDTM 变化）。调用方不能把新旧字节拼在一起，必须回退
+	// 到安全的全量重下（或 D4 多源换源）。
+	ErrSourceChanged = errors.New("protocol: source changed")
 )
 
 // StatusError 携带驱动产生的 HTTP/WebDAV 状态码,供 engine 区分
@@ -128,13 +135,22 @@ func IsTerminal(err error) bool {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return true
 	}
-	if errors.Is(err, ErrRangeUnavailable) {
+	if errors.Is(err, ErrRangeUnavailable) || errors.Is(err, ErrSourceChanged) {
 		return true
 	}
 	if errors.Is(err, ErrDigestMismatch) {
 		return true
 	}
 	if os.IsNotExist(err) || os.IsPermission(err) {
+		return true
+	}
+	if code := FTPStatus(err); code >= 0 {
+		return !ftpRetryable(code)
+	}
+	// 与 HTTP 状态码无关的终态分类：磁盘满、认证失败、找不到资源等
+	// 重试也不会成功，立刻上抛而不是耗尽重试预算。
+	switch ClassifyError(err).Kind {
+	case "disk_full", "permission", "authentication", "not_found", "forbidden", "tls_certificate", "checksum_mismatch":
 		return true
 	}
 	code := HTTPStatus(err)
@@ -164,6 +180,20 @@ type DriverCapabilities struct {
 	LastModified    string // HTTP Last-Modified / FTP MDTM，用于没有强 ETag 时的版本校验
 	DigestAlgorithm string // 规范化后的摘要算法：sha256、sha512 或 md5
 	Digest          string // 原始摘要头中的 base64/hex 编码值
+
+	// TTFB 是探测阶段测得的响应首字节/首响应头延迟；0 表示未测量。
+	TTFB time.Duration
+	// ProbeThroughput 是探测阶段用两段短 Range 并发测得的真实吞吐
+	// （字节/秒）；0 表示未测量（例如来源不支持 Range 或文件太小）。
+	ProbeThroughput float64
+	// FinalURL 是重定向链终点地址。只有终点与原始 URL 同 host
+	// （且未降级 scheme）时才会填充并被驱动复用于后续分片请求；
+	// 跨 host 重定向不会复用，避免把 Authorization 发给本不该收到的服务器。
+	FinalURL string
+	// CrossHostRedirect 表示探测时发生了跨 host 重定向（端点未复用）。
+	CrossHostRedirect bool
+	// HTTP2Only 表示该源只接受 HTTP/2，客户端已切换到 h2 传输。
+	HTTP2Only bool
 }
 
 // ParseDigestHeader 从常见 HTTP 摘要头中选择优先级最高的可用摘要。

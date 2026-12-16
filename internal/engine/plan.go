@@ -74,7 +74,12 @@ func (j *Job) planLocked() {
 					progress = end + 1
 				}
 			}
-			j.chunks = append(j.chunks, chunk{idx: i / 2, start: start, end: end, progress: progress})
+			c := chunk{idx: i / 2, start: start, end: end, progress: progress}
+			if d := progress - start; d > 0 {
+				c.initialResumed = d
+			}
+			j.assignSourceForChunkLocked(&c)
+			j.chunks = append(j.chunks, c)
 		}
 		return
 	}
@@ -94,7 +99,12 @@ func (j *Job) planLocked() {
 				progress = j.total
 			}
 		}
-		j.chunks = append(j.chunks, chunk{idx: 0, start: 0, end: j.total - 1, progress: progress})
+		c := chunk{idx: 0, start: 0, end: j.total - 1, progress: progress}
+		if d := progress; d > 0 {
+			c.initialResumed = d
+		}
+		j.assignSourceForChunkLocked(&c)
+		j.chunks = append(j.chunks, c)
 		return
 	}
 
@@ -124,6 +134,10 @@ func (j *Job) planLocked() {
 					c.progress = c.end + 1
 				}
 			}
+			if d := c.progress - c.start; d > 0 {
+				c.initialResumed = d
+			}
+			j.assignSourceForChunkLocked(&c)
 			j.chunks = append(j.chunks, c)
 			start = end + 1
 		}
@@ -168,6 +182,10 @@ func (j *Job) planLocked() {
 				c.progress = c.end + 1
 			}
 		}
+		if d := c.progress - c.start; d > 0 {
+			c.initialResumed = d
+		}
+		j.assignSourceForChunkLocked(&c)
 		j.chunks = append(j.chunks, c)
 		start = end + 1
 	}
@@ -228,6 +246,9 @@ func (j *Job) unfinishedIndexes() []int {
 func (j *Job) replan() []int64 {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	// 保留每个分片已选定的源与换源状态：重规划只重切分片边界，不重置
+	// 多源分配（planLocked 新建的 chunk 默认回主源）。
+	old := append([]chunk(nil), j.chunks...)
 	resume := make([]int64, len(j.chunks))
 	ranges := make([]int64, 0, 2*len(j.chunks))
 	for i := range j.chunks {
@@ -241,6 +262,14 @@ func (j *Job) replan() []int64 {
 	j.opts.ChunkSizes = ranges
 	j.opts.ResumeFrom = resume
 	j.planLocked()
+	for i := range j.chunks {
+		if i < len(old) {
+			j.chunks[i].src = old[i].src
+			j.chunks[i].deadSrcs = old[i].deadSrcs
+			j.chunks[i].srcFails = old[i].srcFails
+			j.chunks[i].initialResumed = old[i].initialResumed
+		}
+	}
 	ranges = ranges[:0]
 	for i := range j.chunks {
 		ranges = append(ranges, j.chunks[i].start, j.chunks[i].end)

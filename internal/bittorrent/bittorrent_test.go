@@ -518,6 +518,65 @@ func TestApplyConfigRestart(t *testing.T) {
 	}
 }
 
+// TestSetLimitsUpdatesInPlace 覆盖带宽预算器每拍调用的原地限速接口：不重建
+// 客户端、同时回写 cfg（客户端重建后沿用最新分配）、不限速用 Inf 表示、
+// 关闭后调用安全。
+func TestSetLimitsUpdatesInPlace(t *testing.T) {
+	requireLoopback(t)
+	m, err := New(Config{ListenPort: 0, MaxPeersPerTorrent: 8, EnableDHT: false, EnablePEX: false})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer m.Close()
+	first := m.cl
+
+	m.SetLimits(12000, 3000)
+	if m.cl != first {
+		t.Error("SetLimits must not recreate the client")
+	}
+	if got := m.dl.Limit(); got != rate.Limit(12000) {
+		t.Errorf("download limiter = %v, want 12000", got)
+	}
+	if got := m.ul.Limit(); got != rate.Limit(3000) {
+		t.Errorf("upload limiter = %v, want 3000", got)
+	}
+	if m.cfg.DownloadLimit != 12000 || m.cfg.UploadLimit != 3000 {
+		t.Errorf("cfg limits = %d/%d, want 12000/3000", m.cfg.DownloadLimit, m.cfg.UploadLimit)
+	}
+
+	// 客户端重建后应沿用最新限速，而不是旧配置。
+	m.mu.Lock()
+	err = m.restartLocked()
+	m.mu.Unlock()
+	if err != nil {
+		t.Fatalf("restartLocked: %v", err)
+	}
+	if got := m.dl.Limit(); got != rate.Limit(12000) {
+		t.Errorf("after restart download limiter = %v, want 12000", got)
+	}
+	if got := m.ul.Limit(); got != rate.Limit(3000) {
+		t.Errorf("after restart upload limiter = %v, want 3000", got)
+	}
+
+	// <=0 表示不限速。
+	m.SetLimits(0, -1)
+	if got := m.dl.Limit(); got != rate.Inf {
+		t.Errorf("download limiter = %v, want Inf", got)
+	}
+	if got := m.ul.Limit(); got != rate.Inf {
+		t.Errorf("upload limiter = %v, want Inf", got)
+	}
+	if m.cfg.DownloadLimit != 0 || m.cfg.UploadLimit != -1 {
+		t.Errorf("cfg limits = %d/%d, want 0/-1", m.cfg.DownloadLimit, m.cfg.UploadLimit)
+	}
+
+	// 关闭后调用不得 panic。
+	if err := m.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	m.SetLimits(4096, 4096)
+}
+
 // TestRequiresRestartCoversMemoryParams 校验内存相关参数属于客户端构造期
 // 参数:改动它们必须触发客户端重建,否则设置页改了也不会生效。
 func TestRequiresRestartCoversMemoryParams(t *testing.T) {

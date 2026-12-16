@@ -195,6 +195,15 @@ func taskToPB(t *api.Task) *pb.Task {
 		UpdatedAt:       formatTime(t.UpdatedAt),
 		CompletedAt:     formatTime(t.CompletedAt),
 		BtFile:          t.BTFile,
+		Priority:        int32(t.Priority),
+		SchedPolicy:     t.SchedPolicy,
+		EtaSeconds:      t.ETASeconds,
+		EtaLow:          t.ETALow,
+		EtaHigh:         t.ETAHigh,
+		Mirrors:         slices.Clone(t.Mirrors),
+		BtSequential:    t.BTSequential,
+		BtFiles:         slices.Clone(t.BTFiles),
+		FinalUrl:        t.FinalURL,
 	}
 }
 
@@ -228,42 +237,61 @@ func taskFromPB(t *pb.Task) *api.Task {
 		UpdatedAt:       parseTime(t.GetUpdatedAt()),
 		CompletedAt:     parseTime(t.GetCompletedAt()),
 		BTFile:          t.GetBtFile(),
+		Priority:        int(t.GetPriority()),
+		SchedPolicy:     t.GetSchedPolicy(),
+		ETASeconds:      t.GetEtaSeconds(),
+		ETALow:          t.GetEtaLow(),
+		ETAHigh:         t.GetEtaHigh(),
+		Mirrors:         nilIfEmptyStrings(t.GetMirrors()),
+		BTSequential:    t.GetBtSequential(),
+		BTFiles:         nilIfEmptyStrings(t.GetBtFiles()),
+		FinalURL:        t.GetFinalUrl(),
 	}
 }
 
 // settingsToPB 把设置转成 proto 消息。
 func settingsToPB(s api.Settings) *pb.Settings {
 	return &pb.Settings{
-		DefaultSaveDir:     s.DefaultSaveDir,
-		DefaultThreads:     int32(s.DefaultThreads),
-		MinChunkSize:       s.MinChunkSize,
-		UserAgent:          s.UserAgent,
-		Cookies:            s.Cookies,
-		FtpPassive:         s.FTPPassive,
-		Prealloc:           s.Prealloc,
-		TaskSort:           sortToPB[s.TaskSort],
-		ProxyMode:          proxyToPB[s.ProxyMode],
-		ProxyUrl:           s.ProxyURL,
-		ProxyBypass:        s.ProxyBypass,
-		ProxyAutoConfigUrl: s.ProxyAutoConfigURL,
-		DownloadLimitKib:   int32(s.DownloadLimitKiB),
-		LightMode:          s.LightMode,
-		MaxConcurrent:      int32(s.MaxConcurrent),
-		AutoStart:          s.AutoStart,
-		Language:           s.Language,
-		BtPort:             int32(s.BTPort),
-		BtMaxPeers:         int32(s.BTMaxPeers),
-		BtDownloadLimitKib: int32(s.BTDownloadLimitKiB),
-		BtUploadLimitKib:   int32(s.BTUploadLimitKiB),
-		BtDht:              s.BTDHT,
-		BtPex:              s.BTPEX,
-		BtSeedRatio:        s.BTSeedRatio,
-		BtMaxSeeding:       int32(s.BTMaxSeeding),
-		BtMaxConcurrent:    int32(s.BTMaxConcurrent),
-		BtTrackers:         s.BTTrackers,
-		BtMaxUnverifiedMib: int32(s.BTMaxUnverifiedMiB),
-		BtMaxPeerReqKib:    int32(s.BTMaxPeerReqKiB),
-		BtPeersHighWater:   int32(s.BTPeersHighWater),
+		DefaultSaveDir:            s.DefaultSaveDir,
+		DefaultThreads:            int32(s.DefaultThreads),
+		MinChunkSize:              s.MinChunkSize,
+		UserAgent:                 s.UserAgent,
+		Cookies:                   s.Cookies,
+		FtpPassive:                s.FTPPassive,
+		Prealloc:                  s.Prealloc,
+		TaskSort:                  sortToPB[s.TaskSort],
+		ProxyMode:                 proxyToPB[s.ProxyMode],
+		ProxyUrl:                  s.ProxyURL,
+		ProxyBypass:               s.ProxyBypass,
+		ProxyAutoConfigUrl:        s.ProxyAutoConfigURL,
+		DownloadLimitKib:          int32(s.DownloadLimitKiB),
+		LightMode:                 s.LightMode,
+		MaxConcurrent:             int32(s.MaxConcurrent),
+		AutoStart:                 s.AutoStart,
+		Language:                  s.Language,
+		BtPort:                    int32(s.BTPort),
+		BtMaxPeers:                int32(s.BTMaxPeers),
+		BtDownloadLimitKib:        int32(s.BTDownloadLimitKiB),
+		BtUploadLimitKib:          int32(s.BTUploadLimitKiB),
+		BtDht:                     s.BTDHT,
+		BtPex:                     s.BTPEX,
+		BtSeedRatio:               s.BTSeedRatio,
+		BtMaxSeeding:              int32(s.BTMaxSeeding),
+		BtMaxConcurrent:           int32(s.BTMaxConcurrent),
+		BtTrackers:                s.BTTrackers,
+		BtMaxUnverifiedMib:        int32(s.BTMaxUnverifiedMiB),
+		BtMaxPeerReqKib:           int32(s.BTMaxPeerReqKiB),
+		BtPeersHighWater:          int32(s.BTPeersHighWater),
+		AdaptiveEnabled:           s.AdaptiveEnabled,
+		AdaptiveConcurrency:       s.AdaptiveConcurrency,
+		AdaptiveRetry:             s.AdaptiveRetry,
+		MultiSource:               s.MultiSource,
+		BandwidthBroker:           s.BandwidthBroker,
+		AdaptiveMinConcurrency:    int32(s.AdaptiveMinConcurrency),
+		AdaptiveMaxConcurrency:    int32(s.AdaptiveMaxConcurrency),
+		BandwidthBtDownloadWeight: int32(s.BandwidthBTDownloadWeight),
+		BandwidthBtUploadWeight:   int32(s.BandwidthBTUploadWeight),
+		BandwidthSchedule:         s.BandwidthSchedule,
 	}
 }
 
@@ -273,36 +301,46 @@ func settingsFromPB(s *pb.Settings) api.Settings {
 		return api.Settings{}
 	}
 	return api.Settings{
-		DefaultSaveDir:     s.GetDefaultSaveDir(),
-		DefaultThreads:     int(s.GetDefaultThreads()),
-		MinChunkSize:       s.GetMinChunkSize(),
-		UserAgent:          s.GetUserAgent(),
-		Cookies:            s.GetCookies(),
-		FTPPassive:         s.GetFtpPassive(),
-		Prealloc:           s.GetPrealloc(),
-		TaskSort:           sortFromPB[s.GetTaskSort()],
-		ProxyMode:          proxyFromPB[s.GetProxyMode()],
-		ProxyURL:           s.GetProxyUrl(),
-		ProxyBypass:        s.GetProxyBypass(),
-		ProxyAutoConfigURL: s.GetProxyAutoConfigUrl(),
-		DownloadLimitKiB:   int(s.GetDownloadLimitKib()),
-		LightMode:          s.GetLightMode(),
-		MaxConcurrent:      int(s.GetMaxConcurrent()),
-		AutoStart:          s.GetAutoStart(),
-		Language:           s.GetLanguage(),
-		BTPort:             int(s.GetBtPort()),
-		BTMaxPeers:         int(s.GetBtMaxPeers()),
-		BTDownloadLimitKiB: int(s.GetBtDownloadLimitKib()),
-		BTUploadLimitKiB:   int(s.GetBtUploadLimitKib()),
-		BTDHT:              s.GetBtDht(),
-		BTPEX:              s.GetBtPex(),
-		BTSeedRatio:        s.GetBtSeedRatio(),
-		BTMaxSeeding:       int(s.GetBtMaxSeeding()),
-		BTMaxConcurrent:    int(s.GetBtMaxConcurrent()),
-		BTTrackers:         s.GetBtTrackers(),
-		BTMaxUnverifiedMiB: int(s.GetBtMaxUnverifiedMib()),
-		BTMaxPeerReqKiB:    int(s.GetBtMaxPeerReqKib()),
-		BTPeersHighWater:   int(s.GetBtPeersHighWater()),
+		DefaultSaveDir:            s.GetDefaultSaveDir(),
+		DefaultThreads:            int(s.GetDefaultThreads()),
+		MinChunkSize:              s.GetMinChunkSize(),
+		UserAgent:                 s.GetUserAgent(),
+		Cookies:                   s.GetCookies(),
+		FTPPassive:                s.GetFtpPassive(),
+		Prealloc:                  s.GetPrealloc(),
+		TaskSort:                  sortFromPB[s.GetTaskSort()],
+		ProxyMode:                 proxyFromPB[s.GetProxyMode()],
+		ProxyURL:                  s.GetProxyUrl(),
+		ProxyBypass:               s.GetProxyBypass(),
+		ProxyAutoConfigURL:        s.GetProxyAutoConfigUrl(),
+		DownloadLimitKiB:          int(s.GetDownloadLimitKib()),
+		LightMode:                 s.GetLightMode(),
+		MaxConcurrent:             int(s.GetMaxConcurrent()),
+		AutoStart:                 s.GetAutoStart(),
+		Language:                  s.GetLanguage(),
+		BTPort:                    int(s.GetBtPort()),
+		BTMaxPeers:                int(s.GetBtMaxPeers()),
+		BTDownloadLimitKiB:        int(s.GetBtDownloadLimitKib()),
+		BTUploadLimitKiB:          int(s.GetBtUploadLimitKib()),
+		BTDHT:                     s.GetBtDht(),
+		BTPEX:                     s.GetBtPex(),
+		BTSeedRatio:               s.GetBtSeedRatio(),
+		BTMaxSeeding:              int(s.GetBtMaxSeeding()),
+		BTMaxConcurrent:           int(s.GetBtMaxConcurrent()),
+		BTTrackers:                s.GetBtTrackers(),
+		BTMaxUnverifiedMiB:        int(s.GetBtMaxUnverifiedMib()),
+		BTMaxPeerReqKiB:           int(s.GetBtMaxPeerReqKib()),
+		BTPeersHighWater:          int(s.GetBtPeersHighWater()),
+		AdaptiveEnabled:           s.GetAdaptiveEnabled(),
+		AdaptiveConcurrency:       s.GetAdaptiveConcurrency(),
+		AdaptiveRetry:             s.GetAdaptiveRetry(),
+		MultiSource:               s.GetMultiSource(),
+		BandwidthBroker:           s.GetBandwidthBroker(),
+		AdaptiveMinConcurrency:    int(s.GetAdaptiveMinConcurrency()),
+		AdaptiveMaxConcurrency:    int(s.GetAdaptiveMaxConcurrency()),
+		BandwidthBTDownloadWeight: int(s.GetBandwidthBtDownloadWeight()),
+		BandwidthBTUploadWeight:   int(s.GetBandwidthBtUploadWeight()),
+		BandwidthSchedule:         s.GetBandwidthSchedule(),
 	}
 }
 
@@ -353,6 +391,10 @@ func addTaskInputToPB(in *api.AddTaskInput) *pb.AddTaskRequest {
 		Auth:         authToPB(in.Auth),
 		ChunkCount:   int32(in.ChunkCount),
 		MinChunkSize: in.MinChunkSize,
+		Priority:     int32(in.Priority),
+		Mirrors:      slices.Clone(in.Mirrors),
+		BtSequential: in.BTSequential,
+		BtFiles:      slices.Clone(in.BTFiles),
 	}
 }
 
@@ -368,6 +410,10 @@ func addTaskInputFromPB(r *pb.AddTaskRequest) *api.AddTaskInput {
 		Auth:         authFromPB(r.GetAuth()),
 		ChunkCount:   int(r.GetChunkCount()),
 		MinChunkSize: r.GetMinChunkSize(),
+		Priority:     int(r.GetPriority()),
+		Mirrors:      nilIfEmptyStrings(r.GetMirrors()),
+		BTSequential: r.GetBtSequential(),
+		BTFiles:      nilIfEmptyStrings(r.GetBtFiles()),
 	}
 }
 
@@ -454,9 +500,12 @@ func btDetailFromPB(d *pb.BTDetail) *api.BTDetail {
 // eventToPB 把事件转成 proto 消息。
 func eventToPB(e api.Event) *pb.Event {
 	return &pb.Event{
-		Why:      e.Why,
-		Task:     taskToPB(e.Task),
-		SpeedBps: e.SpeedBPS,
+		Why:        e.Why,
+		Task:       taskToPB(e.Task),
+		SpeedBps:   e.SpeedBPS,
+		EtaSeconds: e.ETASeconds,
+		EtaLow:     e.ETALow,
+		EtaHigh:    e.ETAHigh,
 	}
 }
 
@@ -466,9 +515,12 @@ func eventFromPB(e *pb.Event) api.Event {
 		return api.Event{}
 	}
 	return api.Event{
-		Why:      e.GetWhy(),
-		Task:     taskFromPB(e.GetTask()),
-		SpeedBPS: e.GetSpeedBps(),
+		Why:        e.GetWhy(),
+		Task:       taskFromPB(e.GetTask()),
+		SpeedBPS:   e.GetSpeedBps(),
+		ETASeconds: e.GetEtaSeconds(),
+		ETALow:     e.GetEtaLow(),
+		ETAHigh:    e.GetEtaHigh(),
 	}
 }
 
@@ -571,6 +623,13 @@ func parseTime(s string) time.Time {
 // proto3 的 repeated 字段在空的时候不上线传输，反序列化后必然是 nil。
 // 归一之后「空切片」和「nil」在契约层就是同一件事，只在这一处处理。
 func nilIfEmpty(v []int64) []int64 {
+	if len(v) == 0 {
+		return nil
+	}
+	return slices.Clone(v)
+}
+
+func nilIfEmptyStrings(v []string) []string {
 	if len(v) == 0 {
 		return nil
 	}

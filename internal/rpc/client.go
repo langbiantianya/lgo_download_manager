@@ -32,6 +32,7 @@ type Client interface {
 	BTTaskDetail(taskID string) (*api.BTDetail, error)
 	Settings() api.Settings
 	SaveSettings(s api.Settings) error
+	ResetSourceProfiles() error
 
 	// Subscribe 订阅进度事件；unsub 取消订阅。
 	Subscribe() (<-chan api.Event, func())
@@ -388,6 +389,11 @@ func (c *client) SaveSettings(s api.Settings) error {
 	c.settings = s
 	c.settingsMu.Unlock()
 	return nil
+}
+
+// ResetSourceProfiles 清空学习到的源画像与熔断冷却状态。
+func (c *client) ResetSourceProfiles() error {
+	return c.call(c.session(), api.MethodResetSourceProfiles, &api.Empty{}, &api.Empty{})
 }
 
 // Close 关闭连接：停掉读循环、释放底层传输，并触发一次 onClose 通知。

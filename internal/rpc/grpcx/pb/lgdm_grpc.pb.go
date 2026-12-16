@@ -25,17 +25,18 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	DownloadService_List_FullMethodName           = "/lgdm.v1.DownloadService/List"
-	DownloadService_AddTask_FullMethodName        = "/lgdm.v1.DownloadService/AddTask"
-	DownloadService_StartTask_FullMethodName      = "/lgdm.v1.DownloadService/StartTask"
-	DownloadService_PauseTask_FullMethodName      = "/lgdm.v1.DownloadService/PauseTask"
-	DownloadService_DeleteTask_FullMethodName     = "/lgdm.v1.DownloadService/DeleteTask"
-	DownloadService_IsPreparing_FullMethodName    = "/lgdm.v1.DownloadService/IsPreparing"
-	DownloadService_Probe_FullMethodName          = "/lgdm.v1.DownloadService/Probe"
-	DownloadService_GetSettings_FullMethodName    = "/lgdm.v1.DownloadService/GetSettings"
-	DownloadService_SaveSettings_FullMethodName   = "/lgdm.v1.DownloadService/SaveSettings"
-	DownloadService_BTTaskDetail_FullMethodName   = "/lgdm.v1.DownloadService/BTTaskDetail"
-	DownloadService_StreamMessages_FullMethodName = "/lgdm.v1.DownloadService/StreamMessages"
+	DownloadService_List_FullMethodName                = "/lgdm.v1.DownloadService/List"
+	DownloadService_AddTask_FullMethodName             = "/lgdm.v1.DownloadService/AddTask"
+	DownloadService_StartTask_FullMethodName           = "/lgdm.v1.DownloadService/StartTask"
+	DownloadService_PauseTask_FullMethodName           = "/lgdm.v1.DownloadService/PauseTask"
+	DownloadService_DeleteTask_FullMethodName          = "/lgdm.v1.DownloadService/DeleteTask"
+	DownloadService_IsPreparing_FullMethodName         = "/lgdm.v1.DownloadService/IsPreparing"
+	DownloadService_Probe_FullMethodName               = "/lgdm.v1.DownloadService/Probe"
+	DownloadService_GetSettings_FullMethodName         = "/lgdm.v1.DownloadService/GetSettings"
+	DownloadService_SaveSettings_FullMethodName        = "/lgdm.v1.DownloadService/SaveSettings"
+	DownloadService_ResetSourceProfiles_FullMethodName = "/lgdm.v1.DownloadService/ResetSourceProfiles"
+	DownloadService_BTTaskDetail_FullMethodName        = "/lgdm.v1.DownloadService/BTTaskDetail"
+	DownloadService_StreamMessages_FullMethodName      = "/lgdm.v1.DownloadService/StreamMessages"
 )
 
 // DownloadServiceClient is the client API for DownloadService service.
@@ -58,6 +59,7 @@ type DownloadServiceClient interface {
 	Probe(ctx context.Context, in *ProbeRequest, opts ...grpc.CallOption) (*ProbeResponse, error)
 	GetSettings(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*GetSettingsResponse, error)
 	SaveSettings(ctx context.Context, in *SaveSettingsRequest, opts ...grpc.CallOption) (*Empty, error)
+	ResetSourceProfiles(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*Empty, error)
 	BTTaskDetail(ctx context.Context, in *BTInfoRequest, opts ...grpc.CallOption) (*BTDetailResponse, error)
 	StreamMessages(ctx context.Context, in *Empty, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Message], error)
 }
@@ -160,6 +162,16 @@ func (c *downloadServiceClient) SaveSettings(ctx context.Context, in *SaveSettin
 	return out, nil
 }
 
+func (c *downloadServiceClient) ResetSourceProfiles(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, DownloadService_ResetSourceProfiles_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *downloadServiceClient) BTTaskDetail(ctx context.Context, in *BTInfoRequest, opts ...grpc.CallOption) (*BTDetailResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(BTDetailResponse)
@@ -209,6 +221,7 @@ type DownloadServiceServer interface {
 	Probe(context.Context, *ProbeRequest) (*ProbeResponse, error)
 	GetSettings(context.Context, *Empty) (*GetSettingsResponse, error)
 	SaveSettings(context.Context, *SaveSettingsRequest) (*Empty, error)
+	ResetSourceProfiles(context.Context, *Empty) (*Empty, error)
 	BTTaskDetail(context.Context, *BTInfoRequest) (*BTDetailResponse, error)
 	StreamMessages(*Empty, grpc.ServerStreamingServer[Message]) error
 	mustEmbedUnimplementedDownloadServiceServer()
@@ -247,6 +260,9 @@ func (UnimplementedDownloadServiceServer) GetSettings(context.Context, *Empty) (
 }
 func (UnimplementedDownloadServiceServer) SaveSettings(context.Context, *SaveSettingsRequest) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method SaveSettings not implemented")
+}
+func (UnimplementedDownloadServiceServer) ResetSourceProfiles(context.Context, *Empty) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResetSourceProfiles not implemented")
 }
 func (UnimplementedDownloadServiceServer) BTTaskDetail(context.Context, *BTInfoRequest) (*BTDetailResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method BTTaskDetail not implemented")
@@ -437,6 +453,24 @@ func _DownloadService_SaveSettings_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DownloadService_ResetSourceProfiles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DownloadServiceServer).ResetSourceProfiles(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DownloadService_ResetSourceProfiles_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DownloadServiceServer).ResetSourceProfiles(ctx, req.(*Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DownloadService_BTTaskDetail_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(BTInfoRequest)
 	if err := dec(in); err != nil {
@@ -508,6 +542,10 @@ var DownloadService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SaveSettings",
 			Handler:    _DownloadService_SaveSettings_Handler,
+		},
+		{
+			MethodName: "ResetSourceProfiles",
+			Handler:    _DownloadService_ResetSourceProfiles_Handler,
 		},
 		{
 			MethodName: "BTTaskDetail",

@@ -83,6 +83,8 @@ type stubCall struct {
 	Method   string
 	TaskID   string
 	URL      string
+	Priority int
+	Mirrors  []string
 	Filter   api.StatusFilter
 	Sort     api.TaskSort
 	Settings api.Settings
@@ -103,6 +105,8 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		call.URL = p.URL
 	case *api.AddTaskInput:
 		call.URL = p.URL
+		call.Priority = p.Priority
+		call.Mirrors = append([]string(nil), p.Mirrors...)
 	case *api.ListParams:
 		call.Filter, call.Sort = p.Filter, p.Sort
 	case *api.BTInfoParams:
@@ -126,8 +130,11 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		out.(*api.ListResult).Tasks = contractTasks()
 	case api.MethodAdd:
 		t := out.(*api.Task)
+		in := in.(*api.AddTaskInput)
 		t.ID = "new"
-		t.URL = in.(*api.AddTaskInput).URL
+		t.URL = in.URL
+		t.Priority = in.Priority
+		t.Mirrors = append([]string(nil), in.Mirrors...)
 		t.Status = api.StatusPending
 	case api.MethodIsPreparing:
 		out.(*api.BoolResult).Value = true
@@ -138,7 +145,7 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		s.mu.Lock()
 		*out.(*api.BTDetail) = s.btDetail
 		s.mu.Unlock()
-	case api.MethodStart, api.MethodPause, api.MethodDelete:
+	case api.MethodStart, api.MethodPause, api.MethodDelete, api.MethodResetSourceProfiles:
 		// 无负载：调用序列本身就是断言对象。
 	}
 	return nil
@@ -239,6 +246,12 @@ func contractTasks() []*api.Task {
 		UpdatedAt:       created,
 		CompletedAt:     time.Time{},
 		BTFile:          "",
+		Priority:        2,
+		SchedPolicy:     "priority",
+		ETASeconds:      45,
+		ETALow:          30,
+		ETAHigh:         90,
+		Mirrors:         []string{"https://mirror.example.com/a"},
 	}}
 }
 
@@ -249,33 +262,43 @@ func contractTasks() []*api.Task {
 // （未知取值的分歧另有用例单独钉）。
 func contractSettings() api.Settings {
 	return api.Settings{
-		DefaultSaveDir:     "/data/lgdm",
-		DefaultThreads:     8,
-		MinChunkSize:       1048576,
-		UserAgent:          "lgdm/1.0",
-		Cookies:            "a=b",
-		FTPPassive:         true,
-		Prealloc:           true,
-		TaskSort:           api.SortNameAsc,
-		ProxyMode:          api.ProxyModeManual,
-		ProxyURL:           "http://127.0.0.1:7890",
-		ProxyBypass:        "localhost",
-		ProxyAutoConfigURL: "http://example.com/pac",
-		DownloadLimitKiB:   1024,
-		LightMode:          true,
-		MaxConcurrent:      5,
-		AutoStart:          true,
-		Language:           "zh-Hans",
-		BTPort:             6881,
-		BTMaxPeers:         50,
-		BTDownloadLimitKiB: 2048,
-		BTUploadLimitKiB:   4096,
-		BTDHT:              true,
-		BTPEX:              true,
-		BTSeedRatio:        1.5,
-		BTMaxSeeding:       3,
-		BTMaxConcurrent:    2,
-		BTTrackers:         "udp://tracker.example.com:6969",
+		DefaultSaveDir:            "/data/lgdm",
+		DefaultThreads:            8,
+		MinChunkSize:              1048576,
+		UserAgent:                 "lgdm/1.0",
+		Cookies:                   "a=b",
+		FTPPassive:                true,
+		Prealloc:                  true,
+		TaskSort:                  api.SortNameAsc,
+		ProxyMode:                 api.ProxyModeManual,
+		ProxyURL:                  "http://127.0.0.1:7890",
+		ProxyBypass:               "localhost",
+		ProxyAutoConfigURL:        "http://example.com/pac",
+		DownloadLimitKiB:          1024,
+		LightMode:                 true,
+		MaxConcurrent:             5,
+		AutoStart:                 true,
+		Language:                  "zh-Hans",
+		BTPort:                    6881,
+		BTMaxPeers:                50,
+		BTDownloadLimitKiB:        2048,
+		BTUploadLimitKiB:          4096,
+		BTDHT:                     true,
+		BTPEX:                     true,
+		BTSeedRatio:               1.5,
+		BTMaxSeeding:              3,
+		BTMaxConcurrent:           2,
+		BTTrackers:                "udp://tracker.example.com:6969",
+		AdaptiveEnabled:           true,
+		AdaptiveConcurrency:       true,
+		AdaptiveRetry:             true,
+		MultiSource:               true,
+		BandwidthBroker:           true,
+		AdaptiveMinConcurrency:    2,
+		AdaptiveMaxConcurrency:    16,
+		BandwidthBTDownloadWeight: 3,
+		BandwidthBTUploadWeight:   5,
+		BandwidthSchedule:         `[{"start_hour":0,"end_hour":7,"limit_kib":0}]`,
 	}
 }
 
@@ -522,6 +545,7 @@ func contractCases() []contractCase {
 		{"准备阶段", nil, caseIsPreparing},
 		{"探测", nil, caseProbe},
 		{"BT 详情", nil, caseBTInfo},
+		{"重置源画像", nil, caseResetSourceProfiles},
 		{"保存设置往返", nil, caseSaveSettings},
 		{"事件流", nil, caseEventStream},
 		{"退订后不再收事件", nil, caseUnsubscribe},
@@ -597,16 +621,24 @@ func caseAddTask(t *testing.T, env *contractEnv) {
 		Protocol:     api.ProtoHTTP,
 		ChunkCount:   4,
 		MinChunkSize: 1024,
+		Priority:     2,
+		Mirrors:      []string{"http://mirror.example.com/b"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if task.ID != "new" || task.URL != "http://example.com/b" {
+	if task.ID != "new" || task.URL != "http://example.com/b" || task.Priority != 2 {
 		t.Fatalf("添加结果不对: %+v", task)
 	}
+	if len(task.Mirrors) != 1 || task.Mirrors[0] != "http://mirror.example.com/b" {
+		t.Fatalf("添加返回的 Mirrors 不对: %v", task.Mirrors)
+	}
 	calls := env.h.callsOf(api.MethodAdd)
-	if len(calls) != 1 || calls[0].URL != "http://example.com/b" {
+	if len(calls) != 1 || calls[0].URL != "http://example.com/b" || calls[0].Priority != 2 {
 		t.Fatalf("添加参数没原样送到服务端: %+v", calls)
+	}
+	if len(calls[0].Mirrors) != 1 || calls[0].Mirrors[0] != "http://mirror.example.com/b" {
+		t.Fatalf("添加参数 Mirrors 没原样送到服务端: %v", calls[0].Mirrors)
 	}
 }
 
@@ -674,6 +706,17 @@ func caseBTInfo(t *testing.T, env *contractEnv) {
 	}
 }
 
+// caseResetSourceProfiles 断言重置源画像的空载荷调用能送达服务端。
+func caseResetSourceProfiles(t *testing.T, env *contractEnv) {
+	if err := env.cli.ResetSourceProfiles(); err != nil {
+		t.Fatal(err)
+	}
+	calls := env.h.callsOf(api.MethodResetSourceProfiles)
+	if len(calls) != 1 {
+		t.Fatalf("服务端应当只收到一次 reset_source_profiles，实际 %d 次", len(calls))
+	}
+}
+
 // caseSaveSettings 覆盖 save_settings。
 //
 // 这是 DTO 最重的一个方法（27 个字段），两种线格式的序列化差异最容易
@@ -707,10 +750,14 @@ func caseEventStream(t *testing.T, env *contractEnv) {
 	ch, unsub := env.cli.Subscribe()
 	defer unsub()
 	task := contractTasks()[0]
-	env.h.events <- api.Event{Why: "progress", SpeedBPS: 10, Task: task}
+	env.h.events <- api.Event{
+		Why: "progress", SpeedBPS: 10, Task: task,
+		ETASeconds: 45, ETALow: 30, ETAHigh: 90,
+	}
 	select {
 	case ev := <-ch:
-		if ev.Why != "progress" || ev.SpeedBPS != 10 {
+		if ev.Why != "progress" || ev.SpeedBPS != 10 ||
+			ev.ETASeconds != 45 || ev.ETALow != 30 || ev.ETAHigh != 90 {
 			t.Fatalf("事件不对: %+v", ev)
 		}
 		if ev.Task == nil {

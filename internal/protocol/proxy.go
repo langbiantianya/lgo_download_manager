@@ -249,6 +249,31 @@ func HTTPProxyFunc() func(*http.Request) (*url.URL, error) {
 	}
 }
 
+// PeerProxyFunc 返回解析 peer 连接（host:port）应使用的代理地址的函数。
+// 它与 HTTPProxyFunc 共用同一套代理策略（Manual/System/Disabled、bypass
+// 列表、系统代理探测），供 BitTorrent 的 peer 拨号器使用：先用 https
+// 请求形态解析（优先 HTTPS_PROXY），没有命中时再按 http 解析（覆盖
+// 只配置了 HTTP_PROXY 的情况）。
+func PeerProxyFunc() func(hostPort string) (*url.URL, error) {
+	return func(hostPort string) (*url.URL, error) {
+		fn := proxyFunc(effectiveAuth(AuthOptions{}))
+		if fn == nil {
+			return nil, nil
+		}
+		for _, scheme := range []string{"https", "http"} {
+			req := &http.Request{URL: &url.URL{Scheme: scheme, Host: hostPort}}
+			u, err := fn(req)
+			if err != nil {
+				return nil, err
+			}
+			if u != nil {
+				return u, nil
+			}
+		}
+		return nil, nil
+	}
+}
+
 // systemProxyCacheTTL 限制桌面代理快照的寿命。系统代理属于易变状态，
 // 进程级永久缓存会让用户在系统设置中切换代理后仍继续走旧端点；同时
 // 也不宜每个分片请求都执行 gsettings/scutil/注册表探测。

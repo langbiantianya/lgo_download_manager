@@ -53,11 +53,12 @@ var iidShellItem = syscall.GUID{
 
 // IFileDialog v-table slot indices. The layout is fixed by the COM
 // declaration order in shobjidl.h; we record only the methods used.
-//   3: Show              (IModalWindow)
-//   9: SetOptions        (IFileDialog)
-//  12: SetFolder         (IFileDialog)
-//  17: SetTitle          (IFileDialog)
-//  20: GetResult         (IFileDialog)
+//
+//	 3: Show              (IModalWindow)
+//	 9: SetOptions        (IFileDialog)
+//	12: SetFolder         (IFileDialog)
+//	17: SetTitle          (IFileDialog)
+//	20: GetResult         (IFileDialog)
 const (
 	ifileDialogShow      = 3
 	ifileDialogSetFolder = 12
@@ -66,7 +67,8 @@ const (
 )
 
 // IShellItem v-table slot indices.
-//   5: GetDisplayName
+//
+//	5: GetDisplayName
 const ishellItemGetDisplayName = 5
 
 // FOS_PICKFOLDERS — restrict the dialog to folder selections only.
