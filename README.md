@@ -3,6 +3,10 @@
 本地下载管理器，提供原生 mygo GUI、SQLite 状态持久化、并发分片下载、BitTorrent 和浏览器
 接力。业务进程持有下载任务与调度器，mygo UI 作为独立子进程通过 gRPC 或 HTTP 连接。
 
+使用原生ui来实现尽可能低的内存占用，现在内存这么贵不如来试试看，linux上内存占用相更高一些。
+
+![windwos 10 22h2 虚拟机](docs/截图/420a5609b4dc4a3fd695629986a62e7e.png)
+
 ## 主要能力
 
 - HTTP、HTTPS、FTP、WebDAV 并发下载、断点续传与完整性校验。
