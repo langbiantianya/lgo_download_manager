@@ -363,6 +363,26 @@ func (msgs Messages) SettingsTabBittorrent() string {
 	return Catalog.Format(msgs.locale, "settingsTabBittorrent", nil)
 }
 
+// SettingsTabLimit says "限速"
+// in the language the app shows.
+func SettingsTabLimit() string { return In(i18n.Locale()).SettingsTabLimit() }
+
+// SettingsTabLimit says "限速"
+// in the language of msgs.
+func (msgs Messages) SettingsTabLimit() string {
+	return Catalog.Format(msgs.locale, "settingsTabLimit", nil)
+}
+
+// SettingsTabAdaptive says "自适应"
+// in the language the app shows.
+func SettingsTabAdaptive() string { return In(i18n.Locale()).SettingsTabAdaptive() }
+
+// SettingsTabAdaptive says "自适应"
+// in the language of msgs.
+func (msgs Messages) SettingsTabAdaptive() string {
+	return Catalog.Format(msgs.locale, "settingsTabAdaptive", nil)
+}
+
 // SettingsLabelSaveDir says "默认保存目录"
 // in the language the app shows.
 func SettingsLabelSaveDir() string { return In(i18n.Locale()).SettingsLabelSaveDir() }

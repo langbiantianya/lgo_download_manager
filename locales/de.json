@@ -32,6 +32,8 @@
   "settingsTabDownload": "Downloads",
   "settingsTabNetwork": "Netzwerk",
   "settingsTabBittorrent": "BitTorrent",
+  "settingsTabLimit": "Geschwindigkeit",
+  "settingsTabAdaptive": "Adaptiv",
   "settingsLabelSaveDir": "Standard-Speicherordner",
   "settingsLabelThreads": "Standard-Threads",
   "settingsLabelMaxConcurrent": "Gleichzeitige Aufträge",

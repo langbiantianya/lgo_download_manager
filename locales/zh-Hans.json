@@ -32,6 +32,8 @@
   "settingsTabDownload": "下载",
   "settingsTabNetwork": "网络",
   "settingsTabBittorrent": "BitTorrent",
+  "settingsTabLimit": "限速",
+  "settingsTabAdaptive": "自适应",
   "settingsLabelSaveDir": "默认保存目录",
   "settingsLabelThreads": "默认并发线程数",
   "settingsLabelMaxConcurrent": "同时下载任务数",

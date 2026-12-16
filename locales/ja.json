@@ -32,6 +32,8 @@
   "settingsTabDownload": "ダウンロード",
   "settingsTabNetwork": "ネットワーク",
   "settingsTabBittorrent": "BitTorrent",
+  "settingsTabLimit": "速度制限",
+  "settingsTabAdaptive": "アダプティブ",
   "settingsLabelSaveDir": "デフォルトの保存先",
   "settingsLabelThreads": "デフォルトの並列スレッド数",
   "settingsLabelMaxConcurrent": "同時ダウンロード数",

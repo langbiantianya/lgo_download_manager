@@ -34,13 +34,12 @@ const mib = int64(1 << 20)
 // 手滑填进来的数字(线程数 100000、分块 100000 MiB)没有实际意义,
 // 却能把引擎压垮。
 const (
-	maxThreads      = 64
-	maxChunkMiB     = 1024
-	maxConcurrent   = 64
-	maxBTConcurrent = 64
-	maxBTSeeding    = 64
-	maxBTPeers      = 1000
-	maxDownloadKiB  = 10 * 1024 * 1024
+	maxThreads     = 64
+	maxChunkMiB    = 1024
+	maxConcurrent  = 64
+	maxBTSeeding   = 64
+	maxBTPeers     = 1000
+	maxDownloadKiB = 10 * 1024 * 1024
 )
 
 // maxInt 是 int 的上界,给「只校验下限」的输入(限速)当上限用。
@@ -106,6 +105,21 @@ func bindIntSetting(sig *ui.Signal[string], lo, hi int, set func(int), persist f
 	})
 }
 
+// newMaxConcurrentSignal 构造「同时下载任务数」输入框的信号。
+//
+// HTTP/FTP 与 BT 在设置层曾各自保存一个并发上限（MaxConcurrent /
+// BTMaxConcurrent），界面上却是两个同名设置。这里合并为一个字段：
+// 修改后把两者一起写成同一个值，既保留契约字段兼容性，也避免用户
+// 在两个页签里分别配置同一个“同时下载任务数”。
+func newMaxConcurrentSignal(persist func()) *ui.Signal[string] {
+	sig := ui.NewSignal(fmt.Sprintf("%d", effectiveMaxConcurrent(GlobalSettings)))
+	bindIntSetting(sig, 1, maxConcurrent, func(n int) {
+		GlobalSettings.MaxConcurrent = n
+		GlobalSettings.BTMaxConcurrent = n
+	}, persist)
+	return sig
+}
+
 // newSaveDirEntry 构造「设置 → 下载 → 保存位置」的输入框,并返回它编辑的
 // 信号(路径浏览按钮要用同一个信号写回选中目录)。
 //
@@ -169,6 +183,15 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		settingsPersist(svc, onChange, suppressPersist)
 	}
 
+	// “同时下载任务数”已合并为单一设置。旧数据里 BT 仍可能保存着独立
+	// 的 BTMaxConcurrent（默认 2，而全局限额为 3），打开设置页时以
+	// MaxConcurrent 为准对齐一次，避免界面只显示一个值而后台仍按旧值
+	// 限制 BT。
+	if n := effectiveMaxConcurrent(GlobalSettings); GlobalSettings.BTMaxConcurrent != n {
+		GlobalSettings.BTMaxConcurrent = n
+		persist()
+	}
+
 	// ---- 下载 ----
 	// 分块大小以 MiB 形式显示（十进制整数，例如“4”）。右侧静态的
 	// “MB”标签仅为装饰——在传给引擎前，该值始终乘以 1<<20。
@@ -185,16 +208,8 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	// 同时下载任务数上限。空值/非正数会被 settings.Load 套用默认值;
 	// 这里仍接受用户输入并在持久化前做基本校验(正整数),
 	// 以免 store 收到 0/负数(EffectiveMaxConcurrent 会兜底但 UX 不直观)。
-	maxConc := ui.NewSignal(fmt.Sprintf("%d", effectiveMaxConcurrent(GlobalSettings)))
-	bindIntSetting(maxConc, 1, maxConcurrent, func(n int) {
-		GlobalSettings.MaxConcurrent = n
-	}, persist)
-
-	// 下载限速(KiB/s,0 = 不限速)。
-	httpLimit := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.DownloadLimitKiB))
-	bindIntSetting(httpLimit, 0, maxDownloadKiB, func(n int) {
-		GlobalSettings.DownloadLimitKiB = n
-	}, persist)
+	// 已与 BT 的同名设置合并,写入时同步到两个字段。
+	maxConc := newMaxConcurrentSignal(persist)
 
 	ftpPassive := ui.NewSignal(GlobalSettings.FTPPassive)
 	watchChange(ftpPassive, func(on bool) {
@@ -279,6 +294,25 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		persist()
 	})
 
+	// ---- 限速与带宽预算 ----
+	// 下载限速(KiB/s,0 = 不限速):HTTP/FTP 总限速。
+	httpLimit := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.DownloadLimitKiB))
+	bindIntSetting(httpLimit, 0, maxDownloadKiB, func(n int) {
+		GlobalSettings.DownloadLimitKiB = n
+	}, persist)
+
+	// 全局限速(KiB/s,0 = 不限速):BT 客户端独立上限,纳入全局预算时
+	// 作为 BT 类别的封顶值。
+	btDown := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.BTDownloadLimitKiB))
+	bindIntSetting(btDown, 0, maxInt, func(n int) {
+		GlobalSettings.BTDownloadLimitKiB = n
+	}, persist)
+
+	btUp := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.BTUploadLimitKiB))
+	bindIntSetting(btUp, 0, maxInt, func(n int) {
+		GlobalSettings.BTUploadLimitKiB = n
+	}, persist)
+
 	// ---- BitTorrent ----
 	//
 	// 这一组设置由 scheduler 映射成 bittorrent.Config:限速即刻生效,
@@ -322,29 +356,14 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		checkBTPort(n)
 	})
 
-	// BT 任务专用的同时下载上限,独立于“通用/下载”页里的全局并发数。
-	btMaxConc := ui.NewSignal(fmt.Sprintf("%d", effectiveBTMaxConcurrent(GlobalSettings)))
-	bindIntSetting(btMaxConc, 1, maxBTConcurrent, func(n int) {
-		GlobalSettings.BTMaxConcurrent = n
-	}, persist)
-
+	// 并发/做种上限:同时下载任务数已合并到「下载」页,这里只保留
+	// BT 专属的同时做种任务数。
 	btMaxSeeding := ui.NewSignal(fmt.Sprintf("%d", effectiveBTMaxSeeding(GlobalSettings)))
 	bindIntSetting(btMaxSeeding, 1, maxBTSeeding, func(n int) {
 		GlobalSettings.BTMaxSeeding = n
 	}, persist)
 
-	// 全局限速(KiB/s,0 = 不限速)。
-	btDown := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.BTDownloadLimitKiB))
-	bindIntSetting(btDown, 0, maxInt, func(n int) {
-		GlobalSettings.BTDownloadLimitKiB = n
-	}, persist)
-
-	btUp := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.BTUploadLimitKiB))
-	bindIntSetting(btUp, 0, maxInt, func(n int) {
-		GlobalSettings.BTUploadLimitKiB = n
-	}, persist)
-
-	// 每个种子的最大连接数(留空/0 表示使用默认值)。
+	// 每任务最大连接数(留空/0 表示使用默认值)。
 	btPeers := ui.NewSignal(fmt.Sprintf("%d", effectiveBTMaxPeers(GlobalSettings)))
 	bindIntSetting(btPeers, 1, maxBTPeers, func(n int) {
 		GlobalSettings.BTMaxPeers = n
@@ -512,6 +531,17 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	// 页签标题在切换语言后由 showSettingsPage 重建本页时重新翻译。
 	tab := ui.NewSignal(0)
 
+	// 自适应各阶段开关只在总开关开启时有意义;带宽预算的权重/时段
+	// 表又只在预算开关开启时生效。用谓词随开关实时显隐,避免展示
+	// 当前不会生效的配置。
+	adaptiveOn := func() bool { return adaptiveEnabled.Get() }
+	adaptiveConcurrencyOn := func() bool {
+		return adaptiveEnabled.Get() && adaptiveConcurrency.Get()
+	}
+	budgetOn := func() bool {
+		return adaptiveEnabled.Get() && bandwidthBroker.Get()
+	}
+
 	generalPane := func() {
 		ui.Form(func() {
 			ui.Field(locales.SettingsLabelLanguage(), func() {
@@ -551,9 +581,6 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			ui.Field(locales.SettingsLabelMaxConcurrent(), func() {
 				ui.TextInput(maxConc)
 			})
-			ui.Field(locales.SettingsLabelDownloadLimit(), func() {
-				unitRow(httpLimit, locales.SettingsDownloadLimitUnit())
-			})
 			ui.Field(locales.SettingsLabelMinChunk(), func() {
 				unitRow(chunk, locales.SettingsLabelMinChunkUnit())
 			})
@@ -563,47 +590,34 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			ui.Field(locales.SettingsLabelPrealloc(), func() {
 				ui.Switch(prealloc, "")
 			})
-			ui.Field(locales.SettingsLabelAdaptiveEnabled(), func() {
-				ui.Switch(adaptiveEnabled, "")
+		})
+	}
+
+	limitPane := func() {
+		ui.Form(func() {
+			ui.Field(locales.SettingsLabelDownloadLimit(), func() {
+				unitRow(httpLimit, locales.SettingsDownloadLimitUnit())
 			})
-			ui.Field(locales.SettingsLabelAdaptiveConcurrency(), func() {
-				ui.Switch(adaptiveConcurrency, "")
+			ui.Field(locales.SettingsLabelBtDownloadLimit(), func() {
+				unitRow(btDown, locales.SettingsBtLimitUnit())
 			})
-			ui.Field(locales.SettingsLabelAdaptiveRetry(), func() {
-				ui.Switch(adaptiveRetry, "")
+			ui.Field(locales.SettingsLabelBtUploadLimit(), func() {
+				unitRow(btUp, locales.SettingsBtLimitUnit())
 			})
-			ui.Field(locales.SettingsLabelMultiSource(), func() {
-				ui.Switch(multiSource, "")
-			})
-			ui.Field(locales.SettingsLabelBandwidthBroker(), func() {
-				ui.Switch(bandwidthBroker, "")
-			})
-			ui.Field(locales.SettingsLabelBandwidthBTDownloadWeight(), func() {
-				ui.TextInput(bwBTDl)
-			})
-			ui.Field(locales.SettingsLabelBandwidthBTUploadWeight(), func() {
-				ui.TextInput(bwBTUl)
-			})
-			ui.Field(locales.SettingsLabelBandwidthSchedule(), func() {
-				ui.TextInput(bwSchedule).Placeholder(locales.SettingsBandwidthSchedulePlaceholder())
-			})
-			ui.Field(locales.SettingsLabelAdaptiveMinConcurrency(), func() {
-				ui.TextInput(adaptiveMin).Placeholder(locales.SettingsAdaptiveMinPlaceholder())
-			})
-			ui.Field(locales.SettingsLabelAdaptiveMaxConcurrency(), func() {
-				ui.TextInput(adaptiveMax).Placeholder(locales.SettingsAdaptiveMaxPlaceholder())
-			})
-			ui.Field(locales.SettingsLabelResetSourceProfiles(), func() {
-				ui.Button(locales.SettingsResetSourceProfilesBtn()).OnClick(func() {
-					showConfirmDialog(globalWin,
-						locales.SettingsResetSourceProfilesConfirmTitle(),
-						locales.SettingsResetSourceProfilesConfirmMessage(),
-						locales.SettingsResetSourceProfilesBtn(),
-						func() {
-							if err := svc.ResetSourceProfiles(); err != nil {
-								showError(globalWin, err)
-							}
-						})
+			ui.Show(adaptiveOn, func() {
+				ui.Field(locales.SettingsLabelBandwidthBroker(), func() {
+					ui.Switch(bandwidthBroker, "")
+				})
+				ui.Show(budgetOn, func() {
+					ui.Field(locales.SettingsLabelBandwidthBTDownloadWeight(), func() {
+						ui.TextInput(bwBTDl)
+					})
+					ui.Field(locales.SettingsLabelBandwidthBTUploadWeight(), func() {
+						ui.TextInput(bwBTUl)
+					})
+					ui.Field(locales.SettingsLabelBandwidthSchedule(), func() {
+						ui.TextInput(bwSchedule).Placeholder(locales.SettingsBandwidthSchedulePlaceholder())
+					})
 				})
 			})
 		})
@@ -646,17 +660,8 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 						Hidden(func() bool { return btPortHint.Get() == "" })
 				})
 			})
-			ui.Field(locales.SettingsLabelBtMaxConcurrent(), func() {
-				ui.TextInput(btMaxConc).Placeholder(locales.SettingsBtMaxConcurrentPlaceholder())
-			})
 			ui.Field(locales.SettingsLabelBtMaxSeeding(), func() {
 				ui.TextInput(btMaxSeeding).Placeholder(locales.SettingsBtMaxSeedingPlaceholder())
-			})
-			ui.Field(locales.SettingsLabelBtDownloadLimit(), func() {
-				unitRow(btDown, locales.SettingsBtLimitUnit())
-			})
-			ui.Field(locales.SettingsLabelBtUploadLimit(), func() {
-				unitRow(btUp, locales.SettingsBtLimitUnit())
 			})
 			ui.Field(locales.SettingsLabelBtPeers(), func() {
 				ui.TextInput(btPeers).Placeholder(locales.SettingsBtPeersPlaceholder())
@@ -687,15 +692,57 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		})
 	}
 
+	adaptivePane := func() {
+		ui.Form(func() {
+			ui.Field(locales.SettingsLabelAdaptiveEnabled(), func() {
+				ui.Switch(adaptiveEnabled, "")
+			})
+			ui.Show(adaptiveOn, func() {
+				ui.Field(locales.SettingsLabelAdaptiveConcurrency(), func() {
+					ui.Switch(adaptiveConcurrency, "")
+				})
+				ui.Show(adaptiveConcurrencyOn, func() {
+					ui.Field(locales.SettingsLabelAdaptiveMinConcurrency(), func() {
+						ui.TextInput(adaptiveMin).Placeholder(locales.SettingsAdaptiveMinPlaceholder())
+					})
+					ui.Field(locales.SettingsLabelAdaptiveMaxConcurrency(), func() {
+						ui.TextInput(adaptiveMax).Placeholder(locales.SettingsAdaptiveMaxPlaceholder())
+					})
+				})
+				ui.Field(locales.SettingsLabelAdaptiveRetry(), func() {
+					ui.Switch(adaptiveRetry, "")
+				})
+				ui.Field(locales.SettingsLabelMultiSource(), func() {
+					ui.Switch(multiSource, "")
+				})
+				ui.Field(locales.SettingsLabelResetSourceProfiles(), func() {
+					ui.Button(locales.SettingsResetSourceProfilesBtn()).OnClick(func() {
+						showConfirmDialog(globalWin,
+							locales.SettingsResetSourceProfilesConfirmTitle(),
+							locales.SettingsResetSourceProfilesConfirmMessage(),
+							locales.SettingsResetSourceProfilesBtn(),
+							func() {
+								if err := svc.ResetSourceProfiles(); err != nil {
+									showError(globalWin, err)
+								}
+							})
+					})
+				})
+			})
+		})
+	}
+
 	return ui.Column().Style(s.Gap(12)).Children(func() {
 		ui.Tabs(tab,
 			locales.SettingsTabGeneral(),
 			locales.SettingsTabDownload(),
+			locales.SettingsTabLimit(),
 			locales.SettingsTabNetwork(),
 			locales.SettingsTabBittorrent(),
+			locales.SettingsTabAdaptive(),
 		)
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(360)).Children(func() {
-			ui.TabPanels(tab, generalPane, downloadPane, networkPane, bittorrentPane)
+			ui.TabPanels(tab, generalPane, downloadPane, limitPane, networkPane, bittorrentPane, adaptivePane)
 		})
 	})
 }

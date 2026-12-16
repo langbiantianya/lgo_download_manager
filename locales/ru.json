@@ -32,6 +32,8 @@
   "settingsTabDownload": "Загрузки",
   "settingsTabNetwork": "Сеть",
   "settingsTabBittorrent": "BitTorrent",
+  "settingsTabLimit": "Скорость",
+  "settingsTabAdaptive": "Адаптивность",
   "settingsLabelSaveDir": "Каталог сохранения по умолчанию",
   "settingsLabelThreads": "Потоков по умолчанию",
   "settingsLabelMaxConcurrent": "Одновременных задач",

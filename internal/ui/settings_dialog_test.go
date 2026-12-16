@@ -107,7 +107,7 @@ func TestSettingsPersist_NilSvcIsSafe(t *testing.T) {
 	settingsPersist(nil, nil, nil)
 }
 
-// TestBuildSettingsContent_CategorizedTabs 锁定设置页的分类结构:四个页签
+// TestBuildSettingsContent_CategorizedTabs 锁定设置页的分类结构:页签
 // 各自独立,且页签内容惰性创建——切换页签之前下载页的控件根本不存在。
 func TestBuildSettingsContent_CategorizedTabs(t *testing.T) {
 	settingsTestLocale(t, "en")
@@ -119,8 +119,10 @@ func TestBuildSettingsContent_CategorizedTabs(t *testing.T) {
 	for _, label := range []func() string{
 		locales.SettingsTabGeneral,
 		locales.SettingsTabDownload,
+		locales.SettingsTabLimit,
 		locales.SettingsTabNetwork,
 		locales.SettingsTabBittorrent,
+		locales.SettingsTabAdaptive,
 	} {
 		if !tt.HasText(label()) {
 			t.Errorf("tab %q is not shown", label())
@@ -145,26 +147,37 @@ func TestBuildSettingsContent_CategorizedTabs(t *testing.T) {
 	}
 }
 
-// TestBuildSettingsContent_BTConcurrencyTogether 锁定 BT 页签的命名:BT
-// 设置项不再带 "BT "/"BT-" 前缀,且同时下载/同时做种两项都在同一页。
-// （迁移前用 widget.Form.Items 断言两项相邻;mygo 没有可检查的表单树,
-// 这里改为断言两项都出现在 BT 页签的可见文案里。）
+// TestBuildSettingsContent_BTConcurrencyTogether 锁定 BT 页签不再出现
+// 与下载页重复的“同时下载任务数”,也不承载已迁往「限速」页的限速项;
+// BT 页只保留 BT 专属配置（同时做种、连接数、DHT/PEX、Tracker 等）。
 func TestBuildSettingsContent_BTConcurrencyTogether(t *testing.T) {
 	settingsTestLocale(t, "zh-Hans")
-	settingsTestSettings(t, api.Settings{})
+	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp"})
 
-	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil) }, 900, 700)
+	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil) }, 900, 900)
 	if err := tt.Click(locales.SettingsTabBittorrent()); err != nil {
 		t.Fatalf("click bittorrent tab: %v", err)
 	}
 	tt.Frame()
 
 	for _, label := range []func() string{
-		locales.SettingsLabelBtMaxConcurrent,
 		locales.SettingsLabelBtMaxSeeding,
+		locales.SettingsLabelBtPeers,
+		locales.SettingsLabelBtDHT,
+		locales.SettingsLabelBtSeeding,
+		locales.SettingsLabelBtTrackers,
 	} {
 		if !tt.HasText(label()) {
 			t.Errorf("BT pane is missing %q", label())
+		}
+	}
+	for _, label := range []func() string{
+		locales.SettingsLabelMaxConcurrent,
+		locales.SettingsLabelBtDownloadLimit,
+		locales.SettingsLabelBtUploadLimit,
+	} {
+		if tt.HasText(label()) {
+			t.Errorf("BT pane still shows moved/merged setting %q", label())
 		}
 	}
 	for _, text := range tt.Texts() {

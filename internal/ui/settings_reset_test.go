@@ -33,17 +33,17 @@ func (r *resetProfileSvc) ResetSourceProfiles() error {
 // 不落地。
 func TestSettingsResetSourceProfilesRequiresConfirmation(t *testing.T) {
 	settingsTestLocale(t, "en")
-	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp"})
+	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp", AdaptiveEnabled: true})
 	svc := &resetProfileSvc{}
 
 	tt := ui.NewTester(func() { buildSettingsContent(svc, nil, nil) }, 900, 1200)
 	tt.Frame()
-	if err := tt.Click(locales.SettingsTabDownload()); err != nil {
-		t.Fatalf("click download tab: %v", err)
+	if err := tt.Click(locales.SettingsTabAdaptive()); err != nil {
+		t.Fatalf("click adaptive tab: %v", err)
 	}
 	tt.Frame()
 	if !tt.HasText(locales.SettingsLabelResetSourceProfiles()) {
-		t.Fatalf("download pane is missing %q", locales.SettingsLabelResetSourceProfiles())
+		t.Fatalf("adaptive pane is missing %q", locales.SettingsLabelResetSourceProfiles())
 	}
 
 	// 用户点「取消」：不得触发重置。
