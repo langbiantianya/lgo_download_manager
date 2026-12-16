@@ -253,6 +253,8 @@ message Settings {
   int32 bandwidth_bt_download_weight = 38;
   int32 bandwidth_bt_upload_weight = 39;
   string bandwidth_schedule = 40;
+  // 全局上行限速（KiB/s，0=不限速），与 download_limit_kib 彼此独立。
+  int32 upload_limit_kib = 41;
 }
 
 // GetSettingsResponse 返回设置快照。

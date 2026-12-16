@@ -9,10 +9,14 @@
 // rate.Limiter，并把 BT 下载/上传整体额度通过 Manager.SetLimits 原地
 // 写入客户端。
 //
-// 「限速」设置只有全局限速一个值，所有活动流量（HTTP/FTP/WebDAV 任务
-// 与 BT 下载、上传）共享同一份预算，合计不会超过该值；无论自适应加权
-// 是否开启，预算器都会把全局限速分配给各活动流量（关闭自适应加权时
-// 使用默认权重且不限并发）。
+// 「限速」设置拆成两个彼此独立的全局限速：
+//   - 全局下行限速：所有下行流量（HTTP/FTP/WebDAV 任务与 BT 下载）共享
+//     同一份预算，合计不会超过该值；
+//   - 全局上行限速：所有上行流量（当前为 BT 上传/做种）共享同一份预算。
+//
+// 两者互不影响，各自为 0 表示该方向不限速。无论自适应加权是否开启，
+// 预算器都会把全局下行限速分配给各活动下行流量（关闭自适应加权时
+// 使用默认权重且不限并发），上行限速直接作为 BT 上传的上限。
 package scheduler
 
 import (
@@ -28,16 +32,27 @@ import (
 	"lgo_download_manager/internal/store"
 )
 
-// EffectiveGlobalLimitKiB 返回设置里的全局限速（KiB/s，0 表示不限速）：
-// 优先使用 DownloadLimitKiB；旧版本数据若没有设置它，则回退到
-// BTDownloadLimitKiB / BTUploadLimitKiB 中的最大值，避免升级后丢失原有
-// 限速。BTDownloadLimitKiB / BTUploadLimitKiB 不再作为独立限速生效。
-func EffectiveGlobalLimitKiB(s store.Settings) int {
+// EffectiveGlobalDownloadLimitKiB 返回设置里的全局下行限速（KiB/s，
+// 0 表示不限速）：优先使用 DownloadLimitKiB；旧版本数据若没有设置它，
+// 则回退到 BTDownloadLimitKiB / BTUploadLimitKiB 中的最大值，避免升级
+// 后丢失原有下载限速。BTDownloadLimitKiB / BTUploadLimitKiB 不再作为
+// 独立限速生效。
+func EffectiveGlobalDownloadLimitKiB(s store.Settings) int {
 	if s.DownloadLimitKiB > 0 {
 		return s.DownloadLimitKiB
 	}
 	if s.BTDownloadLimitKiB > s.BTUploadLimitKiB {
 		return s.BTDownloadLimitKiB
+	}
+	return s.BTUploadLimitKiB
+}
+
+// EffectiveGlobalUploadLimitKiB 返回设置里的全局上行限速（KiB/s，
+// 0 表示不限速）：优先使用 UploadLimitKiB；旧版本数据若没有设置它，
+// 则回退到旧的 BTUploadLimitKiB，避免升级后丢失原有的上传限速。
+func EffectiveGlobalUploadLimitKiB(s store.Settings) int {
+	if s.UploadLimitKiB > 0 {
+		return s.UploadLimitKiB
 	}
 	return s.BTUploadLimitKiB
 }
@@ -50,7 +65,8 @@ func BandwidthConfigFrom(s store.Settings) adaptive.BandwidthConfig {
 	}
 	return adaptive.BandwidthConfig{
 		Enabled:          s.AdaptiveEnabled && s.BandwidthBroker,
-		DownloadLimitKiB: EffectiveGlobalLimitKiB(s),
+		DownloadLimitKiB: EffectiveGlobalDownloadLimitKiB(s),
+		UploadLimitKiB:   EffectiveGlobalUploadLimitKiB(s),
 		BTDownloadWeight: s.EffectiveBandwidthBTDownloadWeight(),
 		BTUploadWeight:   s.EffectiveBandwidthBTUploadWeight(),
 		MaxConcurrency:   s.EffectiveAdaptiveMaxConcurrency(),
@@ -86,9 +102,10 @@ func (s *Scheduler) bandwidthSnapshot() (adaptive.BandwidthConfig, *adaptive.Ban
 }
 
 // newTaskLimiter 为一个刚启动的非 BT 任务创建独立限速器。初值先按当前
-// 全局限速兜底，引擎启动前 rebalanceBandwidth 会把预算分配写进来。
-// 无论自适应加权是否开启，每个任务都要独立限速器：由预算器把全局限速
-// 在所有任务与 BT 类别间分配，而不是每个任务各自拿一份全局限速。
+// 全局下行限速兜底，引擎启动前 rebalanceBandwidth 会把预算分配写进来。
+// 无论自适应加权是否开启，每个任务都要独立限速器：由预算器把全局
+// 下行限速在所有下行任务与 BT 下载间分配，而不是每个任务各自拿一份
+// 全局下行限速。
 func (s *Scheduler) newTaskLimiter() *rate.Limiter {
 	cfg, _ := s.bandwidthSnapshot()
 	l := rate.NewLimiter(rate.Inf, 1)
@@ -186,8 +203,8 @@ func (s *Scheduler) rebalanceBandwidth() {
 	res := broker.Allocate(tasks, btDownloading, btSeeding)
 	s.logBandwidthDecision(cfg, res, tasks)
 
-	// 应用 HTTP 侧限速：每个任务拿到的都是全局限速的一部分，所有
-	// 任务与 BT 类别的额度合计等于全局限速（不限速时全为 0）。
+	// 应用 HTTP 侧限速：每个任务拿到的都是全局下行限速的一部分，所有
+	// 任务与 BT 下载的额度合计等于全局下行限速（不限速时全为 0）。
 	for _, ref := range limiterRefs {
 		if ref.bt || ref.limiter == nil {
 			continue
@@ -199,9 +216,9 @@ func (s *Scheduler) rebalanceBandwidth() {
 		}
 	}
 
-	// 应用 BT 整体限速（客户端级，SetLimits 可原地生效）。BT 下载/上传
-	// 分到的额度同样来自同一份全局预算；没有 BT 活动时分配为 0，表示
-	// 不限速（此时本就没有 BT 流量）。
+	// 应用 BT 整体限速（客户端级，SetLimits 可原地生效）。BT 下载额度
+	// 来自全局下行预算，BT 上传额度来自独立的全局上行预算；没有对应
+	// 活动时分配为 0，表示不限速（此时本就没有该类流量）。
 	s.btMu.Lock()
 	m := s.bt
 	s.btMu.Unlock()
@@ -222,8 +239,9 @@ type bwLimiterRef struct {
 // 相同结果不重复刷屏。
 func (s *Scheduler) logBandwidthDecision(cfg adaptive.BandwidthConfig, res adaptive.BandwidthResult, tasks []adaptive.BandwidthTask) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "enabled=%v limit_kib=%d scheduled=%v target_bps=%d bt_dl=%d bt_ul=%d tasks=",
-		cfg.Enabled, res.EffectiveLimitKiB, res.Scheduled, res.TargetBPS, res.BTDownloadBPS, res.BTUploadBPS)
+	fmt.Fprintf(&b, "enabled=%v limit_kib=%d up_limit_kib=%d scheduled=%v target_bps=%d up_target_bps=%d bt_dl=%d bt_ul=%d tasks=",
+		cfg.Enabled, res.EffectiveLimitKiB, res.EffectiveUploadLimitKiB, res.Scheduled,
+		res.TargetBPS, res.UploadTargetBPS, res.BTDownloadBPS, res.BTUploadBPS)
 	ids := make([]string, 0, len(res.Tasks))
 	for id := range res.Tasks {
 		ids = append(ids, id)

@@ -413,14 +413,24 @@ func (msgs Messages) SettingsLabelMaxConcurrent() string {
 	return Catalog.Format(msgs.locale, "settingsLabelMaxConcurrent", nil)
 }
 
-// SettingsLabelDownloadLimit says "全局限速"
+// SettingsLabelDownloadLimit says "全局下行限速"
 // in the language the app shows.
 func SettingsLabelDownloadLimit() string { return In(i18n.Locale()).SettingsLabelDownloadLimit() }
 
-// SettingsLabelDownloadLimit says "全局限速"
+// SettingsLabelDownloadLimit says "全局下行限速"
 // in the language of msgs.
 func (msgs Messages) SettingsLabelDownloadLimit() string {
 	return Catalog.Format(msgs.locale, "settingsLabelDownloadLimit", nil)
+}
+
+// SettingsLabelUploadLimit says "全局上行限速"
+// in the language the app shows.
+func SettingsLabelUploadLimit() string { return In(i18n.Locale()).SettingsLabelUploadLimit() }
+
+// SettingsLabelUploadLimit says "全局上行限速"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelUploadLimit() string {
+	return Catalog.Format(msgs.locale, "settingsLabelUploadLimit", nil)
 }
 
 // SettingsDownloadLimitPlaceholder says "0 表示不限速"

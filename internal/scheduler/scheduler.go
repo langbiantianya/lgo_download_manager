@@ -259,12 +259,25 @@ func New(s *store.Store) *Scheduler {
 	return sc
 }
 
-// SetDownloadLimitKiB 设置全局限速（HTTP/FTP/WebDAV 任务与 BT 下载、
-// 上传共享同一预算）；0 表示不限速。同步更新带宽预算配置并立刻重算，
+// SetDownloadLimitKiB 设置全局下行限速（HTTP/FTP/WebDAV 任务与 BT 下载
+// 共享下行预算）；0 表示不限速。同步更新带宽预算配置并立刻重算，
 // 让运行中任务与 BT 客户端马上采用新的分配。
 func (s *Scheduler) SetDownloadLimitKiB(kib int) {
 	s.bandwidthMu.Lock()
 	s.bandwidthCfg.DownloadLimitKiB = kib
+	cfg := s.bandwidthCfg
+	if s.broker != nil {
+		s.broker.SetConfig(cfg)
+	}
+	s.bandwidthMu.Unlock()
+	s.rebalanceBandwidth()
+}
+
+// SetUploadLimitKiB 设置全局上行限速（BT 上传/做种共享上行预算）；0
+// 表示不限速。与下行限速彼此独立，同步更新带宽预算配置并立刻重算。
+func (s *Scheduler) SetUploadLimitKiB(kib int) {
+	s.bandwidthMu.Lock()
+	s.bandwidthCfg.UploadLimitKiB = kib
 	cfg := s.bandwidthCfg
 	if s.broker != nil {
 		s.broker.SetConfig(cfg)
@@ -985,7 +998,7 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 	_ = s.st.UpdateTaskErrorKind(tk.ID, "")
 	s.publish(Event{Why: "started", Task: startedSnapshot})
 	// 新任务加入后立刻按预算分配一次，避免首个刷盘节拍（最多 2 秒）
-	// 之前新任务仍按未分配的全局限速/默认并发运行。
+	// 之前新任务仍按未分配的全局下行限速/默认并发运行。
 	s.rebalanceBandwidth()
 
 	// 在 goroutine 内同步运行 job;该 goroutine 会一直存活到

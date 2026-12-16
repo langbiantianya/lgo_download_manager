@@ -156,6 +156,7 @@ func TestSettingsRoundtripPACAndDownloadLimit(t *testing.T) {
 		DefaultSaveDir:     "/tmp/downloads",
 		ProxyAutoConfigURL: "http://config.example/proxy.pac",
 		DownloadLimitKiB:   4096,
+		UploadLimitKiB:     1024,
 	}
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatal(err)
@@ -164,8 +165,11 @@ func TestSettingsRoundtripPACAndDownloadLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ProxyAutoConfigURL != want.ProxyAutoConfigURL || got.DownloadLimitKiB != want.DownloadLimitKiB {
-		t.Fatalf("advanced settings = %q / %d", got.ProxyAutoConfigURL, got.DownloadLimitKiB)
+	if got.ProxyAutoConfigURL != want.ProxyAutoConfigURL ||
+		got.DownloadLimitKiB != want.DownloadLimitKiB ||
+		got.UploadLimitKiB != want.UploadLimitKiB {
+		t.Fatalf("advanced settings = %q / %d / %d",
+			got.ProxyAutoConfigURL, got.DownloadLimitKiB, got.UploadLimitKiB)
 	}
 }
 

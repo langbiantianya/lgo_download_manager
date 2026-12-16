@@ -115,16 +115,31 @@ func newMaxConcurrentSignal(persist func()) *ui.Signal[string] {
 	return sig
 }
 
-// newSpeedLimitSignal 构造「全局限速」输入框信号。
+// newDownloadLimitSignal 构造「全局下行限速」输入框信号。
 //
-// 全局限速由所有流量（HTTP/FTP/WebDAV 与 BT 下载、上传）共享同一份
-// 预算，业务侧以 DownloadLimitKiB 为唯一权威字段；旧版本分开保存的
+// 全局下行限速由所有下行流量（HTTP/FTP/WebDAV 与 BT 下载）共享同一份
+// 预算，业务侧以 DownloadLimitKiB 为权威字段；旧版本分开保存的
 // BTDownloadLimitKiB / BTUploadLimitKiB 仅用于迁移读取，写入时清零，
 // 避免旧字段在用户设为不限速（0）后又把旧限速兜底回来。
-func newSpeedLimitSignal(persist func()) *ui.Signal[string] {
-	sig := ui.NewSignal(fmt.Sprintf("%d", effectiveGlobalLimitKiB(GlobalSettings)))
+func newDownloadLimitSignal(persist func()) *ui.Signal[string] {
+	sig := ui.NewSignal(fmt.Sprintf("%d", effectiveGlobalDownloadLimitKiB(GlobalSettings)))
 	bindIntSetting(sig, 0, maxDownloadKiB, func(n int) {
 		GlobalSettings.DownloadLimitKiB = n
+		GlobalSettings.BTDownloadLimitKiB = 0
+		GlobalSettings.BTUploadLimitKiB = 0
+	}, persist)
+	return sig
+}
+
+// newUploadLimitSignal 构造「全局上行限速」输入框信号。
+//
+// 全局上行限速与下行限速彼此独立，由业务侧 UploadLimitKiB 持有，覆盖
+// 所有上行流量（BT 上传/做种）；写入时同样清零旧的 BT 独立限速字段，
+// 避免用户设为不限速（0）时旧数据把它兜底回来。
+func newUploadLimitSignal(persist func()) *ui.Signal[string] {
+	sig := ui.NewSignal(fmt.Sprintf("%d", effectiveGlobalUploadLimitKiB(GlobalSettings)))
+	bindIntSetting(sig, 0, maxDownloadKiB, func(n int) {
+		GlobalSettings.UploadLimitKiB = n
 		GlobalSettings.BTDownloadLimitKiB = 0
 		GlobalSettings.BTUploadLimitKiB = 0
 	}, persist)
@@ -203,12 +218,16 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		persist()
 	}
 
-	// 三类限速已合并为单一「全局限速」：旧数据里 HTTP/FTP、BT 下载、
-	// BT 上传可能各不相同，打开设置页时把有效值迁移到唯一权威字段
-	// DownloadLimitKiB，并清空旧的 BT 独立限速字段。
-	if n := effectiveGlobalLimitKiB(GlobalSettings); GlobalSettings.DownloadLimitKiB != n ||
+	// 限速已拆分为「全局下行限速」与「全局上行限速」：旧数据里
+	// HTTP/FTP、BT 下载、BT 上传可能各不相同，打开设置页时把有效值迁移
+	// 到权威字段 DownloadLimitKiB / UploadLimitKiB，并清空旧的 BT 独立
+	// 限速字段。
+	downLimitKiB := effectiveGlobalDownloadLimitKiB(GlobalSettings)
+	upLimitKiB := effectiveGlobalUploadLimitKiB(GlobalSettings)
+	if GlobalSettings.DownloadLimitKiB != downLimitKiB || GlobalSettings.UploadLimitKiB != upLimitKiB ||
 		GlobalSettings.BTDownloadLimitKiB != 0 || GlobalSettings.BTUploadLimitKiB != 0 {
-		GlobalSettings.DownloadLimitKiB = n
+		GlobalSettings.DownloadLimitKiB = downLimitKiB
+		GlobalSettings.UploadLimitKiB = upLimitKiB
 		GlobalSettings.BTDownloadLimitKiB = 0
 		GlobalSettings.BTUploadLimitKiB = 0
 		persist()
@@ -317,8 +336,10 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	})
 
 	// ---- 限速与带宽预算 ----
-	// 全局限速(KiB/s,0 = 不限速):合并 HTTP/FTP 与 BT 下载/上传限速。
-	speedLimit := newSpeedLimitSignal(persist)
+	// 全局下行限速与全局上行限速(KiB/s,0 = 不限速):两个方向彼此独立，
+	// 分别约束下行（HTTP/FTP/WebDAV + BT 下载）与上行（BT 上传）。
+	downLimit := newDownloadLimitSignal(persist)
+	upLimit := newUploadLimitSignal(persist)
 
 	// ---- BitTorrent ----
 	//
@@ -490,10 +511,6 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	bindIntSetting(bwBTDl, minBandwidthWeight, maxBandwidthWeight, func(n int) {
 		GlobalSettings.BandwidthBTDownloadWeight = n
 	}, persist)
-	bwBTUl := ui.NewSignal(fmt.Sprintf("%d", effectiveBandwidthBTUploadWeight(GlobalSettings)))
-	bindIntSetting(bwBTUl, minBandwidthWeight, maxBandwidthWeight, func(n int) {
-		GlobalSettings.BandwidthBTUploadWeight = n
-	}, persist)
 	bwSchedule := ui.NewSignal(GlobalSettings.BandwidthSchedule)
 	watchChange(bwSchedule, func(v string) {
 		GlobalSettings.BandwidthSchedule = v
@@ -603,7 +620,10 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	limitPane := func() {
 		ui.Form(func() {
 			ui.Field(locales.SettingsLabelDownloadLimit(), func() {
-				unitRow(speedLimit, locales.SettingsDownloadLimitUnit())
+				unitRow(downLimit, locales.SettingsDownloadLimitUnit())
+			})
+			ui.Field(locales.SettingsLabelUploadLimit(), func() {
+				unitRow(upLimit, locales.SettingsDownloadLimitUnit())
 			})
 			ui.Show(adaptiveOn, func() {
 				ui.Field(locales.SettingsLabelBandwidthBroker(), func() {
@@ -613,9 +633,8 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 					ui.Field(locales.SettingsLabelBandwidthBTDownloadWeight(), func() {
 						ui.TextInput(bwBTDl)
 					})
-					ui.Field(locales.SettingsLabelBandwidthBTUploadWeight(), func() {
-						ui.TextInput(bwBTUl)
-					})
+					// 「BT 上传权重」已随上下行预算拆分下线：上行预算独立后
+					// 当前只有 BT 上传一类上行流量，不再需要权重分配。
 					ui.Field(locales.SettingsLabelBandwidthSchedule(), func() {
 						ui.TextInput(bwSchedule).Placeholder(locales.SettingsBandwidthSchedulePlaceholder())
 					})

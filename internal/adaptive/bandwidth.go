@@ -6,23 +6,28 @@
 
 // 本文件实现 D5 全局带宽调度（BandwidthBroker）。
 //
-// 分配模型是两级：
+// 分配模型按「下行」「上行」两个彼此独立的方向分别预算：
 //
-//	全局预算（用户显式限速，或时段策略覆盖的限速）
+//	全局下行预算（DownloadLimitKiB）
 //	  ├─ HTTP/FTP/WebDAV：按任务逐个分配（权重 = 优先级，带 SRTF 偏置）
-//	  ├─ BT 下载：整体一块（权重低于普通 HTTP 任务）
-//	  └─ BT 上传（做种）：整体一块（权重最低）
+//	  └─ BT 下载：整体一块（权重低于普通 HTTP 任务）
+//
+//	全局上行预算（UploadLimitKiB）
+//	  └─ BT 上传（做种）：整体一块
+//
+// 两个预算互不影响：下行限速只约束下行流量之和，上行限速只约束上行流量，
+// 各自为 0 表示该方向不限速。BT 不再有独立的下载/上传限速设置。
 //
 // 已知限制：anacrolix 的限速器是客户端级的，BT 内部不能按种子分配，
 // 多个 BT 任务平分 BT 那一块预算。
 //
 // 预算只依据用户显式限速与时段策略，不读取任何系统级网络统计（决策 3）。
-// 用户未设全局限速（且时段未命中）时目标带宽为 0，表示不限速：HTTP 任务
-// 与 BT 下载/上传都不设速率上限。BT 不再有独立的下载/上传限速。
+// 时段限速表（Schedule）命中时覆盖的是**全局下行限速**；全局上行限速
+// 不受时段表影响。
 //
 // Enabled 控制是否启用自适应加权分配（优先级、SRTF 偏置、自定义 BT
-// 权重、时段表与并发上限）；关闭后仍按默认权重共享同一份全局限速，
-// 保证 HTTP 任务与 BT 下载/上传的总速率不超过全局限速。
+// 权重、时段表与并发上限）；关闭后仍按默认权重分配下行预算（HTTP 任务
+// 与 BT 下载合计不超过全局下行限速），上行预算照常生效。
 package adaptive
 
 import (
@@ -38,7 +43,7 @@ import (
 const (
 	// DefaultBTDownloadWeight / DefaultBTUploadWeight 是 BT 类别相对
 	// 普通 HTTP 任务（权重 1）的默认权重：BT 下载低于普通 HTTP 任务、
-	// BT 上传最低（设计文档 §9 决策 4）。
+	// BT 上传最低（设计文档 §9 决策 4）。BTUploadWeight 仅作兼容保留。
 	DefaultBTDownloadWeight = 2
 	DefaultBTUploadWeight   = 1
 	// maxBandwidthWeight 是权重允许的上限，防止手滑填出离谱的值。
@@ -108,32 +113,47 @@ func matchesHour(e BandwidthScheduleEntry, h int) bool {
 // BandwidthConfig 是 broker 每个节拍使用的配置快照。
 // 它由设置映射而来，解析后的时段表与权重已经过归一。
 //
-// DownloadLimitKiB 是唯一的全局限速（KiB/s，0 表示不限速），由所有
-// 活动流量（HTTP/FTP/WebDAV 任务 + BT 下载 + BT 上传）共同分享；
-// 不存在按类别独立的限速。Enabled 只控制是否启用自适应加权（优先级、
-// SRTF 偏置、自定义 BT 权重、时段表与并发上限）；关闭后仍按默认权重
-// 把全局限速分配给各活动任务与 BT 类别，保证总速率不超过限速。
+// DownloadLimitKiB 与 UploadLimitKiB 是两个彼此独立的全局限速
+// （KiB/s，0 表示不限速）：
+//   - DownloadLimitKiB 约束所有下行流量（HTTP/FTP/WebDAV 任务 + BT 下载）
+//     之和；
+//   - UploadLimitKiB 约束所有上行流量（BT 上传/做种）之和。
+//
+// 时段限速表（Schedule）命中时只覆盖全局下行限速，不改变上行限速。
+// Enabled 只控制是否启用自适应加权（优先级、SRTF 偏置、自定义 BT 权重、
+// 时段表与并发上限）；关闭后仍按默认权重分配下行预算，保证下行总速率
+// 不超过 DownloadLimitKiB。
 type BandwidthConfig struct {
 	Enabled bool
-	// DownloadLimitKiB 是用户显式设置的全局总限速（KiB/s）；0 表示不限速。
+	// DownloadLimitKiB 是全局下行限速（KiB/s）；0 表示不限速。
 	DownloadLimitKiB int
-	// BTDownloadWeight / BTUploadWeight 是 BT 下载/上传在全局预算中的权重。
+	// UploadLimitKiB 是全局上行限速（KiB/s）；0 表示不限速。
+	UploadLimitKiB int
+	// BTDownloadWeight 是 BT 下载在全局下行预算中的权重。
+	// BTUploadWeight 仅为配置兼容保留：全局上行预算独立后只有 BT 上传
+	// 一类上行流量，权重不再参与分配。
 	BTDownloadWeight int
 	BTUploadWeight   int
 	// MaxConcurrency 是单个 HTTP 任务可获得的并发育上界（通常是自适应
 	// 并发上限）；<=0 使用默认值。
 	MaxConcurrency int
-	// Schedule 是时段限速表。
+	// Schedule 是时段限速表（覆盖全局下行限速）。
 	Schedule []BandwidthScheduleEntry
 }
 
-// EffectiveDownloadLimitKiB 返回 now 时刻生效的全局下载限速：
+// EffectiveDownloadLimitKiB 返回 now 时刻生效的全局下行限速：
 // 命中时段表时以时段值为准，否则使用用户显式限速。
 func (c BandwidthConfig) EffectiveDownloadLimitKiB(now time.Time) (limitKiB int, scheduled bool) {
 	if limit, ok := ScheduleLimitKiB(c.Schedule, now); ok {
 		return limit, true
 	}
 	return c.DownloadLimitKiB, false
+}
+
+// EffectiveUploadLimitKiB 返回全局上行限速（KiB/s，0 表示不限速）。
+// 上行限速不受时段表影响：时段表只覆盖全局下行限速。
+func (c BandwidthConfig) EffectiveUploadLimitKiB() int {
+	return c.UploadLimitKiB
 }
 
 func clampWeight(v, def int) int {
@@ -148,10 +168,6 @@ func clampWeight(v, def int) int {
 
 func (c BandwidthConfig) effectiveBTDownloadWeight() int {
 	return clampWeight(c.BTDownloadWeight, DefaultBTDownloadWeight)
-}
-
-func (c BandwidthConfig) effectiveBTUploadWeight() int {
-	return clampWeight(c.BTUploadWeight, DefaultBTUploadWeight)
 }
 
 func (c BandwidthConfig) effectiveMaxConcurrency() int {
@@ -180,18 +196,24 @@ type BandwidthAllocation struct {
 
 // BandwidthResult 是一次分配的结果快照，同时供调度器写决策日志与测试断言。
 type BandwidthResult struct {
-	// TargetBPS 是本次生效的全局目标带宽（字节/秒），0 表示不限速。
+	// TargetBPS 是本次生效的全局下行目标带宽（字节/秒），0 表示不限速。
 	TargetBPS int64
-	// EffectiveLimitKiB 是生效的全局下载限速（KiB/s），0 表示不限速。
+	// EffectiveLimitKiB 是生效的全局下行限速（KiB/s），0 表示不限速。
 	EffectiveLimitKiB int
-	// Scheduled 表示本次目标来自时段策略而非用户显式限速。
+	// UploadTargetBPS 是本次生效的全局上行目标（字节/秒），0 表示不限速。
+	UploadTargetBPS int64
+	// EffectiveUploadLimitKiB 是生效的全局上行限速（KiB/s），0 表示不限速。
+	EffectiveUploadLimitKiB int
+	// Scheduled 表示本次下行目标来自时段策略而非用户显式限速。
 	Scheduled bool
 	// Tasks 是各 HTTP 任务的速率与并发上限。
 	Tasks map[string]BandwidthAllocation
-	// BTDownloadBPS / BTUploadBPS 是 BT 客户端整体的下载/上传速率上限；
-	// 0 表示不限速。
+	// BTDownloadBPS 是 BT 下载的速率上限（属于全局下行预算的一份，
+	// 与 HTTP 任务合计不超过 TargetBPS）；0 表示不限速。
 	BTDownloadBPS int64
-	BTUploadBPS   int64
+	// BTUploadBPS 是 BT 上传（做种）的速率上限（来自独立的全局上行
+	// 预算）；0 表示不限速。
+	BTUploadBPS int64
 }
 
 // BandwidthBroker 是全局带宽分配器。方法并发安全：调度器在节拍上
@@ -276,16 +298,28 @@ func allocateBandwidth(cfg BandwidthConfig, tasks []BandwidthTask, btDownloading
 	if cfg.Enabled {
 		limitKiB, scheduled = cfg.EffectiveDownloadLimitKiB(now)
 	}
+	upLimitKiB := cfg.EffectiveUploadLimitKiB()
 	target := int64(limitKiB) * 1024
+	upTarget := int64(upLimitKiB) * 1024
 	res := BandwidthResult{
-		TargetBPS:         target,
-		EffectiveLimitKiB: limitKiB,
-		Scheduled:         scheduled,
-		Tasks:             make(map[string]BandwidthAllocation, len(tasks)),
+		TargetBPS:               target,
+		EffectiveLimitKiB:       limitKiB,
+		UploadTargetBPS:         upTarget,
+		EffectiveUploadLimitKiB: upLimitKiB,
+		Scheduled:               scheduled,
+		Tasks:                   make(map[string]BandwidthAllocation, len(tasks)),
 	}
 
+	// ---- 上行预算（独立于下行预算） ----
+	// 当前唯一的上行流量是 BT 做种上传：全局上行限速 >0 时整个额度就是
+	// BT 客户端的上传上限；0 表示不限速。没有做种活动时保持 0（无流量）。
+	if btSeeding && upTarget > 0 {
+		res.BTUploadBPS = upTarget
+	}
+
+	// ---- 下行预算 ----
 	if target <= 0 {
-		// 全局不限速：所有 HTTP 任务与 BT 下载/上传都不设速率上限。
+		// 全局下行不限速：HTTP 任务与 BT 下载都不设速率上限。
 		conc := 0
 		if cfg.Enabled {
 			conc = cfg.effectiveMaxConcurrency()
@@ -298,8 +332,8 @@ func allocateBandwidth(cfg BandwidthConfig, tasks []BandwidthTask, btDownloading
 
 	// ---- 权重计算 ----
 	// 以 100 为基准单位（优先级 1/2/4 → 100/200/400），SRTF 偏置乘
-	// 115/100 后仍是整数。全局限速按权重在 HTTP 任务与 BT 下载/上传
-	// 之间分配，整数余数按份额顺序补齐，保证总和严格等于目标带宽。
+	// 115/100 后仍是整数。全局下行限速按权重在 HTTP 任务与 BT 下载之间
+	// 分配，整数余数按份额顺序补齐，保证总和严格等于目标带宽。
 	n := len(tasks)
 	weights := make([]int64, n)
 	if cfg.Enabled {
@@ -336,7 +370,7 @@ func allocateBandwidth(cfg BandwidthConfig, tasks []BandwidthTask, btDownloading
 	for _, w := range weights {
 		httpWeight += w
 	}
-	var btDlWeight, btUlWeight int64
+	var btDlWeight int64
 	if btDownloading {
 		w := DefaultBTDownloadWeight
 		if cfg.Enabled {
@@ -344,28 +378,18 @@ func allocateBandwidth(cfg BandwidthConfig, tasks []BandwidthTask, btDownloading
 		}
 		btDlWeight = int64(w * 100)
 	}
-	if btSeeding {
-		w := DefaultBTUploadWeight
-		if cfg.Enabled {
-			w = cfg.effectiveBTUploadWeight()
-		}
-		btUlWeight = int64(w * 100)
-	}
-	totalWeight := httpWeight + btDlWeight + btUlWeight
+	totalWeight := httpWeight + btDlWeight
 	if totalWeight == 0 {
 		return res
 	}
 
-	// ---- 按权重分配目标带宽（整数运算，严格守恒） ----
-	shares := make([]bwShare, 0, n+2)
+	// ---- 按权重分配下行目标带宽（整数运算，严格守恒） ----
+	shares := make([]bwShare, 0, n+1)
 	for i := range tasks {
 		shares = append(shares, bwShare{taskIdx: i, weight: weights[i]})
 	}
 	if btDlWeight > 0 {
 		shares = append(shares, bwShare{taskIdx: -1, btDL: true, weight: btDlWeight})
-	}
-	if btUlWeight > 0 {
-		shares = append(shares, bwShare{taskIdx: -1, btUL: true, weight: btUlWeight})
 	}
 	var distributed int64
 	for i := range shares {
@@ -402,24 +426,20 @@ func allocateBandwidth(cfg BandwidthConfig, tasks []BandwidthTask, btDownloading
 		if s.btDL {
 			res.BTDownloadBPS = s.rate
 		}
-		if s.btUL {
-			res.BTUploadBPS = s.rate
-		}
 	}
 	return res
 }
 
-// bwShare 是分配过程中的一份权重份额（一个 HTTP 任务或一个 BT 类别）。
+// bwShare 是分配过程中的一份权重份额（一个 HTTP 任务或 BT 下载）。
 type bwShare struct {
-	taskIdx int // -1 表示 BT 类别
+	taskIdx int // -1 表示 BT 下载类别
 	btDL    bool
-	btUL    bool
 	weight  int64
 	rate    int64
 }
 
 // priorityWeight 把任务优先级映射为权重倍数：0=普通 4，1=高 8，2=紧急 16。
-// 普通任务的基准权重刻意高于 BT 默认权重（2 / 1），让 BT 下载/上传在
+// 普通任务的基准权重刻意高于 BT 下载默认权重（2），让 BT 下载在下行
 // 预算中的份额低于一个下载中的普通 HTTP 任务（设计文档 §9 决策 4）。
 func priorityWeight(p int) int {
 	switch {

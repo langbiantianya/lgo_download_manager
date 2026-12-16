@@ -87,7 +87,8 @@ func (s *Service) applyToScheduler(cur store.Settings) {
 	// promotePending 会把之前排队的任务提上来。
 	s.sc.SetMaxConcurrent(cur.EffectiveMaxConcurrent())
 	s.sc.SetPrealloc(cur.Prealloc)
-	s.sc.SetDownloadLimitKiB(cur.DownloadLimitKiB)
+	s.sc.SetDownloadLimitKiB(scheduler.EffectiveGlobalDownloadLimitKiB(cur))
+	s.sc.SetUploadLimitKiB(scheduler.EffectiveGlobalUploadLimitKiB(cur))
 	s.sc.SetAdaptiveConfig(scheduler.AdaptiveConfigFrom(cur))
 	// BitTorrent 设置同步：限速立即生效，端口/DHT/PEX 等在客户端可安全
 	// 重建时生效（见 scheduler.SetBittorrentConfig）。

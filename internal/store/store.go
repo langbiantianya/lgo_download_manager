@@ -410,6 +410,9 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if err := s.addColumnIfMissing("settings", "download_limit", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
+	if err := s.addColumnIfMissing("settings", "upload_limit", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
 	if err := s.addColumnIfMissing("settings", "light_mode", `INTEGER NOT NULL DEFAULT 1`); err != nil {
 		return err
 	}
@@ -1107,11 +1110,16 @@ type Settings struct {
 	ProxyBypass        string
 	ProxyAutoConfigURL string
 
-	// DownloadLimitKiB 是全局总限速（KiB/s）；0 表示不限速。所有活动
-	// 流量（HTTP/HTTPS/WebDAV/FTP 任务与 BT 下载、上传）共享这一份
-	// 预算，合计不超过该值。BTDownloadLimitKiB / BTUploadLimitKiB 仅为
-	// 旧版本数据兼容保留，不再作为独立限速生效。
+	// DownloadLimitKiB 是全局下行限速（KiB/s）；0 表示不限速。所有下行
+	// 流量（HTTP/HTTPS/WebDAV/FTP 任务下载与 BT 下载）共享这一份预算，
+	// 合计不超过该值。BTDownloadLimitKiB / BTUploadLimitKiB 仅为旧版本
+	// 数据兼容保留，不再作为独立限速生效。
 	DownloadLimitKiB int
+
+	// UploadLimitKiB 是全局上行限速（KiB/s）；0 表示不限速。所有上行
+	// 流量（当前为 BT 上传/做种）共享这一份预算，合计不超过该值。与
+	// DownloadLimitKiB（全局下行限速）彼此独立，各自生效。
+	UploadLimitKiB int
 
 	// LightMode 为 true 时，关闭主窗口会同时销毁窗口内的 widget 树，
 	// 释放任务行、磁盘条等占用的内存，仅保留调度器和系统托盘。
@@ -1153,9 +1161,9 @@ type Settings struct {
 	BTMaxPeers int
 
 	// BTDownloadLimitKiB / BTUploadLimitKiB 是旧版本分开保存的 BT 下载/
-	// 上传限速(KiB/s)，仅为契约/存储兼容保留：限速已合并为单一
-	// DownloadLimitKiB（全局限速），这两项不再独立生效，仅在
-	// DownloadLimitKiB 未设置（为 0）时作为旧数据迁移的回退来源。
+	// 上传限速(KiB/s)，仅为契约/存储兼容保留：限速已拆分为全局下行
+	// DownloadLimitKiB 与全局上行 UploadLimitKiB，这两项不再独立生效，
+	// 仅在对应全局字段未设置（为 0）时作为旧数据迁移的回退来源。
 	BTDownloadLimitKiB int
 	BTUploadLimitKiB   int
 
@@ -1420,6 +1428,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		proxyBypass         string
 		proxyPACURL         string
 		downloadLimit       int
+		uploadLimit         int
 		lightMode           int
 		maxConc             int
 		autoStart           int
@@ -1454,6 +1463,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		user_agent, cookies, ftp_passive, prealloc, task_sort,
 		COALESCE(proxy_mode, ''), COALESCE(proxy_url, ''), COALESCE(proxy_bypass, ''),
 		COALESCE(proxy_pac_url, ''), COALESCE(download_limit, 0),
+		COALESCE(upload_limit, 0),
 		COALESCE(light_mode, 1),
 		COALESCE(max_concurrent, 0),
 		COALESCE(auto_start, 0),
@@ -1485,7 +1495,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(initialized, 0)
 		FROM settings WHERE id=1`,
 	).Scan(&saveDir, &threads, &minChunk, &ua, &cookies, &passive, &prealloc, &taskSort,
-		&proxyMode, &proxyURL, &proxyBypass, &proxyPACURL, &downloadLimit,
+		&proxyMode, &proxyURL, &proxyBypass, &proxyPACURL, &downloadLimit, &uploadLimit,
 		&lightMode, &maxConc, &autoStart, &language, &rpcTransport,
 		&btPort, &btMaxPeers, &btDlLimit, &btUlLimit, &btDHT, &btPEX, &btSeedRatio, &btMaxSeeding, &btMaxConcurrent, &btTrackers,
 		&btMaxUnverified, &btMaxPeerReq, &btPeersHigh,
@@ -1547,6 +1557,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		ProxyMode:          mode,
 		ProxyAutoConfigURL: proxyPACURL,
 		DownloadLimitKiB:   downloadLimit,
+		UploadLimitKiB:     uploadLimit,
 		// light_mode 列缺省值为 1（轻量模式为新用户的默认）；
 		// 老数据库在迁移后会得到这个缺省，无需特别处理。
 		LightMode: lightMode != 0,
@@ -1599,7 +1610,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`INSERT INTO settings (id, default_save_dir, default_threads,
 		min_chunk_size, user_agent, cookies, ftp_passive, prealloc, task_sort,
-		proxy_mode, proxy_url, proxy_bypass, proxy_pac_url, download_limit,
+		proxy_mode, proxy_url, proxy_bypass, proxy_pac_url, download_limit, upload_limit,
 		light_mode, max_concurrent, auto_start,
 		language, rpc_transport, bt_port, bt_max_peers, bt_download_limit, bt_upload_limit,
 		bt_dht, bt_pex, bt_seeding, bt_seed_ratio, bt_max_seeding, bt_max_concurrent, bt_trackers,
@@ -1608,7 +1619,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		adaptive_min_concurrency, adaptive_max_concurrency,
 		bandwidth_bt_download_weight, bandwidth_bt_upload_weight, bandwidth_schedule,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -1623,6 +1634,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			proxy_bypass=excluded.proxy_bypass,
 			proxy_pac_url=excluded.proxy_pac_url,
 			download_limit=excluded.download_limit,
+			upload_limit=excluded.upload_limit,
 			light_mode=excluded.light_mode,
 			max_concurrent=excluded.max_concurrent,
 			auto_start=excluded.auto_start,
@@ -1657,7 +1669,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		s2.UserAgent, s2.Cookies, boolToInt(s2.FTPPassive), boolToInt(s2.Prealloc),
 		string(s2.TaskSort),
 		string(protocol.ProxyMode(s2.ProxyMode).String()), s2.ProxyURL, s2.ProxyBypass,
-		s2.ProxyAutoConfigURL, s2.DownloadLimitKiB,
+		s2.ProxyAutoConfigURL, s2.DownloadLimitKiB, s2.UploadLimitKiB,
 		boolToInt(s2.LightMode),
 		s2.MaxConcurrent,
 		boolToInt(s2.AutoStart),

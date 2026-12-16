@@ -23,6 +23,7 @@ func TestBandwidthConfigFromMapsSettings(t *testing.T) {
 		AdaptiveEnabled:           true,
 		BandwidthBroker:           true,
 		DownloadLimitKiB:          512,
+		UploadLimitKiB:            256,
 		BTDownloadLimitKiB:        100,
 		BTUploadLimitKiB:          50,
 		BandwidthBTDownloadWeight: 3,
@@ -34,14 +35,20 @@ func TestBandwidthConfigFromMapsSettings(t *testing.T) {
 	if !cfg.Enabled {
 		t.Error("adaptive + bandwidth_broker 同时开启时 Enabled 应为 true")
 	}
-	if cfg.DownloadLimitKiB != 512 {
-		t.Errorf("全局限速映射不一致: %+v", cfg)
+	if cfg.DownloadLimitKiB != 512 || cfg.UploadLimitKiB != 256 {
+		t.Errorf("全局上下行限速映射不一致: %+v", cfg)
 	}
-	// 旧数据只有 BT 独立限速时回退到它们的最大值，不能丢失原有配置。
+	// 旧数据只有 BT 独立限速时回退：下行取 BT 两项最大值，上行回退到
+	// 旧的 BTUploadLimitKiB，不能丢失原有配置。
 	legacy := s
 	legacy.DownloadLimitKiB = 0
-	if got := BandwidthConfigFrom(legacy).DownloadLimitKiB; got != 100 {
-		t.Errorf("旧 BT 限速回退 = %d, want 100", got)
+	legacy.UploadLimitKiB = 0
+	legacyCfg := BandwidthConfigFrom(legacy)
+	if legacyCfg.DownloadLimitKiB != 100 {
+		t.Errorf("旧 BT 限速回退 = %d, want 100", legacyCfg.DownloadLimitKiB)
+	}
+	if legacyCfg.UploadLimitKiB != 50 {
+		t.Errorf("旧 BT 上传限速回退 = %d, want 50", legacyCfg.UploadLimitKiB)
 	}
 	if cfg.BTDownloadWeight != 3 || cfg.BTUploadWeight != 4 || cfg.MaxConcurrency != 8 {
 		t.Errorf("权重/并发映射不一致: %+v", cfg)
@@ -223,13 +230,14 @@ func TestRebalanceBandwidthRoutesWithBTActivity(t *testing.T) {
 	sc.SetBandwidthConfig(adaptive.BandwidthConfig{
 		Enabled:          true,
 		DownloadLimitKiB: 100,
+		UploadLimitKiB:   40,
 		BTDownloadWeight: 2,
 		BTUploadWeight:   1,
 		MaxConcurrency:   8,
 	})
 
-	// 一个运行中的 BT 任务 + 一个做种中任务：预算器应同时给 BT 下载和
-	// 上传两块份额，且低于同优先级 HTTP 任务。
+	// 一个运行中的 BT 任务 + 一个做种中任务：BT 下载从全局下行预算里
+	// 分到一块，BT 上传则拿到独立的全局上行限速。
 	sc.mu.Lock()
 	sc.jobs["bt1"] = &runningJob{bt: true}
 	sc.mu.Unlock()
@@ -243,11 +251,17 @@ func TestRebalanceBandwidthRoutesWithBTActivity(t *testing.T) {
 	if res.BTDownloadBPS <= 0 || res.BTUploadBPS <= 0 {
 		t.Fatalf("BT 下载/上传未分到额度: %+v", res)
 	}
-	if res.BTDownloadBPS <= res.BTUploadBPS {
-		t.Errorf("BT 下载权重应高于上传: dl=%d ul=%d", res.BTDownloadBPS, res.BTUploadBPS)
+	if res.BTDownloadBPS != 100*1024 {
+		t.Errorf("只有 BT 下载时下行额度 = %d, want %d", res.BTDownloadBPS, 100*1024)
+	}
+	if res.BTUploadBPS != 40*1024 {
+		t.Errorf("BT 上传额度 = %d, want 全局上行限速 %d", res.BTUploadBPS, 40*1024)
 	}
 	if res.TargetBPS != 100*1024 {
-		t.Errorf("目标带宽 = %d, want %d", res.TargetBPS, 100*1024)
+		t.Errorf("目标下行带宽 = %d, want %d", res.TargetBPS, 100*1024)
+	}
+	if res.UploadTargetBPS != 40*1024 {
+		t.Errorf("目标上行带宽 = %d, want %d", res.UploadTargetBPS, 40*1024)
 	}
 }
 
@@ -457,11 +471,13 @@ func TestNewTaskLimiterAlwaysIndependentAndSharesGlobalLimit(t *testing.T) {
 	}
 }
 
-// TestRebalanceBandwidthGlobalLimitSharedByHTTPAndBT 锁定「全局限速」真正
-// 作用于所有流量：HTTP/FTP 任务与 BT 下载、上传分到的速率合计严格等于
-// 全局限速；自适应加权开启与关闭都必须满足守恒。
+// TestRebalanceBandwidthGlobalLimitSharedByHTTPAndBT 锁定全局下行限速
+// 作用于所有下行流量：HTTP/FTP 任务与 BT 下载分到的速率合计严格等于
+// 全局下行限速（自适应加权开启与关闭都必须守恒）；BT 上传则拿到独立的
+// 全局上行限速，不挤占下行预算。
 func TestRebalanceBandwidthGlobalLimitSharedByHTTPAndBT(t *testing.T) {
 	const limitKiB = 100
+	const upLimitKiB = 40
 	const want = int64(limitKiB) * 1024
 
 	for _, enabled := range []bool{true, false} {
@@ -474,6 +490,7 @@ func TestRebalanceBandwidthGlobalLimitSharedByHTTPAndBT(t *testing.T) {
 			sc.SetBandwidthConfig(adaptive.BandwidthConfig{
 				Enabled:          enabled,
 				DownloadLimitKiB: limitKiB,
+				UploadLimitKiB:   upLimitKiB,
 				BTDownloadWeight: 2,
 				BTUploadWeight:   1,
 				MaxConcurrency:   8,
@@ -495,15 +512,18 @@ func TestRebalanceBandwidthGlobalLimitSharedByHTTPAndBT(t *testing.T) {
 			sc.rebalanceBandwidth()
 			res := sc.broker.Current()
 			if res.TargetBPS != want {
-				t.Fatalf("目标带宽 = %d, want %d", res.TargetBPS, want)
+				t.Fatalf("下行目标带宽 = %d, want %d", res.TargetBPS, want)
 			}
-			sum := int64(l1.Limit()) + int64(l2.Limit()) + res.BTDownloadBPS + res.BTUploadBPS
+			sum := int64(l1.Limit()) + int64(l2.Limit()) + res.BTDownloadBPS
 			if sum != want {
-				t.Fatalf("HTTP(%d+%d) + BT下载(%d) + BT上传(%d) = %d, want 全局限速 %d",
-					int64(l1.Limit()), int64(l2.Limit()), res.BTDownloadBPS, res.BTUploadBPS, sum, want)
+				t.Fatalf("HTTP(%d+%d) + BT下载(%d) = %d, want 全局下行限速 %d",
+					int64(l1.Limit()), int64(l2.Limit()), res.BTDownloadBPS, sum, want)
 			}
-			if res.BTDownloadBPS <= 0 || res.BTUploadBPS <= 0 {
-				t.Fatalf("BT 下载/上传应分到预算: dl=%d ul=%d", res.BTDownloadBPS, res.BTUploadBPS)
+			if res.BTDownloadBPS <= 0 {
+				t.Fatalf("BT 下载应分到下行预算: dl=%d", res.BTDownloadBPS)
+			}
+			if got, wantUp := res.BTUploadBPS, int64(upLimitKiB)*1024; got != wantUp {
+				t.Fatalf("BT 上传额度 = %d, want 全局上行限速 %d", got, wantUp)
 			}
 		})
 	}

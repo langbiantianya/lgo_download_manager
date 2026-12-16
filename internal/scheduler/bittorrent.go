@@ -48,9 +48,10 @@ func BittorrentConfigFrom(s store.Settings) bittorrent.Config {
 	return bittorrent.Config{
 		ListenPort:         s.BTPort,
 		MaxPeersPerTorrent: s.EffectiveBTMaxPeers(),
-		// BT 下载/上传限速不再来自独立的 BT 设置：它们与 HTTP 任务共享
-		// 同一份全局限速，由带宽预算器通过 Manager.SetLimits 按分配下发。
-		// 这里保持 0（不限速），避免客户端首次构造时应用旧语义的独立限速。
+		// BT 下载/上传限速不再来自独立的 BT 设置：BT 下载与 HTTP 任务
+		// 共享全局下行预算，BT 上传使用独立的全局上行预算，均由带宽
+		// 预算器通过 Manager.SetLimits 按分配下发。这里保持 0（不限速），
+		// 避免客户端首次构造时应用旧语义的独立限速。
 		DownloadLimit:      0,
 		UploadLimit:        0,
 		EnableDHT:          s.BTDHT,

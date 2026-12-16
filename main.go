@@ -259,7 +259,8 @@ func main() {
 	// 调度器。
 	sc := scheduler.New(st)
 	sc.SetPrealloc(cur.Prealloc)
-	sc.SetDownloadLimitKiB(cur.DownloadLimitKiB)
+	sc.SetDownloadLimitKiB(scheduler.EffectiveGlobalDownloadLimitKiB(cur))
+	sc.SetUploadLimitKiB(scheduler.EffectiveGlobalUploadLimitKiB(cur))
 	sc.SetAdaptiveConfig(scheduler.AdaptiveConfigFrom(cur))
 
 	// 把设置中的并发上限推到 scheduler。SetMaxConcurrent 还会触发一次

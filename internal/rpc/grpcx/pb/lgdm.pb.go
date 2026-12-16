@@ -1354,8 +1354,10 @@ type Settings struct {
 	BandwidthBtDownloadWeight int32  `protobuf:"varint,38,opt,name=bandwidth_bt_download_weight,json=bandwidthBtDownloadWeight,proto3" json:"bandwidth_bt_download_weight,omitempty"`
 	BandwidthBtUploadWeight   int32  `protobuf:"varint,39,opt,name=bandwidth_bt_upload_weight,json=bandwidthBtUploadWeight,proto3" json:"bandwidth_bt_upload_weight,omitempty"`
 	BandwidthSchedule         string `protobuf:"bytes,40,opt,name=bandwidth_schedule,json=bandwidthSchedule,proto3" json:"bandwidth_schedule,omitempty"`
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	// 全局上行限速（KiB/s，0=不限速），与 download_limit_kib 彼此独立。
+	UploadLimitKib int32 `protobuf:"varint,41,opt,name=upload_limit_kib,json=uploadLimitKib,proto3" json:"upload_limit_kib,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -1666,6 +1668,13 @@ func (x *Settings) GetBandwidthSchedule() string {
 		return x.BandwidthSchedule
 	}
 	return ""
+}
+
+func (x *Settings) GetUploadLimitKib() int32 {
+	if x != nil {
+		return x.UploadLimitKib
+	}
+	return 0
 }
 
 // GetSettingsResponse 返回设置快照。
@@ -2520,7 +2529,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\amirrors\x18\x1e \x03(\tR\amirrors\x12#\n" +
 	"\rbt_sequential\x18\x1f \x01(\bR\fbtSequential\x12\x19\n" +
 	"\bbt_files\x18  \x03(\tR\abtFiles\x12\x1b\n" +
-	"\tfinal_url\x18! \x01(\tR\bfinalUrl\"\xe4\f\n" +
+	"\tfinal_url\x18! \x01(\tR\bfinalUrl\"\x8e\r\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -2569,7 +2578,8 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x18adaptive_max_concurrency\x18% \x01(\x05R\x16adaptiveMaxConcurrency\x12?\n" +
 	"\x1cbandwidth_bt_download_weight\x18& \x01(\x05R\x19bandwidthBtDownloadWeight\x12;\n" +
 	"\x1abandwidth_bt_upload_weight\x18' \x01(\x05R\x17bandwidthBtUploadWeight\x12-\n" +
-	"\x12bandwidth_schedule\x18( \x01(\tR\x11bandwidthSchedule\"D\n" +
+	"\x12bandwidth_schedule\x18( \x01(\tR\x11bandwidthSchedule\x12(\n" +
+	"\x10upload_limit_kib\x18) \x01(\x05R\x0euploadLimitKib\"D\n" +
 	"\x13GetSettingsResponse\x12-\n" +
 	"\bsettings\x18\x01 \x01(\v2\x11.lgdm.v1.SettingsR\bsettings\"D\n" +
 	"\x13SaveSettingsRequest\x12-\n" +
