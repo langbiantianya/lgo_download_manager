@@ -37,7 +37,7 @@
   "settingsLabelSaveDir": "Каталог сохранения по умолчанию",
   "settingsLabelThreads": "Потоков по умолчанию",
   "settingsLabelMaxConcurrent": "Одновременных задач",
-  "settingsLabelDownloadLimit": "Ограничение HTTP/FTP",
+  "settingsLabelDownloadLimit": "Общий лимит скорости",
   "settingsDownloadLimitPlaceholder": "0 — без ограничения",
   "settingsDownloadLimitUnit": "КиБ/с",
   "settingsLabelMinChunk": "Минимальный размер блока",

@@ -37,7 +37,7 @@
   "settingsLabelSaveDir": "デフォルトの保存先",
   "settingsLabelThreads": "デフォルトの並列スレッド数",
   "settingsLabelMaxConcurrent": "同時ダウンロード数",
-  "settingsLabelDownloadLimit": "HTTP/FTP 速度制限",
+  "settingsLabelDownloadLimit": "全体速度制限",
   "settingsDownloadLimitPlaceholder": "0 は無制限",
   "settingsDownloadLimitUnit": "KiB/s",
   "settingsLabelMinChunk": "最小チャンクサイズ",

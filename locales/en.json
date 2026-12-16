@@ -37,7 +37,7 @@
   "settingsLabelSaveDir": "Default Save Directory",
   "settingsLabelThreads": "Default Concurrent Threads",
   "settingsLabelMaxConcurrent": "Concurrent Tasks",
-  "settingsLabelDownloadLimit": "HTTP/FTP Speed Limit",
+  "settingsLabelDownloadLimit": "Global Speed Limit",
   "settingsDownloadLimitPlaceholder": "0 means unlimited",
   "settingsDownloadLimitUnit": "KiB/s",
   "settingsLabelMinChunk": "Minimum Chunk Size",

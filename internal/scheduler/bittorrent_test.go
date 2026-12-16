@@ -45,11 +45,10 @@ func TestBittorrentConfigFromSettings(t *testing.T) {
 	if cfg.MaxPeersPerTorrent != 25 {
 		t.Errorf("MaxPeersPerTorrent = %d, want 25", cfg.MaxPeersPerTorrent)
 	}
-	if cfg.DownloadLimit != 1024*1024 {
-		t.Errorf("DownloadLimit = %d, want %d", cfg.DownloadLimit, 1024*1024)
-	}
-	if cfg.UploadLimit != 64*1024 {
-		t.Errorf("UploadLimit = %d, want %d", cfg.UploadLimit, 64*1024)
+	// BT 下载/上传不再使用独立限速，统一由预算器按全局限速下发。
+	if cfg.DownloadLimit != 0 || cfg.UploadLimit != 0 {
+		t.Errorf("BT 独立限速 = %d/%d, want 0/0（由全局预算下发）",
+			cfg.DownloadLimit, cfg.UploadLimit)
 	}
 	if !cfg.EnableDHT || cfg.EnablePEX || cfg.SeedRatio != 2.5 || cfg.MaxSeeding != 4 || cfg.MaxConcurrentTasks != 2 {
 		t.Errorf("flags = dht:%v pex:%v seedRatio:%v maxSeeding:%d maxConcurrent:%d, want true/false/2.5/4/2",

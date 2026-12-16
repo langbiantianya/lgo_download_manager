@@ -17,8 +17,12 @@
 // 多个 BT 任务平分 BT 那一块预算。
 //
 // 预算只依据用户显式限速与时段策略，不读取任何系统级网络统计（决策 3）。
-// 用户未设限速（且时段未命中）时目标带宽为 0，表示不限速：HTTP 任务
-// 不设速率上限，BT 仍受显式 BT 限速约束。
+// 用户未设全局限速（且时段未命中）时目标带宽为 0，表示不限速：HTTP 任务
+// 与 BT 下载/上传都不设速率上限。BT 不再有独立的下载/上传限速。
+//
+// Enabled 控制是否启用自适应加权分配（优先级、SRTF 偏置、自定义 BT
+// 权重、时段表与并发上限）；关闭后仍按默认权重共享同一份全局限速，
+// 保证 HTTP 任务与 BT 下载/上传的总速率不超过全局限速。
 package adaptive
 
 import (
@@ -103,15 +107,17 @@ func matchesHour(e BandwidthScheduleEntry, h int) bool {
 
 // BandwidthConfig 是 broker 每个节拍使用的配置快照。
 // 它由设置映射而来，解析后的时段表与权重已经过归一。
+//
+// DownloadLimitKiB 是唯一的全局限速（KiB/s，0 表示不限速），由所有
+// 活动流量（HTTP/FTP/WebDAV 任务 + BT 下载 + BT 上传）共同分享；
+// 不存在按类别独立的限速。Enabled 只控制是否启用自适应加权（优先级、
+// SRTF 偏置、自定义 BT 权重、时段表与并发上限）；关闭后仍按默认权重
+// 把全局限速分配给各活动任务与 BT 类别，保证总速率不超过限速。
 type BandwidthConfig struct {
 	Enabled bool
-	// DownloadLimitKiB 是用户显式设置的全局下载限速（KiB/s）；0 表示不限速。
+	// DownloadLimitKiB 是用户显式设置的全局总限速（KiB/s）；0 表示不限速。
 	DownloadLimitKiB int
-	// BTDownloadLimitKiB / BTUploadLimitKiB 是 BT 原有独立限速，在预算内
-	// 作为 BT 类别的上限；0 表示不额外限制。
-	BTDownloadLimitKiB int
-	BTUploadLimitKiB   int
-	// BTDownloadWeight / BTUploadWeight 是 BT 下载/上传在预算中的权重。
+	// BTDownloadWeight / BTUploadWeight 是 BT 下载/上传在全局预算中的权重。
 	BTDownloadWeight int
 	BTUploadWeight   int
 	// MaxConcurrency 是单个 HTTP 任务可获得的并发育上界（通常是自适应
@@ -265,7 +271,11 @@ func cloneBandwidthResult(res BandwidthResult) BandwidthResult {
 }
 
 func allocateBandwidth(cfg BandwidthConfig, tasks []BandwidthTask, btDownloading, btSeeding bool, now time.Time) BandwidthResult {
-	limitKiB, scheduled := cfg.EffectiveDownloadLimitKiB(now)
+	limitKiB := cfg.DownloadLimitKiB
+	scheduled := false
+	if cfg.Enabled {
+		limitKiB, scheduled = cfg.EffectiveDownloadLimitKiB(now)
+	}
 	target := int64(limitKiB) * 1024
 	res := BandwidthResult{
 		TargetBPS:         target,
@@ -274,73 +284,72 @@ func allocateBandwidth(cfg BandwidthConfig, tasks []BandwidthTask, btDownloading
 		Tasks:             make(map[string]BandwidthAllocation, len(tasks)),
 	}
 
-	if !cfg.Enabled {
-		// 关闭时不做任何分配：速率为 0（不限速），并发不约束。
-		if btDownloading {
-			res.BTDownloadBPS = int64(cfg.BTDownloadLimitKiB) * 1024
-		}
-		if btSeeding {
-			res.BTUploadBPS = int64(cfg.BTUploadLimitKiB) * 1024
-		}
-		return res
-	}
-
-	maxConc := cfg.effectiveMaxConcurrency()
-	btDlCap := int64(cfg.BTDownloadLimitKiB) * 1024
-	btUlCap := int64(cfg.BTUploadLimitKiB) * 1024
-
 	if target <= 0 {
-		// 全局不限速：HTTP 任务不限速、并发取上限；BT 仍受显式限速。
+		// 全局不限速：所有 HTTP 任务与 BT 下载/上传都不设速率上限。
+		conc := 0
+		if cfg.Enabled {
+			conc = cfg.effectiveMaxConcurrency()
+		}
 		for _, t := range tasks {
-			res.Tasks[t.ID] = BandwidthAllocation{RateBPS: 0, Concurrency: maxConc}
-		}
-		if btDownloading {
-			res.BTDownloadBPS = btDlCap
-		}
-		if btSeeding {
-			res.BTUploadBPS = btUlCap
+			res.Tasks[t.ID] = BandwidthAllocation{RateBPS: 0, Concurrency: conc}
 		}
 		return res
 	}
 
 	// ---- 权重计算 ----
 	// 以 100 为基准单位（优先级 1/2/4 → 100/200/400），SRTF 偏置乘
-	// 115/100 后仍是整数，分配用整数除法保证总量严格不超过目标带宽。
+	// 115/100 后仍是整数。全局限速按权重在 HTTP 任务与 BT 下载/上传
+	// 之间分配，整数余数按份额顺序补齐，保证总和严格等于目标带宽。
 	n := len(tasks)
 	weights := make([]int64, n)
-	remaining := make([]int64, n)
-	for i, t := range tasks {
-		w := int64(priorityWeight(t.Priority) * 100)
-		weights[i] = w
-		remaining[i] = t.RemainingBytes
-	}
-	if n >= 2 {
-		order := make([]int, n)
-		for i := range order {
-			order[i] = i
+	if cfg.Enabled {
+		remaining := make([]int64, n)
+		for i, t := range tasks {
+			weights[i] = int64(priorityWeight(t.Priority) * 100)
+			remaining[i] = t.RemainingBytes
 		}
-		// 按剩余字节升序；相同剩余量时保持输入顺序（sort.SliceStable）。
-		for i := 1; i < len(order); i++ {
-			for j := i; j > 0 && lessRemaining(order[j], order[j-1], remaining); j-- {
-				order[j], order[j-1] = order[j-1], order[j]
+		if n >= 2 {
+			order := make([]int, n)
+			for i := range order {
+				order[i] = i
+			}
+			// 按剩余字节升序；相同剩余量时保持输入顺序。
+			for i := 1; i < len(order); i++ {
+				for j := i; j > 0 && lessRemaining(order[j], order[j-1], remaining); j-- {
+					order[j], order[j-1] = order[j-1], order[j]
+				}
+			}
+			boosted := (n + 3) / 4 // 最低四分位（至少 1 个）
+			for i := 0; i < boosted; i++ {
+				idx := order[i]
+				weights[idx] = weights[idx] * srtfBoostPercent / 100
 			}
 		}
-		boosted := (n + 3) / 4 // 最低四分位（至少 1 个）
-		for i := 0; i < boosted; i++ {
-			idx := order[i]
-			weights[idx] = weights[idx] * srtfBoostPercent / 100
+	} else {
+		// 自适应加权关闭时所有 HTTP 任务等权，不应用优先级与 SRTF 偏置。
+		for i := range weights {
+			weights[i] = int64(priorityWeight(0) * 100)
 		}
 	}
+
 	var httpWeight int64
 	for _, w := range weights {
 		httpWeight += w
 	}
 	var btDlWeight, btUlWeight int64
 	if btDownloading {
-		btDlWeight = int64(cfg.effectiveBTDownloadWeight() * 100)
+		w := DefaultBTDownloadWeight
+		if cfg.Enabled {
+			w = cfg.effectiveBTDownloadWeight()
+		}
+		btDlWeight = int64(w * 100)
 	}
 	if btSeeding {
-		btUlWeight = int64(cfg.effectiveBTUploadWeight() * 100)
+		w := DefaultBTUploadWeight
+		if cfg.Enabled {
+			w = cfg.effectiveBTUploadWeight()
+		}
+		btUlWeight = int64(w * 100)
 	}
 	totalWeight := httpWeight + btDlWeight + btUlWeight
 	if totalWeight == 0 {
@@ -353,97 +362,39 @@ func allocateBandwidth(cfg BandwidthConfig, tasks []BandwidthTask, btDownloading
 		shares = append(shares, bwShare{taskIdx: i, weight: weights[i]})
 	}
 	if btDlWeight > 0 {
-		shares = append(shares, bwShare{taskIdx: -1, btDL: true, weight: btDlWeight, cap: btDlCap})
+		shares = append(shares, bwShare{taskIdx: -1, btDL: true, weight: btDlWeight})
 	}
 	if btUlWeight > 0 {
-		shares = append(shares, bwShare{taskIdx: -1, btUL: true, weight: btUlWeight, cap: btUlCap})
+		shares = append(shares, bwShare{taskIdx: -1, btUL: true, weight: btUlWeight})
 	}
-
-	// 按权重做迭代式 water-filling 分配：触顶的份额固定在其 cap 并退出
-	// 分配，剩余预算在未触顶份额间按权重重新分配；没有新触顶时余数
-	// （小于未触顶份额数）按原顺序补齐。整个过程只与份额数相关，不会
-	// 因为大额余数逐字节循环空转，也保证回收的带宽按权重公平分配。
-	rates := make([]int64, len(shares))
-	fixed := make([]bool, len(shares))
-	left := target
-	for left > 0 {
-		var activeWeight int64
-		activeCount := 0
-		for i := range shares {
-			if fixed[i] {
-				continue
-			}
-			activeWeight += shares[i].weight
-			activeCount++
-		}
-		if activeWeight == 0 || activeCount == 0 {
-			break
-		}
-		var distributed int64
-		anyHit := false
-		for i := range shares {
-			if fixed[i] {
-				continue
-			}
-			s := &shares[i]
-			r := left * s.weight / activeWeight
-			if s.cap > 0 && r >= s.cap {
-				r = s.cap
-				fixed[i] = true
-				anyHit = true
-			}
-			rates[i] = r
-			distributed += r
-		}
-		if anyHit {
-			var fixedTotal int64
-			for i := range shares {
-				if fixed[i] {
-					fixedTotal += rates[i]
-				} else {
-					rates[i] = 0
-				}
-			}
-			left = target - fixedTotal
-			if left < 0 {
-				left = 0
-			}
-			continue
-		}
-		remainder := left - distributed
-		for i := range shares {
-			if remainder <= 0 {
-				break
-			}
-			if fixed[i] {
-				continue
-			}
-			if shares[i].cap > 0 && rates[i] >= shares[i].cap {
-				continue
-			}
-			rates[i]++
-			remainder--
-		}
-		break
-	}
+	var distributed int64
 	for i := range shares {
-		shares[i].rate = rates[i]
+		shares[i].rate = target * shares[i].weight / totalWeight
+		distributed += shares[i].rate
+	}
+	for i := 0; i < len(shares) && distributed < target; i++ {
+		shares[i].rate++
+		distributed++
 	}
 
+	maxConc := cfg.effectiveMaxConcurrency()
 	for i := range shares {
 		s := &shares[i]
 		if s.taskIdx >= 0 {
-			// 并发按 HTTP 内部权重份额分配：权重越高分到的并发越多，
-			// 至少 1、至多 maxConc。
-			conc := maxConc
-			if httpWeight > 0 {
-				conc = int((int64(maxConc)*s.weight + httpWeight - 1) / httpWeight)
-			}
-			if conc < 1 {
-				conc = 1
-			}
-			if conc > maxConc {
+			conc := 0
+			if cfg.Enabled {
+				// 并发按 HTTP 内部权重份额分配：权重越高分到的并发越多，
+				// 至少 1、至多 maxConc。
 				conc = maxConc
+				if httpWeight > 0 {
+					conc = int((int64(maxConc)*s.weight + httpWeight - 1) / httpWeight)
+				}
+				if conc < 1 {
+					conc = 1
+				}
+				if conc > maxConc {
+					conc = maxConc
+				}
 			}
 			res.Tasks[tasks[s.taskIdx].ID] = BandwidthAllocation{RateBPS: s.rate, Concurrency: conc}
 			continue
@@ -464,7 +415,6 @@ type bwShare struct {
 	btDL    bool
 	btUL    bool
 	weight  int64
-	cap     int64 // >0 时是该份额的额外上限（字节/秒）
 	rate    int64
 }
 

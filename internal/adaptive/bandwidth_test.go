@@ -144,69 +144,83 @@ func TestBandwidthAllocationSRTFBias(t *testing.T) {
 	}
 }
 
-func TestBandwidthAllocationBTCapsAndRedistribution(t *testing.T) {
-	target := int64(700) * 1024
+func TestBandwidthAllocationBTWithoutSeparateCaps(t *testing.T) {
+	// BT 没有独立限速：HTTP 与 BT 下载/上传只按权重共享同一份全局限速，
+	// 三者合计严格等于目标带宽。
+	targetKiB := 7
 	b := NewBandwidthBroker(BandwidthConfig{
-		Enabled:            true,
-		DownloadLimitKiB:   700,
-		BTDownloadLimitKiB: 50,
-		BTUploadLimitKiB:   10,
-		BTDownloadWeight:   DefaultBTDownloadWeight,
-		BTUploadWeight:     DefaultBTUploadWeight,
-		MaxConcurrency:     8,
+		Enabled:          true,
+		DownloadLimitKiB: targetKiB,
+		BTDownloadWeight: DefaultBTDownloadWeight,
+		BTUploadWeight:   DefaultBTUploadWeight,
+		MaxConcurrency:   8,
 	})
 	res := b.Allocate([]BandwidthTask{
 		{ID: "http", Priority: 0, RemainingBytes: 1000},
 	}, true, true)
-	if got, want := res.BTDownloadBPS, int64(50)*1024; got != want {
-		t.Errorf("BT 下载应受显式上限约束: got %d want %d", got, want)
+
+	target := int64(targetKiB) * 1024
+	wantHTTP := target * 400 / 700
+	wantBTDl := target * 200 / 700
+	wantBTUl := target * 100 / 700
+	if res.TargetBPS != target {
+		t.Fatalf("TargetBPS = %d, want %d", res.TargetBPS, target)
 	}
-	if got, want := res.BTUploadBPS, int64(10)*1024; got != want {
-		t.Errorf("BT 上传应受显式上限约束: got %d want %d", got, want)
+	if res.Tasks["http"].RateBPS != wantHTTP || res.BTDownloadBPS != wantBTDl || res.BTUploadBPS != wantBTUl {
+		t.Errorf("份额 = http:%d btDl:%d btUl:%d, want %d/%d/%d",
+			res.Tasks["http"].RateBPS, res.BTDownloadBPS, res.BTUploadBPS,
+			wantHTTP, wantBTDl, wantBTUl)
 	}
-	if res.Tasks["http"].RateBPS != target-res.BTDownloadBPS-res.BTUploadBPS {
-		t.Errorf("BT 被上限截断后的余量应回收给 HTTP: http=%d total=%d",
-			res.Tasks["http"].RateBPS, res.BTDownloadBPS+res.BTUploadBPS)
-	}
-	if sum := res.Tasks["http"].RateBPS + res.BTDownloadBPS + res.BTUploadBPS; sum != target {
-		t.Errorf("总分配 %d != 目标 %d", sum, target)
+	if sum := res.Tasks["http"].RateBPS + res.BTDownloadBPS + res.BTUploadBPS; sum != res.TargetBPS {
+		t.Errorf("总分配 %d != 目标 %d", sum, res.TargetBPS)
 	}
 }
 
 func TestBandwidthAllocationUnlimitedAndDisabled(t *testing.T) {
-	// 不限速（limit=0）：HTTP 不限速且并发取上限，BT 仍受显式限速约束。
+	// 不限速（limit=0）：HTTP 任务与 BT 都不设速率上限；启用自适应加权时
+	// 并发取上限。
 	b := NewBandwidthBroker(BandwidthConfig{
-		Enabled:            true,
-		DownloadLimitKiB:   0,
-		BTDownloadLimitKiB: 30,
-		BTUploadLimitKiB:   20,
-		MaxConcurrency:     6,
+		Enabled:          true,
+		DownloadLimitKiB: 0,
+		MaxConcurrency:   6,
 	})
-	res := b.Allocate([]BandwidthTask{{ID: "http", Priority: 0, RemainingBytes: 100}}, true, false)
+	res := b.Allocate([]BandwidthTask{{ID: "http", Priority: 0, RemainingBytes: 100}}, true, true)
 	a := res.Tasks["http"]
 	if res.TargetBPS != 0 || a.RateBPS != 0 || a.Concurrency != 6 {
 		t.Errorf("不限速分配不对: res=%+v alloc=%+v", res, a)
 	}
-	if res.BTDownloadBPS != 30*1024 {
-		t.Errorf("不限速时 BT 仍需遵守显式限速: %d", res.BTDownloadBPS)
-	}
-	if res.BTUploadBPS != 0 {
-		// 没有做种：BT 上传权重为 0，不分配预算。
-		t.Errorf("无做种时 BT 上传不应分配: %d", res.BTUploadBPS)
+	if res.BTDownloadBPS != 0 || res.BTUploadBPS != 0 {
+		t.Errorf("不限速时 BT 也不应受限: dl=%d ul=%d", res.BTDownloadBPS, res.BTUploadBPS)
 	}
 
-	// 关闭 broker：速率为 0（不约束）、并发不约束、BT 回退显式限速。
+	// 关闭自适应加权：仍要把全局限速按默认权重分配给 HTTP 与 BT，
+	// 合计严格等于目标；并发不约束；时段表在加权关闭时不生效。
 	b.SetConfig(BandwidthConfig{
-		Enabled: false, DownloadLimitKiB: 100,
-		BTDownloadLimitKiB: 30, BTUploadLimitKiB: 20,
-		MaxConcurrency: 6,
+		Enabled:          false,
+		DownloadLimitKiB: 70,
+		MaxConcurrency:   6,
+		Schedule:         []BandwidthScheduleEntry{{StartHour: 0, EndHour: 24, LimitKiB: 1}},
 	})
 	res = b.Allocate([]BandwidthTask{{ID: "http", Priority: 0, RemainingBytes: 100}}, true, true)
-	if res.Tasks["http"].RateBPS != 0 || res.Tasks["http"].Concurrency != 0 {
-		t.Errorf("关闭 broker 时不应约束任务: %+v", res.Tasks["http"])
+	a = res.Tasks["http"]
+	target := int64(70) * 1024
+	if res.TargetBPS != target || res.Scheduled {
+		t.Fatalf("关闭自适应加权时应使用用户全局限速且忽略时段表: %+v", res)
 	}
-	if res.BTDownloadBPS != 30*1024 || res.BTUploadBPS != 20*1024 {
-		t.Errorf("关闭 broker 时 BT 应回退显式限速: dl=%d ul=%d", res.BTDownloadBPS, res.BTUploadBPS)
+	if a.Concurrency != 0 {
+		t.Errorf("关闭自适应加权时并发不应被限制: %d", a.Concurrency)
+	}
+	if want := target * 4 / 7; a.RateBPS != want {
+		t.Errorf("HTTP 速率 = %d, want %d", a.RateBPS, want)
+	}
+	if want := target * 2 / 7; res.BTDownloadBPS != want {
+		t.Errorf("BT 下载速率 = %d, want %d", res.BTDownloadBPS, want)
+	}
+	if want := target * 1 / 7; res.BTUploadBPS != want {
+		t.Errorf("BT 上传速率 = %d, want %d", res.BTUploadBPS, want)
+	}
+	if sum := a.RateBPS + res.BTDownloadBPS + res.BTUploadBPS; sum != target {
+		t.Errorf("总分配 %d != 目标 %d（必须守恒）", sum, target)
 	}
 }
 
@@ -249,35 +263,34 @@ func TestBandwidthLookupAndCurrentAreSnapshots(t *testing.T) {
 	}
 }
 
-func TestBandwidthAllocationBTCapsLargeRemainder(t *testing.T) {
+func TestBandwidthAllocationLargeRemainder(t *testing.T) {
 	targetKiB := 1024 * 1024 // 1 GiB/s
 	target := int64(targetKiB) * 1024
 	b := NewBandwidthBroker(BandwidthConfig{
-		Enabled:            true,
-		DownloadLimitKiB:   targetKiB,
-		BTDownloadLimitKiB: 1,
-		BTUploadLimitKiB:   1,
-		BTDownloadWeight:   DefaultBTDownloadWeight,
-		BTUploadWeight:     DefaultBTUploadWeight,
-		MaxConcurrency:     8,
+		Enabled:          true,
+		DownloadLimitKiB: targetKiB,
+		BTDownloadWeight: DefaultBTDownloadWeight,
+		BTUploadWeight:   DefaultBTUploadWeight,
+		MaxConcurrency:   8,
 	})
 	res := b.Allocate([]BandwidthTask{
 		{ID: "a", Priority: 0, RemainingBytes: 1000},
-		{ID: "b", Priority: 0, RemainingBytes: 1000},
 	}, true, true)
-	if res.BTDownloadBPS != 1024 || res.BTUploadBPS != 1024 {
-		t.Fatalf("BT cap 未生效: dl=%d ul=%d", res.BTDownloadBPS, res.BTUploadBPS)
-	}
-	a, c := res.Tasks["a"].RateBPS, res.Tasks["b"].RateBPS
-	if sum := a + c + res.BTDownloadBPS + res.BTUploadBPS; sum != target {
+	if sum := res.Tasks["a"].RateBPS + res.BTDownloadBPS + res.BTUploadBPS; sum != target {
 		t.Fatalf("总分配 %d != 目标 %d", sum, target)
 	}
-	// 大额余量应在两个 HTTP 任务间按权重分配，而不是全部塞给第一个。
-	diff := a - c
-	if diff < 0 {
-		diff = -diff
+	// 大额目标下各份额与 4:2:1 权重比例误差不超过几个字节。
+	checkNear := func(name string, got, want int64) {
+		t.Helper()
+		d := got - want
+		if d < 0 {
+			d = -d
+		}
+		if d > 3 {
+			t.Errorf("%s = %d, want ~%d (diff %d)", name, got, want, d)
+		}
 	}
-	if diff > target/10 {
-		t.Fatalf("余量分配严重偏离权重: a=%d b=%d", a, c)
-	}
+	checkNear("http", res.Tasks["a"].RateBPS, target*400/700)
+	checkNear("btDl", res.BTDownloadBPS, target*200/700)
+	checkNear("btUl", res.BTUploadBPS, target*100/700)
 }

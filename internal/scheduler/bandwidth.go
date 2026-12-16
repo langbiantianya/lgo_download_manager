@@ -7,8 +7,12 @@
 // 本文件把全局带宽预算器（internal/adaptive.BandwidthBroker）接到调度器：
 // 每个 FlushInterval 节拍重算一次分配，为每个非 BT 任务维护独立的
 // rate.Limiter，并把 BT 下载/上传整体额度通过 Manager.SetLimits 原地
-// 写入客户端。broker 关闭时退回「所有非 BT 任务共享 downloadLimiter +
-// BT 使用显式独立限速」的旧行为。
+// 写入客户端。
+//
+// 「限速」设置只有全局限速一个值，所有活动流量（HTTP/FTP/WebDAV 任务
+// 与 BT 下载、上传）共享同一份预算，合计不会超过该值；无论自适应加权
+// 是否开启，预算器都会把全局限速分配给各活动流量（关闭自适应加权时
+// 使用默认权重且不限并发）。
 package scheduler
 
 import (
@@ -24,6 +28,20 @@ import (
 	"lgo_download_manager/internal/store"
 )
 
+// EffectiveGlobalLimitKiB 返回设置里的全局限速（KiB/s，0 表示不限速）：
+// 优先使用 DownloadLimitKiB；旧版本数据若没有设置它，则回退到
+// BTDownloadLimitKiB / BTUploadLimitKiB 中的最大值，避免升级后丢失原有
+// 限速。BTDownloadLimitKiB / BTUploadLimitKiB 不再作为独立限速生效。
+func EffectiveGlobalLimitKiB(s store.Settings) int {
+	if s.DownloadLimitKiB > 0 {
+		return s.DownloadLimitKiB
+	}
+	if s.BTDownloadLimitKiB > s.BTUploadLimitKiB {
+		return s.BTDownloadLimitKiB
+	}
+	return s.BTUploadLimitKiB
+}
+
 // BandwidthConfigFrom 把持久化设置映射为带宽预算配置。
 func BandwidthConfigFrom(s store.Settings) adaptive.BandwidthConfig {
 	var schedule []adaptive.BandwidthScheduleEntry
@@ -31,14 +49,12 @@ func BandwidthConfigFrom(s store.Settings) adaptive.BandwidthConfig {
 		schedule = entries
 	}
 	return adaptive.BandwidthConfig{
-		Enabled:            s.AdaptiveEnabled && s.BandwidthBroker,
-		DownloadLimitKiB:   s.DownloadLimitKiB,
-		BTDownloadLimitKiB: s.BTDownloadLimitKiB,
-		BTUploadLimitKiB:   s.BTUploadLimitKiB,
-		BTDownloadWeight:   s.EffectiveBandwidthBTDownloadWeight(),
-		BTUploadWeight:     s.EffectiveBandwidthBTUploadWeight(),
-		MaxConcurrency:     s.EffectiveAdaptiveMaxConcurrency(),
-		Schedule:           schedule,
+		Enabled:          s.AdaptiveEnabled && s.BandwidthBroker,
+		DownloadLimitKiB: EffectiveGlobalLimitKiB(s),
+		BTDownloadWeight: s.EffectiveBandwidthBTDownloadWeight(),
+		BTUploadWeight:   s.EffectiveBandwidthBTUploadWeight(),
+		MaxConcurrency:   s.EffectiveAdaptiveMaxConcurrency(),
+		Schedule:         schedule,
 	}
 }
 
@@ -69,15 +85,12 @@ func (s *Scheduler) bandwidthSnapshot() (adaptive.BandwidthConfig, *adaptive.Ban
 	return s.bandwidthCfg, s.broker
 }
 
-// newTaskLimiter 为一个刚启动的非 BT 任务创建独立限速器。初值按当前
-// 全局下载限速设置，后续每个节拍由 rebalanceBandwidth 按预算分配覆盖。
-// 预算器关闭时返回共享的 downloadLimiter，恢复旧版「所有非 BT 任务共享
-// 全局限速」语义（多个任务各给一份全局限速会放大总速率）。
+// newTaskLimiter 为一个刚启动的非 BT 任务创建独立限速器。初值先按当前
+// 全局限速兜底，引擎启动前 rebalanceBandwidth 会把预算分配写进来。
+// 无论自适应加权是否开启，每个任务都要独立限速器：由预算器把全局限速
+// 在所有任务与 BT 类别间分配，而不是每个任务各自拿一份全局限速。
 func (s *Scheduler) newTaskLimiter() *rate.Limiter {
 	cfg, _ := s.bandwidthSnapshot()
-	if !cfg.Enabled && s.downloadLimiter != nil {
-		return s.downloadLimiter
-	}
 	l := rate.NewLimiter(rate.Inf, 1)
 	applyLimiterRate(l, int64(cfg.DownloadLimitKiB)*1024)
 	return l
@@ -101,15 +114,6 @@ func applyLimiterRate(l *rate.Limiter, bytesPerSec int64) {
 	}
 	l.SetBurst(burst)
 	l.SetLimit(rate.Limit(bytesPerSec))
-}
-
-// bandwidthJobSnapshot 是重算分配时对运行中任务拍的只读快照。
-type bandwidthJobSnapshot struct {
-	id       string
-	bt       bool
-	priority int
-	remain   int64
-	limiter  *rate.Limiter
 }
 
 // rebalanceBandwidth 重算全局带宽分配并应用到各任务限速器与 BT 客户端。
@@ -182,48 +186,27 @@ func (s *Scheduler) rebalanceBandwidth() {
 	res := broker.Allocate(tasks, btDownloading, btSeeding)
 	s.logBandwidthDecision(cfg, res, tasks)
 
-	// 应用 HTTP 侧限速。
-	if !cfg.Enabled {
-		// 预算器关闭：退回「所有非 BT 任务共享全局限速」的旧语义。
-		// 独立限速器（预算器曾开启时创建的任务）无法改回共享指针，按
-		// 组数均分全局额度，保证总速率不超过设置值。
-		s.applyLegacyLimits(limiterRefs, int64(cfg.DownloadLimitKiB)*1024)
-	} else {
-		for _, ref := range limiterRefs {
-			if ref.bt || ref.limiter == nil {
-				continue
-			}
-			if id, ok := taskIDByRJ[ref.rj]; ok {
-				if alloc, ok := res.Tasks[id]; ok {
-					applyLimiterRate(ref.limiter, alloc.RateBPS)
-				}
+	// 应用 HTTP 侧限速：每个任务拿到的都是全局限速的一部分，所有
+	// 任务与 BT 类别的额度合计等于全局限速（不限速时全为 0）。
+	for _, ref := range limiterRefs {
+		if ref.bt || ref.limiter == nil {
+			continue
+		}
+		if id, ok := taskIDByRJ[ref.rj]; ok {
+			if alloc, ok := res.Tasks[id]; ok {
+				applyLimiterRate(ref.limiter, alloc.RateBPS)
 			}
 		}
 	}
 
-	// 应用 BT 整体限速（客户端级，SetLimits 可原地生效）。即使当前没有
-	// BT 活动也要应用：停止下载/做种后若残留上一次预算分配，会继续限制
-	// 或错误解除显式限速。
+	// 应用 BT 整体限速（客户端级，SetLimits 可原地生效）。BT 下载/上传
+	// 分到的额度同样来自同一份全局预算；没有 BT 活动时分配为 0，表示
+	// 不限速（此时本就没有 BT 流量）。
 	s.btMu.Lock()
 	m := s.bt
-	btCfg := s.btCfg
 	s.btMu.Unlock()
 	if m != nil {
-		if cfg.Enabled && (btDownloading || btSeeding) {
-			dl := res.BTDownloadBPS
-			ul := res.BTUploadBPS
-			// 未做种时预算器不分配上传份额（0 在 SetLimits 表示不限速），
-			// 用设置里的显式 BT 上传限速兜底；只做种时下载同理。
-			if ul == 0 && !btSeeding && btCfg.UploadLimit > 0 {
-				ul = btCfg.UploadLimit
-			}
-			if dl == 0 && !btDownloading && btCfg.DownloadLimit > 0 {
-				dl = btCfg.DownloadLimit
-			}
-			m.SetLimits(dl, ul)
-		} else {
-			m.SetLimits(btCfg.DownloadLimit, btCfg.UploadLimit)
-		}
+		m.SetLimits(res.BTDownloadBPS, res.BTUploadBPS)
 	}
 }
 
@@ -233,58 +216,6 @@ type bwLimiterRef struct {
 	limiter *rate.Limiter
 	bt      bool
 	task    *store.Task
-}
-
-// applyLegacyLimits 在预算器关闭时应用全局限速：共享 limiter 拿到一份
-// 额度，此前单独创建的 limiter 各拿一份均分额度，合计不超过 limit。
-func (s *Scheduler) applyLegacyLimits(refs []bwLimiterRef, limit int64) {
-	shared := s.downloadLimiter
-	hasShared := false
-	seen := make(map[*rate.Limiter]struct{}, len(refs))
-	var independent []*rate.Limiter
-	for _, ref := range refs {
-		if ref.bt || ref.limiter == nil {
-			continue
-		}
-		if ref.limiter == shared {
-			hasShared = true
-			continue
-		}
-		if _, dup := seen[ref.limiter]; dup {
-			continue
-		}
-		seen[ref.limiter] = struct{}{}
-		independent = append(independent, ref.limiter)
-	}
-	if limit <= 0 {
-		if shared != nil {
-			applyLimiterRate(shared, 0)
-		}
-		for _, l := range independent {
-			applyLimiterRate(l, 0)
-		}
-		return
-	}
-	groups := len(independent)
-	if hasShared {
-		groups++
-	}
-	if groups == 0 {
-		if shared != nil {
-			applyLimiterRate(shared, limit)
-		}
-		return
-	}
-	per := limit / int64(groups)
-	if per < 1 {
-		per = 1
-	}
-	for _, l := range independent {
-		applyLimiterRate(l, per)
-	}
-	if hasShared && shared != nil {
-		applyLimiterRate(shared, per)
-	}
 }
 
 // logBandwidthDecision 在分配结果或目标带宽变化时写一条结构化日志，

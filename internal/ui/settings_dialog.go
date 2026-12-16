@@ -42,9 +42,6 @@ const (
 	maxDownloadKiB = 10 * 1024 * 1024
 )
 
-// maxInt 是 int 的上界,给「只校验下限」的输入(限速)当上限用。
-const maxInt = int(^uint(0) >> 1)
-
 // GlobalSettings 是 UI 侧持有的设置镜像，供“新建任务”预填、状态栏
 // 磁盘空间、任务排序等即时读取。权威设置在业务进程（appservice 持有的
 // store.Settings 快照），UI 通过 svc.SaveSettings 持久化，业务进程负责
@@ -120,6 +117,22 @@ func newMaxConcurrentSignal(persist func()) *ui.Signal[string] {
 	return sig
 }
 
+// newSpeedLimitSignal 构造「全局限速」输入框信号。
+//
+// 全局限速由所有流量（HTTP/FTP/WebDAV 与 BT 下载、上传）共享同一份
+// 预算，业务侧以 DownloadLimitKiB 为唯一权威字段；旧版本分开保存的
+// BTDownloadLimitKiB / BTUploadLimitKiB 仅用于迁移读取，写入时清零，
+// 避免旧字段在用户设为不限速（0）后又把旧限速兜底回来。
+func newSpeedLimitSignal(persist func()) *ui.Signal[string] {
+	sig := ui.NewSignal(fmt.Sprintf("%d", effectiveGlobalLimitKiB(GlobalSettings)))
+	bindIntSetting(sig, 0, maxDownloadKiB, func(n int) {
+		GlobalSettings.DownloadLimitKiB = n
+		GlobalSettings.BTDownloadLimitKiB = 0
+		GlobalSettings.BTUploadLimitKiB = 0
+	}, persist)
+	return sig
+}
+
 // newSaveDirEntry 构造「设置 → 下载 → 保存位置」的输入框,并返回它编辑的
 // 信号(路径浏览按钮要用同一个信号写回选中目录)。
 //
@@ -189,6 +202,17 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	// 限制 BT。
 	if n := effectiveMaxConcurrent(GlobalSettings); GlobalSettings.BTMaxConcurrent != n {
 		GlobalSettings.BTMaxConcurrent = n
+		persist()
+	}
+
+	// 三类限速已合并为单一「全局限速」：旧数据里 HTTP/FTP、BT 下载、
+	// BT 上传可能各不相同，打开设置页时把有效值迁移到唯一权威字段
+	// DownloadLimitKiB，并清空旧的 BT 独立限速字段。
+	if n := effectiveGlobalLimitKiB(GlobalSettings); GlobalSettings.DownloadLimitKiB != n ||
+		GlobalSettings.BTDownloadLimitKiB != 0 || GlobalSettings.BTUploadLimitKiB != 0 {
+		GlobalSettings.DownloadLimitKiB = n
+		GlobalSettings.BTDownloadLimitKiB = 0
+		GlobalSettings.BTUploadLimitKiB = 0
 		persist()
 	}
 
@@ -295,23 +319,8 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	})
 
 	// ---- 限速与带宽预算 ----
-	// 下载限速(KiB/s,0 = 不限速):HTTP/FTP 总限速。
-	httpLimit := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.DownloadLimitKiB))
-	bindIntSetting(httpLimit, 0, maxDownloadKiB, func(n int) {
-		GlobalSettings.DownloadLimitKiB = n
-	}, persist)
-
-	// 全局限速(KiB/s,0 = 不限速):BT 客户端独立上限,纳入全局预算时
-	// 作为 BT 类别的封顶值。
-	btDown := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.BTDownloadLimitKiB))
-	bindIntSetting(btDown, 0, maxInt, func(n int) {
-		GlobalSettings.BTDownloadLimitKiB = n
-	}, persist)
-
-	btUp := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.BTUploadLimitKiB))
-	bindIntSetting(btUp, 0, maxInt, func(n int) {
-		GlobalSettings.BTUploadLimitKiB = n
-	}, persist)
+	// 全局限速(KiB/s,0 = 不限速):合并 HTTP/FTP 与 BT 下载/上传限速。
+	speedLimit := newSpeedLimitSignal(persist)
 
 	// ---- BitTorrent ----
 	//
@@ -596,13 +605,7 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	limitPane := func() {
 		ui.Form(func() {
 			ui.Field(locales.SettingsLabelDownloadLimit(), func() {
-				unitRow(httpLimit, locales.SettingsDownloadLimitUnit())
-			})
-			ui.Field(locales.SettingsLabelBtDownloadLimit(), func() {
-				unitRow(btDown, locales.SettingsBtLimitUnit())
-			})
-			ui.Field(locales.SettingsLabelBtUploadLimit(), func() {
-				unitRow(btUp, locales.SettingsBtLimitUnit())
+				unitRow(speedLimit, locales.SettingsDownloadLimitUnit())
 			})
 			ui.Show(adaptiveOn, func() {
 				ui.Field(locales.SettingsLabelBandwidthBroker(), func() {

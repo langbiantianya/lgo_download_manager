@@ -61,11 +61,6 @@ type Scheduler struct {
 	promoteMu sync.Mutex
 	// prealloc 控制新任务是否在建连前按完整大小预留磁盘空间。
 	prealloc atomic.Bool
-	// downloadLimiter 是 HTTP/HTTPS/WebDAV/FTP 全局限速器。指针在
-	// scheduler 生命周期内保持稳定，设置变化会原地 SetLimit/SetBurst，
-	// 因而运行中的任务也会立即采用新速率。
-	downloadLimiter *rate.Limiter
-
 	// profiles 是源画像热表 + 持久化桥接（自适应策略的输入之一）。
 	profiles *adaptive.Registry
 	// profilesMu 串行化画像批量落盘与「重置学习到的源画像」，
@@ -238,7 +233,6 @@ func New(s *store.Store) *Scheduler {
 			EnablePEX:          true,
 		},
 	}
-	sc.downloadLimiter = rate.NewLimiter(rate.Inf, 1)
 	sc.prealloc.Store(true)
 	sc.adaptiveCfg = AdaptiveConfig{
 		Enabled:         true,
@@ -265,16 +259,10 @@ func New(s *store.Store) *Scheduler {
 	return sc
 }
 
-// SetDownloadLimitKiB 设置所有非 BT 任务共享的下载限速；0 表示不限速。
+// SetDownloadLimitKiB 设置全局限速（HTTP/FTP/WebDAV 任务与 BT 下载、
+// 上传共享同一预算）；0 表示不限速。同步更新带宽预算配置并立刻重算，
+// 让运行中任务与 BT 客户端马上采用新的分配。
 func (s *Scheduler) SetDownloadLimitKiB(kib int) {
-	s.mu.Lock()
-	limiter := s.downloadLimiter
-	s.mu.Unlock()
-	if limiter != nil {
-		applyLimiterRate(limiter, int64(kib)*1024)
-	}
-	// 带宽预算器以设置里的全局下载限速为目标；同步更新配置并立刻重算
-	// （broker 关闭时同时把新限速写进每个运行中任务的独立限速器）。
 	s.bandwidthMu.Lock()
 	s.bandwidthCfg.DownloadLimitKiB = kib
 	cfg := s.bandwidthCfg

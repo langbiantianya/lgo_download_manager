@@ -64,8 +64,6 @@ func TestSettingsTabs_ClassifyLimitsAndAdaptive(t *testing.T) {
 	limit := renderSettingsTab(t, s, locales.SettingsTabLimit)
 	for _, label := range []func() string{
 		locales.SettingsLabelDownloadLimit,
-		locales.SettingsLabelBtDownloadLimit,
-		locales.SettingsLabelBtUploadLimit,
 		locales.SettingsLabelBandwidthBroker,
 		locales.SettingsLabelBandwidthBTDownloadWeight,
 		locales.SettingsLabelBandwidthBTUploadWeight,
@@ -73,6 +71,15 @@ func TestSettingsTabs_ClassifyLimitsAndAdaptive(t *testing.T) {
 	} {
 		if !limit.HasText(label()) {
 			t.Errorf("limit pane is missing %q", label())
+		}
+	}
+	// 三类限速已合并为单一「全局限速」，旧的独立 BT 限速入口不再出现。
+	for _, label := range []func() string{
+		locales.SettingsLabelBtDownloadLimit,
+		locales.SettingsLabelBtUploadLimit,
+	} {
+		if limit.HasText(label()) {
+			t.Errorf("limit pane still shows merged limit option %q", label())
 		}
 	}
 
@@ -136,14 +143,8 @@ func TestSettingsTabs_HideIneffectiveAdaptiveOptions(t *testing.T) {
 		}
 
 		limit := renderSettingsTab(t, s, locales.SettingsTabLimit)
-		for _, label := range []func() string{
-			locales.SettingsLabelDownloadLimit,
-			locales.SettingsLabelBtDownloadLimit,
-			locales.SettingsLabelBtUploadLimit,
-		} {
-			if !limit.HasText(label()) {
-				t.Errorf("fixed limit %q should stay visible while adaptive is off", label())
-			}
+		if !limit.HasText(locales.SettingsLabelDownloadLimit()) {
+			t.Errorf("fixed limit %q should stay visible while adaptive is off", locales.SettingsLabelDownloadLimit())
 		}
 		for _, label := range []func() string{
 			locales.SettingsLabelBandwidthBroker,
@@ -264,5 +265,114 @@ func TestNewMaxConcurrentSignalSyncsBT(t *testing.T) {
 	}
 	if got := persisted.Load(); got != 1 {
 		t.Fatalf("invalid input persisted, calls = %d, want 1", got)
+	}
+}
+
+// TestSettingsPageAlignsLegacySpeedLimitOnOpen 锁定旧数据里分开保存的
+// HTTP/FTP、BT 下载、BT 上传限速在打开设置页时迁移到唯一权威字段
+// DownloadLimitKiB，并清空旧的 BT 独立限速字段。
+func TestSettingsPageAlignsLegacySpeedLimitOnOpen(t *testing.T) {
+	settingsTestLocale(t, "zh-Hans")
+	settingsTestSettings(t, api.Settings{
+		DefaultSaveDir:     "/tmp",
+		MaxConcurrent:      3,
+		BTMaxConcurrent:    3,
+		DownloadLimitKiB:   200,
+		BTDownloadLimitKiB: 100,
+		BTUploadLimitKiB:   50,
+	})
+
+	svc := &recordingSvc{}
+	tt := ui.NewTester(func() { buildSettingsContent(svc, nil, nil) }, 900, 700)
+	tt.Frame()
+	tt.Frame()
+	if GlobalSettings.DownloadLimitKiB != 200 ||
+		GlobalSettings.BTDownloadLimitKiB != 0 || GlobalSettings.BTUploadLimitKiB != 0 {
+		t.Fatalf("limits = %d/%d/%d, want 200/0/0 migrated",
+			GlobalSettings.DownloadLimitKiB, GlobalSettings.BTDownloadLimitKiB,
+			GlobalSettings.BTUploadLimitKiB)
+	}
+	if got := svc.saved.Load(); got != 1 {
+		t.Fatalf("SaveSettings calls = %d, want 1 after alignment", got)
+	}
+}
+
+// TestEffectiveGlobalLimitKiB 锁定旧数据合并规则的优先级：HTTP/FTP 总限速
+// 已设置时以它为准；否则取 BT 两项中的最大值，全部为 0 表示不限速。
+func TestEffectiveGlobalLimitKiB(t *testing.T) {
+	cases := []struct {
+		name string
+		s    api.Settings
+		want int
+	}{
+		{"prefer http total", api.Settings{DownloadLimitKiB: 200, BTDownloadLimitKiB: 100, BTUploadLimitKiB: 50}, 200},
+		{"fallback bt download", api.Settings{BTDownloadLimitKiB: 300, BTUploadLimitKiB: 50}, 300},
+		{"fallback bt upload", api.Settings{BTUploadLimitKiB: 80}, 80},
+		{"all unset", api.Settings{}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := effectiveGlobalLimitKiB(tc.s); got != tc.want {
+				t.Fatalf("effectiveGlobalLimitKiB = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestGlobalSpeedLimitWritesCanonicalField 锁定「全局限速」输入只写
+// 唯一权威字段 DownloadLimitKiB，并清零旧的 BT 独立限速字段（保证设为
+// 0 不限速时旧数据不会把它兜底回来）；非法输入不采纳。
+func TestGlobalSpeedLimitWritesCanonicalField(t *testing.T) {
+	settingsTestSettings(t, api.Settings{
+		DownloadLimitKiB:   128,
+		BTDownloadLimitKiB: 128,
+		BTUploadLimitKiB:   128,
+	})
+
+	var persisted atomic.Int32
+	var sig *ui.Signal[string]
+	tt := ui.NewTester(func() {
+		sig = newSpeedLimitSignal(func() { persisted.Add(1) })
+	}, 320, 80)
+	tt.Frame()
+	tt.Frame()
+	if got := sig.Peek(); got != "128" {
+		t.Fatalf("initial speed limit text = %q, want 128", got)
+	}
+
+	sig.Set("512")
+	tt.Frame()
+	tt.Frame()
+	if GlobalSettings.DownloadLimitKiB != 512 ||
+		GlobalSettings.BTDownloadLimitKiB != 0 || GlobalSettings.BTUploadLimitKiB != 0 {
+		t.Fatalf("limits = %d/%d/%d, want 512/0/0",
+			GlobalSettings.DownloadLimitKiB, GlobalSettings.BTDownloadLimitKiB,
+			GlobalSettings.BTUploadLimitKiB)
+	}
+	if got := persisted.Load(); got != 1 {
+		t.Fatalf("persist calls = %d, want 1", got)
+	}
+
+	sig.Set("0")
+	tt.Frame()
+	tt.Frame()
+	if GlobalSettings.DownloadLimitKiB != 0 || GlobalSettings.BTDownloadLimitKiB != 0 ||
+		GlobalSettings.BTUploadLimitKiB != 0 {
+		t.Fatalf("zero limit = %d/%d/%d, want 0/0/0 (unlimited)",
+			GlobalSettings.DownloadLimitKiB, GlobalSettings.BTDownloadLimitKiB,
+			GlobalSettings.BTUploadLimitKiB)
+	}
+	if got := persisted.Load(); got != 2 {
+		t.Fatalf("persist calls = %d, want 2", got)
+	}
+
+	sig.Set("not-a-number")
+	tt.Frame()
+	tt.Frame()
+	if GlobalSettings.DownloadLimitKiB != 0 {
+		t.Fatalf("invalid input changed limit to %d", GlobalSettings.DownloadLimitKiB)
+	}
+	if got := persisted.Load(); got != 2 {
+		t.Fatalf("invalid input persisted, calls = %d, want 2", got)
 	}
 }

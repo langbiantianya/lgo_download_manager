@@ -37,7 +37,7 @@
   "settingsLabelSaveDir": "預設儲存目錄",
   "settingsLabelThreads": "預設並行緒數",
   "settingsLabelMaxConcurrent": "同時下載任務數",
-  "settingsLabelDownloadLimit": "HTTP/FTP 總限速",
+  "settingsLabelDownloadLimit": "全域限速",
   "settingsDownloadLimitPlaceholder": "0 表示不限速",
   "settingsDownloadLimitUnit": "KiB/s",
   "settingsLabelMinChunk": "最小分塊大小",

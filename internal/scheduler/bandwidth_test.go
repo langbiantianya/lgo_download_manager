@@ -34,8 +34,14 @@ func TestBandwidthConfigFromMapsSettings(t *testing.T) {
 	if !cfg.Enabled {
 		t.Error("adaptive + bandwidth_broker 同时开启时 Enabled 应为 true")
 	}
-	if cfg.DownloadLimitKiB != 512 || cfg.BTDownloadLimitKiB != 100 || cfg.BTUploadLimitKiB != 50 {
-		t.Errorf("限速映射不一致: %+v", cfg)
+	if cfg.DownloadLimitKiB != 512 {
+		t.Errorf("全局限速映射不一致: %+v", cfg)
+	}
+	// 旧数据只有 BT 独立限速时回退到它们的最大值，不能丢失原有配置。
+	legacy := s
+	legacy.DownloadLimitKiB = 0
+	if got := BandwidthConfigFrom(legacy).DownloadLimitKiB; got != 100 {
+		t.Errorf("旧 BT 限速回退 = %d, want 100", got)
 	}
 	if cfg.BTDownloadWeight != 3 || cfg.BTUploadWeight != 4 || cfg.MaxConcurrency != 8 {
 		t.Errorf("权重/并发映射不一致: %+v", cfg)
@@ -204,9 +210,6 @@ func TestSetDownloadLimitKiBRebalancesTasks(t *testing.T) {
 	if got := l.Limit(); got != rate.Limit(45*1024) {
 		t.Errorf("任务限速 = %v, want %d", got, 45*1024)
 	}
-	if got := sc.downloadLimiter.Limit(); got != rate.Limit(45*1024) {
-		t.Errorf("共享限速器 = %v, want %d", got, 45*1024)
-	}
 
 	// 0 表示不限速。
 	sc.SetDownloadLimitKiB(0)
@@ -218,13 +221,11 @@ func TestSetDownloadLimitKiBRebalancesTasks(t *testing.T) {
 func TestRebalanceBandwidthRoutesWithBTActivity(t *testing.T) {
 	sc, _ := newAdaptiveTestScheduler(t)
 	sc.SetBandwidthConfig(adaptive.BandwidthConfig{
-		Enabled:            true,
-		DownloadLimitKiB:   100,
-		BTDownloadLimitKiB: 1000,
-		BTUploadLimitKiB:   1000,
-		BTDownloadWeight:   2,
-		BTUploadWeight:     1,
-		MaxConcurrency:     8,
+		Enabled:          true,
+		DownloadLimitKiB: 100,
+		BTDownloadWeight: 2,
+		BTUploadWeight:   1,
+		MaxConcurrency:   8,
 	})
 
 	// 一个运行中的 BT 任务 + 一个做种中任务：预算器应同时给 BT 下载和
@@ -426,7 +427,7 @@ func TestEstimatedFinish(t *testing.T) {
 	}
 }
 
-func TestNewTaskLimiterSharesGlobalWhenBrokerDisabled(t *testing.T) {
+func TestNewTaskLimiterAlwaysIndependentAndSharesGlobalLimit(t *testing.T) {
 	sc, _ := newAdaptiveTestScheduler(t)
 	sc.SetBandwidthConfig(adaptive.BandwidthConfig{
 		Enabled:          false,
@@ -437,10 +438,105 @@ func TestNewTaskLimiterSharesGlobalWhenBrokerDisabled(t *testing.T) {
 	})
 	l1 := sc.newTaskLimiter()
 	l2 := sc.newTaskLimiter()
-	if l1 != sc.downloadLimiter || l2 != sc.downloadLimiter {
-		t.Fatal("预算器关闭时新任务应共享全局 downloadLimiter，避免多任务放大总限速")
+	if l1 == l2 {
+		t.Fatal("每个任务应有独立限速器，由预算器分配全局限速的一部分")
 	}
 	if got := l1.Limit(); got != rate.Limit(64*1024) {
-		t.Fatalf("共享限速器 = %v, want 64KiB", got)
+		t.Fatalf("初始限速器 = %v, want 64KiB 兜底", got)
+	}
+
+	// 自适应加权关闭时仍按默认权重共享全局限速：两个等权 HTTP 任务
+	// 各拿一半，合计不超过全局限速。
+	sc.mu.Lock()
+	sc.jobs["t1"] = &runningJob{task: &store.Task{ID: "t1", TotalSize: 1000}, limiter: l1}
+	sc.jobs["t2"] = &runningJob{task: &store.Task{ID: "t2", TotalSize: 1000}, limiter: l2}
+	sc.mu.Unlock()
+	sc.rebalanceBandwidth()
+	if l1.Limit() != rate.Limit(32*1024) || l2.Limit() != rate.Limit(32*1024) {
+		t.Fatalf("分配后限速 = %v/%v, want 32KiB each", l1.Limit(), l2.Limit())
+	}
+}
+
+// TestRebalanceBandwidthGlobalLimitSharedByHTTPAndBT 锁定「全局限速」真正
+// 作用于所有流量：HTTP/FTP 任务与 BT 下载、上传分到的速率合计严格等于
+// 全局限速；自适应加权开启与关闭都必须满足守恒。
+func TestRebalanceBandwidthGlobalLimitSharedByHTTPAndBT(t *testing.T) {
+	const limitKiB = 100
+	const want = int64(limitKiB) * 1024
+
+	for _, enabled := range []bool{true, false} {
+		name := "adaptive off"
+		if enabled {
+			name = "adaptive on"
+		}
+		t.Run(name, func(t *testing.T) {
+			sc, _ := newAdaptiveTestScheduler(t)
+			sc.SetBandwidthConfig(adaptive.BandwidthConfig{
+				Enabled:          enabled,
+				DownloadLimitKiB: limitKiB,
+				BTDownloadWeight: 2,
+				BTUploadWeight:   1,
+				MaxConcurrency:   8,
+			})
+			l1 := rate.NewLimiter(rate.Inf, 1)
+			l2 := rate.NewLimiter(rate.Inf, 1)
+			sc.mu.Lock()
+			sc.jobs = map[string]*runningJob{
+				"http1": {task: &store.Task{ID: "http1", TotalSize: 10000, Downloaded: 0}, limiter: l1},
+				"http2": {task: &store.Task{ID: "http2", TotalSize: 10000, Downloaded: 0}, limiter: l2},
+				"bt1":   {bt: true},
+			}
+			sc.mu.Unlock()
+			sc.seedsMu.Lock()
+			sc.btSeeds["seed1"] = &seedEntry{total: 100}
+			sc.btSeedOrder = []string{"seed1"}
+			sc.seedsMu.Unlock()
+
+			sc.rebalanceBandwidth()
+			res := sc.broker.Current()
+			if res.TargetBPS != want {
+				t.Fatalf("目标带宽 = %d, want %d", res.TargetBPS, want)
+			}
+			sum := int64(l1.Limit()) + int64(l2.Limit()) + res.BTDownloadBPS + res.BTUploadBPS
+			if sum != want {
+				t.Fatalf("HTTP(%d+%d) + BT下载(%d) + BT上传(%d) = %d, want 全局限速 %d",
+					int64(l1.Limit()), int64(l2.Limit()), res.BTDownloadBPS, res.BTUploadBPS, sum, want)
+			}
+			if res.BTDownloadBPS <= 0 || res.BTUploadBPS <= 0 {
+				t.Fatalf("BT 下载/上传应分到预算: dl=%d ul=%d", res.BTDownloadBPS, res.BTUploadBPS)
+			}
+		})
+	}
+}
+
+// TestGlobalLimitUnlimitedClearsAllCategories 锁定 0 表示不限速：HTTP 任务
+// 限速器与 BT 预算都回到不限速，不再受旧的 BT 独立限速影响。
+func TestGlobalLimitUnlimitedClearsAllCategories(t *testing.T) {
+	sc, _ := newAdaptiveTestScheduler(t)
+	sc.SetBandwidthConfig(adaptive.BandwidthConfig{
+		Enabled:          true,
+		DownloadLimitKiB: 0,
+		BTDownloadWeight: 2,
+		BTUploadWeight:   1,
+		MaxConcurrency:   8,
+	})
+	l := rate.NewLimiter(rate.Limit(4096), 4096)
+	sc.mu.Lock()
+	sc.jobs = map[string]*runningJob{
+		"http1": {task: &store.Task{ID: "http1", TotalSize: 10000}, limiter: l},
+		"bt1":   {bt: true},
+	}
+	sc.mu.Unlock()
+	sc.seedsMu.Lock()
+	sc.btSeeds["seed1"] = &seedEntry{total: 100}
+	sc.btSeedOrder = []string{"seed1"}
+	sc.seedsMu.Unlock()
+	sc.rebalanceBandwidth()
+	if got := l.Limit(); got != rate.Inf {
+		t.Fatalf("不限速时 HTTP 限速器 = %v, want Inf", got)
+	}
+	res := sc.broker.Current()
+	if res.TargetBPS != 0 || res.BTDownloadBPS != 0 || res.BTUploadBPS != 0 {
+		t.Fatalf("不限速时 BT 预算应为 0（不限速）: %+v", res)
 	}
 }

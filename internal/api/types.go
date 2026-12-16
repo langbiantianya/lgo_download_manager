@@ -59,16 +59,20 @@ type Settings struct {
 	ProxyURL           string    `json:"proxy_url"`
 	ProxyBypass        string    `json:"proxy_bypass"`
 	ProxyAutoConfigURL string    `json:"proxy_auto_config_url"`
-	DownloadLimitKiB   int       `json:"download_limit_kib"`
-	LightMode          bool      `json:"light_mode"`
-	MaxConcurrent      int       `json:"max_concurrent"`
-	AutoStart          bool      `json:"auto_start"`
-	Language           string    `json:"language"`
+	// DownloadLimitKiB 是全局总限速（KiB/s，0=不限速），HTTP/FTP/WebDAV
+	// 与 BT 下载、上传共享同一份预算。
+	DownloadLimitKiB int    `json:"download_limit_kib"`
+	LightMode        bool   `json:"light_mode"`
+	MaxConcurrent    int    `json:"max_concurrent"`
+	AutoStart        bool   `json:"auto_start"`
+	Language         string `json:"language"`
 	// RpcTransport 是 UI 首选的连接协议（grpc / http）。业务进程两种都
 	// 讲，这个字段只决定子进程先试哪种，失败会自动兜底到另一种。
-	RpcTransport       string  `json:"rpc_transport"`
-	BTPort             int     `json:"bt_port"`
-	BTMaxPeers         int     `json:"bt_max_peers"`
+	RpcTransport string `json:"rpc_transport"`
+	BTPort       int    `json:"bt_port"`
+	BTMaxPeers   int    `json:"bt_max_peers"`
+	// BTDownloadLimitKiB / BTUploadLimitKiB 仅为旧数据/契约兼容保留，
+	// 不再作为独立限速生效（见 DownloadLimitKiB 全局限速）。
 	BTDownloadLimitKiB int     `json:"bt_download_limit_kib"`
 	BTUploadLimitKiB   int     `json:"bt_upload_limit_kib"`
 	BTDHT              bool    `json:"bt_dht"`

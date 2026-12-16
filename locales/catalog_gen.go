@@ -413,11 +413,11 @@ func (msgs Messages) SettingsLabelMaxConcurrent() string {
 	return Catalog.Format(msgs.locale, "settingsLabelMaxConcurrent", nil)
 }
 
-// SettingsLabelDownloadLimit says "HTTP/FTP 总限速"
+// SettingsLabelDownloadLimit says "全局限速"
 // in the language the app shows.
 func SettingsLabelDownloadLimit() string { return In(i18n.Locale()).SettingsLabelDownloadLimit() }
 
-// SettingsLabelDownloadLimit says "HTTP/FTP 总限速"
+// SettingsLabelDownloadLimit says "全局限速"
 // in the language of msgs.
 func (msgs Messages) SettingsLabelDownloadLimit() string {
 	return Catalog.Format(msgs.locale, "settingsLabelDownloadLimit", nil)

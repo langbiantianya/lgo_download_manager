@@ -48,8 +48,11 @@ func BittorrentConfigFrom(s store.Settings) bittorrent.Config {
 	return bittorrent.Config{
 		ListenPort:         s.BTPort,
 		MaxPeersPerTorrent: s.EffectiveBTMaxPeers(),
-		DownloadLimit:      int64(s.BTDownloadLimitKiB) * 1024,
-		UploadLimit:        int64(s.BTUploadLimitKiB) * 1024,
+		// BT 下载/上传限速不再来自独立的 BT 设置：它们与 HTTP 任务共享
+		// 同一份全局限速，由带宽预算器通过 Manager.SetLimits 按分配下发。
+		// 这里保持 0（不限速），避免客户端首次构造时应用旧语义的独立限速。
+		DownloadLimit:      0,
+		UploadLimit:        0,
 		EnableDHT:          s.BTDHT,
 		EnablePEX:          s.BTPEX,
 		SeedRatio:          s.BTSeedRatio,
@@ -110,6 +113,9 @@ func (s *Scheduler) SetBittorrentConfig(cfg bittorrent.Config) {
 	}
 	// BT 并发上限可能被调大,立即尝试提升排队的 Pending 任务。
 	s.promotePending()
+	// ApplyConfig 会按 Config 的初值重置客户端限速（这里是 0/不限速），
+	// 立刻重算一次全局预算，把 BT 下载/上传额度写回客户端。
+	s.rebalanceBandwidth()
 }
 
 // bittorrentClient 返回共享的 BT 客户端管理器,首次调用时按当前配置创建。

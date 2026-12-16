@@ -1066,8 +1066,10 @@ type Settings struct {
 	ProxyBypass        string
 	ProxyAutoConfigURL string
 
-	// DownloadLimitKiB 是所有 HTTP/HTTPS/WebDAV/FTP 任务共享的下载
-	// 限速（KiB/s）；0 表示不限速。BT 使用独立的 BTDownloadLimitKiB。
+	// DownloadLimitKiB 是全局总限速（KiB/s）；0 表示不限速。所有活动
+	// 流量（HTTP/HTTPS/WebDAV/FTP 任务与 BT 下载、上传）共享这一份
+	// 预算，合计不超过该值。BTDownloadLimitKiB / BTUploadLimitKiB 仅为
+	// 旧版本数据兼容保留，不再作为独立限速生效。
 	DownloadLimitKiB int
 
 	// LightMode 为 true 时，关闭主窗口会同时销毁窗口内的 widget 树，
@@ -1110,9 +1112,10 @@ type Settings struct {
 	// <=0 表示使用 DefaultBTMaxPeers。
 	BTMaxPeers int
 
-	// BTDownloadLimitKiB / BTUploadLimitKiB 是 BT 客户端的全局限速(KiB/s);
-	// 0 表示不限速。与 HTTP 分片下载的线程数无关——BT 的速率由客户端
-	// 在连接层统一限流。
+	// BTDownloadLimitKiB / BTUploadLimitKiB 是旧版本分开保存的 BT 下载/
+	// 上传限速(KiB/s)，仅为契约/存储兼容保留：限速已合并为单一
+	// DownloadLimitKiB（全局限速），这两项不再独立生效，仅在
+	// DownloadLimitKiB 未设置（为 0）时作为旧数据迁移的回退来源。
 	BTDownloadLimitKiB int
 	BTUploadLimitKiB   int
 

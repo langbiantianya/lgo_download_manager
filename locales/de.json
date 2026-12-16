@@ -37,7 +37,7 @@
   "settingsLabelSaveDir": "Standard-Speicherordner",
   "settingsLabelThreads": "Standard-Threads",
   "settingsLabelMaxConcurrent": "Gleichzeitige Aufträge",
-  "settingsLabelDownloadLimit": "HTTP/FTP-Geschwindigkeit",
+  "settingsLabelDownloadLimit": "Globale Geschwindigkeitsbegrenzung",
   "settingsDownloadLimitPlaceholder": "0 bedeutet unbegrenzt",
   "settingsDownloadLimitUnit": "KiB/s",
   "settingsLabelMinChunk": "Mindest-Chunkgröße",

@@ -55,6 +55,21 @@ const (
 	maxBandwidthWeight               = 16
 )
 
+// effectiveGlobalLimitKiB 返回合并后的全局限速（KiB/s，0 表示不限速）。
+// 旧版本把 HTTP/FTP 总限速（DownloadLimitKiB）、BT 下载限速与 BT 上传
+// 限速分开保存；界面合并为一个选项后，以 DownloadLimitKiB 为准；若它
+// 未设置（旧用户只配了 BT 限速），则取 BT 两项中的最大值，避免打开
+// 设置页时把已有的限速悄悄清零。
+func effectiveGlobalLimitKiB(s api.Settings) int {
+	if s.DownloadLimitKiB > 0 {
+		return s.DownloadLimitKiB
+	}
+	if s.BTDownloadLimitKiB > s.BTUploadLimitKiB {
+		return s.BTDownloadLimitKiB
+	}
+	return s.BTUploadLimitKiB
+}
+
 // effectiveMaxConcurrent 返回 HTTP/FTP 并发上限的有效值：<=0 视为默认。
 func effectiveMaxConcurrent(s api.Settings) int {
 	if s.MaxConcurrent <= 0 {
