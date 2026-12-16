@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/bittorrent"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/protocol"
 	"lgo_download_manager/internal/scheduler"
@@ -298,6 +297,8 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 		}
 		res.TotalSize = probe.totalSize
 		res.Filename = probe.filename
+		res.BTName = probe.btName
+		res.BTFiles = probe.btFiles
 		return nil
 
 	case api.MethodGetSettings:
@@ -377,6 +378,8 @@ func (s *Service) saveSettings(in api.Settings) error {
 type probeMetadata struct {
 	totalSize int64
 	filename  string
+	btName    string
+	btFiles   []api.BTFileEntry
 }
 
 func (s *Service) probe(ctx context.Context, raw string) (*probeMetadata, error) {
@@ -385,8 +388,8 @@ func (s *Service) probe(ctx context.Context, raw string) (*probeMetadata, error)
 		return nil, err
 	}
 	if kind == protocol.ProtoBT {
-		size, err := s.probeBittorrent(ctx, raw)
-		return &probeMetadata{totalSize: size}, err
+		total, name, files := s.probeBittorrent(ctx, raw)
+		return &probeMetadata{totalSize: total, btName: name, btFiles: files}, nil
 	}
 	cur := s.Settings()
 	driver, err := protocol.New(raw, kind, protocol.Auth{AuthOptions: protocol.AuthOptions{
@@ -411,25 +414,38 @@ func (s *Service) probe(ctx context.Context, raw string) (*probeMetadata, error)
 	return &probeMetadata{totalSize: caps.TotalSize, filename: caps.Filename}, nil
 }
 
-// probeBittorrent 解析 .torrent 种子文件的总体积。磁力链接缺元数据，
-// 返回 0(体积未知)。任何取种子的失败都当作「未知」而不是错误——
-// 体积预览不该拦住用户添加任务；失败原因记日志，便于排障。
+// probeBittorrent 解析 BT 源（.torrent 或磁力链接）的总体积与文件列表。
+// 磁力链接需要临时等待元数据，超时/无 peer 时返回空列表（体积未知）。
+// 任何取种子的失败都当作「无法预览」而不是错误——预览不该拦住用户
+// 添加任务；失败原因记日志，便于排障。
 //
 // ctx 与 probe 同理：调用方取消能立即中止种子抓取（否则最坏要等 20s）。
-func (s *Service) probeBittorrent(ctx context.Context, raw string) (int64, error) {
-	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(raw)), "magnet:") {
-		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-		data, err := bittorrent.FetchTorrentFile(ctx, raw, protocol.HTTPProxyFunc())
-		if err != nil {
-			logging.Printf("appservice: probe torrent file: %v", err)
-			return 0, nil
-		}
-		if _, total, perr := bittorrent.TorrentFileInfo(data); perr == nil {
-			return total, nil
-		} else {
-			logging.Printf("appservice: parse torrent file: %v", perr)
-		}
+func (s *Service) probeBittorrent(ctx context.Context, raw string) (int64, string, []api.BTFileEntry) {
+	if s.sc == nil {
+		return 0, "", nil
 	}
-	return 0, nil
+	trimmed := strings.TrimSpace(raw)
+	timeout := 20 * time.Second
+	if strings.HasPrefix(strings.ToLower(trimmed), "magnet:") {
+		// 磁力链接要等 DHT/tracker 找到持有元数据的 peer；给足以完成
+		// 握手的时间，但别让弹窗里的探测拖太久。
+		timeout = 12 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	name, entries, err := s.sc.PreviewBTFiles(ctx, trimmed)
+	if err != nil {
+		logging.Printf("appservice: probe torrent files: %v", err)
+		return 0, "", nil
+	}
+	files := make([]api.BTFileEntry, 0, len(entries))
+	var total int64
+	for _, f := range entries {
+		files = append(files, api.BTFileEntry{Path: f.Path, Length: f.Length})
+		total += f.Length
+	}
+	if len(files) == 0 {
+		return 0, name, nil
+	}
+	return total, name, files
 }

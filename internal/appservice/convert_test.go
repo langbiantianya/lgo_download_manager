@@ -133,12 +133,12 @@ func TestToAPIBTDetail(t *testing.T) {
 		Name: "n", InfoHash: "h", Total: 10, Downloaded: 5, Uploaded: 1,
 		SpeedBPS: 2, UploadBPS: 3, Peers: 4, TotalPeers: 5, Seeders: 6,
 		Leechers: 7, PieceLength: 8, Pieces: 9, PiecesDone: 10,
-		PieceBuckets: []uint8{1, 2}, Seeding: true, Complete: true,
+		PieceBuckets: []uint8{1, 2}, CompletePieceBuckets: []uint8{0, 2}, Seeding: true, Complete: true,
 		Files:    []bittorrent.FileProgress{{Path: "p", Length: 1, Completed: 2}},
 		Trackers: []string{"t"},
 	}
 	got := toAPIBTDetail(src)
-	if got.InfoHash != "h" || got.PieceBuckets[1] != 2 || got.Files[0].Path != "p" {
+	if got.InfoHash != "h" || got.PieceBuckets[1] != 2 || got.CompletePieceBuckets[1] != 2 || got.Files[0].Path != "p" {
 		t.Fatalf("BT 详情转换不对: %+v", got)
 	}
 }

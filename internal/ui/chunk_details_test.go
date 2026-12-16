@@ -230,3 +230,114 @@ func TestMosaicHeightTracksRows(t *testing.T) {
 		t.Errorf("two rows height = %v, want %v", got, float32(2*tileSize))
 	}
 }
+
+// TestMosaicTilesAlignToChunkBoundaries 验证瓦片按实际分块范围切分:
+// 分块边界不再落在瓦片中间。以 4 个 12.5 MB 分块为例,每块拆成 12 格;
+// 第一块完整下载后,它的最后一格必须是满格,而不是因跨到下一块而显示
+// 成半格。
+func TestMosaicTilesAlignToChunkBoundaries(t *testing.T) {
+	const (
+		total    = int64(50128896)
+		chunkLen = int64(12532224)
+		chunks   = 4
+		tilesPer = 12
+	)
+	ranges := make([]int64, 0, 2*chunks)
+	for i := 0; i < chunks; i++ {
+		start := int64(i) * chunkLen
+		ranges = append(ranges, start, start+chunkLen-1)
+	}
+	m := newChunkMosaic("aligned")
+	m.resizeForTotal(total)
+	mosaicApply(m, []int64{chunkLen, 0, 0, 0}, ranges, total)
+
+	m.mu.Lock()
+	blocks := m.blocks
+	m.mu.Unlock()
+	if blocks != chunks*tilesPer {
+		t.Fatalf("blocks = %d, want %d", blocks, chunks*tilesPer)
+	}
+	got := mosaicCovered(m)
+	for i := 0; i < tilesPer; i++ {
+		if got[i] != 1 {
+			t.Errorf("tile %d = %v, want 1 (completed first chunk)", i, got[i])
+		}
+	}
+	for i := tilesPer; i < len(got); i++ {
+		if got[i] != 0 {
+			t.Errorf("tile %d = %v, want 0 (untouched chunk)", i, got[i])
+		}
+	}
+
+	// 第一块完整、第二块半程:第二块的前 6 格满、后 6 格空,且与第一块
+	// 的分界线正好在瓦片边界上。
+	mosaicApply(m, []int64{chunkLen, chunkLen / 2, 0, 0}, ranges, total)
+	got = mosaicCovered(m)
+	for i := 0; i < tilesPer; i++ {
+		if got[i] != 1 {
+			t.Errorf("half: tile %d = %v, want 1", i, got[i])
+		}
+	}
+	for i := 0; i < tilesPer/2; i++ {
+		if got[tilesPer+i] != 1 {
+			t.Errorf("half: chunk1 tile %d = %v, want 1", i, got[tilesPer+i])
+		}
+	}
+	for i := tilesPer / 2; i < tilesPer; i++ {
+		if got[tilesPer+i] != 0 {
+			t.Errorf("half: chunk1 tile %d = %v, want 0", i, got[tilesPer+i])
+		}
+	}
+}
+
+// TestMosaicTilesAlignToUnequalChunks 验证不等长分块按各自长度分配瓦片,
+// 且每块内部的进度只填充该块自己的瓦片。
+func TestMosaicTilesAlignToUnequalChunks(t *testing.T) {
+	const total = int64(3 * blockSize)
+	ranges := []int64{0, blockSize - 1, blockSize, total - 1}
+	m := newChunkMosaic("unequal")
+	m.resizeForTotal(total)
+	mosaicApply(m, []int64{blockSize, blockSize}, ranges, total)
+
+	m.mu.Lock()
+	blocks := m.blocks
+	m.mu.Unlock()
+	if blocks != 3 {
+		t.Fatalf("blocks = %d, want 3 (1 + 2)", blocks)
+	}
+	got := mosaicCovered(m)
+	want := []float64{1, 1, 0}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("tile %d = %v, want %v", i, got[i], want[i])
+		}
+	}
+}
+
+// TestMosaicAlignedTilesStayWithinCap 验证超大文件/多分块时按分块对齐
+// 缩放瓦片粒度后总数仍不超过 maxTiles。
+func TestMosaicAlignedTilesStayWithinCap(t *testing.T) {
+	const chunkLen = int64(maxTiles) * blockSize
+	const total = 2 * chunkLen
+	ranges := []int64{0, chunkLen - 1, chunkLen, total - 1}
+	m := newChunkMosaic("huge")
+	m.resizeForTotal(total)
+	mosaicApply(m, []int64{chunkLen, 0}, ranges, total)
+
+	m.mu.Lock()
+	blocks := m.blocks
+	m.mu.Unlock()
+	if blocks != maxTiles {
+		t.Fatalf("blocks = %d, want %d", blocks, maxTiles)
+	}
+	got := mosaicCovered(m)
+	for i, frac := range got {
+		want := 0.0
+		if i < maxTiles/2 {
+			want = 1
+		}
+		if frac != want {
+			t.Fatalf("tile %d = %v, want %v", i, frac, want)
+		}
+	}
+}

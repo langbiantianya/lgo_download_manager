@@ -240,5 +240,12 @@
   "addTaskBtSequentialLabel": "循序下載",
   "addTaskBtSequentialCheck": "依分片順序下載（邊下邊播）",
   "addTaskBtFilesLabel": "選擇性下載檔案（選填）",
-  "addTaskBtFilesPlaceholder": "每行一個種子內相對路徑或以逗號分隔；留空下載全部檔案"
+  "addTaskBtFilesPlaceholder": "每行一個種子內相對路徑或以逗號分隔；留空下載全部檔案",
+  "addTaskBtPreviewLoading": "正在解析種子檔案列表…",
+  "addTaskBtPreviewSummary": "共 {count} 個檔案，合計 {size}",
+  "addTaskBtSelectAll": "全選",
+  "addTaskBtSelectNone": "全不選",
+  "addTaskBtPreviewUnavailable": "無法解析種子檔案列表，可在下方手動輸入要下載的檔案路徑。",
+  "addTaskBtFilesRequired": "請至少勾選一個要下載的檔案",
+  "detailsBtSectionPiecesComplete": "完整分片（已校驗）"
 }

@@ -261,6 +261,10 @@ type Detail struct {
 	// 「分片热力图」按它着色——分片数可能上万,而马赛克最多画 1024 块,
 	// 聚合后既够画又不占 IPC 带宽。
 	PieceBuckets []uint8
+	// CompletePieceBuckets 与 PieceBuckets 同宽,但值是桶内「已通过哈希
+	// 校验的完整分片」占比。已下满字节但未校验(或校验失败)的分片不计入,
+	// 「完整分片热力图」按它着色,能看出哪些区域真正拿到了手。
+	CompletePieceBuckets []uint8
 	// Seeding 表示数据已完整且正在做种;Complete 表示数据已完整。
 	Seeding  bool
 	Complete bool
@@ -546,6 +550,44 @@ func TorrentFileInfo(data []byte) (name string, total int64, err error) {
 	return info.BestName(), info.TotalLength(), nil
 }
 
+// TorrentFileEntry 是种子文件列表预览中的单个文件条目。
+// Path 是种子内相对路径（不含种子名目录），Length 是文件字节数。
+type TorrentFileEntry struct {
+	Path   string
+	Length int64
+}
+
+// TorrentFileList 解析 .torrent 字节，返回种子名与文件列表（相对路径）
+// 以及总字节数。供新建任务弹窗在提交前预览并勾选要下载的文件。
+func TorrentFileList(data []byte) (name string, files []TorrentFileEntry, total int64, err error) {
+	mi, err := metainfo.Load(bytes.NewReader(data))
+	if err != nil {
+		return "", nil, 0, fmt.Errorf("bittorrent: parse torrent file: %w", err)
+	}
+	info, err := mi.UnmarshalInfo()
+	if err != nil {
+		return "", nil, 0, fmt.Errorf("bittorrent: decode torrent info: %w", err)
+	}
+	name = info.BestName()
+	if len(info.Files) == 0 {
+		if info.Length > 0 || name != "" {
+			files = append(files, TorrentFileEntry{Path: name, Length: info.Length})
+			total = info.Length
+		}
+		return name, files, total, nil
+	}
+	files = make([]TorrentFileEntry, 0, len(info.Files))
+	for _, f := range info.Files {
+		p := filepath.ToSlash(filepath.Join(f.Path...))
+		if p == "" || p == "." {
+			continue
+		}
+		files = append(files, TorrentFileEntry{Path: p, Length: f.Length})
+		total += f.Length
+	}
+	return name, files, total, nil
+}
+
 // InfoBytesFromTorrentFile 抽出 .torrent 里的 info 字典原始字节,
 // 供调用方缓存/复用(见 AddInfoBytes)。用做种端已知的种子文件直接
 // 恢复任务时很有用。
@@ -677,10 +719,47 @@ func (h *Handle) InfoBytes() []byte {
 	return mi.InfoBytes
 }
 
+// MetainfoBytes 返回完整种子元数据(bencode 的 `.torrent` 字节,含 info
+// 字典、announce-list、url-list 与 piece layers)。恢复任务时用它重新
+// 添加种子,可保留 tracker 与 webseed,不必再联网抓取 .torrent。元数据
+// 尚未到达时返回 nil。
+func (h *Handle) MetainfoBytes() []byte {
+	mi := h.t.Metainfo()
+	if len(mi.InfoBytes) == 0 {
+		return nil
+	}
+	var buf bytes.Buffer
+	if err := mi.Write(&buf); err != nil {
+		logging.Printf("bittorrent: encode metainfo: %v", err)
+		return nil
+	}
+	return buf.Bytes()
+}
+
 // Trackers 返回当前种子的 tracker 分层列表,供缓存后恢复时复用。
 func (h *Handle) Trackers() [][]string {
 	mi := h.t.Metainfo()
 	return mi.UpvertedAnnounceList()
+}
+
+// TorrentFiles 返回当前种子元数据里的文件列表（相对任务目录的路径与
+// 字节数）。元数据尚未到达时返回空列表，供磁力链接预览使用。
+func (h *Handle) TorrentFiles() (name string, files []TorrentFileEntry) {
+	if h == nil || h.t == nil || h.t.Info() == nil {
+		return "", nil
+	}
+	name = h.t.Name()
+	all := h.t.Files()
+	prefix := strings.TrimSuffix(filepath.ToSlash(name), "/") + "/"
+	files = make([]TorrentFileEntry, 0, len(all))
+	for _, f := range all {
+		p := filepath.ToSlash(f.Path())
+		if rel, ok := strings.CutPrefix(p, prefix); ok {
+			p = rel
+		}
+		files = append(files, TorrentFileEntry{Path: p, Length: f.Length()})
+	}
+	return name, files
 }
 
 // Snapshot 采样一次进度:总字节数按「各文件长度之和」统计(不含
@@ -848,6 +927,7 @@ func (h *Handle) Detail() Detail {
 	d.Pieces = info.NumPieces()
 	d.PiecesDone = stats.PiecesComplete
 	d.PieceBuckets = h.pieceBuckets(info.PieceLength, info.TotalLength(), info.NumPieces())
+	d.CompletePieceBuckets = h.completeBuckets(info.PieceLength, info.TotalLength(), info.NumPieces())
 
 	files, selActive, selRanges := h.selectedFilesForRead()
 	d.Files = make([]FileProgress, 0, len(files))
@@ -884,7 +964,33 @@ func (h *Handle) Detail() Detail {
 // 「分片长度 - 已下载的脏字节」)。桶的值是桶内已下载字节的占比(0..255),
 // 也就是「这一片区域还剩多少」——正好是热力图要的量。
 func (h *Handle) pieceBuckets(pieceLength, totalLength int64, numPieces int) []uint8 {
-	return aggregatePieces(pieceLength, totalLength, numPieces, h.t.PieceBytesMissing)
+	// 用真实的分片校验状态判断「完整分片」：PieceBytesMissing 在字节写满
+	// 但尚未哈希校验（或校验失败）时也可能返回 0，单看它会把未校验的
+	// 分片画成已完成。
+	complete := func(i int) bool {
+		if i < 0 || i >= numPieces {
+			return false
+		}
+		st := h.t.Piece(i).State()
+		return st.Ok && st.Complete
+	}
+	return aggregatePiecesWithComplete(pieceLength, totalLength, numPieces, h.t.PieceBytesMissing, complete)
+}
+
+// completeBuckets 采样分片级「已完整校验」占比,并按等宽桶聚合。
+//
+// 与 pieceBuckets(按已下载字节算)互补:这里只统计通过哈希校验的分片,
+// 已写满字节但还没校验(或校验失败)的分片不算,因此能看出「哪些区段
+// 真正拿到了手」——正是「完整分片热力图」要画的量。
+func (h *Handle) completeBuckets(pieceLength, totalLength int64, numPieces int) []uint8 {
+	complete := func(i int) bool {
+		if i < 0 || i >= numPieces {
+			return false
+		}
+		st := h.t.Piece(i).State()
+		return st.Ok && st.Complete
+	}
+	return aggregateCompletePieces(pieceLength, totalLength, numPieces, complete)
 }
 
 // aggregatePieces 按等宽桶聚合分片完成度。
@@ -895,6 +1001,13 @@ func (h *Handle) pieceBuckets(pieceLength, totalLength int64, numPieces int) []u
 // 分片数超过 maxPieceScan 时按等距抽样:桶内完成度用样本估算,
 // 误差对一张热力图来说无所谓,但省掉了每秒钟几十万次加锁。
 func aggregatePieces(pieceLength, totalLength int64, numPieces int, missingFn func(int) int64) []uint8 {
+	return aggregatePiecesWithComplete(pieceLength, totalLength, numPieces, missingFn, nil)
+}
+
+// aggregatePiecesWithComplete 与 aggregatePieces 相同，但额外接受一个
+// completeFn：返回 true 的分片视为「已完整校验」，直接按完整计入，
+// 否则即使 missingFn 返回 0 也不会被算成完整（字节写满但未校验）。
+func aggregatePiecesWithComplete(pieceLength, totalLength int64, numPieces int, missingFn func(int) int64, completeFn func(int) bool) []uint8 {
 	if numPieces <= 0 || pieceLength <= 0 || missingFn == nil {
 		return nil
 	}
@@ -919,6 +1032,7 @@ func aggregatePieces(pieceLength, totalLength int64, numPieces int, missingFn fu
 			hi = numPieces
 		}
 		var done, total int64
+		allComplete := completeFn != nil
 		for i := lo; i < hi; i += stride {
 			length := pieceLength
 			if last := numPieces - 1; i == last {
@@ -928,6 +1042,12 @@ func aggregatePieces(pieceLength, totalLength int64, numPieces int, missingFn fu
 			if length <= 0 {
 				continue
 			}
+			if completeFn != nil && completeFn(i) {
+				done += length
+				total += length
+				continue
+			}
+			allComplete = false
 			missing := missingFn(i)
 			if missing < 0 {
 				missing = 0
@@ -935,11 +1055,80 @@ func aggregatePieces(pieceLength, totalLength int64, numPieces int, missingFn fu
 			if missing > length {
 				missing = length
 			}
-			done += length - missing
+			got := length - missing
+			if completeFn != nil && got >= length {
+				// 尚未通过校验：不能到满格，最多逼近完成色。
+				got = length - 1
+			}
+			if got > 0 {
+				done += got
+			}
 			total += length
 		}
 		if total > 0 {
-			out[b] = uint8(done * 255 / total)
+			v := done * 255 / total
+			if v > 255 {
+				v = 255
+			}
+			if allComplete {
+				v = 255
+			} else if completeFn != nil && v >= 255 {
+				v = 254
+			}
+			out[b] = uint8(v)
+		}
+	}
+	return out
+}
+
+// aggregateCompletePieces 按等宽桶聚合「已完整校验分片」的占比。
+//
+// completeFn(piece) 返回该分片是否已通过哈希校验。桶的值是桶内完整分片
+// (末片按真实长度折算)的字节占比(0..255),抽样策略与
+// aggregatePiecesWithComplete 一致。抽成参数同样是为了可单元测试。
+func aggregateCompletePieces(pieceLength, totalLength int64, numPieces int, completeFn func(int) bool) []uint8 {
+	if numPieces <= 0 || pieceLength <= 0 || completeFn == nil {
+		return nil
+	}
+	buckets := numPieces
+	if buckets > maxPieceBuckets {
+		buckets = maxPieceBuckets
+	}
+	stride := 1
+	if numPieces > maxPieceScan {
+		stride = (numPieces + maxPieceScan - 1) / maxPieceScan
+	}
+	per := (numPieces + buckets - 1) / buckets
+	out := make([]uint8, buckets)
+	for b := 0; b < buckets; b++ {
+		lo := b * per
+		if lo >= numPieces {
+			break
+		}
+		hi := lo + per
+		if hi > numPieces {
+			hi = numPieces
+		}
+		var done, total int64
+		for i := lo; i < hi; i += stride {
+			length := pieceLength
+			if last := numPieces - 1; i == last {
+				length = totalLength - int64(last)*pieceLength
+			}
+			if length <= 0 {
+				continue
+			}
+			total += length
+			if completeFn(i) {
+				done += length
+			}
+		}
+		if total > 0 {
+			v := done * 255 / total
+			if v > 255 {
+				v = 255
+			}
+			out[b] = uint8(v)
 		}
 	}
 	return out

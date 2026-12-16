@@ -328,7 +328,8 @@ CREATE TABLE IF NOT EXISTS settings (
 -- 会在每次进度事件里被序列化推给 UI,不能把元数据塞进 Task 结构体。
 CREATE TABLE IF NOT EXISTS bt_metainfo (
 	task_id         TEXT PRIMARY KEY,
-	info            BLOB NOT NULL
+	info            BLOB NOT NULL,
+	metainfo        BLOB
 );
 -- 索引与 ListTasks 的筛选/排序形状对齐（见 TaskSort.orderByClause）：
 -- status 服务侧边栏筛选，另外两条让默认排序与文件名排序免于全表排序。
@@ -398,6 +399,9 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 		return err
 	}
 	if err := s.addColumnIfMissing("settings", "proxy_mode", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("bt_metainfo", "metainfo", `BLOB`); err != nil {
 		return err
 	}
 	if err := s.addColumnIfMissing("settings", "proxy_pac_url", `TEXT NOT NULL DEFAULT ''`); err != nil {
@@ -955,10 +959,47 @@ func (s *Store) SaveTorrentMetainfo(id string, info []byte) error {
 	return nil
 }
 
+// SaveTorrentMeta 缓存一个 BT 任务的完整元数据：info 字典（bencode 原始
+// 字节）与完整 metainfo（`.torrent` 字节，含 announce-list / url-list /
+// piece layers）。恢复任务时优先用完整 metainfo，避免丢失 tracker 与
+// webseed；仅 info 作为离线兜底。metainfo 为空时只更新 info 列。
+func (s *Store) SaveTorrentMeta(id string, info, metainfo []byte) error {
+	if len(info) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`INSERT INTO bt_metainfo (task_id, info, metainfo) VALUES (?, ?, ?)
+		ON CONFLICT(task_id) DO UPDATE SET info=excluded.info, metainfo=excluded.metainfo`,
+		id, info, metainfo)
+	if err != nil {
+		return fmt.Errorf("store save metainfo: %w", err)
+	}
+	return nil
+}
+
+// LoadTorrentMeta 读取缓存的 info 字典与完整 metainfo。没有缓存时返回
+// (nil, nil, nil)；旧版本缓存只有 info 时 metainfo 为 nil，调用方需要
+// 回退到仅 info 的恢复路径。
+func (s *Store) LoadTorrentMeta(id string) (info, metainfo []byte, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err = s.db.QueryRow(`SELECT info, metainfo FROM bt_metainfo WHERE task_id=?`, id).Scan(&info, &metainfo)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("store load metainfo: %w", err)
+	}
+	return info, metainfo, nil
+}
+
 // LoadTorrentMetainfo 读取缓存的 info 字典。没有缓存时返回 (nil, nil),
 // 让调用方回退到磁力链接/种子文件本身。
 func (s *Store) LoadTorrentMetainfo(id string) ([]byte, error) {
 	var info []byte
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	err := s.db.QueryRow(`SELECT info FROM bt_metainfo WHERE task_id=?`, id).Scan(&info)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

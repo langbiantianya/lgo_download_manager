@@ -595,3 +595,51 @@ func TestRequiresRestartCoversMemoryParams(t *testing.T) {
 		}
 	}
 }
+
+// TestMetainfoBytesPreservesSources 验证 Handle.MetainfoBytes 返回的完整
+// .torrent 元数据保留 tracker 与 webseed，供恢复任务时重新添加种子使用。
+func TestMetainfoBytesPreservesSources(t *testing.T) {
+	content := fakePayload(128 << 10)
+	mi, data := makeSingleFileTorrent(t, "meta.bin", content, 32<<10)
+	mi.AnnounceList = metainfo.AnnounceList{{"udp://tracker.example:6969/announce"}}
+	mi.UrlList = metainfo.UrlList{"https://webseed.example/meta.bin"}
+	data, err := bencode.Marshal(mi)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	requireLoopback(t)
+	m, err := New(Config{MaxPeersPerTorrent: 4, EnableDHT: false, EnablePEX: false})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer m.Close()
+	h, err := m.AddTorrentBytes(context.Background(), data, t.TempDir())
+	if err != nil {
+		t.Fatalf("AddTorrentBytes: %v", err)
+	}
+	defer h.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := h.WaitInfo(ctx); err != nil {
+		t.Fatalf("WaitInfo: %v", err)
+	}
+
+	got := h.MetainfoBytes()
+	if len(got) == 0 {
+		t.Fatal("MetainfoBytes returned empty")
+	}
+	re, err := metainfo.Load(bytes.NewReader(got))
+	if err != nil {
+		t.Fatalf("parse MetainfoBytes: %v", err)
+	}
+	if !bytes.Equal(re.InfoBytes, mi.InfoBytes) {
+		t.Error("MetainfoBytes info bytes changed")
+	}
+	if tracks := re.UpvertedAnnounceList(); len(tracks) != 1 || tracks[0][0] != "udp://tracker.example:6969/announce" {
+		t.Errorf("trackers = %v, want udp://tracker.example:6969/announce", tracks)
+	}
+	if len(re.UrlList) != 1 || re.UrlList[0] != "https://webseed.example/meta.bin" {
+		t.Errorf("webseeds = %v, want https://webseed.example/meta.bin", re.UrlList)
+	}
+}

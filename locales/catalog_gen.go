@@ -2502,3 +2502,77 @@ func AddTaskBtFilesPlaceholder() string { return In(i18n.Locale()).AddTaskBtFile
 func (msgs Messages) AddTaskBtFilesPlaceholder() string {
 	return Catalog.Format(msgs.locale, "addTaskBtFilesPlaceholder", nil)
 }
+
+// AddTaskBtPreviewLoading says "正在解析种子文件列表…"
+// in the language the app shows.
+func AddTaskBtPreviewLoading() string { return In(i18n.Locale()).AddTaskBtPreviewLoading() }
+
+// AddTaskBtPreviewLoading says "正在解析种子文件列表…"
+// in the language of msgs.
+func (msgs Messages) AddTaskBtPreviewLoading() string {
+	return Catalog.Format(msgs.locale, "addTaskBtPreviewLoading", nil)
+}
+
+// AddTaskBtPreviewSummary says "共 {count} 个文件，合计 {size}"
+// in the language the app shows.
+func AddTaskBtPreviewSummary(count string, size string) string {
+	return In(i18n.Locale()).AddTaskBtPreviewSummary(count, size)
+}
+
+// AddTaskBtPreviewSummary says "共 {count} 个文件，合计 {size}"
+// in the language of msgs.
+func (msgs Messages) AddTaskBtPreviewSummary(count string, size string) string {
+	return Catalog.Format(msgs.locale, "addTaskBtPreviewSummary", map[string]any{"count": count, "size": size})
+}
+
+// AddTaskBtSelectAll says "全选"
+// in the language the app shows.
+func AddTaskBtSelectAll() string { return In(i18n.Locale()).AddTaskBtSelectAll() }
+
+// AddTaskBtSelectAll says "全选"
+// in the language of msgs.
+func (msgs Messages) AddTaskBtSelectAll() string {
+	return Catalog.Format(msgs.locale, "addTaskBtSelectAll", nil)
+}
+
+// AddTaskBtSelectNone says "全不选"
+// in the language the app shows.
+func AddTaskBtSelectNone() string { return In(i18n.Locale()).AddTaskBtSelectNone() }
+
+// AddTaskBtSelectNone says "全不选"
+// in the language of msgs.
+func (msgs Messages) AddTaskBtSelectNone() string {
+	return Catalog.Format(msgs.locale, "addTaskBtSelectNone", nil)
+}
+
+// AddTaskBtPreviewUnavailable says "无法解析种子文件列表，可在下方手动输入要下载的文件路径。"
+// in the language the app shows.
+func AddTaskBtPreviewUnavailable() string { return In(i18n.Locale()).AddTaskBtPreviewUnavailable() }
+
+// AddTaskBtPreviewUnavailable says "无法解析种子文件列表，可在下方手动输入要下载的文件路径。"
+// in the language of msgs.
+func (msgs Messages) AddTaskBtPreviewUnavailable() string {
+	return Catalog.Format(msgs.locale, "addTaskBtPreviewUnavailable", nil)
+}
+
+// AddTaskBtFilesRequired says "请至少勾选一个要下载的文件"
+// in the language the app shows.
+func AddTaskBtFilesRequired() string { return In(i18n.Locale()).AddTaskBtFilesRequired() }
+
+// AddTaskBtFilesRequired says "请至少勾选一个要下载的文件"
+// in the language of msgs.
+func (msgs Messages) AddTaskBtFilesRequired() string {
+	return Catalog.Format(msgs.locale, "addTaskBtFilesRequired", nil)
+}
+
+// DetailsBtSectionPiecesComplete says "完整分片（已校验）"
+// in the language the app shows.
+func DetailsBtSectionPiecesComplete() string {
+	return In(i18n.Locale()).DetailsBtSectionPiecesComplete()
+}
+
+// DetailsBtSectionPiecesComplete says "完整分片（已校验）"
+// in the language of msgs.
+func (msgs Messages) DetailsBtSectionPiecesComplete() string {
+	return Catalog.Format(msgs.locale, "detailsBtSectionPiecesComplete", nil)
+}

@@ -434,26 +434,31 @@ func btDetailToPB(d *api.BTDetail) *pb.BTDetail {
 	for _, b := range d.PieceBuckets {
 		buckets = append(buckets, uint32(b))
 	}
+	completeBuckets := make([]uint32, 0, len(d.CompletePieceBuckets))
+	for _, b := range d.CompletePieceBuckets {
+		completeBuckets = append(completeBuckets, uint32(b))
+	}
 	return &pb.BTDetail{
-		Name:         d.Name,
-		InfoHash:     d.InfoHash,
-		Total:        d.Total,
-		Downloaded:   d.Downloaded,
-		Uploaded:     d.Uploaded,
-		SpeedBps:     d.SpeedBPS,
-		UploadBps:    d.UploadBPS,
-		Peers:        int32(d.Peers),
-		TotalPeers:   int32(d.TotalPeers),
-		Seeders:      int32(d.Seeders),
-		Leechers:     int32(d.Leechers),
-		PieceLength:  d.PieceLength,
-		Pieces:       int32(d.Pieces),
-		PiecesDone:   int32(d.PiecesDone),
-		PieceBuckets: buckets,
-		Seeding:      d.Seeding,
-		Complete:     d.Complete,
-		Files:        files,
-		Trackers:     slices.Clone(d.Trackers),
+		Name:                 d.Name,
+		InfoHash:             d.InfoHash,
+		Total:                d.Total,
+		Downloaded:           d.Downloaded,
+		Uploaded:             d.Uploaded,
+		SpeedBps:             d.SpeedBPS,
+		UploadBps:            d.UploadBPS,
+		Peers:                int32(d.Peers),
+		TotalPeers:           int32(d.TotalPeers),
+		Seeders:              int32(d.Seeders),
+		Leechers:             int32(d.Leechers),
+		PieceLength:          d.PieceLength,
+		Pieces:               int32(d.Pieces),
+		PiecesDone:           int32(d.PiecesDone),
+		PieceBuckets:         buckets,
+		CompletePieceBuckets: completeBuckets,
+		Seeding:              d.Seeding,
+		Complete:             d.Complete,
+		Files:                files,
+		Trackers:             slices.Clone(d.Trackers),
 	}
 }
 
@@ -474,26 +479,31 @@ func btDetailFromPB(d *pb.BTDetail) *api.BTDetail {
 	for _, b := range d.GetPieceBuckets() {
 		buckets = append(buckets, uint8(b))
 	}
+	completeBuckets := make([]uint8, 0, len(d.GetCompletePieceBuckets()))
+	for _, b := range d.GetCompletePieceBuckets() {
+		completeBuckets = append(completeBuckets, uint8(b))
+	}
 	return &api.BTDetail{
-		Name:         d.GetName(),
-		InfoHash:     d.GetInfoHash(),
-		Total:        d.GetTotal(),
-		Downloaded:   d.GetDownloaded(),
-		Uploaded:     d.GetUploaded(),
-		SpeedBPS:     d.GetSpeedBps(),
-		UploadBPS:    d.GetUploadBps(),
-		Peers:        int(d.GetPeers()),
-		TotalPeers:   int(d.GetTotalPeers()),
-		Seeders:      int(d.GetSeeders()),
-		Leechers:     int(d.GetLeechers()),
-		PieceLength:  d.GetPieceLength(),
-		Pieces:       int(d.GetPieces()),
-		PiecesDone:   int(d.GetPiecesDone()),
-		PieceBuckets: buckets,
-		Seeding:      d.GetSeeding(),
-		Complete:     d.GetComplete(),
-		Files:        files,
-		Trackers:     slices.Clone(d.GetTrackers()),
+		Name:                 d.GetName(),
+		InfoHash:             d.GetInfoHash(),
+		Total:                d.GetTotal(),
+		Downloaded:           d.GetDownloaded(),
+		Uploaded:             d.GetUploaded(),
+		SpeedBPS:             d.GetSpeedBps(),
+		UploadBPS:            d.GetUploadBps(),
+		Peers:                int(d.GetPeers()),
+		TotalPeers:           int(d.GetTotalPeers()),
+		Seeders:              int(d.GetSeeders()),
+		Leechers:             int(d.GetLeechers()),
+		PieceLength:          d.GetPieceLength(),
+		Pieces:               int(d.GetPieces()),
+		PiecesDone:           int(d.GetPiecesDone()),
+		PieceBuckets:         buckets,
+		CompletePieceBuckets: completeBuckets,
+		Seeding:              d.GetSeeding(),
+		Complete:             d.GetComplete(),
+		Files:                files,
+		Trackers:             slices.Clone(d.GetTrackers()),
 	}
 }
 
@@ -636,4 +646,45 @@ func nilIfEmptyStrings(v []string) []string {
 		return nil
 	}
 	return slices.Clone(v)
+}
+
+// probeResultToPB 把体积/BT 文件预览探测结果转成 proto 响应。
+func probeResultToPB(p *api.ProbeResult) *pb.ProbeResponse {
+	if p == nil {
+		return &pb.ProbeResponse{}
+	}
+	res := &pb.ProbeResponse{
+		TotalSize: p.TotalSize,
+		Filename:  p.Filename,
+		BtName:    p.BTName,
+	}
+	if len(p.BTFiles) > 0 {
+		res.BtFiles = make([]*pb.BTFileEntry, 0, len(p.BTFiles))
+		for _, f := range p.BTFiles {
+			res.BtFiles = append(res.BtFiles, &pb.BTFileEntry{Path: f.Path, Length: f.Length})
+		}
+	}
+	return res
+}
+
+// probeResultFromPB 把 proto 响应转回体积/BT 文件预览探测结果。
+func probeResultFromPB(r *pb.ProbeResponse) *api.ProbeResult {
+	if r == nil {
+		return &api.ProbeResult{}
+	}
+	out := &api.ProbeResult{
+		TotalSize: r.GetTotalSize(),
+		Filename:  r.GetFilename(),
+		BTName:    r.GetBtName(),
+	}
+	if files := r.GetBtFiles(); len(files) > 0 {
+		out.BTFiles = make([]api.BTFileEntry, 0, len(files))
+		for _, f := range files {
+			if f == nil {
+				continue
+			}
+			out.BTFiles = append(out.BTFiles, api.BTFileEntry{Path: f.GetPath(), Length: f.GetLength()})
+		}
+	}
+	return out
 }

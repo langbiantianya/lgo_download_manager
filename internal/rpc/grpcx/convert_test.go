@@ -49,6 +49,9 @@ func normBTDetail(d *api.BTDetail) *api.BTDetail {
 	if len(c.PieceBuckets) == 0 {
 		c.PieceBuckets = nil
 	}
+	if len(c.CompletePieceBuckets) == 0 {
+		c.CompletePieceBuckets = nil
+	}
 	if len(c.Files) == 0 {
 		c.Files = nil
 	}
@@ -159,7 +162,8 @@ func TestBTDetailRoundTrip(t *testing.T) {
 		Name: "n", InfoHash: "h", Total: 10, Downloaded: 5, Uploaded: 1,
 		SpeedBPS: 2, UploadBPS: 3, Peers: 4, TotalPeers: 5, Seeders: 6,
 		Leechers: 7, PieceLength: 8, Pieces: 9, PiecesDone: 10,
-		PieceBuckets: []uint8{1, 2}, Seeding: true, Complete: true,
+		PieceBuckets: []uint8{1, 2}, CompletePieceBuckets: []uint8{0, 2},
+		Seeding: true, Complete: true,
 		Files:    []api.FileProgress{{Path: "p", Length: 1, Completed: 2}},
 		Trackers: []string{"t"},
 	}

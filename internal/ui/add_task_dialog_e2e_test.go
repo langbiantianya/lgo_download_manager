@@ -62,6 +62,8 @@ type addTaskTestSvc struct {
 	adds     []api.AddTaskInput
 	starts   []string
 	startErr error
+	// probeResult 是注入给 Probe 的返回值;nil 表示「空探测结果」。
+	probeResult *api.ProbeResult
 }
 
 func (s *addTaskTestSvc) AddTask(in api.AddTaskInput) (*api.Task, error) {

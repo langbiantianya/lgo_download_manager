@@ -240,5 +240,12 @@
   "addTaskBtSequentialLabel": "順次ダウンロード",
   "addTaskBtSequentialCheck": "ピースを順番にダウンロード（ストリーミング再生向け）",
   "addTaskBtFilesLabel": "ダウンロードするファイル（任意）",
-  "addTaskBtFilesPlaceholder": "1 行に 1 つの相対パス、またはカンマ区切り。空欄ならすべてのファイル"
+  "addTaskBtFilesPlaceholder": "1 行に 1 つの相対パス、またはカンマ区切り。空欄ならすべてのファイル",
+  "addTaskBtPreviewLoading": "トレントのファイル一覧を取得中…",
+  "addTaskBtPreviewSummary": "{count} 個のファイル、合計 {size}",
+  "addTaskBtSelectAll": "すべて選択",
+  "addTaskBtSelectNone": "すべて解除",
+  "addTaskBtPreviewUnavailable": "トレントのファイル一覧を取得できませんでした。ダウンロードするファイルを手動で入力できます。",
+  "addTaskBtFilesRequired": "ダウンロードするファイルを1つ以上選択してください。",
+  "detailsBtSectionPiecesComplete": "完了ピース（検証済み）"
 }

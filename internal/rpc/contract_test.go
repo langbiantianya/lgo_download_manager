@@ -141,6 +141,8 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 	case api.MethodProbe:
 		out.(*api.ProbeResult).TotalSize = 4242
 		out.(*api.ProbeResult).Filename = "server-name.zip"
+		out.(*api.ProbeResult).BTName = "seed-name"
+		out.(*api.ProbeResult).BTFiles = []api.BTFileEntry{{Path: "docs/a.bin", Length: 128}, {Path: "README", Length: 16}}
 	case api.MethodBTInfo:
 		s.mu.Lock()
 		*out.(*api.BTDetail) = s.btDetail
@@ -309,23 +311,24 @@ func contractSettings() api.Settings {
 // 穿过两种线格式」。
 func contractBTDetail() api.BTDetail {
 	return api.BTDetail{
-		Name:         "ubuntu.iso",
-		InfoHash:     "0123456789abcdef",
-		Total:        4096,
-		Downloaded:   1024,
-		Uploaded:     512,
-		SpeedBPS:     1024.5,
-		UploadBPS:    512.25,
-		Peers:        3,
-		TotalPeers:   9,
-		Seeders:      2,
-		Leechers:     1,
-		PieceLength:  262144,
-		Pieces:       16,
-		PiecesDone:   4,
-		PieceBuckets: []uint8{1, 2, 3},
-		Seeding:      true,
-		Complete:     false,
+		Name:                 "ubuntu.iso",
+		InfoHash:             "0123456789abcdef",
+		Total:                4096,
+		Downloaded:           1024,
+		Uploaded:             512,
+		SpeedBPS:             1024.5,
+		UploadBPS:            512.25,
+		Peers:                3,
+		TotalPeers:           9,
+		Seeders:              2,
+		Leechers:             1,
+		PieceLength:          262144,
+		Pieces:               16,
+		PiecesDone:           4,
+		PieceBuckets:         []uint8{1, 2, 3},
+		CompletePieceBuckets: []uint8{0, 2, 255},
+		Seeding:              true,
+		Complete:             false,
 		Files: []api.FileProgress{
 			{Path: "ubuntu.iso", Length: 4096, Completed: 1024},
 		},
@@ -686,6 +689,11 @@ func caseProbe(t *testing.T, env *contractEnv) {
 	}
 	if info == nil || info.TotalSize != 4242 || info.Filename != "server-name.zip" {
 		t.Fatalf("探测结果不对: %+v", info)
+	}
+	if info.BTName != "seed-name" || len(info.BTFiles) != 2 ||
+		info.BTFiles[0].Path != "docs/a.bin" || info.BTFiles[0].Length != 128 ||
+		info.BTFiles[1].Path != "README" || info.BTFiles[1].Length != 16 {
+		t.Fatalf("BT 文件预览字段不对: %+v", info)
 	}
 	calls := env.h.callsOf(api.MethodProbe)
 	if len(calls) != 1 || calls[0].URL != "http://example.com/a" {

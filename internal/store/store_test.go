@@ -624,6 +624,52 @@ func TestTorrentMetainfoCache(t *testing.T) {
 	}
 }
 
+// TestTorrentMetaCache 覆盖完整元数据缓存：info 与完整 metainfo（含
+// tracker/webseed）一起写入读取，兼容旧版只有 info 的记录，并校验
+// 空 info 不写入。
+func TestTorrentMetaCache(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	if info, meta, err := s.LoadTorrentMeta("missing"); err != nil || info != nil || meta != nil {
+		t.Fatalf("LoadTorrentMeta(missing) = %v, %v, %v; want nil, nil, nil", info, meta, err)
+	}
+	info := []byte("info-bytes")
+	meta := []byte("full-metainfo-bytes")
+	if err := s.SaveTorrentMeta("t1", info, meta); err != nil {
+		t.Fatal(err)
+	}
+	gotInfo, gotMeta, err := s.LoadTorrentMeta("t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotInfo) != string(info) || string(gotMeta) != string(meta) {
+		t.Fatalf("cached meta = %q / %q, want %q / %q", gotInfo, gotMeta, info, meta)
+	}
+	// 旧接口只写 info 的记录：metainfo 为 nil（调用方需走旧版补全路径）。
+	if err := s.SaveTorrentMetainfo("legacy", info); err != nil {
+		t.Fatal(err)
+	}
+	gotInfo, gotMeta, err = s.LoadTorrentMeta("legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotInfo) != string(info) || gotMeta != nil {
+		t.Fatalf("legacy record = %q / %q, want info only", gotInfo, gotMeta)
+	}
+	// 空 info 不写库。
+	if err := s.SaveTorrentMeta("empty", nil, meta); err != nil {
+		t.Fatal(err)
+	}
+	if info, meta, err := s.LoadTorrentMeta("empty"); err != nil || info != nil || meta != nil {
+		t.Fatalf("empty record = %v, %v, %v; want nil, nil, nil", info, meta, err)
+	}
+}
+
 // TestTaskBTFileRoundtrip 覆盖 BT 单文件任务的相对路径列:它决定 UI 的
 // 「打开文件」按钮指向哪个文件。
 func TestTaskBTFileRoundtrip(t *testing.T) {

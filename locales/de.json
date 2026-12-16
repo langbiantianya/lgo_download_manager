@@ -240,5 +240,12 @@
   "addTaskBtSequentialLabel": "Sequentieller Download",
   "addTaskBtSequentialCheck": "Teile der Reihe nach laden (Streaming)",
   "addTaskBtFilesLabel": "Dateien zum Herunterladen (optional)",
-  "addTaskBtFilesPlaceholder": "Ein relativer Pfad pro Zeile oder kommagetrennt; leer = alle Dateien"
+  "addTaskBtFilesPlaceholder": "Ein relativer Pfad pro Zeile oder kommagetrennt; leer = alle Dateien",
+  "addTaskBtPreviewLoading": "Torrent-Dateiliste wird geladen …",
+  "addTaskBtPreviewSummary": "{count} Dateien, insgesamt {size}",
+  "addTaskBtSelectAll": "Alle auswählen",
+  "addTaskBtSelectNone": "Auswahl aufheben",
+  "addTaskBtPreviewUnavailable": "Torrent-Dateiliste konnte nicht geladen werden. Zu herunterladende Dateien können unten manuell angegeben werden.",
+  "addTaskBtFilesRequired": "Bitte mindestens eine Datei zum Herunterladen auswählen.",
+  "detailsBtSectionPiecesComplete": "Vollständige Pieces (geprüft)"
 }

@@ -76,6 +76,13 @@ type btDetailsPanel struct {
 	// buckets 是最近一次采样到的分片桶,等 mosaic 建好后补喂。
 	buckets []uint8
 
+	// completeMosaic 是「完整分片热力图」:只画已通过哈希校验的分片,
+	// 与上面的字节进度热力图互补——能看出哪些区域真正拿到了手。
+	// 同样只能在视图里创建,建好之前的数据先存 completeBuckets。
+	completeMosaic *pieceMosaic
+	// completeBuckets 是最近一次采样到的完整分片桶。
+	completeBuckets []uint8
+
 	// 打开窗口时的静态快照。api.Task 不会被后续刷新改写,所以这几个
 	// 字段只在视图里读一次。
 	staticURL       string
@@ -198,6 +205,10 @@ func (p *btDetailsPanel) content() *ui.Content {
 			ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
 				btSectionLabel(locales.DetailsBtSectionPieces())
 				p.piecesView()
+			})
+			ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
+				btSectionLabel(locales.DetailsBtSectionPiecesComplete())
+				p.completePiecesView()
 			})
 		})
 	})
@@ -376,6 +387,7 @@ func (p *btDetailsPanel) update(d *api.BTDetail) {
 	p.lblNote.Set("")
 	p.updateFiles(d.Files)
 	p.updatePieces(d.PieceBuckets)
+	p.updateCompletePieces(d.CompletePieceBuckets)
 }
 
 // piecesView 在视图里创建分片热力图,并把建好之前采到的桶补喂进去。
@@ -398,6 +410,34 @@ func (p *btDetailsPanel) updatePieces(buckets []uint8) {
 	p.buckets = append(p.buckets[:0], buckets...)
 	m := p.mosaic
 	snapshot := append([]uint8(nil), p.buckets...)
+	p.mu.Unlock()
+	if m != nil {
+		m.update(snapshot)
+	}
+}
+
+// completePiecesView 在视图里创建完整分片热力图,并把建好之前采到的
+// 桶补喂进去。
+func (p *btDetailsPanel) completePiecesView() {
+	p.mu.Lock()
+	m := p.completeMosaic
+	if m == nil {
+		m = newPieceMosaic()
+		p.completeMosaic = m
+	}
+	buckets := append([]uint8(nil), p.completeBuckets...)
+	p.mu.Unlock()
+	m.update(buckets)
+	m.content()
+}
+
+// updateCompletePieces 记录最新一次完整分片采样;热力图还没建好时只存着,
+// 等视图来取。
+func (p *btDetailsPanel) updateCompletePieces(buckets []uint8) {
+	p.mu.Lock()
+	p.completeBuckets = append(p.completeBuckets[:0], buckets...)
+	m := p.completeMosaic
+	snapshot := append([]uint8(nil), p.completeBuckets...)
 	p.mu.Unlock()
 	if m != nil {
 		m.update(snapshot)

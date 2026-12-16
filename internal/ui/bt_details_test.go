@@ -56,6 +56,42 @@ func samplePieceBuckets() []uint8 {
 	return out
 }
 
+// sampleCompletePieceBuckets 造一份「完整分片热力图」数据:只有前四成
+// 通过了哈希校验,其余区域尚无完整分片。
+func sampleCompletePieceBuckets() []uint8 {
+	out := make([]uint8, 256)
+	for i := range out {
+		if i < 102 {
+			out[i] = 255
+		}
+	}
+	return out
+}
+
+// TestBTDetailsPanelFeedsCompletePieceMosaic 校验完整分片热力图吃到的
+// 就是 CompletePieceBuckets,而不是与字节进度混用同一份数据。
+func TestBTDetailsPanelFeedsCompletePieceMosaic(t *testing.T) {
+	p := newBTDetailsPanel(&api.Task{ID: "bt-1", Protocol: "BT"})
+	d := sampleBTDetail()
+	p.update(d)
+
+	p.mu.Lock()
+	got := append([]uint8(nil), p.completeBuckets...)
+	p.mu.Unlock()
+	if len(got) != len(d.CompletePieceBuckets) {
+		t.Fatalf("complete mosaic buckets = %d, want %d", len(got), len(d.CompletePieceBuckets))
+	}
+	for i := range d.CompletePieceBuckets {
+		if got[i] != d.CompletePieceBuckets[i] {
+			t.Fatalf("complete bucket %d = %d, want %d", i, got[i], d.CompletePieceBuckets[i])
+		}
+	}
+	// 两张热力图的数据必须不同:字节进度有中间渐变区,完整分片只有 0/255。
+	if d.PieceBuckets[150] == d.CompletePieceBuckets[150] {
+		t.Fatalf("采样数据意外相同,测不出两张图的区别: %d", d.PieceBuckets[150])
+	}
+}
+
 // sampleBTDetail 造一份覆盖面板各字段的详情快照。
 func sampleBTDetail() *api.BTDetail {
 	return &api.BTDetail{
@@ -77,6 +113,8 @@ func sampleBTDetail() *api.BTDetail {
 		Complete:     true,
 		Trackers:     []string{"udp://tracker.example:6969/announce"},
 		PieceBuckets: samplePieceBuckets(),
+		// 完整分片刻意少于字节进度:前四成已校验,其余虽下满但未校验。
+		CompletePieceBuckets: sampleCompletePieceBuckets(),
 		Files: []api.FileProgress{
 			{Path: "debian-13.7.0-amd64-netinst.iso", Length: 1000, Completed: 400},
 			{Path: "README", Length: 100, Completed: 100},

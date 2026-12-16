@@ -307,11 +307,20 @@ components:
       required: [url]
       properties:
         url: { type: string }
+    BTFileEntry:
+      type: object
+      properties:
+        path: { type: string }
+        length: { type: integer, format: int64 }
     ProbeResult:
       type: object
       properties:
         total_size: { type: integer, format: int64 }
         filename: { type: string }
+        bt_name: { type: string }
+        bt_files:
+          type: array
+          items: { $ref: "#/components/schemas/BTFileEntry" }
     ListParams:
       type: object
       properties:
@@ -473,6 +482,9 @@ components:
         pieces: { type: integer }
         pieces_done: { type: integer }
         piece_buckets:
+          type: array
+          items: { type: integer }
+        complete_piece_buckets:
           type: array
           items: { type: integer }
         seeding: { type: boolean }

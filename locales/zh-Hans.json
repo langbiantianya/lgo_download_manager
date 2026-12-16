@@ -423,5 +423,12 @@
   "addTaskBtSequentialLabel": "顺序下载",
   "addTaskBtSequentialCheck": "按分片顺序下载（边下边播）",
   "addTaskBtFilesLabel": "选择性下载文件（可选）",
-  "addTaskBtFilesPlaceholder": "每行一个种子内相对路径或逗号分隔；留空下载全部文件"
+  "addTaskBtFilesPlaceholder": "每行一个种子内相对路径或逗号分隔；留空下载全部文件",
+  "addTaskBtPreviewLoading": "正在解析种子文件列表…",
+  "addTaskBtPreviewSummary": "共 {count} 个文件，合计 {size}",
+  "addTaskBtSelectAll": "全选",
+  "addTaskBtSelectNone": "全不选",
+  "addTaskBtPreviewUnavailable": "无法解析种子文件列表，可在下方手动输入要下载的文件路径。",
+  "addTaskBtFilesRequired": "请至少勾选一个要下载的文件",
+  "detailsBtSectionPiecesComplete": "完整分片（已校验）"
 }

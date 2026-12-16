@@ -138,25 +138,28 @@ type FileProgress struct {
 
 // BTDetail 是 BT 任务的实时详情快照。字段与 internal/bittorrent.Detail 对齐。
 type BTDetail struct {
-	Name         string         `json:"name"`
-	InfoHash     string         `json:"info_hash"`
-	Total        int64          `json:"total"`
-	Downloaded   int64          `json:"downloaded"`
-	Uploaded     int64          `json:"uploaded"`
-	SpeedBPS     float64        `json:"speed_bps"`
-	UploadBPS    float64        `json:"upload_bps"`
-	Peers        int            `json:"peers"`
-	TotalPeers   int            `json:"total_peers"`
-	Seeders      int            `json:"seeders"`
-	Leechers     int            `json:"leechers"`
-	PieceLength  int64          `json:"piece_length"`
-	Pieces       int            `json:"pieces"`
-	PiecesDone   int            `json:"pieces_done"`
-	PieceBuckets []uint8        `json:"piece_buckets"`
-	Seeding      bool           `json:"seeding"`
-	Complete     bool           `json:"complete"`
-	Files        []FileProgress `json:"files"`
-	Trackers     []string       `json:"trackers"`
+	Name         string  `json:"name"`
+	InfoHash     string  `json:"info_hash"`
+	Total        int64   `json:"total"`
+	Downloaded   int64   `json:"downloaded"`
+	Uploaded     int64   `json:"uploaded"`
+	SpeedBPS     float64 `json:"speed_bps"`
+	UploadBPS    float64 `json:"upload_bps"`
+	Peers        int     `json:"peers"`
+	TotalPeers   int     `json:"total_peers"`
+	Seeders      int     `json:"seeders"`
+	Leechers     int     `json:"leechers"`
+	PieceLength  int64   `json:"piece_length"`
+	Pieces       int     `json:"pieces"`
+	PiecesDone   int     `json:"pieces_done"`
+	PieceBuckets []uint8 `json:"piece_buckets"`
+	// CompletePieceBuckets 与 piece_buckets 同宽，值是桶内「已通过哈希
+	// 校验的完整分片」占比，供「完整分片热力图」着色。
+	CompletePieceBuckets []uint8        `json:"complete_piece_buckets"`
+	Seeding              bool           `json:"seeding"`
+	Complete             bool           `json:"complete"`
+	Files                []FileProgress `json:"files"`
+	Trackers             []string       `json:"trackers"`
 }
 
 // AddTaskInput 描述一次「添加下载任务」。
@@ -196,10 +199,25 @@ type ProbeParams struct {
 	URL string `json:"url"`
 }
 
+// BTFileEntry 是种子文件列表预览中的单个文件条目。
+//
+// Path 是种子内相对路径（不含种子名目录），多文件种子形如
+// "docs/readme.txt"；Length 是文件字节数。UI 勾选后把这些路径作为
+// AddTaskInput.BTFiles 提交，业务侧按同样的相对路径匹配。
+type BTFileEntry struct {
+	Path   string `json:"path"`
+	Length int64  `json:"length"`
+}
+
 // ProbeResult 是体积探测的结果。
+//
+// 对 BT 源还会带上种子名与文件清单，供新建任务弹窗在提交前预览文件
+// 列表并勾选要下载的文件；其他协议这两个字段为空。
 type ProbeResult struct {
-	TotalSize int64  `json:"total_size"`
-	Filename  string `json:"filename,omitempty"`
+	TotalSize int64         `json:"total_size"`
+	Filename  string        `json:"filename,omitempty"`
+	BTName    string        `json:"bt_name,omitempty"`
+	BTFiles   []BTFileEntry `json:"bt_files,omitempty"`
 }
 
 // BoolResult 是布尔结果。

@@ -240,5 +240,12 @@
   "addTaskBtSequentialLabel": "Sequential download",
   "addTaskBtSequentialCheck": "Download pieces in order (stream while downloading)",
   "addTaskBtFilesLabel": "Files to download (optional)",
-  "addTaskBtFilesPlaceholder": "One relative path per line or comma-separated; leave empty to download all files"
+  "addTaskBtFilesPlaceholder": "One relative path per line or comma-separated; leave empty to download all files",
+  "addTaskBtPreviewLoading": "Fetching torrent file list…",
+  "addTaskBtPreviewSummary": "{count} files, {size} total",
+  "addTaskBtSelectAll": "Select all",
+  "addTaskBtSelectNone": "Select none",
+  "addTaskBtPreviewUnavailable": "Couldn't fetch the torrent file list. You can enter the files to download manually below.",
+  "addTaskBtFilesRequired": "Select at least one file to download.",
+  "detailsBtSectionPiecesComplete": "Complete pieces (verified)"
 }

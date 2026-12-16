@@ -548,36 +548,57 @@ func (s *Scheduler) Start(taskID string) error {
 		return fmt.Errorf("scheduler: %w", err)
 	}
 
-	s.mu.Lock()
-	if _, ok := s.jobs[taskID]; ok {
-		s.mu.Unlock()
-		return errors.New("scheduler: task already running")
-	}
-	// 并发上限检查:Pending 任务同时受全局 maxConcurrent 与 BT 专用
-	// btMaxConcurrent 约束。超出时留在 Pending 不报错——调用方(UI
-	// 对话框)无需特殊处理,等待 promotePending 自然提升即可。
-	if tk0.Status == store.TaskStatus.Pending {
-		btFull := protocol.ProtocolKind(tk0.Protocol) == protocol.ProtoBT &&
-			s.btJobsLocked() >= s.effectiveBTMaxConcurrentLocked()
-		if len(s.jobs) >= s.maxConcurrent || btFull {
+	for {
+		s.mu.Lock()
+		existing, ok := s.jobs[taskID]
+		if ok {
+			// 旧会话可能刚被 Pause 取消但仍在收尾(落盘 Paused / 关闭 BT
+			// 句柄)。此时用户紧接着点恢复不能被误判为「任务已在运行」：
+			// 等旧会话彻底退出后重试，并重新读取任务的最新快照。
+			stopping := existing != nil && existing.prepareCtx != nil && existing.prepareCtx.Err() != nil
 			s.mu.Unlock()
-			// 静默排队:不分配 slot、不增 wg;后续有任务完成时由
-			// promotePending 把它提升到 Downloading。
-			return nil
+			if !stopping {
+				return errors.New("scheduler: task already running")
+			}
+			waitCtx, cancelWait := context.WithTimeout(context.Background(), stopWait)
+			stopped := waitStopped(waitCtx, existing)
+			cancelWait()
+			if !stopped {
+				return errors.New("scheduler: task is still stopping")
+			}
+			tk0, err = s.st.GetTask(taskID)
+			if err != nil {
+				return fmt.Errorf("scheduler: %w", err)
+			}
+			continue
 		}
+		// 并发上限检查:Pending 任务同时受全局 maxConcurrent 与 BT 专用
+		// btMaxConcurrent 约束。超出时留在 Pending 不报错——调用方(UI
+		// 对话框)无需特殊处理,等待 promotePending 自然提升即可。
+		if tk0.Status == store.TaskStatus.Pending {
+			btFull := protocol.ProtocolKind(tk0.Protocol) == protocol.ProtoBT &&
+				s.btJobsLocked() >= s.effectiveBTMaxConcurrentLocked()
+			if len(s.jobs) >= s.maxConcurrent || btFull {
+				s.mu.Unlock()
+				// 静默排队:不分配 slot、不增 wg;后续有任务完成时由
+				// promotePending 把它提升到 Downloading。
+				return nil
+			}
+		}
+		// 立即预留 slot,携带 prepareCtx/prepareCancel 以便 Pause/PauseAll
+		// 在 probe/预分配阶段也能中止任务;同时把 wg.Add 提到这里,
+		// 让 PauseAll 的 wg.Wait() 覆盖「准备阶段」,不会过早返回。
+		prepareCtx, prepareCancel := context.WithCancel(context.Background())
+		s.jobs[taskID] = &runningJob{
+			prepareCtx:    prepareCtx,
+			prepareCancel: prepareCancel,
+			bt:            protocol.ProtocolKind(tk0.Protocol) == protocol.ProtoBT,
+			sess:          newJobSession(),
+		}
+		s.wg.Add(1)
+		s.mu.Unlock()
+		break
 	}
-	// 立即预留 slot,携带 prepareCtx/prepareCancel 以便 Pause/PauseAll
-	// 在 probe/预分配阶段也能中止任务;同时把 wg.Add 提到这里,
-	// 让 PauseAll 的 wg.Wait() 覆盖「准备阶段」,不会过早返回。
-	prepareCtx, prepareCancel := context.WithCancel(context.Background())
-	s.jobs[taskID] = &runningJob{
-		prepareCtx:    prepareCtx,
-		prepareCancel: prepareCancel,
-		bt:            protocol.ProtocolKind(tk0.Protocol) == protocol.ProtoBT,
-		sess:          newJobSession(),
-	}
-	s.wg.Add(1)
-	s.mu.Unlock()
 
 	// 文件丢失状态:重置进度再继续
 	if tk0.Status == store.TaskStatus.FileLost {

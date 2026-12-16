@@ -249,8 +249,7 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 		if err != nil {
 			return methodErrorf(method, err)
 		}
-		r.TotalSize = res.GetTotalSize()
-		r.Filename = res.GetFilename()
+		*r = *probeResultFromPB(res)
 		return nil
 
 	case api.MethodGetSettings:

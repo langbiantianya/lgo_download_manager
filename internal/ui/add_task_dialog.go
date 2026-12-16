@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -218,7 +219,37 @@ type addTaskForm struct {
 	btFiles      *ui.Signal[string]
 	showBT       *ui.Signal[bool]
 
+	// btPreview 是种子文件列表预览的状态；btFileOpts 是预览到的文件
+	// （每项自带勾选信号，多文件时可逐项勾选）。
+	btPreview  *ui.Signal[btPreviewState]
+	btFileOpts *ui.Signal[[]*btFileOption]
+
+	// postHook 供测试替换窗口投递（真实窗口走 win.Update）。
+	postHook func(func())
+
 	defaultName string
+}
+
+// btPreviewState 是 BT 文件列表预览的状态机取值。
+type btPreviewState string
+
+const (
+	btPreviewIdle        btPreviewState = ""
+	btPreviewLoading     btPreviewState = "loading"
+	btPreviewReady       btPreviewState = "ready"
+	btPreviewUnavailable btPreviewState = "unavailable"
+)
+
+// btFileOption 是种子文件预览里的一行：文件相对路径、大小与勾选状态。
+type btFileOption struct {
+	path    string
+	length  int64
+	checked *ui.Signal[bool]
+}
+
+// label 返回勾选行显示文案。
+func (o *btFileOption) label() string {
+	return o.path + "  (" + formatBytes(o.length) + ")"
 }
 
 // newAddTaskForm 构造对话框状态。这里只创建信号（不创建元素）——
@@ -258,7 +289,11 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 		btSequential: ui.NewSignal(false),
 		btFiles:      ui.NewSignal(""),
 		showBT:       ui.NewSignal(false),
-		defaultName:  defaultName,
+		btPreview:    ui.NewSignal(btPreviewIdle),
+		btFileOpts: ui.NewSignalFunc([]*btFileOption(nil), func(a, b []*btFileOption) bool {
+			return slices.Equal(a, b)
+		}),
+		defaultName: defaultName,
 	}
 	if preset.URL != "" {
 		f.updateFromURL(preset.URL)
@@ -342,9 +377,7 @@ func (f *addTaskForm) view() {
 						ui.Checkbox(f.btSequential, locales.AddTaskBtSequentialCheck())
 					})
 					ui.Field(locales.AddTaskBtFilesLabel(), func() {
-						ui.TextArea(f.btFiles).
-							Placeholder(locales.AddTaskBtFilesPlaceholder()).
-							Lines(2, 4)
+						f.btFilesField()
 					})
 				})
 
@@ -426,6 +459,138 @@ func (f *addTaskForm) browse() {
 	}()
 }
 
+// btFilesField 构造 BT 文件区的动态内容：解析中 / 文件列表（多文件可勾选）/
+// 解析失败时退回手动填写路径。文件列表只在状态切换时重建，勾选由各行
+// 自己的信号驱动，不会因为勾选而重建整个列表。
+func (f *addTaskForm) btFilesField() {
+	ui.DynamicOn(f.btPreview.Get, func(st btPreviewState) {
+		switch st {
+		case btPreviewLoading:
+			ui.Text(locales.AddTaskBtPreviewLoading()).
+				Style(s.TextColor(s.Palette.TextMuted))
+		case btPreviewReady:
+			opts := f.btFileOpts.Peek()
+			if len(opts) == 1 {
+				o := opts[0]
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Text(o.path).
+						Style(s.FontSize(12), s.Grow(1), s.SingleLine(true))
+					ui.Text(formatBytes(o.length)).
+						Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				})
+				return
+			}
+			var total int64
+			for _, o := range opts {
+				if o.length > 0 {
+					total += o.length
+				}
+			}
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(locales.AddTaskBtPreviewSummary(strconv.Itoa(len(opts)), formatBytes(total))).
+					Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.SingleLine(true))
+				ui.Button(locales.AddTaskBtSelectAll()).OnClick(func() { f.setAllBTFiles(true) })
+				ui.Button(locales.AddTaskBtSelectNone()).OnClick(func() { f.setAllBTFiles(false) })
+			})
+			ui.ScrollView().Style(s.Height(132), s.MinWidth(320)).Children(func() {
+				ui.Column().Style(s.Gap(4)).Children(func() {
+					ui.For(opts, func(o *btFileOption) string { return o.path }, func(o *btFileOption) {
+						ui.Checkbox(o.checked, o.label())
+					})
+				})
+			})
+		case btPreviewUnavailable:
+			ui.Text(locales.AddTaskBtPreviewUnavailable()).
+				Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.TextArea(f.btFiles).
+				Placeholder(locales.AddTaskBtFilesPlaceholder()).
+				Lines(2, 4)
+		default:
+			ui.Text(locales.AddTaskBtPreviewLoading()).
+				Style(s.TextColor(s.Palette.TextMuted))
+		}
+	})
+}
+
+// setAllBTFiles 全选/全不选预览到的种子文件。
+func (f *addTaskForm) setAllBTFiles(on bool) {
+	for _, o := range f.btFileOpts.Peek() {
+		o.checked.Set(on)
+	}
+}
+
+// resetBTPreview 清除旧 URL 的种子预览（切到非 BT / 批量 / 新 URL 时）。
+func (f *addTaskForm) resetBTPreview() {
+	f.btFileOpts.Set(nil)
+	f.btPreview.Set(btPreviewIdle)
+}
+
+// setBTPreviewLoading 标记正在解析当前 BT 源的文件列表，并清掉旧列表。
+func (f *addTaskForm) setBTPreviewLoading() {
+	f.btFileOpts.Set(nil)
+	f.btPreview.Set(btPreviewLoading)
+}
+
+// applyBTProbe 用一次 Probe 结果刷新 BT 文件预览状态。
+func (f *addTaskForm) applyBTProbe(rawURL string, info *api.ProbeResult, err error) {
+	if !urlkind.IsBitTorrent(rawURL) {
+		f.resetBTPreview()
+		return
+	}
+	if err != nil || info == nil || len(info.BTFiles) == 0 {
+		f.btFileOpts.Set(nil)
+		f.btPreview.Set(btPreviewUnavailable)
+		return
+	}
+	opts := make([]*btFileOption, 0, len(info.BTFiles))
+	for _, bf := range info.BTFiles {
+		path := strings.TrimSpace(bf.Path)
+		if path == "" {
+			continue
+		}
+		opts = append(opts, &btFileOption{
+			path:    path,
+			length:  bf.Length,
+			checked: ui.NewSignal(true),
+		})
+	}
+	if len(opts) == 0 {
+		f.btFileOpts.Set(nil)
+		f.btPreview.Set(btPreviewUnavailable)
+		return
+	}
+	f.btFileOpts.Set(opts)
+	f.btPreview.Set(btPreviewReady)
+}
+
+// selectedBTFiles 取本次提交的选择性下载文件列表。
+//
+//   - 预览就绪且多文件：按勾选结果；全部勾选或只勾一个文件时返回 nil
+//     （传空表示下载种子内全部文件）；一个都没勾返回错误。
+//   - 预览不可用（如磁力链接没解析出元数据）：退回手动输入的路径列表。
+func (f *addTaskForm) selectedBTFiles() ([]string, error) {
+	if f.btPreview.Peek() == btPreviewReady {
+		opts := f.btFileOpts.Peek()
+		if len(opts) <= 1 {
+			return nil, nil
+		}
+		chosen := make([]string, 0, len(opts))
+		for _, o := range opts {
+			if o.checked.Peek() {
+				chosen = append(chosen, o.path)
+			}
+		}
+		if len(chosen) == 0 {
+			return nil, fmt.Errorf("%s", locales.AddTaskBtFilesRequired())
+		}
+		if len(chosen) == len(opts) {
+			return nil, nil
+		}
+		return chosen, nil
+	}
+	return parseBTFiles(f.btFiles.Peek()), nil
+}
+
 // updateFromURL 根据 URL 形态切换保存路径语义并推导默认值。
 //
 // 它在编辑事件、Watch 的 apply 与探测结果回填时运行,因此对其它信号的
@@ -437,6 +602,7 @@ func (f *addTaskForm) updateFromURL(rawURL string) {
 		f.btHint.Set(false)
 		f.showMirrors.Set(false)
 		f.showBT.Set(false)
+		f.resetBTPreview()
 		nextDefault := GlobalSettings.DefaultSaveDir
 		// 单任务输入框表示文件路径；切到批量后改为目录。若用户此前
 		// 手选过文件，保留它所在的目录而不是把文件名当成目录名。
@@ -461,6 +627,7 @@ func (f *addTaskForm) updateFromURL(rawURL string) {
 		f.btHint.Set(true)
 		f.showMirrors.Set(false)
 		f.showBT.Set(true)
+		f.setBTPreviewLoading()
 		dirName := urlkind.BittorrentDefaultDir(rawURL)
 		if dirName == "" {
 			dirName = "bt-task"
@@ -471,6 +638,7 @@ func (f *addTaskForm) updateFromURL(rawURL string) {
 		f.btHint.Set(false)
 		f.showMirrors.Set(true)
 		f.showBT.Set(false)
+		f.resetBTPreview()
 		if name := urlkind.Filename(rawURL); name != "" {
 			nextDefault = filepath.Join(GlobalSettings.DefaultSaveDir, name)
 		}
@@ -488,12 +656,16 @@ func (f *addTaskForm) updateFromURL(rawURL string) {
 // 服务端给出的 Content-Disposition 文件名比 URL 路径更权威，但只在
 // 用户没有手动改过保存路径时回填。
 func (f *addTaskForm) probeMetadata(rawURL string, seq uint64) {
+	isBT := urlkind.IsBitTorrent(rawURL)
 	go func() {
 		info, perr := f.svc.Probe(rawURL)
 		f.post(func() {
 			if perr != nil || info == nil {
 				if f.probe.IsCurrent(seq) {
 					f.sizeText.Set("")
+					if isBT {
+						f.applyBTProbe(rawURL, nil, perr)
+					}
 				}
 				return
 			}
@@ -506,7 +678,10 @@ func (f *addTaskForm) probeMetadata(rawURL string, seq uint64) {
 			} else {
 				f.sizeText.Set("")
 			}
-			if name := urlkind.SanitizeFilename(info.Filename); name != "" && !urlkind.IsBitTorrent(rawURL) {
+			if isBT {
+				f.applyBTProbe(rawURL, info, nil)
+			}
+			if name := urlkind.SanitizeFilename(info.Filename); name != "" && !isBT {
 				nextDefault := filepath.Join(GlobalSettings.DefaultSaveDir, name)
 				if cur := f.savePath.Peek(); cur == "" || cur == f.autoPath.Peek() {
 					nextDefault = uniqueSavePath(nextDefault)
@@ -528,6 +703,10 @@ func (f *addTaskForm) close() {
 // post 把信号写入排到窗口的主线程上:信号属于主线程,后台协程（探测、
 // 文件夹选择、批量提交）不能直接 Set。窗口还没建好时静默丢弃。
 func (f *addTaskForm) post(fn func()) {
+	if f.postHook != nil {
+		f.postHook(fn)
+		return
+	}
 	if f.win == nil {
 		return
 	}
@@ -599,7 +778,13 @@ func (f *addTaskForm) startDownload() {
 	var btFiles []string
 	if len(urls) == 1 && urlkind.IsBitTorrent(urls[0]) {
 		btSequential = f.btSequential.Peek()
-		btFiles = parseBTFiles(f.btFiles.Peek())
+		var berr error
+		btFiles, berr = f.selectedBTFiles()
+		if berr != nil {
+			release()
+			showError(f.parent, berr)
+			return
+		}
 	}
 	// 优先级信号也必须在主线程快照：submit 在后台协程执行时直接读
 	// ui.Signal 会与主线程重绘产生数据竞争。

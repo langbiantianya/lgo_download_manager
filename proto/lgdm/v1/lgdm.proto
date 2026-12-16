@@ -99,10 +99,19 @@ message ProbeRequest {
   string url = 1;
 }
 
-// ProbeResponse 是体积与建议文件名探测的结果。
+// BTFileEntry 是种子文件列表预览中的单个文件条目。
+message BTFileEntry {
+  string path = 1;
+  int64 length = 2;
+}
+
+// ProbeResponse 是体积与建议文件名探测的结果。BT 源还会带种子名与
+// 文件列表，供新建任务弹窗预览并勾选要下载的文件。
 message ProbeResponse {
   int64 total_size = 1;
   string filename = 2;
+  string bt_name = 3;
+  repeated BTFileEntry bt_files = 4;
 }
 
 // ListRequest 是列表查询参数。filter 与 sort 用枚举而不是裸字符串：
@@ -289,6 +298,9 @@ message BTDetail {
   bool complete = 17;
   repeated FileProgress files = 18;
   repeated string trackers = 19;
+  // complete_piece_buckets 与 piece_buckets 同宽，值是桶内已通过哈希
+  // 校验的完整分片占比，供「完整分片热力图」着色。
+  repeated uint32 complete_piece_buckets = 20;
 }
 
 // BTDetailResponse 返回 BT 详情。

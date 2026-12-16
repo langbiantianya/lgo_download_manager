@@ -606,8 +606,26 @@ func (s *Scheduler) runBittorrent(
 		// 让 UI 的「打开文件」按钮能直接定位到完成后的文件。
 		if !metaSaved && len(snap.Files) > 0 {
 			if info := handle.InfoBytes(); len(info) > 0 {
-				if err := s.st.SaveTorrentMetainfo(taskID, info); err != nil {
+				meta := handle.MetainfoBytes()
+				if err := s.st.SaveTorrentMeta(taskID, info, meta); err != nil {
 					logging.Printf("scheduler: cache torrent metainfo: %v", err)
+				}
+				// 首次拿到元数据即落盘总大小与分块布局：暂停/退出后重新
+				// 打开任务列表或恢复时，进度条与分块热力图才有可用的区间。
+				if snap.Total > 0 {
+					if err := s.st.UpdateTaskMeta(taskID, snap.Total, false, tk.IsAllocated, len(snap.Files)); err != nil {
+						logging.Printf("scheduler: bt update meta: %v", err)
+					}
+					ranges := btChunkRanges(snap.Files)
+					if err := s.st.UpdateTaskChunkRanges(taskID, ranges); err != nil {
+						logging.Printf("scheduler: bt update chunk ranges: %v", err)
+					}
+					rj.dirtyMu.Lock()
+					if rj.task != nil {
+						rj.task.TotalSize = snap.Total
+						rj.task.ChunkRanges = ranges
+					}
+					rj.dirtyMu.Unlock()
 				}
 				rel := ""
 				if len(snap.Files) == 1 {
@@ -719,6 +737,49 @@ func (s *Scheduler) completeBittorrent(
 	}
 }
 
+// PreviewBTFiles 在真正创建任务前预览 BT 源里的文件列表，供新建任务
+// 弹窗勾选要下载的文件。
+//
+//   - .torrent（HTTP/HTTPS/本地路径）直接抓取并解析种子文件，不碰客户端；
+//   - 磁力链接临时加入共享 BT 客户端等待元数据（不开始下载），拿到文件
+//     表后立即关闭句柄并清理临时目录。期间不会创建任务、不写任务库。
+//
+// 调用方用 ctx 控制等待元数据的最长时间；失败（网络/DHT 无结果）由调用方
+// 当作「无法预览」降级，不影响任务添加本身。
+func (s *Scheduler) PreviewBTFiles(ctx context.Context, raw string) (string, []bittorrent.TorrentFileEntry, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil, fmt.Errorf("scheduler: empty bt source")
+	}
+	if !strings.HasPrefix(strings.ToLower(raw), "magnet:") {
+		data, err := bittorrent.FetchTorrentFile(ctx, raw, protocol.HTTPProxyFunc())
+		if err != nil {
+			return "", nil, err
+		}
+		name, files, _, err := bittorrent.TorrentFileList(data)
+		return name, files, err
+	}
+	client, err := s.bittorrentClient()
+	if err != nil {
+		return "", nil, err
+	}
+	tmp, err := os.MkdirTemp("", "lgdm-bt-preview-*")
+	if err != nil {
+		return "", nil, fmt.Errorf("scheduler: create bt preview dir: %w", err)
+	}
+	defer os.RemoveAll(tmp)
+	h, err := client.AddMagnet(ctx, raw, tmp)
+	if err != nil {
+		return "", nil, err
+	}
+	defer h.Close()
+	if err := h.WaitInfo(ctx); err != nil {
+		return "", nil, err
+	}
+	name, files := h.TorrentFiles()
+	return name, files, nil
+}
+
 // addBittorrentTorrent 按任务 URL 的形态把种子添加到客户端。
 //
 // 优先级:本地缓存的 info 字典(磁力链接首次抓到元数据后落库)→ 磁力
@@ -727,9 +788,34 @@ func (s *Scheduler) addBittorrentTorrent(ctx context.Context, client *bittorrent
 	dir := tk.SavePath
 	raw := strings.TrimSpace(tk.URL)
 
-	if info, err := s.st.LoadTorrentMetainfo(tk.ID); err != nil {
+	info, fullMeta, err := s.st.LoadTorrentMeta(tk.ID)
+	if err != nil {
 		logging.Printf("scheduler: load cached torrent metainfo: %v", err)
-	} else if len(info) > 0 {
+	}
+	// 优先使用完整 metainfo 缓存（含 tracker / webseed / piece layers）：
+	// 恢复时不会丢失 peer 来源，离线或 DHT 不可用时也能继续下载。
+	if len(fullMeta) > 0 {
+		if h, aerr := client.AddTorrentBytes(ctx, fullMeta, dir); aerr == nil {
+			return h, nil
+		} else {
+			logging.Printf("scheduler: cached torrent metainfo unusable, falling back: %v", aerr)
+		}
+	}
+	// 旧版只缓存了 info 字典。对非磁力来源先重新读取原始 .torrent 补全
+	// tracker / webseed / piece layers；读不到再退回仅 info 的离线恢复。
+	if len(info) > 0 && !strings.HasPrefix(strings.ToLower(raw), "magnet:") {
+		data, ok, ferr := torrentFileBytes(ctx, raw)
+		if ferr != nil {
+			logging.Printf("scheduler: refresh torrent source for cached info: %v", ferr)
+		} else if ok {
+			if h, aerr := client.AddTorrentBytes(ctx, data, dir); aerr == nil {
+				return h, nil
+			} else {
+				logging.Printf("scheduler: refreshed torrent source unusable: %v", aerr)
+			}
+		}
+	}
+	if len(info) > 0 {
 		// 缓存不可用(损坏 / 纯 v2 种子)时回退到原始来源,不让任务因为
 		// 一条陈旧的缓存而失败。
 		if h, aerr := client.AddInfoBytes(ctx, info, magnetTrackers(raw), dir); aerr == nil {
