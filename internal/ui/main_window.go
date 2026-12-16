@@ -177,15 +177,16 @@ func (m *MainWindow) viewMain() {
 			m.taskList.view()
 		})
 	})
-	// 状态栏：全局上下行速度 + 磁盘空间文案 + 占用条
+	// 状态栏：左侧全局上下行速度，右侧磁盘空间文案 + 占用条
 	ui.Divider()
 	ui.Row().Style(s.Of(s.Gap(12), s.Padding(s.Pad(4, 12)), s.Align(s.Center))).Children(func() {
 		ui.Text(func() string { return m.speedDown.Get() }).
 			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
 		ui.Text(func() string { return m.speedUp.Get() }).
 			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
+		ui.Spacer()
 		ui.Text(func() string { return m.diskLabel.Get() }).
-			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1)))
+			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
 		ui.ProgressBar(func() float64 { return m.diskPct.Get() }).
 			Style(s.Of(s.Width(200), s.Height(4)))
 	})
