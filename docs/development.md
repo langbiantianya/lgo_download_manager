@@ -3,13 +3,12 @@
 ## 环境
 
 - Go 版本以根目录 `go.mod` 为准。
-- GUI 依赖 Fyne，构建时需要可用的 C 工具链和平台图形开发库。
-- BitTorrent 依赖的 uTP 在 cgo 下包含 C++ 源码，因此 Windows 构建还需要 C++
-  编译器，并应把 C/C++ 运行时静态链接进产物。
+- UI 使用纯 Go 的 [mygo](https://github.com/egoist/mygo) 框架，整个项目
+  `CGO_ENABLED=0` 即可构建，不需要 C/C++ 工具链。
+- BitTorrent 使用纯 Go 的 `github.com/anacrolix/torrent`，同样无 C 依赖。
 
-Windows 打包脚本会自动寻找并成对配置 `CC` / `CXX`，完整的安装包构建说明见
-[Windows 打包](../installer/README.md)。Linux 安装包构建见
-[Flatpak](../flatpak/README.md)。
+Linux 打包（Flatpak）以 `CGO_ENABLED=0` 交叉编译各架构；Windows 打包脚本
+说明见 [Windows 打包](../installer/README.md)。
 
 ## 本机构建
 
@@ -20,8 +19,8 @@ go build -o bin/lgdm .                        # Linux / macOS 业务进程
 go build -o bin/lgdm-ui ./cmd/lgdm-ui         # Linux / macOS 独立 UI
 ```
 
-业务进程优先启动同目录的 `lgdm-ui`；只构建 `lgdm` 时仍会回退到旧的自我复刻
-模式，便于调试旧安装包。正式打包始终同时发布两个程序。
+业务进程启动同目录的 `lgdm-ui` 作为界面；缺少 `lgdm-ui` 时会明确报错
+（没有自我复刻回退），所以两个二进制都要构建。正式打包始终同时发布两个程序。
 
 正式安装包由各平台脚本生成，统一写入版本信息并校验目标架构：
 

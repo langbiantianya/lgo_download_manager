@@ -11,10 +11,11 @@
 
     为什么单独一份给 CI 用:
       - GitHub Actions 的 windows-latest 是原生 amd64、windows-11-arm 是原生
-        arm64。GOARCH == 宿主 CPU 时 cgo 不需要任何交叉工具链,Go 直接用本机
-        gcc;省掉 LLVM-MinGW 的 target 选择与 sysroot 切换。
-      - 交叉编译的失败模式(工具链 target 传错、PE 架构与载荷不一致)在这里
-        从根上不存在,脚本因此更短、更少分支。
+        arm64。项目是纯 Go(UI 用 mygo,BT 的 uTP 走 anacrolix/torrent 的纯 Go
+        实现),编译按 CGO_ENABLED=0 进行,不需要任何 C/C++ 工具链,原生构建
+        也没有交叉工具链可挑错。
+      - 交叉编译的失败模式(PE 架构与载荷不一致)在这里从根上不存在,脚本
+        因此更短、更少分支。
       - 架构仍然显式传入并在运行时校验:runner 被贴错标签(或本地想在 x64 上
         执行 -Arch arm64)会立刻报错,而不是安静地出一个跑不起来的包。
 
@@ -24,51 +25,8 @@
         的前提下使用,本项目不引入。
       - EXE: Inno Setup 6 —— CI 的 windows-latest / windows-11-arm 镜像都预装了,
         开发机上缺了才用 winget 装。
-      - C 编译器:cgo 需要 gcc 风格命令行(GCC 或 clang;**MSVC 的 cl.exe 不可用**,
-        Go 从未支持 MSVC)。宿主缺可用的 GCC/clang 时脚本会取 LLVM-MinGW 的
-        官方 release zip(aarch64 / x86_64 两份),它自带的 <triplet>-clang 在
-        **同架构**宿主上跑就是原生编译,不是交叉编译。
-      获取工具**不依赖 winget**:CI 的 windows-11-arm 镜像没有 winget,而且
+      获取 WiX **不依赖 winget**:CI 的 windows-11-arm 镜像没有 winget,而且
       winget 清单里的版本号与上游发布标签并不总是一致。
-
-      **C 与 C++ 编译器必须成对提供** —— 原因见下面「为什么需要 C++ 编译器」。
-
-    为什么需要 C++ 编译器:
-      BT 的 uTP 传输层用 anacrolix/go-libutp,那是 **C++ 源码**(.cpp)。Go 侧
-      有两处要用 C++ 编译器:
-
-        1. 编译 .cpp:cgo 用 CXX 编 go-libutp 的 C++ 文件;
-        2. **整个二进制的外部链接** —— 只要依赖里有任何一个包带 .cpp,Go 就把
-           CXX 当作最终链接器(见 cmd/go/internal/work/gc.go 的 ld():
-           "If the user has not specified the -extld option, then specify the
-           appropriate linker. In case of C++ code, use the compiler named by
-           the CXX environment variable or defaultCXX if CXX is not set.")。
-
-      而 Go 在 Windows 上的默认 C++ 编译器是**写死的 "g++"**,**不会**从 CC 推导
-      (见 cmd/go/internal/cfg/zdefaultcc.go 的 DefaultCXX)。只给 CC 不给 CXX
-      会有两种坏结果:
-
-        - 机器上没有 g++:直接报
-          github.com/anacrolix/go-libutp: exec: "g++": executable file not found in %PATH%
-        - 机器上的 g++ 架构对不上(CI 的 windows-11-arm 上 PATH 的 mingw g++
-          是 x64 的):编出来的 C++ 目标文件与 GOARCH 不匹配,链接阶段才炸
-          —— arm64 CI 的 job 就是这么挂的。
-
-      所以脚本按解析出来的 CC **推导同目录、同目标的 C++ 编译器**
-      (<triplet>-clang → <triplet>-clang++,<triplet>-gcc → <triplet>-g++,
-      裸 gcc.exe → 同目录 g++.exe),并把 CXX 显式传给 Go。
-
-    为什么还要静态链接:
-      C++ 那套默认会把 C++ 运行时**动态链进 exe** —— MinGW 的
-      libstdc++-6.dll / libgcc_s_seh-1.dll / libwinpthread-1.dll,或 LLVM-MinGW
-      的 libc++.dll / libunwind.dll。而安装包只装 lgdm.exe 与 lgdm-ui.exe
-      (见 installer/lgdm.wxs 与 installer/installer.iss),不带这些 DLL。
-      BT 客户端是懒创建的,所以这些 DLL 只在**建客户端时**才被加载:程序能
-      启动、一开 BT 任务就以 0xc0000135(STATUS_DLL_NOT_FOUND)退出。
-
-      因此链接时加 `-extldflags=-static`:C++ 运行时静态进 exe,产物就只依赖
-      系统 DLL。
-      (uTP 照常保留 —— 静态链的是运行时,不是把它换成纯 Go 实现。)
 
 .PARAMETER Arch
     目标架构,必须与当前宿主架构一致:x64 / arm64(也接受 amd64 / aarch64)。
@@ -98,14 +56,6 @@
 .PARAMETER IsccPath
     显式指定 ISCC.exe。
 
-.PARAMETER CC
-    显式指定 C 编译器(默认按 gcc → clang → LLVM-MinGW 的宿主 triplet 解析)。
-    环境变量 CC 优先于自动解析(CI 用它把配好的工具链传进来)。
-
-.PARAMETER PrintToolchain
-    只解析并打印 C / C++ 工具链(把 CC、CXX 写进 GITHUB_ENV,若已设置),
-    不编译也不打包。CI 用它把「配好的 gcc 与 g++」传给后面的打包步骤。
-
 .EXAMPLE
     pwsh -File scripts\package_native.ps1 -Arch x64
 
@@ -113,7 +63,6 @@
     pwsh -File scripts\package_native.ps1 -Arch arm64 -Format msi -Version v1.0.0
 
 .EXAMPLE
-    pwsh -File scripts\package_native.ps1 -Arch x64 -PrintToolchain
 #>
 #Requires -Version 5.1
 [CmdletBinding()]
@@ -130,9 +79,7 @@ param(
     [switch]$SkipBuild,
     [switch]$SkipToolInstall,
     [string]$WixPath,
-    [string]$IsccPath,
-    [string]$CC,
-    [switch]$PrintToolchain
+    [string]$IsccPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -161,14 +108,6 @@ $MaxFreeWixMajor = 6
 # 镜像里都有(.NET SDK 6-10)。
 # 不用它的 MSI:那个只有 x64,而且 msiexec /a 在 CI 上直接以 1603 失败(实测)。
 $WixToolVersion = '6.0.2'
-
-# LLVM-MinGW:release 标签 + 各架构 zip 的哈希。zip 内目录名与工具名都带
-# 架构三元组(aarch64-w64-mingw32-clang.exe),不会拿错目标。
-$LlmMingwRelease = '20260616'
-$LlmMingwSha256 = @{
-    aarch64 = '312593669435BD0BFC1A43AC3FBA23C8B27E0610BADE88B2738E5A01702A99BA'
-    x86_64  = 'B9B68A4D276E16FA25802AABA458E4638F64B3884C290AACCDC2D87083B6CA35'
-}
 
 # Inno Setup 只在开发机上需要装(CI 的两个 Windows 镜像都预装了 6.7.1)。
 $InnoWingetId = 'JRSoftware.InnoSetup'
@@ -243,22 +182,12 @@ if ($slug -eq 'arm64') {
     $peMachine = $PeMachineArm64
     $exePath = Join-Path $BinDir 'lgdm-arm64.exe'
     $uiExePath = Join-Path $BinDir 'lgdm-ui-arm64.exe'
-    # 宿主(arm64)的 mingw 目标三元组前缀;确认过的目标架构由它写死在名字里。
-    $mingwPrefix = 'aarch64-w64-mingw32'
-    # 必须是 mingw-w64 / GNU 目标的编译器:Fyne 的 cgo 依赖走 gcc 风格命令行,
-    # Windows 上 MSVC 目标的 clang(LLVM 官方 Windows 版不带 -target 时默认就是
-    # x86_64-pc-windows-msvc / aarch64-pc-windows-msvc)拿不到 mingw 的头与库,
-    # 也不认 -l/-L 那套链接参数,选中它只会在链接阶段失败。只按架构匹配的话
-    # 它会混进来,所以这里连 ABI 一起限死。
-    $ccArchPattern = '^aarch64.*(mingw|gnu)'
 } else {
     $goarch = 'amd64'
     $wixArch = 'x64'
     $peMachine = $PeMachineX64
     $exePath = Join-Path $BinDir 'lgdm-x64.exe'
     $uiExePath = Join-Path $BinDir 'lgdm-ui-x64.exe'
-    $mingwPrefix = 'x86_64-w64-mingw32'
-    $ccArchPattern = '^(x86_64|amd64).*(mingw|gnu)'
 }
 
 # 读 PE 头的 Machine 字段。防的是「-SkipBuild 复用了另一个架构的 bin 文件」——
@@ -287,28 +216,8 @@ function Assert-PEMachine {
 }
 
 # ---------------------------------------------------------------------------
-# C 工具链:cgo 需要 gcc 风格命令行(GCC 或 clang;MSVC 的 cl.exe 不可用)
+# 工具获取(WiX 走 dotnet tool,Inno Setup 走 winget)
 # ---------------------------------------------------------------------------
-
-# 下载 + SHA256 校验。PS 5.1 的默认安全协议可能是 TLS 1.0,GitHub 只收 TLS 1.2+。
-function Get-RemoteFile([string]$Url, [string]$OutFile, [string]$Sha256) {
-    try {
-        [Net.ServicePointManager]::SecurityProtocol =
-            [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    } catch { }
-
-    Write-Note "下载 $Url"
-    $wc = New-Object System.Net.WebClient
-    try { $wc.DownloadFile($Url, $OutFile) } finally { $wc.Dispose() }
-
-    if ($Sha256) {
-        $actual = (Get-FileHash -LiteralPath $OutFile -Algorithm SHA256).Hash
-        if ($actual -ne $Sha256.ToUpperInvariant()) {
-            Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue
-            throw "下载校验失败: $Url`n  期望 SHA256 $Sha256`n  实际 SHA256 $actual"
-        }
-    }
-}
 
 # 取 WiX CLI,返回 wix.exe 的路径,失败返回 $null。
 #
@@ -343,35 +252,6 @@ function Install-WixCli {
     return $exe
 }
 
-# 取宿主架构的 LLVM-MinGW,返回可用的编译器路径,失败返回 $null。
-#
-# 直接下官方 release zip(与 winget 清单指向同一个 release)解到 <repo>\.tools。
-# 不必担心选错目标:zip 内目录名与工具名都带架构三元组。
-function Install-LlmMingw([string[]]$Names) {
-    if ($SkipToolInstall) { return $null }
-
-    $distroArch = ($mingwPrefix -split '-')[0]          # aarch64 / x86_64
-    $dest = Join-Path $RepoRoot '.tools'
-    $root = Join-Path $dest "llvm-mingw-$LlmMingwRelease-ucrt-$distroArch"
-
-    if (-not (Test-Path -LiteralPath $root)) {
-        New-Item -ItemType Directory -Path $dest -Force | Out-Null
-        $zip = Join-Path $dest "llvm-mingw-$LlmMingwRelease-ucrt-$distroArch.zip"
-        $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/$LlmMingwRelease/llvm-mingw-$LlmMingwRelease-ucrt-$distroArch.zip"
-        Get-RemoteFile $url $zip $LlmMingwSha256[$distroArch]
-        Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
-        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
-    }
-
-    foreach ($name in $Names) {
-        $candidate = Join-Path $root "bin\$name"
-        if ((Test-Path -LiteralPath $candidate) -and (Test-CCMatchesArch $candidate $name)) {
-            return $candidate
-        }
-    }
-    return $null
-}
-
 # 只在 Inno Setup 上用到 winget:CI 的两个 Windows 镜像都预装了它(6.7.1),
 # Find-Iscc 直接命中,这条路径只在开发机上跑到。
 function Install-WingetPackage([string]$Id, [string]$RequiredVersion, [string]$Architecture) {
@@ -381,7 +261,7 @@ function Install-WingetPackage([string]$Id, [string]$RequiredVersion, [string]$A
     $wg = Get-Command 'winget.exe' -ErrorAction SilentlyContinue
     if (-not $wg) {
         throw "缺少 $Id,系统里也没有 winget(CI 的 windows-11-arm 镜像就没带 winget)。
-      请手动安装,或用显式路径参数指给脚本(-IsccPath / -WixPath / -CC)。"
+      请手动安装,或用显式路径参数指给脚本(-IsccPath / -WixPath)。"
     }
     $wingetArgs = @('install', '--id', $Id, '--exact', '--silent',
         '--accept-package-agreements', '--accept-source-agreements')
@@ -394,195 +274,6 @@ function Install-WingetPackage([string]$Id, [string]$RequiredVersion, [string]$A
         # 会重新查找,找不到才报错。
         Write-Warning ("winget 安装 {0} 返回 {1};继续查找已安装的工具。" -f $Id, $LASTEXITCODE)
     }
-}
-
-# winget 的 LLVM-MinGW 解到 %LOCALAPPDATA%\Microsoft\WinGet\Packages\ 下,
-# 不一定进 PATH。搜索范围限定在已知位置,避免全盘递归。
-function Find-PrefixedMingwCC([string[]]$Names) {
-    $roots = @()
-    if (${env:LOCALAPPDATA}) {
-        $pkgs = Join-Path ${env:LOCALAPPDATA} 'Microsoft\WinGet\Packages'
-        if (Test-Path -LiteralPath $pkgs) {
-            $roots += @(Get-ChildItem -LiteralPath $pkgs -Directory -Filter '*LLVM-MinGW*' -ErrorAction SilentlyContinue |
-                ForEach-Object { $_.FullName })
-        }
-    }
-    foreach ($rel in @('llvm-mingw', 'Program Files\llvm-mingw', 'Program Files (x86)\llvm-mingw')) {
-        $roots += (Join-Path $env:SystemDrive $rel)
-    }
-
-    foreach ($root in $roots) {
-        if (-not (Test-Path -LiteralPath $root)) { continue }
-        $hit = Get-ChildItem -LiteralPath $root -Recurse -Depth 4 -File -ErrorAction SilentlyContinue |
-            Where-Object { $Names -contains $_.Name } |
-            Select-Object -First 1
-        if ($hit) { return $hit.FullName }
-    }
-    return $null
-}
-
-# 编译器声称的目标三元组(gcc 与 clang 都支持 -dumpmachine),取不到返回 $null。
-function Get-CCTriple([string]$CCPath) {
-    try {
-        $out = & $CCPath -dumpmachine 2>$null
-        if ($LASTEXITCODE -ne 0) { return $null }
-        $first = ($out | Select-Object -First 1)
-        if (-not $first) { return $null }
-        return ([string]$first).Trim()
-    } catch {
-        return $null
-    }
-}
-
-# 这个编译器编出来的东西是不是目标架构的。
-#
-# 必须查,不能只看有没有 gcc.exe:GitHub 的 windows-11-arm 镜像 PATH 上带着
-# x64 的 mingw gcc,拿它配 GOARCH=arm64 会在汇编 runtime/cgo 的 gcc_arm64.S
-# 时炸(下面这些错误就是 x86 汇编器看到 AArch64 指令):
-#   gcc_arm64.S:30: Error: no such instruction: `stp x29,x30,[sp,'
-#   gcc_arm64.S:56: Error: no such instruction: `blr x20'
-# 名字带目标三元组的(-CC 或 aarch64-w64-mingw32-clang.exe)按名字判断就已经
-# 确定;不带前缀的必须问编译器自己。
-function Test-CCMatchesArch([string]$CCPath, [string]$Name) {
-    $triple = Get-CCTriple $CCPath
-    if ($triple) { return ($triple -match $ccArchPattern) }
-    # -dumpmachine 跑不起来:只有文件名自带正确三元组时才认。
-    return ($Name -match [regex]::Escape($mingwPrefix))
-}
-
-# 交给 Go 的 CC 值。
-#
-# Go 用 str.SplitQuotedFields 解析 CC,按空白切词,所以路径带空格时必须加引号,
-# 否则它只拿到第一段,报:
-#   cgo: C compiler "C:\\Program" not found: exec: "C:\\Program": executable file not found
-# (Program Files 下的 LLVM/MinGW、以及 -CC 传进来的带空格路径都会踩到。)
-function Format-CCForGo([string]$CCPath) {
-    if ($CCPath -match '\s') { return '"' + $CCPath + '"' }
-    return $CCPath
-}
-
-# 解析宿主 C 编译器,返回绝对路径。这里找的都是**宿主架构**的编译器
-# (含 LLVM-MinGW 的宿主 triplet)—— 本脚本不做交叉编译,拿错目标的编译器不会
-# 报「架构不对」,而是先在 cgo 的汇编写死,所以每个候选都要验目标。
-function Resolve-CC {
-    if ($CC) {
-        if (-not (Test-Path -LiteralPath $CC)) { throw "指向的 C 编译器不存在: $CC" }
-        $resolved = (Resolve-Path -LiteralPath $CC).Path
-        if (-not (Test-CCMatchesArch $resolved (Split-Path -Leaf $resolved))) {
-            throw ("-CC 指向的编译器不是 ${slug} 目标: {0}(-dumpmachine: {1});期望 {2}" -f `
-                $resolved, (Get-CCTriple $resolved), $ccArchPattern)
-        }
-        return $resolved
-    }
-
-    # 环境变量优先:CI 步骤会先把配好的 CC 导进环境(见 windows.yml 的
-    # 「setup C/C++ toolchain」),这里就不该再去找 PATH 上的别的编译器。
-    if ($env:CC) {
-        if (-not (Test-Path -LiteralPath $env:CC)) { throw "环境变量 CC 指向的编译器不存在: $env:CC" }
-        $resolved = (Resolve-Path -LiteralPath $env:CC).Path
-        if (-not (Test-CCMatchesArch $resolved (Split-Path -Leaf $resolved))) {
-            throw ("环境变量 CC 指向的编译器不是 ${slug} 目标: {0}(-dumpmachine: {1});期望 {2}" -f `
-                $resolved, (Get-CCTriple $resolved), $ccArchPattern)
-        }
-        return $resolved
-    }
-
-    # 名字带三元组的优先:它们的目标由名字确定,不依赖 PATH 上碰巧是什么。
-    $prefixed = @("$mingwPrefix-clang.exe", "$mingwPrefix-gcc.exe")
-    $plain = @('gcc.exe', 'clang.exe')
-
-    foreach ($name in ($prefixed + $plain)) {
-        $cmd = Get-Command $name -ErrorAction SilentlyContinue
-        if (-not $cmd) { continue }
-        if (Test-CCMatchesArch $cmd.Source $name) { return $cmd.Source }
-        Write-Note ("跳过 {0}:目标不是 {1}(-dumpmachine: {2})" -f `
-            $name, $slug, (Get-CCTriple $cmd.Source))
-    }
-
-    $found = Find-PrefixedMingwCC $prefixed
-    if ($found -and (Test-CCMatchesArch $found (Split-Path -Leaf $found))) { return $found }
-
-    # PATH 上没有能用的宿主编译器:下 LLVM-MinGW 的官方 release zip
-    # (不依赖 winget —— CI 的 windows-11-arm 镜像没有 winget)。
-    Write-Step "获取 C 工具链(LLVM-MinGW $LlmMingwRelease,$mingwPrefix)"
-    $found = Install-LlmMingw $prefixed
-    if ($found) { return $found }
-
-    throw @"
-找不到 ${slug} 目标的 C 编译器(Fyne 的 GL 绑定是 cgo,没有 C 工具链编不过;
-      装了目标不符的编译器更糟 —— 会在汇编 gcc_${goarch}.S 时才失败)。
-可以用 -CC 指向已有的 ${slug} 编译器,或手动装 LLVM-MinGW(同时含 x86_64 与 aarch64):
-
-    https://github.com/mstorsjo/llvm-mingw/releases
-"@
-}
-
-# Resolve-CXX <CCPath>:与 CC 配套的 **C++** 编译器,返回绝对路径;找不到返回 $null。
-#
-# 为什么必须成对提供:BT 的 uTP 实现是 C++ 源码(anacrolix/go-libutp),Go 用
-# CXX 编 .cpp,并且在依赖里存在 .cpp 时把 CXX 当作整个二进制的外部链接器
-# (cmd/go/internal/work/gc.go 的 ld())。而 Go 在 Windows 上的默认 CXX 是写死
-# 的 "g++"、**不从 CC 推导**,所以必须由脚本显式给出一个**同目标**的 C++
-# 编译器 —— CI 的 windows-11-arm 上 PATH 里的 g++ 是 x64 的,拿它去编 arm64
-# 的 C++ 目标文件,链接阶段才会炸。
-#
-# 候选按 CC 的形态在**同一个目录**里找(同目录即同工具链,目标自然一致):
-#   x86_64-w64-mingw32-clang(.exe) → x86_64-w64-mingw32-clang++.exe
-#   x86_64-w64-mingw32-gcc(.exe)   → x86_64-w64-mingw32-g++.exe
-#   clang(.exe) / gcc(.exe)        → 同目录的 clang++.exe / g++.exe
-function Resolve-CXX([string]$CCPath) {
-    $dir = $null
-    $leaf = $null
-    $base = $null
-    $ext = $null
-    if ($CCPath) {
-        $dir = Split-Path -Parent $CCPath
-        $leaf = Split-Path -Leaf $CCPath
-        $base = [IO.Path]::GetFileNameWithoutExtension($leaf)
-        $ext = [IO.Path]::GetExtension($leaf)
-    }
-
-    # 显式给的 C++ 编译器优先:CI 的「setup C/C++ toolchain」步骤会把配好的
-    # CXX 导进环境(GITHUB_ENV),这里直接用,不去 PATH 上另找一个。
-    if ($env:CXX) {
-        if (Test-Path -LiteralPath $env:CXX) {
-            $resolved = (Resolve-Path -LiteralPath $env:CXX).Path
-            if (Test-CCMatchesArch $resolved (Split-Path -Leaf $resolved)) {
-                return $resolved
-            }
-            Write-Note ("跳过 CXX {0}:目标不是 {1}(-dumpmachine: {2})" -f `
-                $resolved, $slug, (Get-CCTriple $resolved))
-        }
-    }
-
-    $candidates = @()
-    if ($base -and $base -match 'clang$') {
-        $candidates += "$base++$ext"
-    } elseif ($base -and $base -match 'g\+\+$') {
-        $candidates += "$base$ext"
-    } elseif ($base -and $base -match 'gcc$') {
-        $candidates += (($base -replace 'gcc$', 'g++') + $ext)
-    } elseif ($base -and $base -match '^(cc|c\+\+)$') {
-        $candidates += "$base$ext"
-    }
-    foreach ($c in $candidates) {
-        $p = Join-Path $dir $c
-        if (-not (Test-Path -LiteralPath $p)) { continue }
-        $resolved = (Resolve-Path -LiteralPath $p).Path
-        if (Test-CCMatchesArch $resolved $c) { return $resolved }
-        Write-Note ("跳过 {0}:目标不是 {1}(-dumpmachine: {2})" -f `
-            $resolved, $slug, (Get-CCTriple $resolved))
-    }
-    # 同目录没有就退到 PATH 上找 —— 但**必须验目标**:CI 的 windows-11-arm 上
-    # PATH 里的 g++ 是 x64 的,拿它编 arm64 的 C++ 目标文件要到链接阶段才炸。
-    foreach ($name in @('g++.exe', 'clang++.exe')) {
-        $cmd = Get-Command $name -ErrorAction SilentlyContinue
-        if (-not $cmd) { continue }
-        if (Test-CCMatchesArch $cmd.Source $name) { return $cmd.Source }
-        Write-Note ("跳过 {0}:目标不是 {1}(-dumpmachine: {2})" -f `
-            $name, $slug, (Get-CCTriple $cmd.Source))
-    }
-    return $null
 }
 
 # ---------------------------------------------------------------------------
@@ -628,7 +319,7 @@ function Get-WindowsVersion([string]$BuildVersion) {
 # 编译
 # ---------------------------------------------------------------------------
 
-function Invoke-Build($CCPath, $CXXPath) {
+function Invoke-Build {
     $v = Get-BuildVersion
     $commit = Invoke-Git @('rev-parse', '--short', 'HEAD')
     if (-not $commit) { $commit = 'unknown' }
@@ -639,49 +330,34 @@ function Invoke-Build($CCPath, $CXXPath) {
     # 协议/资源管理器拉起时不再闪黑窗);用户加 --debug 时内部 AttachConsole
     # 把日志挂回终端,行为不变。
     #
-    # -extldflags=-static:C++ 运行时(static libstdc++/libc++、libgcc/libunwind、
-    # winpthread)静态进 exe。安装包不带那些 DLL —— 动态链的话,程序能启动、
-    # 一建 BT 客户端就以 0xc0000135 退出。
+    # 纯 Go 构建(CGO_ENABLED=0):不链接任何 C 运行时,产物只依赖系统 DLL。
     $ldflags = @(
         '-s', '-w',
         '-H', 'windowsgui',
-        '-extldflags=-static',
         '-X', "lgo_download_manager/internal/version.Version=$v",
         '-X', "lgo_download_manager/internal/version.Commit=$commit",
         '-X', "lgo_download_manager/internal/version.Date=$date"
     ) -join ' '
-    # 独立 UI 不需要业务侧依赖，也不需要版本包；保留 windowsgui 与静态 C
-    # 运行时，安装包仍然只有两个 exe、不额外携带 DLL。
+    # 独立 UI 不需要业务侧依赖,也不需要版本包;同样使用 windowsgui。
     $uiLdflags = @(
         '-s', '-w',
-        '-H', 'windowsgui',
-        '-extldflags=-static'
+        '-H', 'windowsgui'
     ) -join ' '
 
-    # GOARCH 显式给出并与宿主一致;CGO_ENABLED=1 是必须的 —— GOARCH 一旦被
-    # 显式设置,Go 就不再认为它是「宿主默认值」,会把 cgo 关掉,而 Fyne 的 GL
-    # 绑定只有 cgo 实现(报 "build constraints exclude all Go files")。
+    # GOARCH 显式给出并与宿主一致;纯 Go 构建,显式关掉 cgo。
     $env:GOOS = 'windows'
     $env:GOARCH = $goarch
-    $env:CGO_ENABLED = '1'
-    if ($CCPath) { $env:CC = (Format-CCForGo $CCPath) }
-    # CXX 必须显式给:Go 不会从 CC 推导它(默认写死 "g++"),而 BT 的 uTP 是
-    # C++ 源码,Go 编 .cpp 与最终外部链接都用 CXX。
-    if ($CXXPath) { $env:CXX = (Format-CCForGo $CXXPath) }
+    $env:CGO_ENABLED = '0'
     try {
         Invoke-Native 'go' @('build', '-trimpath', '-ldflags', $ldflags, '-o', $exePath, '.') $RepoRoot
         Invoke-Native 'go' @('build', '-trimpath', '-ldflags', $uiLdflags, '-o', $uiExePath, './cmd/lgdm-ui') $RepoRoot
     } finally {
         Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue
-        if ($CCPath) { Remove-Item Env:CC -ErrorAction SilentlyContinue }
-        if ($CXXPath) { Remove-Item Env:CXX -ErrorAction SilentlyContinue }
     }
 
     $size = [math]::Round((Get-Item -LiteralPath $exePath).Length / 1MB, 1)
-    $ccLabel = if ($CCPath) { Split-Path -Leaf $CCPath } else { 'go default (gcc)' }
-    $cxxLabel = if ($CXXPath) { Split-Path -Leaf $CXXPath } else { 'go default (g++)' }
-    Write-Note ("built {0} ({1} MB, GOARCH={2}, CC={3}, CXX={4}, version {5}, commit {6})" -f
-        $exePath, $size, $goarch, $ccLabel, $cxxLabel, $v, $commit)
+    Write-Note ("built {0} ({1} MB, GOARCH={2}, version {3}, commit {4})" -f
+        $exePath, $size, $goarch, $v, $commit)
     $uiSize = [math]::Round((Get-Item -LiteralPath $uiExePath).Length / 1MB, 1)
     Write-Note ("built {0} ({1} MB, standalone UI)" -f $uiExePath, $uiSize)
 }
@@ -851,44 +527,9 @@ Write-Note "version      $buildVersion (MSI/VersionInfo: $numericVersion)"
 
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 
-# C 与 C++ 编译器必须成对:Go 不会从 CC 推导 CXX(默认写死 "g++"),而 BT 的
-# uTP 实现是 C++ 源码,编 .cpp 与最终外部链接都用 CXX。脚本按 CC 推导同目录、
-# 同目标的 C++ 编译器;推导不出来就直接报错,免得编到一半才炸。
-$ccPath = Resolve-CC
-$cxxPath = Resolve-CXX $ccPath
-if (-not $cxxPath) {
-    throw @"
-找不到与 C 编译器配套的 **C++** 编译器。
-  C 编译器: $ccPath
-  C++ 编译器必须与它同目录、同目标:
-    <triplet>-clang(.exe) → <triplet>-clang++.exe
-    <triplet>-gcc(.exe)   → <triplet>-g++.exe
-    gcc.exe / clang.exe   → 同目录的 g++.exe / clang++.exe
-BT 的 uTP 传输层是 C++ 源码(anacrolix/go-libutp),Go 用 CXX 编 .cpp,
-并且在依赖里有 .cpp 时把 CXX 当作整个二进制的外部链接器。
-装 LLVM-MinGW(x86_64 与 aarch64 都带)或 MSYS2 的 mingw-w64 即可。
-"@
-}
-
-if ($PrintToolchain) {
-    # 只解析工具链并把它导进环境(GITHUB_ENV),不编译、不打包 ——
-    # CI 用它把「配好的 gcc / g++」传给后续的打包步骤,顺带把版本打出来。
-    Write-Step "C/C++ 工具链($slug)"
-    Write-Note "CC  $ccPath"
-    Write-Note "CXX $cxxPath"
-    & $ccPath --version 2>&1 | Select-Object -First 1 | ForEach-Object { Write-Note "     $_" }
-    & $cxxPath --version 2>&1 | Select-Object -First 1 | ForEach-Object { Write-Note "     $_" }
-    if ($env:GITHUB_ENV) {
-        "CC=$ccPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-        "CXX=$cxxPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-        Write-Note "已写入 GITHUB_ENV:CC / CXX"
-    }
-    exit 0
-}
-
 if (-not $SkipBuild) {
     Write-Step "go build ($slug)"
-    Invoke-Build $ccPath $cxxPath
+    Invoke-Build
 } else {
     foreach ($path in @($exePath, $uiExePath)) {
         if (-not (Test-Path -LiteralPath $path)) {

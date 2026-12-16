@@ -105,13 +105,6 @@ go run scripts/ftp_test_server/ftpd.go --root /tmp/ftp_test_root
 
 `scripts/setup_test_env.sh` 用于初始化 Python 测试环境（供手动调试用）。FTP 自动化测试不依赖 Python 虚拟环境。
 
-## 测试报告
-
-详细的测试覆盖报告位于各包目录下：
-
-- `internal/protocol/TEST_REPORT.md`
-- `internal/engine/TEST_REPORT.md`
-
 ## 值得优先关注的用例
 
 `internal/ui/chunk_details_e2e_test.go` 在不支持 `Accept-Ranges` 的 httptest 服务

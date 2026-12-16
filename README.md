@@ -1,7 +1,7 @@
 # lgdm
 
-本地下载管理器，提供 Fyne GUI、SQLite 状态持久化、并发分片下载、BitTorrent 和浏览器
-接力。业务进程持有下载任务与调度器，Fyne UI 作为子进程通过 gRPC 或 HTTP 连接。
+本地下载管理器，提供原生 mygo GUI、SQLite 状态持久化、并发分片下载、BitTorrent 和浏览器
+接力。业务进程持有下载任务与调度器，mygo UI 作为独立子进程通过 gRPC 或 HTTP 连接。
 
 ## 主要能力
 
@@ -14,8 +14,8 @@
 
 ## 快速开始
 
-构建需要 Go 和可用的 C 工具链，版本与平台依赖见
-[开发与构建](docs/development.md)。
+整个项目是纯 Go 代码（`CGO_ENABLED=0` 可直接构建），本地构建只需 Go 工具链，
+版本与平台依赖见[开发与构建](docs/development.md)。
 
 ```sh
 go build -o bin/lgdm .
@@ -23,8 +23,8 @@ go build -o bin/lgdm-ui ./cmd/lgdm-ui
 ./bin/lgdm
 ```
 
-`lgdm` 会优先启动同目录的 `lgdm-ui`；省略第二个构建命令时仍可用，但会回退到
-旧的自我复刻模式。
+`lgdm` 会启动同目录的 `lgdm-ui` 作为界面；两个二进制都需要构建，找不到
+`lgdm-ui` 时业务进程会明确报错。
 
 无界面运行：
 

@@ -2,7 +2,7 @@
 
 日期：2026-11-19
 范围：HTTP/HTTPS 直链下载（`internal/engine` + `internal/protocol`）
-状态：待评审
+状态：已实现（历史设计记录）
 
 ## 1. 问题
 

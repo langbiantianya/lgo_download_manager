@@ -2,7 +2,7 @@
 
 日期：2026-12-15
 范围：`internal/engine` + `internal/protocol` + `internal/scheduler`（连带 `internal/store` / `internal/api` / `internal/ui` 的配置面）
-状态：待评审（本文只做设计，未改任何代码）
+状态：已实现（P0–P5 已提交；本文为历史设计记录）
 
 ## 1. 问题
 

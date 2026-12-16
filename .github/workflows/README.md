@@ -21,28 +21,17 @@ artifact 上传并保留 30 天；只有 `v*` tag 会运行 release job，把全
 | | `package.ps1` / `build_flatpak.sh` | `package_native.ps1` / `build_flatpak_native.sh` |
 | --- | --- | --- |
 | 目标架构 | 可一次生成多个，允许交叉 | 只生成宿主架构 |
-| 工具链 | 交叉编译器 | 宿主 gcc / clang |
 | Linux 额外依赖 | 跨架构时需要 qemu | 无 |
 | 架构校验 | 有 | 有，预检即拒绝不匹配 |
 
 Flatpak 原生构建仍使用目标 runtime 的 SDK 作为 sysroot，确保二进制链接它要运行的
-libc、GL 与 X11。
+libc。
 
-## Windows 工具链
+## Windows 构建
 
-两个 Windows job 都先运行：
-
-```powershell
-scripts/package_native.ps1 -Arch <arch> -PrintToolchain
-```
-
-脚本选择宿主架构一致的 gcc + g++，把 `CC` / `CXX` 写入 `GITHUB_ENV`，后续打包步骤
-直接使用。`windows-11-arm` 镜像 PATH 中的 mingw 可能是 x64，因此脚本会下载
-LLVM-MinGW 的 aarch64 包，在 arm64 宿主上执行原生编译。
-
-`windows-11-arm` 不带 winget，所以 WiX 使用 RID 无关的 .NET 工具包，LLVM-MinGW
-使用官方 release zip 并校验 SHA256；Inno Setup 已预装。arm64 job 每次会下载约
-181 MB 的 LLVM-MinGW zip，目前没有缓存。
+桌面端是纯 Go（`CGO_ENABLED=0`），Windows job 不需要任何 C/C++ 工具链，直接运行
+`scripts/package_native.ps1` 编译并出包。`windows-11-arm` 不带 winget，所以 WiX
+使用 RID 无关的 .NET 工具包；Inno Setup 已预装。
 
 ## Linux SDK 安装
 
@@ -60,7 +49,7 @@ flathub 使用 `https://dl.flathub.org/repo/flathub.flatpakrepo` 的未过滤 UR
 ## 已知限制
 
 - `ubuntu-24.04-arm` 和 `windows-11-arm` 这两个 arm64 runner 只在公开仓库可用。
-  仓库转私有后需要改回 x64 runner + 交叉编译。
+  仓库转私有后需要改回 x64 runner,Windows 侧用 `scripts/package.ps1` 交叉出包。
 - Windows arm64 job 尚未在 CI 真实运行；首次运行就是验证。
 - Linux x86_64 job 与本地原生脚本路径一致，已实测。
 - 扩展包版本号取 tag 去掉 `v`。`CHROME_EXTENSION_KEY`、`AMO_API_KEY`、

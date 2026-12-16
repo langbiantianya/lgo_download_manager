@@ -11,9 +11,9 @@ flowchart TB
     end
 
     subgraph UIProcess["独立 UI 进程 (lgdm-ui)"]
-        Fyne["Fyne UI<br/>窗口 / 设置 / 任务详情"]
+        MygoUI["mygo UI<br/>窗口 / 设置 / 任务详情"]
         RPCClient["rpc.Client"]
-        Fyne <--> RPCClient
+        MygoUI <--> RPCClient
     end
 
     subgraph BusinessProcess["业务进程"]
@@ -36,7 +36,7 @@ flowchart TB
         RequestEntry --> UIMgr
         RequestEntry -.->|"no-gui 直接入队"| Service
         UIMgr --> RPC
-        UIMgr -.->|"拉起 / 复用"| Fyne
+        UIMgr -.->|"拉起 / 复用"| MygoUI
         Tray -.->|"显示窗口"| UIMgr
 
         RPC <--> Service
@@ -61,7 +61,7 @@ flowchart TB
         Swarm["BitTorrent Swarm<br/>DHT / PEX / Tracker"]
     end
 
-    User --> Fyne
+    User --> MygoUI
     Browser --> Handoff
     Browser -.->|"客户端未运行时的回退"| URL
     URL --> Launcher
@@ -81,7 +81,7 @@ flowchart TB
     classDef local fill:#f3e8ff,stroke:#7e22ce,color:#111;
     classDef remote fill:#feecec,stroke:#dc2626,color:#111;
     class User,Browser,URL clients;
-    class Fyne,RPCClient ui;
+    class MygoUI,RPCClient ui;
     class Handoff,Launcher,RequestEntry,UIMgr,Tray,RPC,Service,Scheduler,Engine,Protocol,BT,Store,Settings business;
     class DB,Files,Runtime local;
     class Web,FTP,Swarm remote;
@@ -101,13 +101,13 @@ flowchart TB
                        │
                        │ 优先拉起同目录 lgdm-ui
                        ▼
-              独立 UI 进程（Fyne）
+              独立 UI 进程（mygo，纯 Go）
                   rpc.Client
                        │
           internal/rpc：gRPC 或 net/http
           Unix socket 或 TCP + token
 
-  旧安装包或只构建 lgdm 时：回退为自我复刻 + LDM_UI_CHILD=1
+  找不到 lgdm-ui 时明确报错（无自我复刻回退）
 ```
 
 业务进程持有 SQLite、下载调度器、系统托盘和浏览器接力服务。`uimgr` 优先启动
@@ -133,7 +133,7 @@ UI 退出不影响下载任务，托盘可以再次拉起 UI。独立程序缺�
 ## 模块目录
 
 ```text
-cmd/lgdm-ui                独立 Fyne UI 入口
+cmd/lgdm-ui                独立 mygo UI 入口
 main.go                    业务进程入口
   ├── internal/store         SQLite 持久化
   ├── internal/scheduler     任务生命周期、状态、并发与 BT 编排
@@ -147,7 +147,7 @@ main.go                    业务进程入口
   ├── internal/rpc           业务进程与 UI 子进程通信
   ├── internal/appservice    契约层 Handler 实现
   ├── internal/uimgr         UI 子进程与会话管理
-  ├── internal/ui            Fyne 窗口与交互
+  ├── internal/ui            mygo 原生窗口与交互
   ├── internal/tray          常驻托盘
   ├── internal/urllauncher   lgom:// 解析、单实例锁与 URL 转发
   └── internal/handoff       浏览器扩展本地端口接力
@@ -179,6 +179,4 @@ lgom-extension/             Chrome / Firefox MV3 扩展
 - [浏览器接力](../internal/handoff/README.md)
 - [URL 协议](../internal/urllauncher/README.md)
 
-已有的 RPC 设计与实施文档位于
-[docs/superpowers/specs](superpowers/specs/2026-10-30-engine-rpc-layer-design.md) 和
-[docs/superpowers/plans](superpowers/plans/2026-10-30-engine-rpc-layer.md)。
+各特性的设计文档位于 [docs/superpowers/specs](superpowers/specs/2026-12-15-smart-download-engine-design.md)。

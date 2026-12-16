@@ -11,7 +11,7 @@
 ./lgdm
 ```
 
-无界面运行（仅保留调度器，不启动 Fyne 窗口）：
+无界面运行（仅保留调度器，不启动 GUI 窗口）：
 
 ```sh
 ./lgdm -no-gui
@@ -35,9 +35,9 @@ flatpak run --arch=aarch64 org.langbiantianya.LGDM  # 已安装 aarch64 版本�
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `-config` | 见下文 | 运行时目录，SQLite 数据库与日志都保存到这里 |
-| `-no-gui` | `false` | 启动时不打开 Fyne GUI |
+| `-no-gui` | `false` | 启动时不打开 GUI |
 | `-open-url` | `""` | 将一条 `lgom://...` URL 加入队列 |
-| `-light` | `false` | 强制开启轻量模式，关闭主窗口时释放 widget 树 |
+| `-light` | `false` | 强制开启轻量模式，关闭主窗口时释放视图树 |
 | `-debug` | `false` | 输出 Debug 日志；Windows 下优先写回父终端，无法挂接时写文件 |
 | `-autostart` | `false` | 由系统登录启动项触发；初始只保留调度器和托盘，按需拉起 UI |
 | `-rpc-listen` | `""` | UI 通道监听地址，格式为 `unix:<path>` 或 `tcp:<host:port>` |

@@ -7,8 +7,8 @@
 
 `scheduler.Start(id)` 立即返回，不会因目标主机不可达而阻塞 UI。HTTP HEAD、FTP
 SIZE 等探测在 `startAsync()` 的后台 goroutine 中执行。失败时任务进入 `Failed`，
-错误信息持久化并通过事件总线发送给 UI。所有调度器事件经 `fyne.Do()` 在 Fyne 主
-线程应用，保证 widget 线程安全。
+错误信息持久化并通过事件总线发送给 UI。调度器事件经 RPC 事件流送达 UI 子进程，
+由 UI 侧的事件泵合并后投递到 UI 主线程应用，保证渲染线程安全。
 
 ## 并发上限与 FIFO
 
