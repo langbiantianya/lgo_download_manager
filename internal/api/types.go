@@ -116,6 +116,9 @@ type Event struct {
 	Why      string  `json:"why"`
 	Task     *Task   `json:"task"`
 	SpeedBPS float64 `json:"speed_bps"`
+	// UploadBPS 是全局上传总速度（字节/秒），仅 why == "speed" 的事件
+	// 有意义；该类事件的 SpeedBPS 是全局下载总速度且 Task 为 nil。
+	UploadBPS float64 `json:"upload_bps"`
 	// ETA 与置信区间（秒），仅 progress 事件有意义。
 	ETASeconds int64 `json:"eta_seconds,omitempty"`
 	ETALow     int64 `json:"eta_low,omitempty"`

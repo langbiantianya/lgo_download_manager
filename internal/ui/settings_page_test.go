@@ -27,6 +27,8 @@ func newShellOnlyMainWindow(t *testing.T) *MainWindow {
 		settingsPage:   ui.NewSignal(false),
 		diskLabel:      ui.NewSignal(""),
 		diskPct:        ui.NewSignal(0.0),
+		speedDown:      ui.NewSignal(""),
+		speedUp:        ui.NewSignal(""),
 		searchDebounce: &debouncer{delay: searchDebounceDelay},
 	}
 	m.taskList = newTaskList(m.svc, m.filter)

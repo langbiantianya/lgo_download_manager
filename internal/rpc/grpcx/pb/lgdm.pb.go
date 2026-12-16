@@ -2030,13 +2030,16 @@ func (x *BTDetailResponse) GetDetail() *BTDetail {
 
 // Event 是一条任务事件。
 type Event struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Why           string                 `protobuf:"bytes,1,opt,name=why,proto3" json:"why,omitempty"`
-	Task          *Task                  `protobuf:"bytes,2,opt,name=task,proto3" json:"task,omitempty"`
-	SpeedBps      float64                `protobuf:"fixed64,3,opt,name=speed_bps,json=speedBps,proto3" json:"speed_bps,omitempty"`
-	EtaSeconds    int64                  `protobuf:"varint,4,opt,name=eta_seconds,json=etaSeconds,proto3" json:"eta_seconds,omitempty"`
-	EtaLow        int64                  `protobuf:"varint,5,opt,name=eta_low,json=etaLow,proto3" json:"eta_low,omitempty"`
-	EtaHigh       int64                  `protobuf:"varint,6,opt,name=eta_high,json=etaHigh,proto3" json:"eta_high,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Why        string                 `protobuf:"bytes,1,opt,name=why,proto3" json:"why,omitempty"`
+	Task       *Task                  `protobuf:"bytes,2,opt,name=task,proto3" json:"task,omitempty"`
+	SpeedBps   float64                `protobuf:"fixed64,3,opt,name=speed_bps,json=speedBps,proto3" json:"speed_bps,omitempty"`
+	EtaSeconds int64                  `protobuf:"varint,4,opt,name=eta_seconds,json=etaSeconds,proto3" json:"eta_seconds,omitempty"`
+	EtaLow     int64                  `protobuf:"varint,5,opt,name=eta_low,json=etaLow,proto3" json:"eta_low,omitempty"`
+	EtaHigh    int64                  `protobuf:"varint,6,opt,name=eta_high,json=etaHigh,proto3" json:"eta_high,omitempty"`
+	// upload_bps 是全局上传总速度；仅 why == "speed" 的事件有意义，
+	// 此时 speed_bps 表示全局下载总速度。
+	UploadBps     float64 `protobuf:"fixed64,7,opt,name=upload_bps,json=uploadBps,proto3" json:"upload_bps,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2109,6 +2112,13 @@ func (x *Event) GetEtaLow() int64 {
 func (x *Event) GetEtaHigh() int64 {
 	if x != nil {
 		return x.EtaHigh
+	}
+	return 0
+}
+
+func (x *Event) GetUploadBps() float64 {
+	if x != nil {
+		return x.UploadBps
 	}
 	return 0
 }
@@ -2512,7 +2522,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x05files\x18\x12 \x03(\v2\x15.lgdm.v1.FileProgressR\x05files\x12\x1a\n" +
 	"\btrackers\x18\x13 \x03(\tR\btrackers\"=\n" +
 	"\x10BTDetailResponse\x12)\n" +
-	"\x06detail\x18\x01 \x01(\v2\x11.lgdm.v1.BTDetailR\x06detail\"\xae\x01\n" +
+	"\x06detail\x18\x01 \x01(\v2\x11.lgdm.v1.BTDetailR\x06detail\"\xcd\x01\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03why\x18\x01 \x01(\tR\x03why\x12!\n" +
 	"\x04task\x18\x02 \x01(\v2\r.lgdm.v1.TaskR\x04task\x12\x1b\n" +
@@ -2520,7 +2530,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\veta_seconds\x18\x04 \x01(\x03R\n" +
 	"etaSeconds\x12\x17\n" +
 	"\aeta_low\x18\x05 \x01(\x03R\x06etaLow\x12\x19\n" +
-	"\beta_high\x18\x06 \x01(\x03R\aetaHigh\"c\n" +
+	"\beta_high\x18\x06 \x01(\x03R\aetaHigh\x12\x1d\n" +
+	"\n" +
+	"upload_bps\x18\a \x01(\x01R\tuploadBps\"c\n" +
 	"\x11ShowAddTaskParams\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +

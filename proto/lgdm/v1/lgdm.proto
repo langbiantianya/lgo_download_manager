@@ -304,6 +304,9 @@ message Event {
   int64 eta_seconds = 4;
   int64 eta_low = 5;
   int64 eta_high = 6;
+  // upload_bps 是全局上传总速度；仅 why == "speed" 的事件有意义，
+  // 此时 speed_bps 表示全局下载总速度。
+  double upload_bps = 7;
 }
 
 // ShowAddTaskParams 描述一次「请 UI 弹出新建下载任务对话框」的请求。

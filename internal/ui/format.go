@@ -45,6 +45,17 @@ func formatBytes(n int64) string {
 	}
 }
 
+// formatSpeed 把字节/秒格式化为自适应单位的速度文本（B/KB/MB/GB/TB 每秒）。
+//
+// 0 显示 "0 B/s" 而不是任务行所用的「--」：状态栏的全局速度是常驻读数，
+// 当前没有任务在跑时 0 就是有效状态。
+func formatSpeed(bps float64) string {
+	if bps <= 0 {
+		return "0 B/s"
+	}
+	return formatBytes(int64(bps)) + "/s"
+}
+
 // taskSizeText 返回任务大小的显示文本：拿不到总大小时显示本地化的
 // 「未知大小」，否则用标准的人类可读形式。
 func taskSizeText(total int64) string {

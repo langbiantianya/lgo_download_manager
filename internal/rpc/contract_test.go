@@ -751,12 +751,12 @@ func caseEventStream(t *testing.T, env *contractEnv) {
 	defer unsub()
 	task := contractTasks()[0]
 	env.h.events <- api.Event{
-		Why: "progress", SpeedBPS: 10, Task: task,
+		Why: "progress", SpeedBPS: 10, UploadBPS: 3, Task: task,
 		ETASeconds: 45, ETALow: 30, ETAHigh: 90,
 	}
 	select {
 	case ev := <-ch:
-		if ev.Why != "progress" || ev.SpeedBPS != 10 ||
+		if ev.Why != "progress" || ev.SpeedBPS != 10 || ev.UploadBPS != 3 ||
 			ev.ETASeconds != 45 || ev.ETALow != 30 || ev.ETAHigh != 90 {
 			t.Fatalf("事件不对: %+v", ev)
 		}

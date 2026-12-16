@@ -199,6 +199,7 @@ func toAPIEvent(ev scheduler.Event) api.Event {
 		Why:        ev.Why,
 		Task:       toAPITask(ev.Task),
 		SpeedBPS:   ev.SpeedBPS,
+		UploadBPS:  ev.UploadBPS,
 		ETASeconds: ev.ETASeconds,
 		ETALow:     ev.ETALow,
 		ETAHigh:    ev.ETAHigh,

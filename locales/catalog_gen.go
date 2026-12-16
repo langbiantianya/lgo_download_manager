@@ -279,6 +279,30 @@ func (msgs Messages) MainStatusDiskError(err string) string {
 	return Catalog.Format(msgs.locale, "mainStatusDiskError", map[string]any{"err": err})
 }
 
+// MainStatusSpeedDownFormat says "下行 {speed}"
+// in the language the app shows.
+func MainStatusSpeedDownFormat(speed string) string {
+	return In(i18n.Locale()).MainStatusSpeedDownFormat(speed)
+}
+
+// MainStatusSpeedDownFormat says "下行 {speed}"
+// in the language of msgs.
+func (msgs Messages) MainStatusSpeedDownFormat(speed string) string {
+	return Catalog.Format(msgs.locale, "mainStatusSpeedDownFormat", map[string]any{"speed": speed})
+}
+
+// MainStatusSpeedUpFormat says "上行 {speed}"
+// in the language the app shows.
+func MainStatusSpeedUpFormat(speed string) string {
+	return In(i18n.Locale()).MainStatusSpeedUpFormat(speed)
+}
+
+// MainStatusSpeedUpFormat says "上行 {speed}"
+// in the language of msgs.
+func (msgs Messages) MainStatusSpeedUpFormat(speed string) string {
+	return Catalog.Format(msgs.locale, "mainStatusSpeedUpFormat", map[string]any{"speed": speed})
+}
+
 // SettingsHeaderTitle says "设置"
 // in the language the app shows.
 func SettingsHeaderTitle() string { return In(i18n.Locale()).SettingsHeaderTitle() }

@@ -37,6 +37,27 @@ func TestFormatBytes(t *testing.T) {
 	}
 }
 
+// TestFormatSpeed 锁定全局速度的自适应单位输出（B/KB/MB/GB 每秒）。
+func TestFormatSpeed(t *testing.T) {
+	cases := []struct {
+		in   float64
+		want string
+	}{
+		{0, "0 B/s"},
+		{-1, "0 B/s"},
+		{512, "512 B/s"},
+		{1024, "1.0 KB/s"},
+		{1536, "1.5 KB/s"},
+		{1 << 20, "1.0 MB/s"},
+		{1.5 * (1 << 30), "1.50 GB/s"},
+	}
+	for _, c := range cases {
+		if got := formatSpeed(c.in); got != c.want {
+			t.Errorf("formatSpeed(%v) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
 // TestTaskSizeText 未知大小显示本地化的「未知大小」,其余走标准格式。
 func TestTaskSizeText(t *testing.T) {
 	if got := taskSizeText(0); got != locales.TaskRowSizeUnknown() {

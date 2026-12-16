@@ -489,6 +489,7 @@ components:
         why: { type: string }
         task: { $ref: "#/components/schemas/Task" }
         speed_bps: { type: number }
+        upload_bps: { type: number }
         eta_seconds: { type: integer, format: int64 }
         eta_low: { type: integer, format: int64 }
         eta_high: { type: integer, format: int64 }

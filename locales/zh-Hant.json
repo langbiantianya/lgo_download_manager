@@ -24,6 +24,8 @@
   "mainStatusDiskFormat": "磁碟空間: 可用 {free} / 總計 {total}",
   "mainStatusDiskUnset": "未設定",
   "mainStatusDiskError": "無法使用 ({err})",
+  "mainStatusSpeedDownFormat": "下行 {speed}",
+  "mainStatusSpeedUpFormat": "上行 {speed}",
   "settingsHeaderTitle": "設定",
   "settingsHeaderBack": "返回",
   "settingsTabGeneral": "一般",

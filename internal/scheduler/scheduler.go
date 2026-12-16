@@ -450,9 +450,12 @@ func (s *Scheduler) estimatedFinish(tk *store.Task, now time.Time) float64 {
 
 // Event 会被发送给订阅者。Why 表示事件触发的原因。
 type Event struct {
-	Why      string      // "added"、"started"、"paused"、"resumed"、"completed"、"failed"、"progress" 之一
-	Task     *store.Task // snapshot at event time (cloned)
-	SpeedBPS float64     // 最近测得的瞬时速度;仅对 "progress" 事件有意义
+	Why      string      // "added"、"started"、"paused"、"resumed"、"completed"、"failed"、"progress"、"speed" 之一
+	Task     *store.Task // snapshot at event time (cloned)；"speed" 事件为 nil
+	SpeedBPS float64     // 最近测得的瞬时速度;仅对 "progress" 与 "speed" 事件有意义
+	// UploadBPS 是全局上传总速度(字节/秒);仅对 "speed" 事件有意义。
+	// "speed" 事件里 SpeedBPS 表示全局下载总速度。
+	UploadBPS float64
 	// ETASeconds / ETALow / ETAHigh 是引擎三层模型给出的剩余时间与置信
 	// 区间（秒）；仅对 "progress" 事件有意义，0 表示尚无法估算。
 	ETASeconds int64
@@ -1871,7 +1874,9 @@ func (s *Scheduler) IsPreparing(taskID string) bool {
 // 直到 ctx 被取消。
 func (s *Scheduler) Run(ctx context.Context) {
 	t := time.NewTicker(FlushInterval)
+	speed := time.NewTicker(trafficSpeedEvery)
 	defer t.Stop()
+	defer speed.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -1879,8 +1884,71 @@ func (s *Scheduler) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			s.flushAll()
+		case <-speed.C:
+			s.publishTrafficSpeed()
 		}
 	}
+}
+
+// trafficSpeedEvery 是全局上下行速度的采样与推送周期。UI 状态栏按
+// 这个节拍刷新；1s 足够实时，又不会给事件流增加明显负担。
+const trafficSpeedEvery = time.Second
+
+// publishTrafficSpeed 采样全局上下行速度并作为 why="speed" 事件发布。
+//
+// 没有订阅者时不采样：后台无 UI 时没必要每秒遍历任务与 BT 句柄。
+// 下载总速度来自各运行任务最近一次进度快照（HTTP 与 BT 都会写入），
+// 上传总速度来自当前全部 BT 句柄（含下载中与做种中）。
+func (s *Scheduler) publishTrafficSpeed() {
+	if !s.hasSubscribers() {
+		return
+	}
+	down := s.totalDownloadBPS()
+	up := s.totalUploadBPS()
+	s.publish(Event{Why: "speed", SpeedBPS: down, UploadBPS: up})
+}
+
+// totalDownloadBPS 汇总所有运行中任务的下载速度。
+func (s *Scheduler) totalDownloadBPS() float64 {
+	s.mu.Lock()
+	jobs := make([]*runningJob, 0, len(s.jobs))
+	for _, rj := range s.jobs {
+		if rj != nil {
+			jobs = append(jobs, rj)
+		}
+	}
+	s.mu.Unlock()
+
+	var total float64
+	for _, rj := range jobs {
+		rj.dirtyMu.Lock()
+		p := rj.lastSnapshot
+		rj.dirtyMu.Unlock()
+		if p.SpeedBPS > 0 {
+			total += p.SpeedBPS
+		}
+	}
+	return total
+}
+
+// totalUploadBPS 汇总当前全部 BT 句柄的上传速度（下载中与做种中都算）。
+func (s *Scheduler) totalUploadBPS() float64 {
+	s.btTasksMu.Lock()
+	handles := make([]*bittorrent.Handle, 0, len(s.btTasks))
+	for _, h := range s.btTasks {
+		if h != nil {
+			handles = append(handles, h)
+		}
+	}
+	s.btTasksMu.Unlock()
+
+	var total float64
+	for _, h := range handles {
+		if up := h.UploadSpeed(); up > 0 {
+			total += up
+		}
+	}
+	return total
 }
 
 func (s *Scheduler) flushAll() {

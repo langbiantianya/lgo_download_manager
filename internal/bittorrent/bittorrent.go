@@ -789,6 +789,19 @@ func (h *Handle) measureUploadSpeed(uploaded int64) float64 {
 	return h.upSpeed
 }
 
+// UploadSpeed 采样并返回当前上传速度(字节/秒)。
+//
+// 全局速度统计需要把下载中与做种中的种子一起计入上传速率;与 Detail
+// 共用同一个上传滑动基准,不会干扰下载方向的速度采样。句柄关闭或种子
+// 尚未初始化时返回 0。
+func (h *Handle) UploadSpeed() float64 {
+	if h.closed.Load() || h.t == nil {
+		return 0
+	}
+	stats := h.t.Stats()
+	return h.measureUploadSpeed(stats.BytesWrittenData.Int64())
+}
+
 // Detail 采样一次 BT 详情:种子哈希、分片、上下行速度、peer 构成、
 // tracker 与文件清单——「任务详情」窗口用它渲染 BT 专用面板。
 //

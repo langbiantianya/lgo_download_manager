@@ -24,6 +24,8 @@
   "mainStatusDiskFormat": "Место на диске: {free} свободно из {total}",
   "mainStatusDiskUnset": "Не задано",
   "mainStatusDiskError": "Недоступно ({err})",
+  "mainStatusSpeedDownFormat": "Загрузка {speed}",
+  "mainStatusSpeedUpFormat": "Отдача {speed}",
   "settingsHeaderTitle": "Настройки",
   "settingsHeaderBack": "Назад",
   "settingsTabGeneral": "Общие",

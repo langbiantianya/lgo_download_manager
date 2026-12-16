@@ -39,8 +39,9 @@ HTTP 传输适合 curl、Swagger UI 和协议调试。gRPC 契约权威源是
   `stream_messages`。请求/响应由 `api.Spec(method)` 固定，两种传输调用前都做类型
   校验。
 - **事件流**：业务 → UI。scheduler 事件（added、started、progress、paused、
-  completed、failed、updated）在 HTTP 下是 NDJSON 长连接，在 gRPC 下是
-  server-streaming。
+  completed、failed、updated、speed）在 HTTP 下是 NDJSON 长连接，在 gRPC 下是
+  server-streaming。`speed` 是每秒一次的全局上下行速度事件，`task` 为空，
+  `speed_bps` 是全局下载速度、`upload_bps` 是全局上传速度。
 - **控制消息**：业务 → UI。包括托盘「显示窗口」、语言变更和业务退出。
 
 握手使用 token，HTTP 为 `Authorization: Bearer <token>`，gRPC 放在 metadata 中。

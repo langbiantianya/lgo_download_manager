@@ -172,6 +172,52 @@ func TestApplyLanguageUpdatesDiskText(t *testing.T) {
 	}
 }
 
+// TestSpeedEventUpdatesStatusBar 校验全局速度事件写入状态栏信号，
+// 单位自适应显示，切语言后按最新速度值重写文案。
+func TestSpeedEventUpdatesStatusBar(t *testing.T) {
+	oldSettings := GlobalSettings
+	t.Cleanup(func() { GlobalSettings = oldSettings })
+	GlobalSettings = api.Settings{DefaultSaveDir: ""}
+
+	m := &MainWindow{
+		settingsPage: ui.NewSignal(false),
+		diskLabel:    ui.NewSignal(""),
+		diskPct:      ui.NewSignal(0.0),
+		speedDown:    ui.NewSignal(""),
+		speedUp:      ui.NewSignal(""),
+		taskList:     newTaskList(nopClient{}, ui.NewSignal("all")),
+	}
+
+	setTestLocale(t, "zh-Hans")
+	m.applyLanguage()
+	m.handleEvent(api.Event{Why: "speed", SpeedBPS: 1536, UploadBPS: 2 << 20})
+
+	if got := m.speedDown.Peek(); got != "下行 1.5 KB/s" {
+		t.Errorf("zh-Hans 下行速度 = %q, want 下行 1.5 KB/s", got)
+	}
+	if got := m.speedUp.Peek(); got != "上行 2.0 MB/s" {
+		t.Errorf("zh-Hans 上行速度 = %q, want 上行 2.0 MB/s", got)
+	}
+
+	setTestLocale(t, "en")
+	m.applyLanguage()
+	if got := m.speedDown.Peek(); got != "Down 1.5 KB/s" {
+		t.Errorf("en 下行速度 = %q, want Down 1.5 KB/s", got)
+	}
+	if got := m.speedUp.Peek(); got != "Up 2.0 MB/s" {
+		t.Errorf("en 上行速度 = %q, want Up 2.0 MB/s", got)
+	}
+
+	// 速度归零时要刷新为 0 B/s，不能滞留旧值。
+	m.handleEvent(api.Event{Why: "speed"})
+	if got := m.speedDown.Peek(); got != "Down 0 B/s" {
+		t.Errorf("零速度下行 = %q, want Down 0 B/s", got)
+	}
+	if got := m.speedUp.Peek(); got != "Up 0 B/s" {
+		t.Errorf("零速度上行 = %q, want Up 0 B/s", got)
+	}
+}
+
 // TestSearchDebounceCoalescesTyping 锁定搜索框的输入合并：连续输入期间
 // 不查询，用户停下来之后只用最后一次的草稿查询一次。
 func TestSearchDebounceCoalescesTyping(t *testing.T) {

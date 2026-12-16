@@ -24,6 +24,8 @@
   "mainStatusDiskFormat": "ディスク容量: {free} / {total}",
   "mainStatusDiskUnset": "未設定",
   "mainStatusDiskError": "取得できません ({err})",
+  "mainStatusSpeedDownFormat": "下り {speed}",
+  "mainStatusSpeedUpFormat": "上り {speed}",
   "settingsHeaderTitle": "設定",
   "settingsHeaderBack": "戻る",
   "settingsTabGeneral": "一般",

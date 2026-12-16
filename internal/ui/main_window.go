@@ -61,6 +61,13 @@ type MainWindow struct {
 	diskLabel *ui.Signal[string]
 	diskPct   *ui.Signal[float64]
 
+	// 状态栏的全局上下行速度。downBPS/upBPS 保存最近一次 speed 事件的
+	// 数值（字节/秒），切语言时按它们重写两个信号。
+	speedDown *ui.Signal[string]
+	speedUp   *ui.Signal[string]
+	downBPS   float64
+	upBPS     float64
+
 	// suppressPersist 用于在重建设置页期间屏蔽其内控件的写回。
 	// 重建（切语言时）会重新写入一次信号，若不挡住就会把刚切完的语言
 	// 再写回一次，业务侧 dispatch → SetLanguage → 语言控制消息 →
@@ -93,6 +100,8 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 		settingsPage:  ui.NewSignal(false),
 		diskLabel:     ui.NewSignal(locales.MainStatusDiskDetecting()),
 		diskPct:       ui.NewSignal(0.0),
+		speedDown:     ui.NewSignal(""),
+		speedUp:       ui.NewSignal(""),
 		searchDebounce: &debouncer{
 			delay: searchDebounceDelay,
 		},
@@ -168,9 +177,13 @@ func (m *MainWindow) viewMain() {
 			m.taskList.view()
 		})
 	})
-	// 状态栏：磁盘空间文案 + 占用条
+	// 状态栏：全局上下行速度 + 磁盘空间文案 + 占用条
 	ui.Divider()
-	ui.Row().Style(s.Of(s.Gap(8), s.Padding(s.Pad(4, 12)), s.Align(s.Center))).Children(func() {
+	ui.Row().Style(s.Of(s.Gap(12), s.Padding(s.Pad(4, 12)), s.Align(s.Center))).Children(func() {
+		ui.Text(func() string { return m.speedDown.Get() }).
+			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
+		ui.Text(func() string { return m.speedUp.Get() }).
+			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
 		ui.Text(func() string { return m.diskLabel.Get() }).
 			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1)))
 		ui.ProgressBar(func() float64 { return m.diskPct.Get() }).
@@ -317,6 +330,7 @@ func (m *MainWindow) applyLanguage() {
 	}
 	m.taskList.applyLanguage()
 	m.refreshDiskSpace()
+	m.refreshSpeedLabels()
 	if m.settingsPage.Peek() {
 		// 设置页的表单文案是在视图里写死的，切语言时需要重建。
 		m.suppressPersist = true
@@ -332,6 +346,8 @@ func (m *MainWindow) applyLanguage() {
 func (m *MainWindow) resync() {
 	GlobalSettings = m.svc.Settings()
 	applyConfiguredLanguage(GlobalSettings.Language)
+	// 断线期间速度读数已经过期，等下一次 speed 事件再刷新。
+	m.setTrafficSpeed(0, 0)
 	m.taskList.invalidate()
 	m.taskList.refresh()
 }
@@ -444,15 +460,42 @@ func (m *MainWindow) stopDiskTicker() {
 func (m *MainWindow) subscribe() {
 	ch, unsub := m.svc.Subscribe()
 	m.unsub = unsub
-	events := newUIEventPump(m.post, func(ev api.Event) {
-		m.taskList.onEvent(ev)
-	})
+	events := newUIEventPump(m.post, m.handleEvent)
 	m.events = events
 	go func() {
 		for ev := range ch {
 			events.enqueue(ev)
 		}
 	}()
+}
+
+// handleEvent 是事件泵在主线程上投递的单条事件入口。
+func (m *MainWindow) handleEvent(ev api.Event) {
+	// speed 事件是全局聚合读数（Task 为 nil），不属于任何任务行，
+	// 不能交给 taskList：那会把它当成集合变化触发一次整表重取。
+	if ev.Why == "speed" {
+		m.setTrafficSpeed(ev.SpeedBPS, ev.UploadBPS)
+		return
+	}
+	m.taskList.onEvent(ev)
+}
+
+// setTrafficSpeed 记录全局上下行速度（字节/秒）并刷新状态栏文案。
+// 只能在主线程调用：事件经事件泵投递，语言切换也在主线程。
+func (m *MainWindow) setTrafficSpeed(downBPS, upBPS float64) {
+	m.downBPS, m.upBPS = downBPS, upBPS
+	m.refreshSpeedLabels()
+}
+
+// refreshSpeedLabels 按当前语言与最新速度重写状态栏信号。
+// 视图只跑一次，切语言时靠它把文案换成新语言。
+func (m *MainWindow) refreshSpeedLabels() {
+	if m.speedDown != nil {
+		m.speedDown.Set(locales.MainStatusSpeedDownFormat(formatSpeed(m.downBPS)))
+	}
+	if m.speedUp != nil {
+		m.speedUp.Set(locales.MainStatusSpeedUpFormat(formatSpeed(m.upBPS)))
+	}
 }
 
 // refreshDiskSpace 根据 GlobalSettings.DefaultSaveDir 更新状态栏。

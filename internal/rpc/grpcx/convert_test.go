@@ -181,15 +181,16 @@ func TestBTDetailRoundTripZero(t *testing.T) {
 // TestEventRoundTrip 覆盖事件的往返。
 func TestEventRoundTrip(t *testing.T) {
 	in := api.Event{
-		Why:      "progress",
-		Task:     &api.Task{ID: "t1", Status: api.StatusDownloading, CreatedAt: testTime},
-		SpeedBPS: 1024,
+		Why:       "progress",
+		Task:      &api.Task{ID: "t1", Status: api.StatusDownloading, CreatedAt: testTime},
+		SpeedBPS:  1024,
+		UploadBPS: 2048,
 	}
 	got := eventFromPB(eventToPB(in))
 	if !reflect.DeepEqual(normTask(got.Task), normTask(in.Task)) {
 		t.Fatalf("Event 往返不一致:\n got = %+v\nwant = %+v", got, in)
 	}
-	if got.Why != in.Why || got.SpeedBPS != in.SpeedBPS {
+	if got.Why != in.Why || got.SpeedBPS != in.SpeedBPS || got.UploadBPS != in.UploadBPS {
 		t.Fatalf("Event 字段往返不一致: %+v", got)
 	}
 }

@@ -24,6 +24,8 @@
   "mainStatusDiskFormat": "Speicherplatz: {free} frei / {total} gesamt",
   "mainStatusDiskUnset": "Nicht festgelegt",
   "mainStatusDiskError": "Nicht verfügbar ({err})",
+  "mainStatusSpeedDownFormat": "Download {speed}",
+  "mainStatusSpeedUpFormat": "Upload {speed}",
   "settingsHeaderTitle": "Einstellungen",
   "settingsHeaderBack": "Zurück",
   "settingsTabGeneral": "Allgemein",

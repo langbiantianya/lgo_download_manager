@@ -24,6 +24,8 @@
   "mainStatusDiskFormat": "磁盘空间: 可用 {free} / 总计 {total}",
   "mainStatusDiskUnset": "未设置",
   "mainStatusDiskError": "不可用 ({err})",
+  "mainStatusSpeedDownFormat": "下行 {speed}",
+  "mainStatusSpeedUpFormat": "上行 {speed}",
   "settingsHeaderTitle": "设置",
   "settingsHeaderBack": "返回",
   "settingsTabGeneral": "通用",
@@ -217,6 +219,20 @@
         "type": "String"
       },
       "total": {
+        "type": "String"
+      }
+    }
+  },
+  "@mainStatusSpeedDownFormat": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "@mainStatusSpeedUpFormat": {
+    "placeholders": {
+      "speed": {
         "type": "String"
       }
     }

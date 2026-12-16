@@ -24,6 +24,8 @@
   "mainStatusDiskFormat": "Disk space: {free} free / {total} total",
   "mainStatusDiskUnset": "Not configured",
   "mainStatusDiskError": "Unavailable ({err})",
+  "mainStatusSpeedDownFormat": "Down {speed}",
+  "mainStatusSpeedUpFormat": "Up {speed}",
   "settingsHeaderTitle": "Settings",
   "settingsHeaderBack": "Back",
   "settingsTabGeneral": "General",
