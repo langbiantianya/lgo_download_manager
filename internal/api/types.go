@@ -66,8 +66,8 @@ type Settings struct {
 	MaxConcurrent    int    `json:"max_concurrent"`
 	AutoStart        bool   `json:"auto_start"`
 	Language         string `json:"language"`
-	// RpcTransport 是 UI 首选的连接协议（grpc / http）。业务进程两种都
-	// 讲，这个字段只决定子进程先试哪种，失败会自动兜底到另一种。
+	// RpcTransport 是 UI 与业务进程之间使用的连接协议（grpc / http）。
+	// 业务进程每次只启动这一种协议服务；修改后下次打开界面生效。
 	RpcTransport string `json:"rpc_transport"`
 	BTPort       int    `json:"bt_port"`
 	BTMaxPeers   int    `json:"bt_max_peers"`

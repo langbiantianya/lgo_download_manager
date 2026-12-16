@@ -90,8 +90,8 @@ func Dial(ctx context.Context, a addr.Addr, token string) (*Client, error) {
 		MaxIdleConns:        8,
 		MaxIdleConnsPerHost: 4,
 		IdleConnTimeout:     90 * time.Second,
-		// 不做 h2c：这条连接专门说 HTTP/1.1。h2c 会与「同一端口上的 gRPC
-		// 走 HTTP/2」这条假设打架，也让双协议分流器多一种要判别的形态。
+		// 不做 h2c：这条连接专门说 HTTP/1.1（业务进程每次只启动一种协议
+		// 服务，HTTP 与 gRPC 不会共用同一端口）。
 		ForceAttemptHTTP2: false,
 	}
 	return &Client{

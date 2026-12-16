@@ -4,48 +4,26 @@
 //
 // Copyright (c) 2026 langbiantianya
 
-// 本文件已随 internal/ui 迁移到 mygo。删掉的用例与原因:
-//   - 直接断言 *fyne.Container / *widget.Select 的内部结构:mygo 没有可
-//     检查的控件树。改为用 ui.NewTester 点击下拉框选项,断言切换回调与
-//     状态文案这些等价行为。
-//   - 「切换失败后下拉框拨回原值」只能靠读 widget 状态断言,改用
-//     「设置未变 + persist 未调用 + 状态行仍描述旧连接」等价覆盖。
-
 package ui
 
 import (
-	"context"
-	"errors"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/rpc"
+
+	"lgo_download_manager/locales"
 )
 
-// switcherSvc 是一个「可切换 + 可记录」的客户端桩。
-type switcherSvc struct {
+// reporterSvc 是一个「报告当前连接协议」的客户端桩。
+type reporterSvc struct {
 	nopClient
-
-	switched []string
-	failWith error
-	current  string
-	fallback bool
+	current string
 }
 
-func (s *switcherSvc) Switch(_ context.Context, transport string) error {
-	if s.failWith != nil {
-		return s.failWith
-	}
-	s.switched = append(s.switched, transport)
-	s.current = transport
-	s.fallback = false
-	return nil
-}
-
-func (s *switcherSvc) Transport() string { return s.current }
-func (s *switcherSvc) Fallback() bool    { return s.fallback }
+func (s *reporterSvc) Transport() string { return s.current }
 
 // rpcTestSettings 保存并还原 GlobalSettings。
 func rpcTestSettings(t *testing.T, s api.Settings) {
@@ -55,31 +33,43 @@ func rpcTestSettings(t *testing.T, s api.Settings) {
 	t.Cleanup(func() { GlobalSettings = prev })
 }
 
-// TestBuildRPCTransportSelect_InitialState 验证下拉框按设置预选,且状态行
-// 反映真实连接(可能已兜底)。
+// TestBuildRPCTransportSelect_InitialState 验证下拉框按设置预选，且状态行
+// 反映当前实际连接。
 func TestBuildRPCTransportSelect_InitialState(t *testing.T) {
-	svc := &switcherSvc{current: rpc.TransportHTTP, fallback: true}
+	svc := &reporterSvc{current: rpc.TransportGRPC}
 	rpcTestSettings(t, api.Settings{RpcTransport: rpc.TransportGRPC})
 
 	tt := ui.NewTester(func() { buildRPCTransportSelect(svc, func() {}) }, 420, 160)
 	tt.Frame()
 
-	// 预选项来自 GlobalSettings,而不是「当前实际连接」。
+	// 预选项来自 GlobalSettings，而不是「当前实际连接」。
 	if !tt.HasText(rpcTransportOptionLabel(rpc.TransportGRPC)) {
 		t.Error("select does not preselect the transport from GlobalSettings")
 	}
-	status := rpcTransportStatus(svc)
-	if status == "" {
-		t.Fatal("status line is empty")
-	}
-	if !tt.HasText(status) {
-		t.Errorf("status line %q is not shown", status)
+	if !tt.HasText(rpcTransportStatus(svc)) {
+		t.Error("status line does not describe the current connection")
 	}
 }
 
-// TestBuildRPCTransportSelect_SwitchThenPersist 验证「先切连接、再落设置」。
-func TestBuildRPCTransportSelect_SwitchThenPersist(t *testing.T) {
-	svc := &switcherSvc{current: rpc.TransportGRPC}
+// TestBuildRPCTransportSelect_MismatchShowsRestartHint 验证所选设置与当前
+// 连接协议不一致时（已保存但尚未生效），状态行提示需要重新打开界面。
+func TestBuildRPCTransportSelect_MismatchShowsRestartHint(t *testing.T) {
+	svc := &reporterSvc{current: rpc.TransportGRPC}
+	rpcTestSettings(t, api.Settings{RpcTransport: rpc.TransportHTTP})
+
+	tt := ui.NewTester(func() { buildRPCTransportSelect(svc, func() {}) }, 420, 160)
+	tt.Frame()
+
+	if !tt.HasText(locales.SettingsRpcRestartHint()) {
+		t.Errorf("mismatched setting should show restart hint %q", locales.SettingsRpcRestartHint())
+	}
+}
+
+// TestBuildRPCTransportSelect_PersistSelection 验证修改选择只落盘设置，不
+// 尝试在当前会话热切换协议（业务进程只启动了原协议服务）；状态行提示
+// 重新打开界面后生效。
+func TestBuildRPCTransportSelect_PersistSelection(t *testing.T) {
+	svc := &reporterSvc{current: rpc.TransportGRPC}
 	rpcTestSettings(t, api.Settings{RpcTransport: rpc.TransportGRPC})
 
 	var persisted int
@@ -93,24 +83,24 @@ func TestBuildRPCTransportSelect_SwitchThenPersist(t *testing.T) {
 	}
 	tt.Frame()
 
-	if len(svc.switched) != 1 || svc.switched[0] != rpc.TransportHTTP {
-		t.Fatalf("切换调用 = %v，期望用 http 重连一次", svc.switched)
-	}
 	if GlobalSettings.RpcTransport != rpc.TransportHTTP {
 		t.Fatalf("设置 = %q，期望 http", GlobalSettings.RpcTransport)
 	}
 	if persisted != 1 {
 		t.Fatalf("persist 调用 %d 次，期望 1 次", persisted)
 	}
-	if !tt.HasText(rpcTransportStatus(svc)) {
-		t.Error("status line does not describe the new connection")
+	if got := svc.Transport(); got != rpc.TransportGRPC {
+		t.Fatalf("当前连接被意外切换为 %q，期望保持 grpc", got)
+	}
+	if !tt.HasText(locales.SettingsRpcRestartHint()) {
+		t.Errorf("changing transport should show restart hint %q", locales.SettingsRpcRestartHint())
 	}
 }
 
-// TestBuildRPCTransportSelect_SwitchFailureKeepsOld 验证切换失败时保留原连接
-// 与原设置——否则界面会显示一个根本没生效的选择。
-func TestBuildRPCTransportSelect_SwitchFailureKeepsOld(t *testing.T) {
-	svc := &switcherSvc{current: rpc.TransportGRPC, failWith: errors.New("both transports down")}
+// TestBuildRPCTransportSelect_SameSelectionDoesNotPersist 验证重复选择已保存
+// 的协议不会触发多余的保存。
+func TestBuildRPCTransportSelect_SameSelectionDoesNotPersist(t *testing.T) {
+	svc := &reporterSvc{current: rpc.TransportGRPC}
 	rpcTestSettings(t, api.Settings{RpcTransport: rpc.TransportGRPC})
 
 	var persisted int
@@ -119,19 +109,13 @@ func TestBuildRPCTransportSelect_SwitchFailureKeepsOld(t *testing.T) {
 	if err := tt.Click(rpcTransportOptionLabel(rpc.TransportGRPC)); err != nil {
 		t.Fatalf("open transport select: %v", err)
 	}
-	if err := tt.Click(rpcTransportOptionLabel(rpc.TransportHTTP)); err != nil {
-		t.Fatalf("choose http: %v", err)
+	if err := tt.Click(rpcTransportOptionLabel(rpc.TransportGRPC)); err != nil {
+		t.Fatalf("choose grpc: %v", err)
 	}
 	tt.Frame()
 
-	if GlobalSettings.RpcTransport != rpc.TransportGRPC {
-		t.Fatalf("切换失败后设置 = %q，期望保持 grpc", GlobalSettings.RpcTransport)
-	}
 	if persisted != 0 {
-		t.Fatalf("切换失败时不该落盘，实际调用 %d 次", persisted)
-	}
-	if got := rpcTransportStatus(svc); !tt.HasText(got) {
-		t.Errorf("status line should still describe the old connection %q", got)
+		t.Fatalf("重复选择原协议时 persist 调用 %d 次，期望 0", persisted)
 	}
 }
 
@@ -147,33 +131,5 @@ func TestRPCTransportOptionLabel(t *testing.T) {
 	}
 	if got := rpcTransportOptionLabel("unknown"); got != grpcLbl {
 		t.Errorf("unknown transport label = %q, want the grpc one", got)
-	}
-}
-
-// TestRPCTransportStatus 表驱动:状态行区分「首选协议」与「兜底」。
-func TestRPCTransportStatusTexts(t *testing.T) {
-	if got := rpcTransportStatus(nil); got != "" {
-		t.Errorf("rpcTransportStatus(nil) = %q, want empty", got)
-	}
-	cases := []struct {
-		name string
-		svc  *switcherSvc
-	}{
-		{name: "grpc", svc: &switcherSvc{current: rpc.TransportGRPC}},
-		{name: "grpc-fallback", svc: &switcherSvc{current: rpc.TransportGRPC, fallback: true}},
-		{name: "http", svc: &switcherSvc{current: rpc.TransportHTTP}},
-		{name: "http-fallback", svc: &switcherSvc{current: rpc.TransportHTTP, fallback: true}},
-	}
-	seen := map[string]string{}
-	for _, c := range cases {
-		got := rpcTransportStatus(c.svc)
-		if got == "" {
-			t.Errorf("%s: status is empty", c.name)
-			continue
-		}
-		if prev, ok := seen[got]; ok {
-			t.Errorf("%s and %s share the same status %q", c.name, prev, got)
-		}
-		seen[got] = c.name
 	}
 }

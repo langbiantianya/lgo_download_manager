@@ -1094,12 +1094,11 @@ type Settings struct {
 	// settings.Load 也会校验持久化的值,不再受支持的标签会被替换为默认。
 	Language string
 
-	// RpcTransport 是 UI 子进程**首选**的连接协议:grpc 或 http。
+	// RpcTransport 是业务进程与 UI 子进程之间使用的连接协议:grpc 或 http。
 	// 空值/非法值由 settings.Load 归一为 grpc(与改动前的默认一致)。
 	//
-	// 业务进程默认两种协议共用一个地址(见 internal/rpc/mux),所以这个字段
-	// 决定的是「先试哪种」,不是「只能用哪种」:首选连不上会自动兜底到另一
-	// 种,用户在「设置」里切换时也只是换一条连接,不必重启。
+	// 业务进程每个 UI 会话只启动这一种协议服务(不再同时运行 gRPC 与
+	// net/http)。修改后保存即写库,下次打开界面(新的 UI 会话)时生效。
 	RpcTransport string
 
 	// ---- BitTorrent ----

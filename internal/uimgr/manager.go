@@ -76,8 +76,8 @@ type Manager struct {
 	curLang  string // 上次推给 UI 的语言，用于 SetLanguage 判变更
 
 	addr string // 监听地址（unix 路径或 host:port）
-	// transport 是传输层的**服务模式**：auto（默认，两种协议共用一个地址）
-	// 或 grpc / http（环境变量强制单协议，保留给调试与兼容）。
+	// transport 是环境变量强制指定的单一传输协议（grpc / http）；为空时跟随
+	// 持久化设置里的连接协议（默认 grpc）。同一会话只服务这一种协议。
 	transport string
 	token     string // 握手 token
 
@@ -124,28 +124,23 @@ func New(svc *appservice.Service) *Manager {
 	return m
 }
 
-// transportFromEnv 决定传输层的服务模式：环境变量 LDM_UI_TRANSPORT 优先
-// （grpc / http / auto），缺省是 auto——两种协议共用一个地址。
+// transportFromEnv 读取环境变量强制指定的单协议（LDM_UI_TRANSPORT=grpc/http）。
 //
-// 默认 auto 而不是单协议：UI 侧的「设置 → 连接协议」要能热切换，首选协议
-// 连不上时还要能兜底到另一种，这都要求业务进程在同一时刻对两种协议都能应
-// 答。强制成单协议会让开关变成「保存了但不生效」，反而更难排查。
-//
-// 取值非法时原样返回，由 Start() 报错——静默回退会让「我明明指定了
-// http 却跑成 grpc」这类问题很难排查。
+// 缺省返回空串，表示跟随持久化设置里的连接协议；旧脚本里可能残留的
+// "auto" 同样按「跟随设置」处理——业务进程不再同时启动两套协议服务。
+// 其它取值原样返回，由 Start() 报错——静默回退会让「我明明指定了 http
+// 却跑成 grpc」这类问题很难排查。
 func transportFromEnv() string {
 	v := strings.TrimSpace(os.Getenv(rpc.EnvUITransport))
-	if v == "" {
-		return rpc.TransportAuto
+	if v == "" || v == "auto" {
+		return ""
 	}
 	return v
 }
 
-// preferredTransport 决定 UI 子进程**先试**哪种协议。
-//
-// 与环境变量强制单协议时取值一致（子进程没得选）；其余情况取持久化设置
-// 里的首选协议，未设置或取值非法时落到 grpc——与改动前的默认行为一致。
-func (m *Manager) preferredTransport() string {
+// sessionTransportLocked 决定本次 UI 会话使用哪一种传输协议（调用方需持有
+// m.mu）：环境变量强制值优先，其次是持久化设置里的连接协议，缺省 gRPC。
+func (m *Manager) sessionTransportLocked() string {
 	if m.transport == rpc.TransportGRPC || m.transport == rpc.TransportHTTP {
 		return m.transport
 	}
@@ -155,10 +150,19 @@ func (m *Manager) preferredTransport() string {
 	return rpc.TransportGRPC
 }
 
+// sessionTransport 返回本次会话将使用的传输协议。设置变更后下一次 UI 会话
+// （重新打开界面）会采用新协议。
+func (m *Manager) sessionTransport() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessionTransportLocked()
+}
+
 // SetSettings 更新管理器持有的权威设置（业务进程内共享）。
 //
 // 权威快照同时进 appservice：它会把设置应用到调度器（并发上限、
-// 预分配、限速、BT 配置），与旧实现一致。
+// 预分配、限速、BT 配置），与旧实现一致。连接协议变更只影响下一次 UI
+// 会话（重新打开界面时按新协议启动服务），当前会话保持已建立的连接。
 func (m *Manager) SetSettings(s store.Settings) {
 	m.mu.Lock()
 	m.settings = s
@@ -262,14 +266,14 @@ func (m *Manager) Start() error {
 		return err
 	}
 	switch m.transport {
-	case rpc.TransportGRPC, rpc.TransportHTTP, rpc.TransportAuto:
+	case "", rpc.TransportGRPC, rpc.TransportHTTP:
 	default:
 		m.mu.Unlock()
-		return fmt.Errorf("uimgr: 未知传输协议 %q（可选：%s、%s、%s）", m.transport, rpc.TransportGRPC, rpc.TransportHTTP, rpc.TransportAuto)
+		return fmt.Errorf("uimgr: 未知传输协议 %q（可选：%s、%s）", m.transport, rpc.TransportGRPC, rpc.TransportHTTP)
 	}
-	// 服务模式与子进程的首选协议是两件事：auto 模式下业务两种都讲，但
-	// 子进程仍要有一个「先试哪个」的答案。
-	preferred := m.preferredTransport()
+	// 每次 UI 会话只启动一种协议服务：设置里选的协议在这里确定，服务端
+	// 与下发给子进程的协议保持同一个值，避免子进程去连一个没启动的服务。
+	transport := m.sessionTransportLocked()
 	uiExecutable, err := resolveUIExecutable()
 	if err != nil {
 		m.mu.Unlock()
@@ -287,8 +291,9 @@ func (m *Manager) Start() error {
 	m.waitCh = make(chan struct{})
 	m.mu.Unlock()
 
-	// 传输层服务在后台跑：它绑定监听、接管业务调用与消息流。
-	go m.serve(ctx, gen, addr, token, m.transport)
+	// 传输层服务在后台跑：它绑定监听、接管业务调用与消息流。只启动当前
+	// 会话选定的那一种协议，不同时拉起另一套服务端。
+	go m.serve(ctx, gen, addr, token, transport)
 	a, err := addrpkg.Parse(addr)
 	if err != nil {
 		cancel()
@@ -306,7 +311,7 @@ func (m *Manager) Start() error {
 		rpc.EnvUIChild+"=1",
 		rpc.EnvUIListen+"="+addr,
 		rpc.EnvUIToken+"="+token,
-		rpc.EnvUITransport+"="+preferred,
+		rpc.EnvUITransport+"="+transport,
 	)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

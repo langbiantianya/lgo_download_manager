@@ -13,13 +13,17 @@ import (
 	"lgo_download_manager/internal/store"
 )
 
-// TestTransportFromEnvDefaultsToAuto 验证默认服务模式是双协议。
-//
-// 单协议默认会让 UI 的「连接协议」开关与自动兜底都无从谈起。
-func TestTransportFromEnvDefaultsToAuto(t *testing.T) {
+// TestTransportFromEnvDefaultsToSettings 验证未设置环境变量时不由环境
+// 强制协议，由持久化设置决定本次 UI 会话用哪一种服务。
+func TestTransportFromEnvDefaultsToSettings(t *testing.T) {
 	t.Setenv(rpc.EnvUITransport, "")
-	if got := transportFromEnv(); got != rpc.TransportAuto {
-		t.Fatalf("默认服务模式 = %q，期望 %q", got, rpc.TransportAuto)
+	if got := transportFromEnv(); got != "" {
+		t.Fatalf("默认环境覆盖 = %q，期望空（跟随设置）", got)
+	}
+	// 旧脚本残留的 auto 同样按跟随设置处理。
+	t.Setenv(rpc.EnvUITransport, "auto")
+	if got := transportFromEnv(); got != "" {
+		t.Fatalf("auto 环境覆盖 = %q，期望空（跟随设置）", got)
 	}
 }
 
@@ -33,26 +37,29 @@ func TestTransportFromEnvHonoursOverride(t *testing.T) {
 	}
 }
 
-// TestPreferredTransport 验证下发给 UI 子进程的首选协议。
-func TestPreferredTransport(t *testing.T) {
-	t.Setenv(rpc.EnvUITransport, "")
-
-	m := &Manager{transport: rpc.TransportAuto, settings: store.Settings{RpcTransport: rpc.TransportHTTP}}
-	if got := m.preferredTransport(); got != rpc.TransportHTTP {
-		t.Fatalf("首选 = %q，期望跟随设置 http", got)
+// TestSessionTransport 验证每次会话只选择一个协议：环境变量覆盖优先，
+// 其次跟随持久化设置，缺省落到 gRPC。
+func TestSessionTransport(t *testing.T) {
+	m := &Manager{transport: "", settings: store.Settings{RpcTransport: rpc.TransportHTTP}}
+	if got := m.sessionTransport(); got != rpc.TransportHTTP {
+		t.Fatalf("会话协议 = %q，期望跟随设置 http", got)
 	}
 
-	// 设置为空（老库/未设置）时落到 grpc。
+	// 设置为空（老库/未设置）或缺省 gRPC。
 	m.settings.RpcTransport = ""
-	if got := m.preferredTransport(); got != rpc.TransportGRPC {
-		t.Fatalf("首选 = %q，期望缺省 grpc", got)
+	if got := m.sessionTransport(); got != rpc.TransportGRPC {
+		t.Fatalf("会话协议 = %q，期望缺省 grpc", got)
 	}
 
-	// 环境变量强制单协议时，子进程没有选择余地，首选必须与之一致，
-	// 否则它会先试一种根本没在讲的服务。
+	// 环境变量强制单协议时优先于设置，避免服务端与子进程协商不一致。
 	m.transport = rpc.TransportHTTP
 	m.settings.RpcTransport = rpc.TransportGRPC
-	if got := m.preferredTransport(); got != rpc.TransportHTTP {
-		t.Fatalf("强制 http 时首选 = %q，期望 http", got)
+	if got := m.sessionTransport(); got != rpc.TransportHTTP {
+		t.Fatalf("强制 http 时会话协议 = %q，期望 http", got)
+	}
+	m.transport = rpc.TransportGRPC
+	m.settings.RpcTransport = rpc.TransportHTTP
+	if got := m.sessionTransport(); got != rpc.TransportGRPC {
+		t.Fatalf("强制 grpc 时会话协议 = %q，期望 grpc", got)
 	}
 }

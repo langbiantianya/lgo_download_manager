@@ -16,16 +16,13 @@ import (
 )
 
 // 传输协议名。
+//
+// 业务进程一次只启动其中一种服务（按设置里的连接协议选择，默认 gRPC），
+// 不再在同一地址同时服务 gRPC 与 net/http：两套服务端常驻会白占一份
+// 内外存，而 UI 在任一时刻也只会在用其中一种。
 const (
 	TransportGRPC = "grpc"
 	TransportHTTP = "http"
-
-	// TransportAuto 让两种协议共用同一个监听地址（见 internal/rpc/mux）。
-	//
-	// UI 侧因此可以在运行中切换协议：切换只是换一条连接、重新握手，业务
-	// 进程不必重启，正在跑的下载不受影响；首选协议连不上时也能立刻改用
-	// 另一种，而不是把用户挡在「界面打不开」上。
-	TransportAuto = "auto"
 )
 
 // ServerOptions 描述一次服务端的启动参数。
@@ -58,15 +55,8 @@ func Serve(ctx context.Context, opts ServerOptions, h Handler) error {
 		return grpcx.Serve(ctx, a, opts.Token, h)
 	case TransportHTTP:
 		return httpx.Serve(ctx, a, opts.Token, h)
-	case TransportAuto:
-		ln, cleanup, err := addr.Listen(a)
-		if err != nil {
-			return err
-		}
-		defer cleanup()
-		return serveDual(ctx, ln, opts.Token, h)
 	default:
-		return fmt.Errorf("rpc: 未知传输协议 %q（可选：%s、%s、%s）", opts.Transport, TransportGRPC, TransportHTTP, TransportAuto)
+		return fmt.Errorf("rpc: 未知传输协议 %q（可选：%s、%s）", opts.Transport, TransportGRPC, TransportHTTP)
 	}
 }
 
@@ -79,7 +69,7 @@ func Dial(ctx context.Context, transport, endpoint, token string) (Client, error
 	return dialTransport(ctx, transport, endpoint, token)
 }
 
-// dialTransport 是 Dial 的实现，返回具体类型，供同包的 Switcher 使用。
+// dialTransport 是 Dial 的实现，返回具体类型，供同包的 ResilientClient 使用。
 func dialTransport(ctx context.Context, transport, endpoint, token string) (*client, error) {
 	a, err := addr.Parse(endpoint)
 	if err != nil {

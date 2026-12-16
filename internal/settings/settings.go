@@ -239,10 +239,9 @@ func normalizeBandwidthSchedule(raw string) string {
 
 // NormalizeRPCTransport 把持久化值或 UI 提交的协议名归一为 grpc / http。
 //
-// 空值与无法识别的取值一律落到 grpc：那是引入「可选协议」之前的默认行为，
-// 老用户的升级路径因此不带任何变化。**不**接受 auto——auto 是服务端的
-// 「两种都讲」模式（见 rpc.TransportAuto），而这里要回答的是「先试哪种」，
-// 必须是一个具体协议。
+// 空值与无法识别的取值（包括旧版可能残留的 auto）一律落到 grpc：那是引入
+// 「可选协议」之前的默认行为，老用户的升级路径因此不带任何变化。业务进程
+// 每次只启动这一种协议服务。
 func NormalizeRPCTransport(v string) string {
 	if strings.TrimSpace(v) == rpc.TransportHTTP {
 		return rpc.TransportHTTP

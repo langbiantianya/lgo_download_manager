@@ -797,34 +797,14 @@ func (msgs Messages) SettingsRpcUsingHTTP() string {
 	return Catalog.Format(msgs.locale, "settingsRpcUsingHTTP", nil)
 }
 
-// SettingsRpcUsingGrpcFallback says "实际连接：gRPC（首选协议连不上，已自动兜底）"
+// SettingsRpcRestartHint says "已保存，重新启动界面或应用后生效"
 // in the language the app shows.
-func SettingsRpcUsingGrpcFallback() string { return In(i18n.Locale()).SettingsRpcUsingGrpcFallback() }
+func SettingsRpcRestartHint() string { return In(i18n.Locale()).SettingsRpcRestartHint() }
 
-// SettingsRpcUsingGrpcFallback says "实际连接：gRPC（首选协议连不上，已自动兜底）"
+// SettingsRpcRestartHint says "已保存，重新启动界面或应用后生效"
 // in the language of msgs.
-func (msgs Messages) SettingsRpcUsingGrpcFallback() string {
-	return Catalog.Format(msgs.locale, "settingsRpcUsingGrpcFallback", nil)
-}
-
-// SettingsRpcUsingHTTPFallback says "实际连接：HTTP（首选协议连不上，已自动兜底）"
-// in the language the app shows.
-func SettingsRpcUsingHTTPFallback() string { return In(i18n.Locale()).SettingsRpcUsingHTTPFallback() }
-
-// SettingsRpcUsingHTTPFallback says "实际连接：HTTP（首选协议连不上，已自动兜底）"
-// in the language of msgs.
-func (msgs Messages) SettingsRpcUsingHTTPFallback() string {
-	return Catalog.Format(msgs.locale, "settingsRpcUsingHTTPFallback", nil)
-}
-
-// SettingsRpcSwitchFailed says "切换连接协议失败，已保留原连接"
-// in the language the app shows.
-func SettingsRpcSwitchFailed() string { return In(i18n.Locale()).SettingsRpcSwitchFailed() }
-
-// SettingsRpcSwitchFailed says "切换连接协议失败，已保留原连接"
-// in the language of msgs.
-func (msgs Messages) SettingsRpcSwitchFailed() string {
-	return Catalog.Format(msgs.locale, "settingsRpcSwitchFailed", nil)
+func (msgs Messages) SettingsRpcRestartHint() string {
+	return Catalog.Format(msgs.locale, "settingsRpcRestartHint", nil)
 }
 
 // SettingsBrowse says "浏览..."

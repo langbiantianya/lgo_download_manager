@@ -291,8 +291,8 @@ func main() {
 	// UI 弹弹对话框。
 	uim := uimgr.New(svc)
 	uim.SetSettings(cur)
-	// 设置保存后同步给 uimgr：下次拉起 UI 子进程时的首选连接协议取自这份
-	// 快照。运行中的协议切换由 UI 自己完成（见 rpc.Switcher），不依赖这里。
+	// 设置保存后同步给 uimgr：每次启动 UI 会话时按这份快照里的连接协议
+	// 只启动一种传输服务（同步即更新，下次打开界面生效）。
 	svc.OnSettingsChanged = uim.SetSettings
 	// 语言切到 mygo 官方 i18n:权威 Language 交给 mygo.App.SetLocale,本进程
 	// 所有 locales.* 文案与原生控件都跟着 App.Locale() 走。UI 在「设置」里

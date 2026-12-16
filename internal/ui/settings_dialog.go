@@ -7,13 +7,11 @@
 package ui
 
 import (
-	"context"
 	"fmt"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
@@ -915,19 +913,29 @@ func formatRemainingTime(secs int) string {
 
 // buildRPCTransportSelect 构造「设置 → 通用 → 连接协议」下拉框。
 //
-// 业务进程默认同时讲 gRPC 与 HTTP（见 internal/rpc/mux），所以这里选的是
-// **首选**协议：切换会立刻用新协议重连，不需要重启界面；首选协议连不上时
-// 会自动兜底到另一种，下方小字显示的是真实生效的那种——只显示下拉框里的
-// 值会让「兜底了」看起来像「设置没生效」。
+// 业务进程每个 UI 会话只启动一种传输服务（按保存的设置选择），不再同时
+// 运行 gRPC 与 HTTP，因此这里只负责落盘选择：保存后当前连接保持原协议，
+// 新协议在下次打开界面（新的 UI 会话）时生效。所选设置与当前实际连接的
+// 协议不一致时，状态行提示需要重新打开界面。
 func buildRPCTransportSelect(svc rpc.Client, persist func()) ui.Element {
 	// 归一已经在业务侧做过，这里只防 UI 侧残留的空值。
 	if GlobalSettings.RpcTransport != rpc.TransportHTTP {
 		GlobalSettings.RpcTransport = rpc.TransportGRPC
 	}
 
-	switcher, hasSwitcher := svc.(rpc.TransportSwitcher)
+	reporter, hasReporter := svc.(rpc.TransportReporter)
 
-	status := ui.NewSignal(rpcTransportStatus(switcher))
+	statusText := func() string {
+		if !hasReporter {
+			return ""
+		}
+		if reporter.Transport() != GlobalSettings.RpcTransport {
+			return locales.SettingsRpcRestartHint()
+		}
+		return rpcTransportStatus(reporter)
+	}
+
+	status := ui.NewSignal(statusText())
 
 	optionLabel := rpcTransportOptionLabel
 	tagOf := func(label string) string {
@@ -937,8 +945,6 @@ func buildRPCTransportSelect(svc rpc.Client, persist func()) ui.Element {
 		return rpc.TransportGRPC
 	}
 
-	// last 记录用户上一次被接受的协议:程序化回摆(切换失败后拨回去)
-	// 不该被当成用户操作,否则会递归重连。
 	last := GlobalSettings.RpcTransport
 	sel := ui.NewSignal(optionLabel(GlobalSettings.RpcTransport))
 	watchChange(sel, func(label string) {
@@ -946,25 +952,12 @@ func buildRPCTransportSelect(svc rpc.Client, persist func()) ui.Element {
 		if tag == last {
 			return
 		}
-
-		// 先切连接、再落设置：切换失败时库里不该留下一个连不上的选项。
-		if hasSwitcher {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			err := switcher.Switch(ctx, tag)
-			cancel()
-			if err != nil {
-				logging.Printf("ui: switch rpc transport to %s: %v", tag, err)
-				sel.Set(optionLabel(last))
-				status.Set(rpcTransportStatus(switcher))
-				showError(nil, fmt.Errorf("%s: %w", locales.SettingsRpcSwitchFailed(), err))
-				return
-			}
-		}
-
+		// 协议切换不再需要确认新协议可连：业务侧下次会话才会按新设置启动
+		// 对应服务，这里只把选择写回设置并刷新状态行提示。
 		last = tag
 		GlobalSettings.RpcTransport = tag
 		persist()
-		status.Set(rpcTransportStatus(switcher))
+		status.Set(statusText())
 	})
 
 	return ui.Column().Style(s.Gap(4)).Children(func() {
@@ -981,19 +974,13 @@ func rpcTransportOptionLabel(tag string) string {
 	return locales.SettingsRpcGrpc()
 }
 
-// rpcTransportStatus 返回「实际在用哪种协议」的说明文案。
-func rpcTransportStatus(sw rpc.TransportSwitcher) string {
-	if sw == nil {
+// rpcTransportStatus 返回「当前实际在用哪种协议」的说明文案。
+func rpcTransportStatus(tr rpc.TransportReporter) string {
+	if tr == nil {
 		return ""
 	}
-	switch {
-	case sw.Transport() == rpc.TransportHTTP && sw.Fallback():
-		return locales.SettingsRpcUsingHTTPFallback()
-	case sw.Transport() == rpc.TransportHTTP:
+	if tr.Transport() == rpc.TransportHTTP {
 		return locales.SettingsRpcUsingHTTP()
-	case sw.Fallback():
-		return locales.SettingsRpcUsingGrpcFallback()
-	default:
-		return locales.SettingsRpcUsingGrpc()
 	}
+	return locales.SettingsRpcUsingGrpc()
 }

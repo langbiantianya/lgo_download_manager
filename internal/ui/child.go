@@ -38,8 +38,8 @@ func applyHandshakeLanguage(c rpc.Client) {
 
 // RunChild 是 UI 子进程角色的入口：
 //  1. 读取启动环境变量（rpc.EnvUIChild/EnvUIListen/EnvUIToken/EnvUITransport）。
-//  2. 用 rpc.DialSwitcher 连上业务进程：握手（get_settings）与消息流都在
-//     客户端内部完成，返回时就已经可用。
+//  2. 用 rpc.DialResilient 按会话协议连上业务进程：握手（get_settings）与
+//     消息流都在客户端内部完成，返回时就已经可用。
 //  3. 启动 mygo app，在 WhenReady 里创建主窗口。
 //  4. App.Run() 阻塞；窗口关闭（LightMode）或收到业务侧 close 控制消息时
 //     退出。退出后操作系统回收整个进程内存，业务进程不受影响。
@@ -61,10 +61,10 @@ func RunChild() int {
 	// ctx 贯穿整个会话：握手的往返调用与读循环都挂在它上面。这里没有
 	// 可用的取消源——UI 进程退出时由 Close 收尾。
 	//
-	// DialSwitcher 而不是 Dial：业务进程默认同时讲 gRPC 与 HTTP，首选协议
-	// 连不上时要能立刻改用另一种；连接建立之后，用户在「设置」里切换协议
-	// 与事件流断开重连也都靠它。
-	c, err := rpc.DialSwitcher(context.Background(), listen, tok, transport)
+	// DialResilient 提供事件流断开后的自动重连与重连后的状态重拉。业务进程
+	// 每个会话只启动一种协议服务，协议由 LDM_UI_TRANSPORT 指定；不存在协议
+	// 兜底与运行中切换。
+	c, err := rpc.DialResilient(context.Background(), listen, tok, transport)
 	if err != nil {
 		logging.Printf("ui.RunChild: dial failed: %v", err)
 		return 1
