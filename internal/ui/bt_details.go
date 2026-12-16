@@ -541,7 +541,7 @@ func btFormatRatio(uploaded, downloaded int64) string {
 // btStateText 把种子的状态翻译成面板上的文字。
 func btStateText(d *api.BTDetail) string {
 	switch {
-	case d.Seeding:
+	case d.Complete && d.Seeding:
 		return locales.DetailsBtStateSeeding()
 	case d.Complete:
 		return locales.DetailsBtStateComplete()

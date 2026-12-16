@@ -106,6 +106,12 @@ type Scheduler struct {
 	btTasksMu sync.Mutex
 	btTasks   map[string]*bittorrent.Handle
 
+	// btDetailsMu 保护 btDetails:每个 BT 任务最后一份实时详情快照。
+	// 句柄关闭后(分享率达标、关闭做种、重启等)详情面板仍能展示种子
+	// 信息;没有快照时再按落库元数据重建(见 BTTaskDetail)。
+	btDetailsMu sync.Mutex
+	btDetails   map[string]*bittorrent.Detail
+
 	// 事件订阅者(GUI)。筛选逻辑在消费侧完成。
 	//
 	// subs 由 subMu 单独保护,不与 mu 混用:退订路径会关闭通道,
@@ -1479,6 +1485,7 @@ func (s *Scheduler) Cancel(taskID string) error {
 	}
 	// 先停做种(BT 任务完成后可能仍在为其它 peer 上传)。
 	s.dropSeed(taskID)
+	s.forgetBTDetail(taskID)
 	removeTaskData(tk)
 	if err := s.markStatus(tk.ID, store.TaskStatus.Failed); err != nil {
 		return err
@@ -1505,6 +1512,7 @@ func (s *Scheduler) Delete(taskID string) error {
 		s.dropSeed(taskID)
 		removeTaskData(tk)
 	}
+	s.forgetBTDetail(taskID)
 	if err := s.st.DeleteTask(taskID); err != nil {
 		return err
 	}
@@ -1513,7 +1521,24 @@ func (s *Scheduler) Delete(taskID string) error {
 }
 
 // UI 侧边栏应当传 StoreFilterAll 或其它 StatusFilter 来获取子集。
+// 「做种中」不是数据库里的状态(做种中的任务在库里仍是 Completed),
+// 而是调度器内存里的做种集合:先取出 Completed 任务,再按当前真正在
+// 上传的做种任务过滤。
 func (s *Scheduler) List(filter store.StatusFilter, sort store.TaskSort) ([]*store.Task, error) {
+	if filter == store.FilterSeeding {
+		tasks, err := s.st.ListTasks(store.FilterCompleted, sort)
+		if err != nil {
+			return nil, err
+		}
+		active := s.activeSeedingTaskIDs()
+		out := make([]*store.Task, 0, len(active))
+		for _, tk := range tasks {
+			if _, ok := active[tk.ID]; ok {
+				out = append(out, tk)
+			}
+		}
+		return out, nil
+	}
 	return s.st.ListTasks(filter, sort)
 }
 
@@ -1544,6 +1569,7 @@ func (s *Scheduler) ValidateFileExistence() {
 			// 数据不在磁盘上了,做种也就失去意义(否则会一直为不存在的
 			// 文件保持种子)。放在状态落盘之后,避免与引擎收尾竞争。
 			s.dropSeed(tk.ID)
+			s.forgetBTDetail(tk.ID)
 			tk.Status = store.TaskStatus.FileLost
 			s.publish(Event{Why: "updated", Task: tk})
 		}

@@ -101,6 +101,7 @@ const (
 	StatusFilter_STATUS_FILTER_COMPLETED   StatusFilter = 5
 	StatusFilter_STATUS_FILTER_FAILED      StatusFilter = 6
 	StatusFilter_STATUS_FILTER_FILE_LOST   StatusFilter = 7
+	StatusFilter_STATUS_FILTER_SEEDING     StatusFilter = 8
 )
 
 // Enum value maps for StatusFilter.
@@ -114,6 +115,7 @@ var (
 		5: "STATUS_FILTER_COMPLETED",
 		6: "STATUS_FILTER_FAILED",
 		7: "STATUS_FILTER_FILE_LOST",
+		8: "STATUS_FILTER_SEEDING",
 	}
 	StatusFilter_value = map[string]int32{
 		"STATUS_FILTER_UNSPECIFIED": 0,
@@ -124,6 +126,7 @@ var (
 		"STATUS_FILTER_COMPLETED":   5,
 		"STATUS_FILTER_FAILED":      6,
 		"STATUS_FILTER_FILE_LOST":   7,
+		"STATUS_FILTER_SEEDING":     8,
 	}
 )
 
@@ -2649,7 +2652,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\rSTATUS_PAUSED\x10\x03\x12\x14\n" +
 	"\x10STATUS_COMPLETED\x10\x04\x12\x11\n" +
 	"\rSTATUS_FAILED\x10\x05\x12\x14\n" +
-	"\x10STATUS_FILE_LOST\x10\x06*\xec\x01\n" +
+	"\x10STATUS_FILE_LOST\x10\x06*\x87\x02\n" +
 	"\fStatusFilter\x12\x1d\n" +
 	"\x19STATUS_FILTER_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11STATUS_FILTER_ALL\x10\x01\x12\x19\n" +
@@ -2658,7 +2661,8 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x14STATUS_FILTER_PAUSED\x10\x04\x12\x1b\n" +
 	"\x17STATUS_FILTER_COMPLETED\x10\x05\x12\x18\n" +
 	"\x14STATUS_FILTER_FAILED\x10\x06\x12\x1b\n" +
-	"\x17STATUS_FILTER_FILE_LOST\x10\a*\x8d\x01\n" +
+	"\x17STATUS_FILTER_FILE_LOST\x10\a\x12\x19\n" +
+	"\x15STATUS_FILTER_SEEDING\x10\b*\x8d\x01\n" +
 	"\bTaskSort\x12\x19\n" +
 	"\x15TASK_SORT_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16TASK_SORT_CREATED_DESC\x10\x01\x12\x19\n" +

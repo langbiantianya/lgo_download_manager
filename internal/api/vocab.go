@@ -47,6 +47,7 @@ const (
 	FilterAll         StatusFilter = "all"
 	FilterPending     StatusFilter = "pending"
 	FilterDownloading StatusFilter = "downloading"
+	FilterSeeding     StatusFilter = "seeding"
 	FilterPaused      StatusFilter = "paused"
 	FilterCompleted   StatusFilter = "completed"
 	FilterFailed      StatusFilter = "failed"

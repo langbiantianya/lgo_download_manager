@@ -194,6 +194,37 @@ func TestTaskListStatusChangeUnderFilterRefetches(t *testing.T) {
 	}
 }
 
+// TestTaskListSeedingEventRefetches 校验做种集合变化事件（任务开始做种
+// 或分享率达标停止做种）会让按「做种中」等状态筛选的列表重新取数：做种
+// 状态不进任务快照，只有重新 List 才能让任务进入/退出集合。
+func TestTaskListSeedingEventRefetches(t *testing.T) {
+	seed := &api.Task{
+		ID: "seed-1", URL: "https://example.com/seed.iso", SavePath: "/tmp/seed.iso",
+		Status: api.StatusCompleted,
+	}
+	svc := &countingService{tasks: []*api.Task{seed}}
+	tl := newTaskList(svc, ui.NewSignal(string(api.FilterSeeding)))
+
+	tl.refresh()
+	base := svc.listCalls()
+	if base != 1 {
+		t.Fatalf("首次取数 = %d 次, want 1", base)
+	}
+	if got := len(tl.items.Peek()); got != 1 {
+		t.Fatalf("做种中列表条目数 = %d, want 1", got)
+	}
+
+	// 分享率达标：任务退出做种集合。
+	svc.setTasks()
+	tl.onEvent(api.Event{Why: "seeding"})
+	if got := svc.listCalls(); got != base+1 {
+		t.Fatalf("seeding 事件后 List 调用 = %d 次, want %d", got, base+1)
+	}
+	if got := len(tl.items.Peek()); got != 0 {
+		t.Fatalf("退出做种后条目数 = %d, want 0", got)
+	}
+}
+
 // TestTaskListRowMapKeyedByTaskID 验证行状态容器按任务 ID 复用，且不会
 // 被复用给别的任务（Fyne 版的 bindRow 反向映射在这里没有对应物）。
 func TestTaskListRowMapKeyedByTaskID(t *testing.T) {

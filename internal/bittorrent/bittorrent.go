@@ -355,7 +355,12 @@ func (m *Manager) startClientLocked() error {
 	tc.ListenPort = cfg.ListenPort // 0 => 系统随机分配
 	tc.NoDHT = !cfg.EnableDHT
 	tc.DisablePEX = !cfg.EnablePEX
-	tc.Seed = cfg.SeedRatio > 0
+	// 客户端层面始终允许做种(Seed=true):是否在下载完成后保留种子上传由
+	// scheduler 依据分享率/同时做种上限决定(keepSeeding/Close)。上游的
+	// config.Seed 只是「愿意无偿上传」的总开关,若它随 SeedRatio 在构造期
+	// 固化,用户运行中修改分享率或客户端早于设置创建时,AllowUpload 会失效,
+	// 任务完成后无法进入做种。
+	tc.Seed = true
 	maxPeers := cfg.MaxPeersPerTorrent
 	if maxPeers <= 0 {
 		maxPeers = defaultMaxPeersPerTorrent
@@ -437,7 +442,6 @@ func requiresRestart(old, cfg Config) bool {
 		old.MaxUnverifiedBytes != cfg.MaxUnverifiedBytes ||
 		old.MaxAllocPeerRequestDataPerConn != cfg.MaxAllocPeerRequestDataPerConn ||
 		old.TorrentPeersHighWater != cfg.TorrentPeersHighWater ||
-		(old.SeedRatio > 0) != (cfg.SeedRatio > 0) ||
 		strings.Join(old.ExtraTrackers, ",") != strings.Join(cfg.ExtraTrackers, ",") ||
 		(old.HTTPProxy == nil) != (cfg.HTTPProxy == nil) ||
 		(old.PeerProxy == nil) != (cfg.PeerProxy == nil) {
@@ -588,6 +592,90 @@ func TorrentFileList(data []byte) (name string, files []TorrentFileEntry, total 
 	return name, files, total, nil
 }
 
+// MetaInfoSummary 是从落库种子元数据解析出的静态信息,供句柄已经关闭
+// (完成但不再做种、分享率达标、程序重启等)后仍能展示任务详情。
+type MetaInfoSummary struct {
+	Name        string
+	InfoHash    string
+	Trackers    []string
+	PieceLength int64
+	Pieces      int
+	Total       int64
+	// Files 的 Path 与 FileProgress.Path 同口径:单文件种子为 <种子名>,
+	// 多文件种子为 <种子名>/<种子内相对路径>。
+	Files []TorrentFileEntry
+}
+
+// ParseStoredMeta 解析持久化的种子元数据(完整 .torrent 字节或仅 info
+// 字典)。fullMeta 优先;两者都为空时返回错误。用于详情面板的离线回退。
+func ParseStoredMeta(fullMeta, infoBytes []byte) (MetaInfoSummary, error) {
+	var mi *metainfo.MetaInfo
+	switch {
+	case len(fullMeta) > 0:
+		loaded, err := metainfo.Load(bytes.NewReader(fullMeta))
+		if err != nil {
+			return MetaInfoSummary{}, fmt.Errorf("bittorrent: parse stored torrent: %w", err)
+		}
+		mi = loaded
+	case len(infoBytes) > 0:
+		mi = &metainfo.MetaInfo{InfoBytes: infoBytes}
+	default:
+		return MetaInfoSummary{}, errors.New("bittorrent: empty stored torrent metadata")
+	}
+	info, err := mi.UnmarshalInfo()
+	if err != nil {
+		return MetaInfoSummary{}, fmt.Errorf("bittorrent: decode stored torrent info: %w", err)
+	}
+	name := info.BestName()
+	s := MetaInfoSummary{
+		Name:        name,
+		PieceLength: info.PieceLength,
+		Pieces:      info.NumPieces(),
+		Total:       info.TotalLength(),
+	}
+	if len(mi.InfoBytes) > 0 {
+		s.InfoHash = mi.HashInfoBytes().HexString()
+	}
+	for _, tier := range mi.UpvertedAnnounceList() {
+		s.Trackers = append(s.Trackers, tier...)
+	}
+	if len(info.Files) == 0 {
+		if name != "" {
+			s.Files = []TorrentFileEntry{{Path: name, Length: info.Length}}
+		}
+		return s, nil
+	}
+	for _, f := range info.Files {
+		rel := strings.TrimPrefix(filepath.ToSlash(filepath.Join(f.Path...)), "./")
+		if rel == "" || rel == "." {
+			continue
+		}
+		p := rel
+		if name != "" {
+			p = strings.TrimSuffix(name, "/") + "/" + rel
+		}
+		s.Files = append(s.Files, TorrentFileEntry{Path: p, Length: f.Length})
+	}
+	return s, nil
+}
+
+// CompleteBuckets 返回数据全部完成时的分片桶:桶数与实时采样一致
+// (不超过 maxPieceBuckets),每个桶都是完整值 255。
+func CompleteBuckets(numPieces int) []uint8 {
+	if numPieces <= 0 {
+		return nil
+	}
+	n := numPieces
+	if n > maxPieceBuckets {
+		n = maxPieceBuckets
+	}
+	out := make([]uint8, n)
+	for i := range out {
+		out[i] = 255
+	}
+	return out
+}
+
 // InfoBytesFromTorrentFile 抽出 .torrent 里的 info 字典原始字节,
 // 供调用方缓存/复用(见 AddInfoBytes)。用做种端已知的种子文件直接
 // 恢复任务时很有用。
@@ -681,8 +769,15 @@ func (h *Handle) Dir() string { return h.dir }
 // Name 返回种子名(元数据未到时返回空串)。
 func (h *Handle) Name() string { return h.t.Name() }
 
-// Seeding 报告当前任务是否处于做种状态(数据已完整且愿意未取偿上传)。
-func (h *Handle) Seeding() bool { return h.t.Seeding() }
+// Seeding 报告当前任务是否真正在做种:数据已完整(且通过校验)并且
+// 客户端愿意上传。上游 Torrent.Seeding() 只表示「愿意上传」,下载过程中
+// 同样为 true,不能直接当作做种状态展示。
+func (h *Handle) Seeding() bool {
+	if h == nil || h.t == nil || h.closed.Load() {
+		return false
+	}
+	return h.Complete() && h.t.Seeding()
+}
 
 // UploadedData 返回已上传的负载字节数,供分享率控制使用。
 func (h *Handle) UploadedData() int64 {
@@ -692,6 +787,10 @@ func (h *Handle) UploadedData() int64 {
 
 // Done 在句柄关闭后关闭,供做种监控 goroutine 退出。
 func (h *Handle) Done() <-chan struct{} { return h.done }
+
+// Closed 报告句柄是否已经释放。句柄关闭后种子已从客户端摘除,详情采样
+// 只会返回空快照,调用方应改用缓存或落库元数据。
+func (h *Handle) Closed() bool { return h == nil || h.closed.Load() }
 
 // AllowUpload 允许该种子向 peer 上传数据,用于做种队列晋升。
 func (h *Handle) AllowUpload() {
@@ -805,12 +904,14 @@ func (h *Handle) Snapshot() Snapshot {
 	}
 	stats := h.t.Stats()
 	snap.Peers = stats.ActivePeers
-	snap.Seeding = h.t.Seeding()
 	if selActive {
 		snap.Complete = allPiecesComplete(h.t, selRanges)
 	} else {
 		snap.Complete = h.t.Complete().Bool()
 	}
+	// 只有完整之后才谈得上做种;上游 Seeding() 表示「愿意上传」而非
+	// 「已完成并在做种」,下载过程中也恒为 true。
+	snap.Seeding = snap.Complete && h.t.Seeding()
 	snap.SpeedBPS = h.measureSpeed(snap.Downloaded)
 	return snap
 }
@@ -946,12 +1047,12 @@ func (h *Handle) Detail() Detail {
 		})
 	}
 
-	d.Seeding = h.t.Seeding()
 	if selActive {
 		d.Complete = allPiecesComplete(h.t, selRanges)
 	} else {
 		d.Complete = h.t.Complete().Bool()
 	}
+	d.Seeding = d.Complete && h.t.Seeding()
 	d.SpeedBPS = h.measureSpeed(d.Downloaded)
 	d.UploadBPS = h.measureUploadSpeed(d.Uploaded)
 	return d

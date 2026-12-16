@@ -15,6 +15,7 @@
   "mainSidebarHeader": "タスクフィルター",
   "mainFilterAll": "すべて",
   "mainFilterDownloading": "ダウンロード中",
+  "mainFilterSeeding": "シード中",
   "mainFilterPaused": "一時停止中",
   "mainFilterCompleted": "完了",
   "mainFilterFailed": "失敗",

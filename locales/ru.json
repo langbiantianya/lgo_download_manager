@@ -15,6 +15,7 @@
   "mainSidebarHeader": "Фильтр задач",
   "mainFilterAll": "Все",
   "mainFilterDownloading": "Загружается",
+  "mainFilterSeeding": "Раздача",
   "mainFilterPaused": "Приостановлено",
   "mainFilterCompleted": "Завершено",
   "mainFilterFailed": "Ошибка",

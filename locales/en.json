@@ -15,6 +15,7 @@
   "mainSidebarHeader": "Task Filter",
   "mainFilterAll": "All",
   "mainFilterDownloading": "Downloading",
+  "mainFilterSeeding": "Seeding",
   "mainFilterPaused": "Paused",
   "mainFilterCompleted": "Completed",
   "mainFilterFailed": "Failed",

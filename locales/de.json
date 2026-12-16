@@ -15,6 +15,7 @@
   "mainSidebarHeader": "Auftragsfilter",
   "mainFilterAll": "Alle",
   "mainFilterDownloading": "Lädt",
+  "mainFilterSeeding": "Seeding",
   "mainFilterPaused": "Pausiert",
   "mainFilterCompleted": "Abgeschlossen",
   "mainFilterFailed": "Fehlgeschlagen",

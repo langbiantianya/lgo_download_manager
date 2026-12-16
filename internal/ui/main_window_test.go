@@ -107,7 +107,7 @@ func TestPauseAllTasksOnlyTargetsRunning(t *testing.T) {
 // TestSidebarFiltersAndLabels 校验侧边栏的固定顺序，以及每个筛选值都能
 // 翻成当前语言的文案——切语言后标签跟着变，未知值原样返回。
 func TestSidebarFiltersAndLabels(t *testing.T) {
-	want := []string{"all", "downloading", "paused", "completed", "failed", "filelost"}
+	want := []string{"all", "downloading", "seeding", "paused", "completed", "failed", "filelost"}
 	if got := strings.Join(sidebarFilters, ","); got != strings.Join(want, ",") {
 		t.Fatalf("sidebarFilters = %v, want %v", sidebarFilters, want)
 	}
@@ -117,6 +117,9 @@ func TestSidebarFiltersAndLabels(t *testing.T) {
 	setTestLocale(t, "zh-Hans")
 	if got := m.sidebarLabel("all"); got != "全部" {
 		t.Errorf("zh-Hans 的 all 标签 = %q, want 全部", got)
+	}
+	if got := m.sidebarLabel("seeding"); got != "做种中" {
+		t.Errorf("zh-Hans 的 seeding 标签 = %q, want 做种中", got)
 	}
 	if got := m.sidebarLabel("filelost"); got != "文件丢失" {
 		t.Errorf("zh-Hans 的 filelost 标签 = %q, want 文件丢失", got)
@@ -134,6 +137,9 @@ func TestSidebarFiltersAndLabels(t *testing.T) {
 	}
 	if got := m.sidebarLabel("downloading"); got != "Downloading" {
 		t.Errorf("en 的 downloading 标签 = %q, want Downloading", got)
+	}
+	if got := m.sidebarLabel("seeding"); got != "Seeding" {
+		t.Errorf("en 的 seeding 标签 = %q, want Seeding", got)
 	}
 
 	if got := m.sidebarLabel("unknown-filter"); got != "unknown-filter" {

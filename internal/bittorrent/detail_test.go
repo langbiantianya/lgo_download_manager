@@ -11,8 +11,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
+
+	"github.com/anacrolix/torrent/bencode"
+	"github.com/anacrolix/torrent/metainfo"
 )
 
 // TestDetailReportsTorrentFacts 校验 BT 详情快照:infohash、分片大小与
@@ -130,6 +134,146 @@ func TestDetailPieceBucketsReflectCompleteData(t *testing.T) {
 	for i, v := range d.PieceBuckets {
 		if v != 255 {
 			t.Errorf("bucket %d = %d, want 255 (the piece is already on disk)", i, v)
+		}
+	}
+}
+
+// TestSeedingRequiresCompleteData 是回归用例:上游 Torrent.Seeding() 只表示
+// 「客户端愿意上传」,下载过程中同样为 true。导出的做种状态必须同时要求
+// 数据完整,否则 UI 会把下载中的任务显示成「做种中」。
+func TestSeedingRequiresCompleteData(t *testing.T) {
+	requireLoopback(t)
+	content := fakePayload(128 << 10)
+	_, torrentBytes := makeSingleFileTorrent(t, "incomplete.bin", content, 64<<10)
+
+	m, err := New(Config{MaxPeersPerTorrent: 4, EnableDHT: false, EnablePEX: false, SeedRatio: 2})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer m.Close()
+
+	h, err := m.AddTorrentBytes(context.Background(), torrentBytes, t.TempDir())
+	if err != nil {
+		t.Fatalf("AddTorrentBytes: %v", err)
+	}
+	defer h.Close()
+	h.StartDownloading()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := h.WaitInfo(ctx); err != nil {
+		t.Fatalf("WaitInfo: %v", err)
+	}
+
+	if h.Seeding() {
+		t.Error("an incomplete torrent must not report Seeding() = true")
+	}
+	if d := h.Detail(); d.Complete || d.Seeding {
+		t.Errorf("Detail Complete=%v Seeding=%v, want false/false for an incomplete torrent", d.Complete, d.Seeding)
+	}
+	if s := h.Snapshot(); s.Complete || s.Seeding {
+		t.Errorf("Snapshot Complete=%v Seeding=%v, want false/false for an incomplete torrent", s.Complete, s.Seeding)
+	}
+	if h.Closed() {
+		t.Error("a live handle reported Closed() = true")
+	}
+}
+
+// TestParseStoredMeta 校验落库元数据的离线解析:单文件、多文件、仅 info
+// 字典、tracker 提取,以及空输入报错。句柄关闭后的任务详情靠它重建。
+func TestParseStoredMeta(t *testing.T) {
+	content := fakePayload(48 << 10)
+	mi, _ := makeSingleFileTorrent(t, "solo.bin", content, 16<<10)
+
+	// 完整 metainfo:带 announce-list 的版本。
+	fullWithTrackers, err := bencode.Marshal(&metainfo.MetaInfo{
+		InfoBytes:    mi.InfoBytes,
+		Announce:     "http://tracker.example/announce",
+		AnnounceList: [][]string{{"http://tracker.example/announce"}, {"udp://backup.example:6969"}},
+	})
+	if err != nil {
+		t.Fatalf("marshal metainfo: %v", err)
+	}
+	sum, err := ParseStoredMeta(fullWithTrackers, mi.InfoBytes)
+	if err != nil {
+		t.Fatalf("ParseStoredMeta(full): %v", err)
+	}
+	if sum.Name != "solo.bin" {
+		t.Errorf("Name = %q, want solo.bin", sum.Name)
+	}
+	if want := mi.HashInfoBytes().HexString(); sum.InfoHash != want {
+		t.Errorf("InfoHash = %q, want %q", sum.InfoHash, want)
+	}
+	if sum.Total != int64(len(content)) || sum.PieceLength != 16<<10 || sum.Pieces != 3 {
+		t.Errorf("Total/PieceLength/Pieces = %d/%d/%d, want %d/%d/3",
+			sum.Total, sum.PieceLength, sum.Pieces, len(content), 16<<10)
+	}
+	wantTrackers := []string{"http://tracker.example/announce", "udp://backup.example:6969"}
+	if !reflect.DeepEqual(sum.Trackers, wantTrackers) {
+		t.Errorf("Trackers = %v, want %v", sum.Trackers, wantTrackers)
+	}
+	wantFiles := []TorrentFileEntry{{Path: "solo.bin", Length: int64(len(content))}}
+	if !reflect.DeepEqual(sum.Files, wantFiles) {
+		t.Errorf("Files = %+v, want %+v", sum.Files, wantFiles)
+	}
+
+	// 只有 info 字典时也能解析(旧版本缓存)。
+	infoOnly, err := ParseStoredMeta(nil, mi.InfoBytes)
+	if err != nil {
+		t.Fatalf("ParseStoredMeta(info only): %v", err)
+	}
+	if infoOnly.Name != "solo.bin" || infoOnly.Total != int64(len(content)) {
+		t.Errorf("info-only summary = %+v, want name solo.bin / total %d", infoOnly, len(content))
+	}
+	if infoOnly.InfoHash != mi.HashInfoBytes().HexString() {
+		t.Errorf("info-only InfoHash = %q, want %q", infoOnly.InfoHash, mi.HashInfoBytes().HexString())
+	}
+	if len(infoOnly.Trackers) != 0 {
+		t.Errorf("info-only Trackers = %v, want empty", infoOnly.Trackers)
+	}
+
+	// 多文件种子:路径口径为 <种子名>/<相对路径>。
+	a, b := fakePayload(10<<10), fakePayload(20<<10)
+	multiMI, multiFull := testMultiFileTorrent(t, a, b, 8<<10)
+	multi, err := ParseStoredMeta(multiFull, nil)
+	if err != nil {
+		t.Fatalf("ParseStoredMeta(multi): %v", err)
+	}
+	if multi.Name != "pack" || multi.Total != int64(len(a)+len(b)) || multi.Pieces != 4 {
+		t.Errorf("multi = name %q total %d pieces %d, want pack/%d/4", multi.Name, multi.Total, multi.Pieces, len(a)+len(b))
+	}
+	wantMultiFiles := []TorrentFileEntry{
+		{Path: "pack/docs/a.bin", Length: int64(len(a))},
+		{Path: "pack/docs/b.bin", Length: int64(len(b))},
+	}
+	if !reflect.DeepEqual(multi.Files, wantMultiFiles) {
+		t.Errorf("multi Files = %+v, want %+v", multi.Files, wantMultiFiles)
+	}
+	if multi.InfoHash != multiMI.HashInfoBytes().HexString() {
+		t.Errorf("multi InfoHash = %q, want %q", multi.InfoHash, multiMI.HashInfoBytes().HexString())
+	}
+
+	if _, err := ParseStoredMeta(nil, nil); err == nil {
+		t.Error("expected an error for empty stored metadata")
+	}
+}
+
+// TestCompleteBuckets 校验离线重建用的「全完成」分片桶:长度受 maxPieceBuckets
+// 限制且每个桶都是 255。
+func TestCompleteBuckets(t *testing.T) {
+	if got := CompleteBuckets(0); got != nil {
+		t.Errorf("CompleteBuckets(0) = %v, want nil", got)
+	}
+	if got := CompleteBuckets(3); !reflect.DeepEqual(got, []uint8{255, 255, 255}) {
+		t.Errorf("CompleteBuckets(3) = %v, want [255 255 255]", got)
+	}
+	big := CompleteBuckets(maxPieceBuckets + 50)
+	if len(big) != maxPieceBuckets {
+		t.Fatalf("CompleteBuckets(large) len = %d, want %d", len(big), maxPieceBuckets)
+	}
+	for i, v := range big {
+		if v != 255 {
+			t.Fatalf("bucket %d = %d, want 255", i, v)
 		}
 	}
 }

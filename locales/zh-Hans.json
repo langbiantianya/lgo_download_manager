@@ -15,6 +15,7 @@
   "mainSidebarHeader": "任务筛选",
   "mainFilterAll": "全部",
   "mainFilterDownloading": "下载中",
+  "mainFilterSeeding": "做种中",
   "mainFilterPaused": "已暂停",
   "mainFilterCompleted": "已完成",
   "mainFilterFailed": "失败",

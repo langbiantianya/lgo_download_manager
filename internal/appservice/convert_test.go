@@ -287,6 +287,7 @@ func TestStatusFilterValuesMatchStore(t *testing.T) {
 		{"all", api.FilterAll, store.FilterAll},
 		{"pending", api.FilterPending, store.FilterPending},
 		{"downloading", api.FilterDownloading, store.FilterDownloading},
+		{"seeding", api.FilterSeeding, store.FilterSeeding},
 		{"paused", api.FilterPaused, store.FilterPaused},
 		{"completed", api.FilterCompleted, store.FilterCompleted},
 		{"failed", api.FilterFailed, store.FilterFailed},

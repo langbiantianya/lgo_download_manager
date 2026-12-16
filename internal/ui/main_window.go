@@ -45,7 +45,7 @@ type MainWindow struct {
 	svc rpc.Client
 	win *mygo.Window
 
-	// filter 是当前状态筛选（all/downloading/paused/completed/failed/filelost），
+	// filter 是当前状态筛选（all/downloading/seeding/paused/completed/failed/filelost），
 	// 与侧边栏的选中 ID 直接对应，不再需要「标签↔筛选值」的映射。
 	filter *ui.Signal[string]
 	// searchDraft 是搜索框正在编辑的文本；searchApplied 是去抖之后真正
@@ -268,7 +268,7 @@ func (m *MainWindow) viewSettings() {
 }
 
 // sidebarFilters 是侧边栏的固定顺序。
-var sidebarFilters = []string{"all", "downloading", "paused", "completed", "failed", "filelost"}
+var sidebarFilters = []string{"all", "downloading", "seeding", "paused", "completed", "failed", "filelost"}
 
 // sidebarLabel 把筛选值翻译成当前语言的显示标签。
 func (m *MainWindow) sidebarLabel(filterVal string) string {
@@ -277,6 +277,8 @@ func (m *MainWindow) sidebarLabel(filterVal string) string {
 		return locales.MainFilterAll()
 	case "downloading":
 		return locales.MainFilterDownloading()
+	case "seeding":
+		return locales.MainFilterSeeding()
 	case "paused":
 		return locales.MainFilterPaused()
 	case "completed":

@@ -187,6 +187,16 @@ func (msgs Messages) MainFilterDownloading() string {
 	return Catalog.Format(msgs.locale, "mainFilterDownloading", nil)
 }
 
+// MainFilterSeeding says "做种中"
+// in the language the app shows.
+func MainFilterSeeding() string { return In(i18n.Locale()).MainFilterSeeding() }
+
+// MainFilterSeeding says "做种中"
+// in the language of msgs.
+func (msgs Messages) MainFilterSeeding() string {
+	return Catalog.Format(msgs.locale, "mainFilterSeeding", nil)
+}
+
 // MainFilterPaused says "已暂停"
 // in the language the app shows.
 func MainFilterPaused() string { return In(i18n.Locale()).MainFilterPaused() }

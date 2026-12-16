@@ -52,6 +52,7 @@ enum StatusFilter {
   STATUS_FILTER_COMPLETED = 5;
   STATUS_FILTER_FAILED = 6;
   STATUS_FILTER_FILE_LOST = 7;
+  STATUS_FILTER_SEEDING = 8;
 }
 
 // TaskSort 是任务列表的排序方式。UNSPECIFIED 表示默认排序。

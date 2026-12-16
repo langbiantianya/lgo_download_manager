@@ -370,6 +370,7 @@ func TestListParamsRoundTrip(t *testing.T) {
 		{Filter: api.FilterAll, Sort: api.SortCreatedDesc},
 		{Filter: api.FilterPending, Sort: api.SortCreatedAsc},
 		{Filter: api.FilterDownloading, Sort: api.SortNameAsc},
+		{Filter: api.FilterSeeding, Sort: api.SortCreatedDesc},
 		{Filter: api.FilterPaused, Sort: api.SortNameDesc},
 		{Filter: api.FilterCompleted, Sort: api.SortCreatedDesc},
 		{Filter: api.FilterFailed, Sort: api.SortCreatedDesc},
@@ -603,7 +604,7 @@ func TestEnumTablesCoverEveryConstant(t *testing.T) {
 	}
 	for _, f := range []api.StatusFilter{
 		api.FilterAll, api.FilterPending, api.FilterDownloading,
-		api.FilterPaused, api.FilterCompleted, api.FilterFailed,
+		api.FilterSeeding, api.FilterPaused, api.FilterCompleted, api.FilterFailed,
 		api.FilterFileLost,
 	} {
 		if _, ok := filterToPB[f]; !ok {

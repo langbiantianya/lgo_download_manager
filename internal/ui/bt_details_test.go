@@ -267,6 +267,7 @@ func TestBTStateText(t *testing.T) {
 		{"seeding", &api.BTDetail{Seeding: true, Complete: true}, locales.DetailsBtStateSeeding()},
 		{"complete", &api.BTDetail{Complete: true}, locales.DetailsBtStateComplete()},
 		{"downloading", &api.BTDetail{}, locales.DetailsBtStateDownloading()},
+		{"downloading despite seeding bit", &api.BTDetail{Seeding: true}, locales.DetailsBtStateDownloading()},
 	}
 	for _, c := range cases {
 		if got, want := btStateText(c.d), c.want; got != want {

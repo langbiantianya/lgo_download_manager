@@ -95,6 +95,7 @@ const (
 	FilterAll         StatusFilter = "all"
 	FilterPending     StatusFilter = "pending"
 	FilterDownloading StatusFilter = "downloading"
+	FilterSeeding     StatusFilter = "seeding"
 	FilterPaused      StatusFilter = "paused"
 	FilterCompleted   StatusFilter = "completed"
 	FilterFailed      StatusFilter = "failed"
@@ -111,7 +112,9 @@ func (f StatusFilter) filterStatus() (Status, bool) {
 		return _downloading, true
 	case FilterPaused:
 		return _paused, true
-	case FilterCompleted:
+	case FilterCompleted, FilterSeeding:
+		// 做种中的任务在库里仍是 Completed，是否真的做种由调度器
+		// 结合内存中的做种集合进一步筛选。
 		return _completed, true
 	case FilterFailed:
 		return _failed, true
