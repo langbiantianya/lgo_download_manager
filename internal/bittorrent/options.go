@@ -236,9 +236,10 @@ func (h *Handle) advanceSequential(st *seqState) {
 			end = numPieces
 		}
 		for i := start; i < end && len(window) < seqWindowPieces; i++ {
-			if t.PieceBytesMissing(i) == 0 {
-				// 该分片已完整（或脏字节已写完等待校验）。游标与窗口
-				// 一起前进，不必回头再扫已完整的分片。
+			if pieceComplete(t, i) {
+				// 该分片已完成并通过校验。游标与窗口一起前进，不必回头
+				// 再扫已完整的分片；不能只看 PieceBytesMissing==0，因为
+				// 字节写满但尚未校验/校验失败的分片它也会返回 0。
 				if i == cursor {
 					cursor++
 				}
@@ -418,14 +419,25 @@ func (h *Handle) selectedFilesForRead() (files []*torrent.File, active bool, ran
 	return sel, active, rg
 }
 
+// pieceComplete 报告分片是否已完成并通过哈希校验。PieceBytesMissing
+// 在「字节写满但尚未校验」时也可能为 0，不能用来判定完成。
+func pieceComplete(t *torrent.Torrent, i int) bool {
+	if t == nil || i < 0 || i >= int(t.NumPieces()) {
+		return true
+	}
+	st := t.Piece(i).State()
+	return st.Ok && st.Complete
+}
+
 // allPiecesComplete 报告给定分片区间内所有分片是否都已校验完成。
 func allPiecesComplete(t *torrent.Torrent, ranges []pieceRange) bool {
 	if len(ranges) == 0 {
-		return false
+		// 选中文件均为 0 字节（没有任何分片）：没有需要下载的内容。
+		return true
 	}
 	for _, r := range ranges {
 		for i := r.begin; i < r.end; i++ {
-			if t.PieceBytesMissing(i) != 0 {
+			if !pieceComplete(t, i) {
 				return false
 			}
 		}

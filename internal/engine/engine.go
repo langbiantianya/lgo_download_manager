@@ -392,9 +392,7 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 			if err == nil {
 				continue
 			}
-			if lastErr == nil {
-				lastErr = err
-			}
+			lastErr = preferRoundError(lastErr, err)
 			if protocol.IsTerminal(err) {
 				roundCancel()
 				continue
@@ -424,6 +422,14 @@ func (j *Job) Run(ctx context.Context, useRange bool) error {
 				j.log.Warn("source changed mid-download; keeping verified prefix", "prefix", prefix, "total", j.total)
 				j.keepVerifiedPrefix(prefix, &bytesDone, &chunksDone, &resumed)
 				continue
+			}
+			// 暂停/取消时 tryPreservePrefix 会因上下文取消而失败，不能把
+			// 它当作「前缀不一致」进入全量重下并截断已有进度。
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if j.stopped.Load() {
+				return errJobStopped
 			}
 			// 探测阶段可能被代理或短暂的服务端行为误导。已经退出的分片
 			// 可能留下零散字节，但全量流从 0 开始并覆盖到 EOF 后仍是

@@ -85,6 +85,11 @@ func (j *Job) keepVerifiedPrefix(prefix int64, bytesDone *atomic.Int64, chunksDo
 		}
 		atomic.StoreInt64(&c.progress, p)
 		c.initialResumed = p - c.start
+		// 保留前缀是对主源重新探测校验后的结论；未完成分片统一回到主源
+		// 重新分配，避免继续沿用源变化前绑定的旧镜像/失效源。
+		c.src = 0
+		c.srcFails = 0
+		c.deadSrcs = nil
 		if p > c.end {
 			completed++
 		}

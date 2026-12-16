@@ -105,9 +105,7 @@ func (j *Job) runControlled(ctx context.Context, ctrl ConcurrencyController,
 			if err == nil {
 				continue
 			}
-			if lastErr == nil {
-				lastErr = err
-			}
+			lastErr = preferRoundError(lastErr, err)
 			if protocol.IsTerminal(err) {
 				roundCancel()
 				continue
@@ -162,6 +160,13 @@ func (j *Job) runControlled(ctx context.Context, ctrl ConcurrencyController,
 				j.log.Warn("source changed mid-download; keeping verified prefix", "prefix", prefix, "total", j.total)
 				j.keepVerifiedPrefix(prefix, bytesDone, chunksDone, resumed)
 				continue
+			}
+			// 暂停/取消导致的探测失败不是前缀不一致，不要截断已有文件。
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if j.stopped.Load() {
+				return errJobStopped
 			}
 			j.log.Warn("server stopped honoring byte ranges; restarting as a stream", "err", lastErr)
 			return runStreaming(0)

@@ -69,3 +69,30 @@ func TestSourceSelectorWeightsByThroughputAndFailRate(t *testing.T) {
 		t.Fatalf("高吞吐低失败源被选中 %d/%d 次，权重未生效", fast, trials)
 	}
 }
+
+func TestSourceSelectorSkipsPenalizedAndOpenSource(t *testing.T) {
+	reg, _ := newTestRegistry(t)
+	now := time.Now()
+	badKey := KeyFor("https://bad.example/x", 1024)
+	reg.mu.Lock()
+	reg.profiles[badKey] = store.SourceProfile{
+		Host: badKey.Host, SizeBucket: badKey.SizeBucket,
+		ThroughputEWMA: 100_000_000, FailRate: 0, VerifiedAt: now,
+		PenaltyUntil: now.Add(time.Minute),
+	}
+	reg.mu.Unlock()
+
+	s := NewSourceSelector([]string{"https://bad.example/x", "https://good.example/x"}, 1024, reg)
+	s.now = func() time.Time { return now }
+	for range 100 {
+		if got := s.PickSource(nil); got != 1 {
+			t.Fatalf("冷却中的源不应被选中: got %d", got)
+		}
+	}
+	// 全部冷却时返回 -1，由调用方决定等待或回退。
+	onlyBad := NewSourceSelector([]string{"https://bad.example/x"}, 1024, reg)
+	onlyBad.now = func() time.Time { return now }
+	if got := onlyBad.PickSource(nil); got != -1 {
+		t.Fatalf("全部冷却时 PickSource = %d, want -1", got)
+	}
+}

@@ -71,9 +71,14 @@ func (s *Scheduler) bandwidthSnapshot() (adaptive.BandwidthConfig, *adaptive.Ban
 
 // newTaskLimiter 为一个刚启动的非 BT 任务创建独立限速器。初值按当前
 // 全局下载限速设置，后续每个节拍由 rebalanceBandwidth 按预算分配覆盖。
+// 预算器关闭时返回共享的 downloadLimiter，恢复旧版「所有非 BT 任务共享
+// 全局限速」语义（多个任务各给一份全局限速会放大总速率）。
 func (s *Scheduler) newTaskLimiter() *rate.Limiter {
-	l := rate.NewLimiter(rate.Inf, 1)
 	cfg, _ := s.bandwidthSnapshot()
+	if !cfg.Enabled && s.downloadLimiter != nil {
+		return s.downloadLimiter
+	}
+	l := rate.NewLimiter(rate.Inf, 1)
 	applyLimiterRate(l, int64(cfg.DownloadLimitKiB)*1024)
 	return l
 }
@@ -117,6 +122,8 @@ func (s *Scheduler) rebalanceBandwidth() {
 
 	// 先在 s.mu 下拿任务与限速器指针，再逐个进 dirtyMu 读任务字段：
 	// 锁序与 markProgress/flushAll 一致（不持 dirtyMu 调引擎或做 I/O）。
+	// task 指针也在 s.mu 内快照（rj.task 只在该锁下写入），后续不再在
+	// 锁外读 rj.task，避免启动准备与刷盘并发时的数据竞争。
 	s.mu.Lock()
 	jobs := make([]*runningJob, 0, len(s.jobs))
 	for _, rj := range s.jobs {
@@ -124,15 +131,12 @@ func (s *Scheduler) rebalanceBandwidth() {
 			jobs = append(jobs, rj)
 		}
 	}
-	type limiterRef struct {
-		rj      *runningJob
-		limiter *rate.Limiter
-		bt      bool
-	}
-	limiterRefs := make([]limiterRef, 0, len(jobs))
+	limiterRefs := make([]bwLimiterRef, 0, len(jobs))
 	btDownloading := false
 	for _, rj := range jobs {
-		limiterRefs = append(limiterRefs, limiterRef{rj: rj, limiter: rj.limiter, bt: rj.bt})
+		limiterRefs = append(limiterRefs, bwLimiterRef{
+			rj: rj, limiter: rj.limiter, bt: rj.bt, task: rj.task,
+		})
 		if rj.bt {
 			btDownloading = true
 		}
@@ -145,15 +149,16 @@ func (s *Scheduler) rebalanceBandwidth() {
 
 	tasks := make([]adaptive.BandwidthTask, 0, len(jobs))
 	taskIDByRJ := make(map[*runningJob]string, len(jobs))
-	for _, rj := range jobs {
-		if rj.bt || rj.task == nil {
+	for _, ref := range limiterRefs {
+		if ref.bt || ref.task == nil {
 			continue
 		}
+		rj := ref.rj
 		rj.dirtyMu.Lock()
-		taskID := rj.task.ID
-		priority := rj.task.Priority
-		total := rj.task.TotalSize
-		downloaded := rj.task.Downloaded
+		taskID := ref.task.ID
+		priority := ref.task.Priority
+		total := ref.task.TotalSize
+		downloaded := ref.task.Downloaded
 		rj.dirtyMu.Unlock()
 		remain := int64(0)
 		if total > 0 {
@@ -178,34 +183,107 @@ func (s *Scheduler) rebalanceBandwidth() {
 	s.logBandwidthDecision(cfg, res, tasks)
 
 	// 应用 HTTP 侧限速。
-	for _, ref := range limiterRefs {
-		if ref.bt || ref.limiter == nil {
-			continue
-		}
-		if !cfg.Enabled {
-			applyLimiterRate(ref.limiter, int64(cfg.DownloadLimitKiB)*1024)
-			continue
-		}
-		if id, ok := taskIDByRJ[ref.rj]; ok {
-			if alloc, ok := res.Tasks[id]; ok {
-				applyLimiterRate(ref.limiter, alloc.RateBPS)
+	if !cfg.Enabled {
+		// 预算器关闭：退回「所有非 BT 任务共享全局限速」的旧语义。
+		// 独立限速器（预算器曾开启时创建的任务）无法改回共享指针，按
+		// 组数均分全局额度，保证总速率不超过设置值。
+		s.applyLegacyLimits(limiterRefs, int64(cfg.DownloadLimitKiB)*1024)
+	} else {
+		for _, ref := range limiterRefs {
+			if ref.bt || ref.limiter == nil {
+				continue
+			}
+			if id, ok := taskIDByRJ[ref.rj]; ok {
+				if alloc, ok := res.Tasks[id]; ok {
+					applyLimiterRate(ref.limiter, alloc.RateBPS)
+				}
 			}
 		}
 	}
 
-	// 应用 BT 整体限速（客户端级，需重建客户端之外的字段，SetLimits 可原地生效）。
-	if btDownloading || btSeeding {
-		s.btMu.Lock()
-		m := s.bt
-		btCfg := s.btCfg
-		s.btMu.Unlock()
-		if m != nil {
-			if cfg.Enabled {
-				m.SetLimits(res.BTDownloadBPS, res.BTUploadBPS)
-			} else {
-				m.SetLimits(btCfg.DownloadLimit, btCfg.UploadLimit)
+	// 应用 BT 整体限速（客户端级，SetLimits 可原地生效）。即使当前没有
+	// BT 活动也要应用：停止下载/做种后若残留上一次预算分配，会继续限制
+	// 或错误解除显式限速。
+	s.btMu.Lock()
+	m := s.bt
+	btCfg := s.btCfg
+	s.btMu.Unlock()
+	if m != nil {
+		if cfg.Enabled && (btDownloading || btSeeding) {
+			dl := res.BTDownloadBPS
+			ul := res.BTUploadBPS
+			// 未做种时预算器不分配上传份额（0 在 SetLimits 表示不限速），
+			// 用设置里的显式 BT 上传限速兜底；只做种时下载同理。
+			if ul == 0 && !btSeeding && btCfg.UploadLimit > 0 {
+				ul = btCfg.UploadLimit
 			}
+			if dl == 0 && !btDownloading && btCfg.DownloadLimit > 0 {
+				dl = btCfg.DownloadLimit
+			}
+			m.SetLimits(dl, ul)
+		} else {
+			m.SetLimits(btCfg.DownloadLimit, btCfg.UploadLimit)
 		}
+	}
+}
+
+// bwLimiterRef 是重算分配时对运行中任务拍的只读引用。
+type bwLimiterRef struct {
+	rj      *runningJob
+	limiter *rate.Limiter
+	bt      bool
+	task    *store.Task
+}
+
+// applyLegacyLimits 在预算器关闭时应用全局限速：共享 limiter 拿到一份
+// 额度，此前单独创建的 limiter 各拿一份均分额度，合计不超过 limit。
+func (s *Scheduler) applyLegacyLimits(refs []bwLimiterRef, limit int64) {
+	shared := s.downloadLimiter
+	hasShared := false
+	seen := make(map[*rate.Limiter]struct{}, len(refs))
+	var independent []*rate.Limiter
+	for _, ref := range refs {
+		if ref.bt || ref.limiter == nil {
+			continue
+		}
+		if ref.limiter == shared {
+			hasShared = true
+			continue
+		}
+		if _, dup := seen[ref.limiter]; dup {
+			continue
+		}
+		seen[ref.limiter] = struct{}{}
+		independent = append(independent, ref.limiter)
+	}
+	if limit <= 0 {
+		if shared != nil {
+			applyLimiterRate(shared, 0)
+		}
+		for _, l := range independent {
+			applyLimiterRate(l, 0)
+		}
+		return
+	}
+	groups := len(independent)
+	if hasShared {
+		groups++
+	}
+	if groups == 0 {
+		if shared != nil {
+			applyLimiterRate(shared, limit)
+		}
+		return
+	}
+	per := limit / int64(groups)
+	if per < 1 {
+		per = 1
+	}
+	for _, l := range independent {
+		applyLimiterRate(l, per)
+	}
+	if hasShared && shared != nil {
+		applyLimiterRate(shared, per)
 	}
 }
 

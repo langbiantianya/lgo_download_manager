@@ -353,9 +353,9 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 
 // saveSettings 持久化设置并同步权威快照。语言变化时通知调用方。
 func (s *Service) saveSettings(in api.Settings) error {
-	st := toStoreSettings(in)
-	// 落库前归一，避免库里出现第二种写法；这里同步一份给下游。
-	st.RpcTransport = settings.NormalizeRPCTransport(st.RpcTransport)
+	// 落库前归一，避免库里出现第二种写法；权威快照也使用同一份归一
+	// 结果，否则 GetSettings/调度器会拿到与数据库不一致的越界值。
+	st := settings.Normalize(toStoreSettings(in))
 	if err := settings.Save(s.st, st); err != nil {
 		return err
 	}

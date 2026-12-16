@@ -601,6 +601,9 @@ func (f *addTaskForm) startDownload() {
 		btSequential = f.btSequential.Peek()
 		btFiles = parseBTFiles(f.btFiles.Peek())
 	}
+	// 优先级信号也必须在主线程快照：submit 在后台协程执行时直接读
+	// ui.Signal 会与主线程重绘产生数据竞争。
+	priority := addTaskPriorityValue(f.priority.Get())
 	svc := f.svc
 
 	// 每条链接都要 AddTask + Start 两次阻塞往返。批量粘贴几十条时
@@ -637,7 +640,7 @@ func (f *addTaskForm) startDownload() {
 				Protocol:     kind,
 				ChunkCount:   threads,
 				MinChunkSize: minChunk,
-				Priority:     addTaskPriorityValue(f.priority.Get()),
+				Priority:     priority,
 				Mirrors:      mirrors,
 				BTSequential: btSequential,
 				BTFiles:      btFiles,

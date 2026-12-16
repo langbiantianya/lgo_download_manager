@@ -335,8 +335,9 @@ func (j *Job) downloadSegmentStreamed(ctx context.Context, idx int,
 				digestAlg == j.opts.WholeDigestAlgorithm && digestVal == j.opts.WholeDigest
 			if !skip {
 				if verr := protocol.VerifyFileRangeDigest(j.dest, start, end, digestAlg, digestVal); verr != nil {
-					// 只回退该分片进度：下一次 attempt 会重下这一片而不是整文件。
-					j.resetChunkProgressForSwitch(idx, bytesDone, resumed)
+					// 只回退本次尝试写入的区间：下一次 attempt 从本次起点
+					// 重下这一片，已验证前缀/续传字节不受影响。
+					j.resetChunkAttemptProgress(idx, start, bytesDone)
 					err = verr
 				}
 			}

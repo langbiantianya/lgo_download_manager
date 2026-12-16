@@ -144,6 +144,28 @@ func (j *Job) resetChunkProgressForSwitch(idx int, bytesDone, resumed *atomic.In
 	}
 }
 
+// resetChunkAttemptProgress 把分片进度回退到本次尝试开始的位置，只扣回
+// 本次尝试写入的字节。用于分片级摘要校验失败：已验证的前缀与既有续传
+// 字节仍可信，只需重下本次新写入的部分。
+func (j *Job) resetChunkAttemptProgress(idx int, attemptStart int64, bytesDone *atomic.Int64) {
+	j.mu.Lock()
+	if idx < 0 || idx >= len(j.chunks) {
+		j.mu.Unlock()
+		return
+	}
+	c := &j.chunks[idx]
+	cur := atomic.LoadInt64(&c.progress)
+	if cur <= attemptStart || attemptStart < c.start {
+		j.mu.Unlock()
+		return
+	}
+	atomic.StoreInt64(&c.progress, attemptStart)
+	j.mu.Unlock()
+	if bytesDone != nil {
+		bytesDone.Add(-(cur - attemptStart))
+	}
+}
+
 // tryFailover 在分片 idx 一次尝试失败后判断是否换源。
 //
 // 触发条件：
@@ -214,7 +236,9 @@ func (j *Job) tryFailover(idx int, err error, bytesDone, resumed *atomic.Int64) 
 
 	oldSplice := j.sources[oldSrc].SpliceSafe
 	newSplice := j.sources[next].SpliceSafe
-	if !(oldSplice && newSplice) {
+	// 源内容变化（ErrSourceChanged）意味着旧源已下载的半片字节属于旧
+	// 版本，即使两端启动时都标了 SpliceSafe 也不能继续拼接。
+	if !(oldSplice && newSplice) || errors.Is(err, protocol.ErrSourceChanged) {
 		j.resetChunkProgressForSwitch(idx, bytesDone, resumed)
 	}
 	j.log.Warn("switching chunk source",

@@ -152,8 +152,8 @@ func TestTryFailoverKeepsProgressWhenBothSpliceSafe(t *testing.T) {
 	resumed := atomic.Int64{}
 	resumed.Store(40)
 
-	if !j.tryFailover(0, protocol.ErrSourceChanged, &bytesDone, &resumed) {
-		t.Fatal("源变化应触发换源")
+	if !j.tryFailover(0, protocol.ErrRangeUnavailable, &bytesDone, &resumed) {
+		t.Fatal("应触发换源")
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -162,6 +162,38 @@ func TestTryFailoverKeepsProgressWhenBothSpliceSafe(t *testing.T) {
 	}
 	if bytesDone.Load() != 60 || resumed.Load() != 40 {
 		t.Fatalf("拼接安全换源不应扣减累计量: bytesDone=%d resumed=%d", bytesDone.Load(), resumed.Load())
+	}
+}
+
+// 即使两端启动时都判定为 splicing 安全，源内容变化（ErrSourceChanged）
+// 后旧源已下载的半片字节也属于旧版本，换源时必须整片回退。
+func TestTryFailoverResetsProgressOnSourceChangedEvenWhenBothSpliceSafe(t *testing.T) {
+	sources := []Source{
+		{Driver: stubSourceDriver{}, URL: "https://primary/x", SpliceSafe: true},
+		{Driver: stubSourceDriver{}, URL: "https://mirror/x", SpliceSafe: true},
+	}
+	j := newSourcesTestJob(t, sources, nil, Options{})
+	j.mu.Lock()
+	c := &j.chunks[0]
+	c.start, c.end = 0, 64*1024-1
+	c.progress = 100
+	c.initialResumed = 40
+	j.mu.Unlock()
+	bytesDone := atomic.Int64{}
+	bytesDone.Store(60)
+	resumed := atomic.Int64{}
+	resumed.Store(40)
+
+	if !j.tryFailover(0, protocol.ErrSourceChanged, &bytesDone, &resumed) {
+		t.Fatal("源变化应触发换源")
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if c.progress != c.start || c.initialResumed != 0 {
+		t.Fatalf("源变化换源应整片回退: progress=%d initialResumed=%d", c.progress, c.initialResumed)
+	}
+	if bytesDone.Load() != 0 || resumed.Load() != 0 {
+		t.Fatalf("累计量未扣回: bytesDone=%d resumed=%d", bytesDone.Load(), resumed.Load())
 	}
 }
 
@@ -201,5 +233,44 @@ func TestTryFailoverNoAlternativeKeepsSource(t *testing.T) {
 	}
 	if len(sel.lastExcl) != 2 || !sel.lastExcl[0] || sel.lastExcl[1] {
 		t.Fatalf("传递给策略的排除表不对: %v", sel.lastExcl)
+	}
+}
+
+func TestResetChunkAttemptProgressRollsBackOnlyCurrentAttempt(t *testing.T) {
+	sources := []Source{
+		{Driver: stubSourceDriver{}, URL: "https://primary/x", SpliceSafe: true},
+	}
+	j := newSourcesTestJob(t, sources, nil, Options{})
+	j.mu.Lock()
+	c := &j.chunks[0]
+	c.start = 0
+	c.progress = 100
+	c.initialResumed = 40
+	j.mu.Unlock()
+	bytesDone := atomic.Int64{}
+	bytesDone.Store(30)
+
+	// 本次尝试从 70 写到 100，摘要失败后只回退到 70，保留已恢复/已验证的 40 字节。
+	j.resetChunkAttemptProgress(0, 70, &bytesDone)
+	j.mu.Lock()
+	gotProgress, gotResumed := c.progress, c.initialResumed
+	j.mu.Unlock()
+	if gotProgress != 70 {
+		t.Fatalf("progress = %d, want 70", gotProgress)
+	}
+	if gotResumed != 40 {
+		t.Fatalf("initialResumed = %d, want 40", gotResumed)
+	}
+	if bytesDone.Load() != 0 {
+		t.Fatalf("bytesDone = %d, want 0", bytesDone.Load())
+	}
+	// 起点不大于 attemptStart 时不变。
+	bytesDone.Store(5)
+	j.resetChunkAttemptProgress(0, 70, &bytesDone)
+	j.mu.Lock()
+	gotProgress = c.progress
+	j.mu.Unlock()
+	if gotProgress != 70 || bytesDone.Load() != 5 {
+		t.Fatalf("no-op reset changed state: progress=%d bytesDone=%d", gotProgress, bytesDone.Load())
 	}
 }

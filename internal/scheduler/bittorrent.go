@@ -466,6 +466,8 @@ func (s *Scheduler) startBittorrent(taskID string, tk *store.Task, rj *runningJo
 			}
 			rjRef.sess.finish()
 			s.promotePending()
+			// BT 任务结束/暂停/失败后立即回收其带宽配额。
+			s.rebalanceBandwidth()
 		}()
 
 		if s.prepareCancelled(taskID) {
@@ -504,6 +506,9 @@ func (s *Scheduler) startBittorrent(taskID string, tk *store.Task, rj *runningJo
 		diskChecked := false
 		if snap := handle.Snapshot(); snap.Total > 0 {
 			if err := s.preflightBittorrentDisk(tk, snap); err != nil {
+				// 先关闭句柄再释放 slot，避免同 infohash 的等待任务立即启动
+				// 时撞上 ErrAlreadyAdded，或短暂超过 BT 并发上限。
+				handle.Close()
 				s.fail(tk, err)
 				s.releaseSlot(taskID)
 				return
@@ -526,6 +531,8 @@ func (s *Scheduler) startBittorrent(taskID string, tk *store.Task, rj *runningJo
 			logging.Printf("scheduler: bt mark downloading: %v", werr)
 		}
 		s.publish(Event{Why: "started", Task: started})
+		// BT 任务开始时立即按预算分配一次，不等首个刷盘节拍。
+		s.rebalanceBandwidth()
 
 		s.runBittorrent(ctx, taskID, tk, rjRef, handle, &seedingKept, diskChecked)
 	}()
@@ -577,6 +584,7 @@ func (s *Scheduler) runBittorrent(
 		// 不足时立即失败，避免下载到一半才因磁盘写满反复报错。
 		if !diskChecked && snap.Total > 0 {
 			if err := s.preflightBittorrentDisk(tk, snap); err != nil {
+				handle.Close()
 				s.fail(tk, err)
 				s.releaseSlot(taskID)
 				return

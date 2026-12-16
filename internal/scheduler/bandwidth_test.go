@@ -157,8 +157,8 @@ func TestRebalanceBandwidthAllocatesPerTask(t *testing.T) {
 		t.Errorf("剩余更少的已知任务应拿到偏置: known=%v unknown=%v", d.Limit(), c.Limit())
 	}
 
-	// 预算器关闭：所有非 BT 任务退回共享的全局限速语义（每个任务都按
-	// 设置里的全局下载限速）。
+	// 预算器关闭：非 BT 任务共享全局限速语义。两个运行中任务各自持有
+	// 独立限速器时按组均分全局额度，总速率不得超过设置值。
 	sc.SetBandwidthConfig(adaptive.BandwidthConfig{
 		Enabled:          false,
 		DownloadLimitKiB: 30,
@@ -166,8 +166,8 @@ func TestRebalanceBandwidthAllocatesPerTask(t *testing.T) {
 		BTUploadWeight:   1,
 		MaxConcurrency:   10,
 	})
-	if c.Limit() != rate.Limit(30*1024) || d.Limit() != rate.Limit(30*1024) {
-		t.Errorf("关闭预算器后应回退全局限速: %v / %v", c.Limit(), d.Limit())
+	if c.Limit() != rate.Limit(15*1024) || d.Limit() != rate.Limit(15*1024) {
+		t.Errorf("关闭预算器后应均分全局限速: %v / %v, want 15KiB each", c.Limit(), d.Limit())
 	}
 
 	// 预算器开启时，按任务的共享限速器指针保持稳定（引擎已持有它）。
@@ -423,5 +423,24 @@ func TestEstimatedFinish(t *testing.T) {
 	want := float64(now.UnixNano())/1e9 + 1.0
 	if math.Abs(got-want) > 0.2 {
 		t.Errorf("有画像 finish = %v, want ~%v", got, want)
+	}
+}
+
+func TestNewTaskLimiterSharesGlobalWhenBrokerDisabled(t *testing.T) {
+	sc, _ := newAdaptiveTestScheduler(t)
+	sc.SetBandwidthConfig(adaptive.BandwidthConfig{
+		Enabled:          false,
+		DownloadLimitKiB: 64,
+		BTDownloadWeight: 2,
+		BTUploadWeight:   1,
+		MaxConcurrency:   4,
+	})
+	l1 := sc.newTaskLimiter()
+	l2 := sc.newTaskLimiter()
+	if l1 != sc.downloadLimiter || l2 != sc.downloadLimiter {
+		t.Fatal("预算器关闭时新任务应共享全局 downloadLimiter，避免多任务放大总限速")
+	}
+	if got := l1.Limit(); got != rate.Limit(64*1024) {
+		t.Fatalf("共享限速器 = %v, want 64KiB", got)
 	}
 }

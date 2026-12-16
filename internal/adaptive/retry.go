@@ -38,6 +38,10 @@ const (
 	// breakerHalfOpenRetry 是 HalfOpen 探测名额被占用时其它 worker 的
 	// 轮询等待间隔。
 	breakerHalfOpenRetry = 50 * time.Millisecond
+	// breakerHalfOpenLease 是半开探测名额的最长占用时间。调用方若在一
+	// 次探测后因取消/终态错误等路径没有回报结果，超时后允许新的探测
+	// 接管，避免整个 host 永久卡在 HalfOpen。
+	breakerHalfOpenLease = 30 * time.Second
 )
 
 type breakerState int
@@ -55,6 +59,7 @@ type hostBreaker struct {
 	lastCooldown     time.Duration // 上一次 Open 的冷却时长，用于指数增长
 	openedUntil      time.Time
 	halfOpenInFlight bool
+	halfOpenSince    time.Time // 当前半开探测名额的授予时刻
 }
 
 // RetryBudget 计算单分片重试预算：基准 8，大文件每 GiB +1（最多 +4），
@@ -145,12 +150,34 @@ func (r *Registry) acquireRetry(rawURL string) (time.Duration, bool) {
 		}
 		hb.state = breakerHalfOpen
 		hb.halfOpenInFlight = false
+		hb.halfOpenSince = time.Time{}
+	}
+	// 探测名额超过租约仍未归还（调用方取消、终态失败或异常退出），
+	// 允许下一个请求接管探测，避免整个 host 永久停在 HalfOpen。
+	if hb.halfOpenInFlight && now.Sub(hb.halfOpenSince) > breakerHalfOpenLease {
+		hb.halfOpenInFlight = false
 	}
 	if !hb.halfOpenInFlight {
 		hb.halfOpenInFlight = true
+		hb.halfOpenSince = now
 		return 0, true
 	}
 	return breakerHalfOpenRetry, false
+}
+
+// releaseProbe 归还一次可能持有的半开探测名额。调用方在 Acquire 成功
+// 后若因取消、终态错误或未回报结果就退出，应显式调用它；对 Closed/Open
+// 状态无影响，可重复调用。
+func (r *Registry) releaseProbe(rawURL string) {
+	host := HostOf(rawURL)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	hb := r.breakers[host]
+	if hb == nil || hb.state != breakerHalfOpen {
+		return
+	}
+	hb.halfOpenInFlight = false
+	hb.halfOpenSince = time.Time{}
 }
 
 // recordRetryFailure 记录一次可重试失败并推进熔断器。
@@ -197,12 +224,17 @@ func (r *Registry) recordRetryFailure(rawURL string, total int64, forceOpen bool
 	hb.openedUntil = now.Add(cooldown)
 	hb.consecFails = 0
 	hb.halfOpenInFlight = false
+	hb.halfOpenSince = time.Time{}
 	r.penalizeHostLocked(rawURL, total, hb.openedUntil)
 	return cooldown, true
 }
 
 // recordRetrySuccess 记录一次成功尝试：关闭熔断器并清空退避档位。
 // 返回本次是否把 Open/HalfOpen 状态恢复成了 Closed。
+//
+// 只有 Closed 状态或持有半开探测名额的 HalfOpen 成功才能改变状态；
+// 熔断 Open 期间才返回的旧在途成功不能提前解除熔断（否则会清零指数
+// 退避档位，下一轮失败又从 30s 起步）。
 func (r *Registry) recordRetrySuccess(rawURL string) bool {
 	host := HostOf(rawURL)
 	r.mu.Lock()
@@ -211,12 +243,24 @@ func (r *Registry) recordRetrySuccess(rawURL string) bool {
 	if hb == nil {
 		return false
 	}
+	switch hb.state {
+	case breakerClosed:
+		hb.consecFails = 0
+		return false
+	case breakerHalfOpen:
+		if !hb.halfOpenInFlight {
+			return false
+		}
+	default: // breakerOpen
+		return false
+	}
 	wasOpen := hb.state != breakerClosed
 	hb.state = breakerClosed
 	hb.consecFails = 0
 	hb.lastCooldown = 0
 	hb.openedUntil = time.Time{}
 	hb.halfOpenInFlight = false
+	hb.halfOpenSince = time.Time{}
 	return wasOpen
 }
 
@@ -293,6 +337,15 @@ func (p *RetryPolicy) OnSuccess() {
 			Reason: "probe_recovered",
 		})
 	}
+}
+
+// Release 在 Acquire 成功后的探测未能得出成功/可重试失败结论时归还
+// 半开探测名额（例如取消、终态错误或增量校验失败）。
+func (p *RetryPolicy) Release() {
+	if p.reg == nil {
+		return
+	}
+	p.reg.releaseProbe(p.rawURL)
 }
 
 // OnError 实现 engine.RetryController：按错误 Kind 分派动作。

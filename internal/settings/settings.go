@@ -185,12 +185,10 @@ func pickAvailableBTPort() int {
 	return 0
 }
 
-// Save 持久化设置并同步进程级代理配置与开机自启。任何 UI 修改后均可安全调用。
-// ProxyMode 为 System 时顺带清空系统代理缓存，使下一次探测生效；
-// 开机自启开关变化时调用 ApplyAutoStart 把磁盘/注册表/LaunchAgent 实际状态
-// 调到与 s.AutoStart 一致。
-func Save(st *store.Store, s store.Settings) error {
-	// 落库前归一,库里就不会出现第三个值。
+// Normalize 返回按当前规则归一后的设置副本：把并发/内存/权重边界夹到
+// 合法范围，并把非法时段限速表归一为空串。不落库、不产生副作用，供
+// Save 与调用方（appservice 的权威快照）共用同一份结果。
+func Normalize(s store.Settings) store.Settings {
 	s.RpcTransport = NormalizeRPCTransport(s.RpcTransport)
 	// 内存相关参数夹到 [Min, Max]:UI 之外的调用方(RPC 直连、旧版本
 	// 客户端)可能提交越界值,不能让它们原样落库。
@@ -202,6 +200,16 @@ func Save(st *store.Store, s store.Settings) error {
 	s.BandwidthBTDownloadWeight = s.EffectiveBandwidthBTDownloadWeight()
 	s.BandwidthBTUploadWeight = s.EffectiveBandwidthBTUploadWeight()
 	s.BandwidthSchedule = normalizeBandwidthSchedule(s.BandwidthSchedule)
+	return s
+}
+
+// Save 持久化设置并同步进程级代理配置与开机自启。任何 UI 修改后均可安全调用。
+// ProxyMode 为 System 时顺带清空系统代理缓存，使下一次探测生效；
+// 开机自启开关变化时调用 ApplyAutoStart 把磁盘/注册表/LaunchAgent 实际状态
+// 调到与 s.AutoStart 一致。
+func Save(st *store.Store, s store.Settings) error {
+	// 落库前归一,库里就不会出现第三个值。
+	s = Normalize(s)
 	ApplyProxy(s)
 	if s.ProxyMode == protocol.ProxyModeSystem {
 		protocol.InvalidateProxyCache()

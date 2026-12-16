@@ -49,6 +49,16 @@ func (s *SourceSelector) PickSource(exclude []bool) int {
 		if i < len(exclude) && exclude[i] {
 			continue
 		}
+		// 处于源级冷却（画像惩罚期或熔断器 Open）的源不参与选源：
+		// 设计 D3 要求新分片/新任务看到 Open 时直接选其它源。
+		if s.reg != nil {
+			if p, ok := s.reg.Lookup(rawURL, s.total); ok && Penalized(p, now) {
+				continue
+			}
+			if open, _ := s.reg.BreakerOpen(rawURL, now); open {
+				continue
+			}
+		}
 		w := 1.0
 		if s.reg != nil {
 			if p, ok := s.reg.Lookup(rawURL, s.total); ok && Fresh(p, now) {

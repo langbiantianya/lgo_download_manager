@@ -294,28 +294,41 @@ func VerifyFileDigest(path, algorithm, expected string) error {
 func decodeDigestValue(value, algorithm string) ([]byte, error) {
 	value = strings.Trim(strings.TrimSpace(value), `:"`)
 	hexLength := 0
+	size := 0
 	switch algorithm {
 	case "sha512":
 		hexLength = sha512.Size * 2
+		size = sha512.Size
 	case "sha256":
 		hexLength = sha256.Size * 2
+		size = sha256.Size
 	case "md5":
 		hexLength = md5.Size * 2
+		size = md5.Size
+	}
+	valid := func(decoded []byte, err error) ([]byte, error) {
+		if err != nil {
+			return nil, err
+		}
+		if size > 0 && len(decoded) != size {
+			return nil, fmt.Errorf("invalid %s digest length %d, want %d", algorithm, len(decoded), size)
+		}
+		return decoded, nil
 	}
 	// 十六进制摘要常常也满足 base64 字符集。先按算法对应的十六进制
 	// 长度解码，避免把合法的 hex 值误解成另一种编码。
 	if len(value) == hexLength {
 		if decoded, err := hex.DecodeString(value); err == nil {
-			return decoded, nil
+			return valid(decoded, nil)
 		}
 	}
 	if decoded, err := base64.StdEncoding.DecodeString(value); err == nil {
-		return decoded, nil
+		return valid(decoded, nil)
 	}
 	if decoded, err := base64.RawStdEncoding.DecodeString(value); err == nil {
-		return decoded, nil
+		return valid(decoded, nil)
 	}
-	return hex.DecodeString(value)
+	return valid(hex.DecodeString(value))
 }
 
 func equalBytes(a, b []byte) bool {

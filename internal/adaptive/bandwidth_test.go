@@ -248,3 +248,36 @@ func TestBandwidthLookupAndCurrentAreSnapshots(t *testing.T) {
 		t.Fatalf("Allocate 返回值不是副本: %+v", got)
 	}
 }
+
+func TestBandwidthAllocationBTCapsLargeRemainder(t *testing.T) {
+	targetKiB := 1024 * 1024 // 1 GiB/s
+	target := int64(targetKiB) * 1024
+	b := NewBandwidthBroker(BandwidthConfig{
+		Enabled:            true,
+		DownloadLimitKiB:   targetKiB,
+		BTDownloadLimitKiB: 1,
+		BTUploadLimitKiB:   1,
+		BTDownloadWeight:   DefaultBTDownloadWeight,
+		BTUploadWeight:     DefaultBTUploadWeight,
+		MaxConcurrency:     8,
+	})
+	res := b.Allocate([]BandwidthTask{
+		{ID: "a", Priority: 0, RemainingBytes: 1000},
+		{ID: "b", Priority: 0, RemainingBytes: 1000},
+	}, true, true)
+	if res.BTDownloadBPS != 1024 || res.BTUploadBPS != 1024 {
+		t.Fatalf("BT cap 未生效: dl=%d ul=%d", res.BTDownloadBPS, res.BTUploadBPS)
+	}
+	a, c := res.Tasks["a"].RateBPS, res.Tasks["b"].RateBPS
+	if sum := a + c + res.BTDownloadBPS + res.BTUploadBPS; sum != target {
+		t.Fatalf("总分配 %d != 目标 %d", sum, target)
+	}
+	// 大额余量应在两个 HTTP 任务间按权重分配，而不是全部塞给第一个。
+	diff := a - c
+	if diff < 0 {
+		diff = -diff
+	}
+	if diff > target/10 {
+		t.Fatalf("余量分配严重偏离权重: a=%d b=%d", a, c)
+	}
+}

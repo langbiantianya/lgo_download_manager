@@ -359,50 +359,75 @@ func allocateBandwidth(cfg BandwidthConfig, tasks []BandwidthTask, btDownloading
 		shares = append(shares, bwShare{taskIdx: -1, btUL: true, weight: btUlWeight, cap: btUlCap})
 	}
 
-	var allocated int64
-	for i := range shares {
-		s := &shares[i]
-		s.rate = target * s.weight / totalWeight
-		if s.cap > 0 && s.rate > s.cap {
-			s.rate = s.cap
+	// 按权重做迭代式 water-filling 分配：触顶的份额固定在其 cap 并退出
+	// 分配，剩余预算在未触顶份额间按权重重新分配；没有新触顶时余数
+	// （小于未触顶份额数）按原顺序补齐。整个过程只与份额数相关，不会
+	// 因为大额余数逐字节循环空转，也保证回收的带宽按权重公平分配。
+	rates := make([]int64, len(shares))
+	fixed := make([]bool, len(shares))
+	left := target
+	for left > 0 {
+		var activeWeight int64
+		activeCount := 0
+		for i := range shares {
+			if fixed[i] {
+				continue
+			}
+			activeWeight += shares[i].weight
+			activeCount++
 		}
-		allocated += s.rate
-	}
-	// 余数（小于分配份数）按原顺序补齐，仍不超过各自的 cap。
-	remainder := target - allocated
-	for remainder > 0 {
-		progress := false
+		if activeWeight == 0 || activeCount == 0 {
+			break
+		}
+		var distributed int64
+		anyHit := false
+		for i := range shares {
+			if fixed[i] {
+				continue
+			}
+			s := &shares[i]
+			r := left * s.weight / activeWeight
+			if s.cap > 0 && r >= s.cap {
+				r = s.cap
+				fixed[i] = true
+				anyHit = true
+			}
+			rates[i] = r
+			distributed += r
+		}
+		if anyHit {
+			var fixedTotal int64
+			for i := range shares {
+				if fixed[i] {
+					fixedTotal += rates[i]
+				} else {
+					rates[i] = 0
+				}
+			}
+			left = target - fixedTotal
+			if left < 0 {
+				left = 0
+			}
+			continue
+		}
+		remainder := left - distributed
 		for i := range shares {
 			if remainder <= 0 {
 				break
 			}
-			s := &shares[i]
-			if s.cap > 0 && s.rate >= s.cap {
+			if fixed[i] {
 				continue
 			}
-			s.rate++
+			if shares[i].cap > 0 && rates[i] >= shares[i].cap {
+				continue
+			}
+			rates[i]++
 			remainder--
-			progress = true
 		}
-		if !progress {
-			break
-		}
+		break
 	}
-	// 若 BT 上限导致总分配仍低于目标，把剩余额度分给第一个未触及
-	// cap 的份额（通常是权重最高的 HTTP 任务），避免带宽白白闲置。
-	var allocatedTotal int64
 	for i := range shares {
-		allocatedTotal += shares[i].rate
-	}
-	if leftover := target - allocatedTotal; leftover > 0 {
-		for i := range shares {
-			s := &shares[i]
-			if s.cap > 0 && s.rate >= s.cap {
-				continue
-			}
-			s.rate += leftover
-			break
-		}
+		shares[i].rate = rates[i]
 	}
 
 	for i := range shares {

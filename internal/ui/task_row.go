@@ -406,7 +406,7 @@ func errorKindText(kind string) string {
 	switch kind {
 	case "disk_full":
 		return locales.TaskRowErrorDiskFull()
-	case "checksum_mismatch":
+	case "checksum_mismatch", "chunk_checksum_mismatch":
 		return locales.TaskRowErrorChecksumMismatch()
 	case "source_stalled":
 		return locales.TaskRowErrorSourceStalled()

@@ -380,3 +380,76 @@ func TestSeedBreakersIgnoresExpiredPenalty(t *testing.T) {
 		t.Fatalf("未过期冷却应恢复为 Open: (%v, %v), want (1m, false)", wait, ok)
 	}
 }
+
+func TestRegistryReleaseProbeAndHalfOpenLease(t *testing.T) {
+	reg, _ := newTestRegistry(t)
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	reg.now = func() time.Time { return now }
+	const rawURL = "https://probe.example/a.bin"
+	const total int64 = 20 << 20
+
+	if _, opened := reg.recordRetryFailure(rawURL, total, true, 0); !opened {
+		t.Fatal("首次强失败应 Open")
+	}
+	now = now.Add(breakerBaseCooldown)
+	if w, ok := reg.acquireRetry(rawURL); !ok || w != 0 {
+		t.Fatalf("冷却结束应放行探测: (%v,%v)", w, ok)
+	}
+	if w, ok := reg.acquireRetry(rawURL); ok || w != breakerHalfOpenRetry {
+		t.Fatalf("探测名额占用时应轮询等待: (%v,%v)", w, ok)
+	}
+	// 调用方取消/终态退出后归还名额，下一个请求应能重新探测。
+	reg.releaseProbe(rawURL)
+	if w, ok := reg.acquireRetry(rawURL); !ok || w != 0 {
+		t.Fatalf("Release 后应允许新探测: (%v,%v)", w, ok)
+	}
+	// 即使调用方忘记归还，超过租约后也应放行新探测，避免永久卡死。
+	now = now.Add(breakerHalfOpenLease + time.Second)
+	if w, ok := reg.acquireRetry(rawURL); !ok || w != 0 {
+		t.Fatalf("租约过期后应放行新探测: (%v,%v)", w, ok)
+	}
+	reg.releaseProbe(rawURL)
+}
+
+func TestRecordRetrySuccessIgnoredWhileOpen(t *testing.T) {
+	reg, _ := newTestRegistry(t)
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	reg.now = func() time.Time { return now }
+	const rawURL = "https://stale.example/a.bin"
+	const total int64 = 20 << 20
+
+	wait, opened := reg.recordRetryFailure(rawURL, total, true, 0)
+	if !opened || wait != breakerBaseCooldown {
+		t.Fatalf("Open = (%v,%v)", wait, opened)
+	}
+	// 熔断 Open 期间才返回的旧在途成功，不得提前解除熔断或清零退避档位。
+	if closed := reg.recordRetrySuccess(rawURL); closed {
+		t.Fatal("Open 期间的旧成功不应报告 closed")
+	}
+	if open, _ := reg.BreakerOpen(rawURL, now); !open {
+		t.Fatal("Open 期间旧成功不应关闭熔断器")
+	}
+	if _, opened := reg.recordRetryFailure(rawURL, total, true, 0); opened {
+		t.Fatal("已在 Open 期内不应重复触发状态转换")
+	}
+	// 冷却结束后探测成功仍应正常恢复，且退避档位仍保留（下一次 Open 继续翻倍）。
+	now = now.Add(breakerBaseCooldown)
+	if _, ok := reg.acquireRetry(rawURL); !ok {
+		t.Fatal("冷却结束应放行探测")
+	}
+	if closed := reg.recordRetrySuccess(rawURL); !closed {
+		t.Fatal("半开探测成功应报告 closed")
+	}
+	if open, _ := reg.BreakerOpen(rawURL, now); open {
+		t.Fatal("成功后熔断器应关闭")
+	}
+}
+
+func TestRetryPolicyChunkDigestMismatchRetries(t *testing.T) {
+	reg, _ := newTestRegistry(t)
+	p := NewRetryPolicy(reg, "https://digest.example/a.bin", 1<<20, nil)
+	dir := p.OnError(protocol.ErrChunkDigestMismatch, 1)
+	if dir.Action != engine.RetryActionRetry {
+		t.Fatalf("分片摘要不匹配应分片级重试, got %+v", dir)
+	}
+}

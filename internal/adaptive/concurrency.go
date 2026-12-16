@@ -172,11 +172,12 @@ func (a *AIMD) ObserveRound(obs engine.ConcurrencyObservation) engine.Concurrenc
 		if next < floor {
 			next = floor
 		}
-		a.ceiling = next
+		// 设计 D2：把停滞时的并发现值记为 ceiling（上界），再回落一格观察。
+		a.ceiling = target
 		a.target = next
 		a.stagnant = 0
 		a.lastGrew = false
-		return engine.ConcurrencyUpdate{Target: next, Ceiling: next, Reason: "stagnation_backoff"}
+		return engine.ConcurrencyUpdate{Target: next, Ceiling: target, Reason: "stagnation_backoff"}
 	}
 	if a.stagnant >= a.cfg.K {
 		// 在较低并发上吞吐平稳：保持现状，等吞吐出现显著增长再试探。

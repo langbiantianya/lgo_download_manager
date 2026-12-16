@@ -68,6 +68,9 @@ type Scheduler struct {
 
 	// profiles 是源画像热表 + 持久化桥接（自适应策略的输入之一）。
 	profiles *adaptive.Registry
+	// profilesMu 串行化画像批量落盘与「重置学习到的源画像」，
+	// 避免 DrainDirty 的旧快照在 Reset 清库后又被写回。
+	profilesMu sync.Mutex
 	// adaptiveCfg 是自适应策略开关与并发边界，由设置同步。
 	adaptiveMu  sync.RWMutex
 	adaptiveCfg AdaptiveConfig
@@ -603,6 +606,8 @@ func (s *Scheduler) releaseSlot(taskID string) {
 	delete(s.jobs, taskID)
 	s.mu.Unlock()
 	s.promotePending()
+	// 槽位释放后立即重算带宽，让剩余任务尽快拿回被释放的配额。
+	s.rebalanceBandwidth()
 }
 
 // startAsync 在独立 goroutine 中执行 Start 的慢路径：
@@ -689,6 +694,14 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 	}
 	// 探测结果就是源画像的第一手观测：能力位、服务端指纹、测速与 TTFB。
 	s.recordProbeProfile(tk.URL, caps)
+	// 把安全复用（同源）的重定向终点写回任务，供展示与后续复用。
+	if caps.FinalURL != "" && caps.FinalURL != tk.URL && caps.FinalURL != tk.FinalURL {
+		if err := s.st.UpdateTaskFinalURL(tk.ID, caps.FinalURL); err != nil {
+			logging.Printf("scheduler: persist final url: %v", err)
+		} else {
+			tk.FinalURL = caps.FinalURL
+		}
+	}
 	// 多源：探测并筛选用户手填的镜像，构建引擎源池。仅在全局自适应/
 	// multi_source 开启、任务有镜像且主源支持 Range 时启用。
 	if s.multiSourceEnabled(tk, kind) && caps.SupportRange && caps.TotalSize > 0 {
@@ -733,13 +746,20 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 	// 源变化但总大小未变、旧文件仍在时，先核对已下载前缀是否仍与
 	// 新资源一致：一致则保留前缀、只重下后缀；不一致再走今天的安全
 	// 全量重下。大小变化/恢复数据丢失/不支持 Range 的来源不适用。
-	if sourceChanged && !sourceSizeChanged && !resumeDataMissing && caps.TotalSize > 0 {
+	if sourceChanged && !sourceSizeChanged && !resumeDataMissing && caps.TotalSize > 0 && caps.SupportRange {
 		if prefix := contiguousResumePrefix(tk.ChunkRanges, tk.ChunkProgress); prefix > 0 {
 			if f, oerr := os.Open(downloadPath); oerr == nil {
 				vctx, vcancel := context.WithTimeout(prepareCtx, 30*time.Second)
 				kept := protocol.VerifyReusablePrefix(vctx, driver, caps.TotalSize, prefix, f)
 				vcancel()
 				_ = f.Close()
+				// 暂停/删除会取消 prepareCtx，使前缀校验返回 0；这不是
+				// 前缀不一致，绝不能据此清空进度并截断旧文件。
+				if s.prepareCancelled(taskID) {
+					_ = driver.Close()
+					s.abortPrepare(taskID, tk)
+					return
+				}
 				if kept > 0 {
 					tk.Downloaded = kept
 					tk.ChunkProgress = progressWithinPrefix(tk.ChunkRanges, tk.ChunkProgress, kept)
@@ -952,6 +972,9 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 	}
 	_ = s.st.UpdateTaskErrorKind(tk.ID, "")
 	s.publish(Event{Why: "started", Task: startedSnapshot})
+	// 新任务加入后立刻按预算分配一次，避免首个刷盘节拍（最多 2 秒）
+	// 之前新任务仍按未分配的全局限速/默认并发运行。
+	s.rebalanceBandwidth()
 
 	// 在 goroutine 内同步运行 job;该 goroutine 会一直存活到
 	// 任务完成或被取消。session 的关闭责任随之移交给它。

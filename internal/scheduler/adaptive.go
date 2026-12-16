@@ -79,6 +79,8 @@ func (s *Scheduler) ResetSourceProfiles() error {
 	if s.profiles == nil {
 		return nil
 	}
+	s.profilesMu.Lock()
+	defer s.profilesMu.Unlock()
 	return s.profiles.Reset()
 }
 
@@ -166,6 +168,8 @@ func (s *Scheduler) flushProfiles() {
 	if s.profiles == nil {
 		return
 	}
+	s.profilesMu.Lock()
+	defer s.profilesMu.Unlock()
 	dirty := s.profiles.DrainDirty()
 	if len(dirty) == 0 {
 		return

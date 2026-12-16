@@ -839,13 +839,40 @@ func (d *httpBase) adoptFinalURL(resp *http.Response) (final string, crossHost b
 	if err != nil || orig.Hostname() == "" {
 		return "", false
 	}
-	if !strings.EqualFold(orig.Hostname(), f.Hostname()) || !strings.EqualFold(orig.Scheme, f.Scheme) {
+	// 按同源（scheme + host + 有效端口）判断，不能只比 Hostname：
+	// http://host:8080 重定向到 http://host:9090 仍是不同源，标准库会
+	// 剥离 Authorization/Cookie，直接复用终点会把凭据发给另一个服务。
+	if !sameOrigin(orig, f) {
 		return "", true
 	}
 	if final != d.url {
 		d.url = final
 	}
 	return final, false
+}
+
+// sameOrigin 报告两个 URL 是否同源；省略端口时按 scheme 的默认端口补齐。
+func sameOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if !strings.EqualFold(a.Scheme, b.Scheme) {
+		return false
+	}
+	return strings.EqualFold(originHostPort(a), originHostPort(b))
+}
+
+func originHostPort(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "https":
+			port = "443"
+		default:
+			port = "80"
+		}
+	}
+	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 // measureProbeThroughput 并发发起两段不重叠的短 Range，用总字节/墙钟时间

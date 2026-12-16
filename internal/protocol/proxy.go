@@ -98,8 +98,10 @@ func GetProxyConfig() ProxyConfig {
 // 采用全局模式；最终得到的模式决定 ProxyURL/ProxyBypass 的解释方式。
 func effectiveAuth(auth AuthOptions) AuthOptions {
 	global := GetProxyConfig()
-	if auth.ProxyMode != 0 || strings.TrimSpace(auth.ProxyURL) != "" ||
-		strings.TrimSpace(auth.ProxyBypass) != "" || strings.TrimSpace(auth.ProxyAutoConfigURL) != "" {
+	explicitURL := strings.TrimSpace(auth.ProxyURL) != ""
+	hasExplicit := auth.ProxyMode != 0 || explicitURL ||
+		strings.TrimSpace(auth.ProxyBypass) != "" || strings.TrimSpace(auth.ProxyAutoConfigURL) != ""
+	if hasExplicit {
 		if auth.ProxyMode == 0 {
 			auth.ProxyMode = global.Mode
 		}
@@ -112,12 +114,18 @@ func effectiveAuth(auth AuthOptions) AuthOptions {
 		if strings.TrimSpace(auth.ProxyAutoConfigURL) == "" {
 			auth.ProxyAutoConfigURL = global.ProxyAutoConfigURL
 		}
-		return auth
+	} else {
+		auth.ProxyMode = global.Mode
+		auth.ProxyURL = global.ProxyURL
+		auth.ProxyBypass = global.ProxyBypass
+		auth.ProxyAutoConfigURL = global.ProxyAutoConfigURL
 	}
-	auth.ProxyMode = global.Mode
-	auth.ProxyURL = global.ProxyURL
-	auth.ProxyBypass = global.ProxyBypass
-	auth.ProxyAutoConfigURL = global.ProxyAutoConfigURL
+	// ProxyModeSystem 与零值同编码；若保留了上一次手动代理的 URL，
+	// proxyFunc 会把 System 误推断成 Manual。系统/直连模式下未显式
+	// 指定 URL 时清掉它，确保真正走系统探测而不是旧手动地址。
+	if auth.ProxyMode == ProxyModeSystem && !explicitURL {
+		auth.ProxyURL = ""
+	}
 	return auth
 }
 

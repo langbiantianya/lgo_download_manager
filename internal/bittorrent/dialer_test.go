@@ -371,7 +371,8 @@ func TestProxyHostPort(t *testing.T) {
 		{"http://proxy.example:8080", "proxy.example:8080"},
 		{"http://proxy.example/path", "proxy.example:80"},
 		{"https://proxy.example/path", "proxy.example:443"},
-		{"socks5://proxy.example", "proxy.example:80"},
+		{"socks5://proxy.example", "proxy.example:1080"},
+		{"socks5h://proxy.example", "proxy.example:1080"},
 	}
 	for _, tc := range cases {
 		u, err := url.Parse(tc.raw)
@@ -400,5 +401,36 @@ func TestProxyDialerConnectRefused(t *testing.T) {
 	defer cancel()
 	if _, err := d.Dial(ctx, "127.0.0.1:9"); err == nil {
 		t.Fatal("expected connect error to closed proxy")
+	}
+}
+
+func TestProxyDialerHTTPConnectHonorsContextTimeout(t *testing.T) {
+	requireLoopback(t)
+	// 假代理只接受 TCP 连接、永不返回 CONNECT 响应；即使 ctx 没有
+	// deadline，拨号也必须在默认超时/取消耗时内返回错误而不是永久阻塞。
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+		}
+	}()
+	pu, _ := url.Parse("http://" + ln.Addr().String())
+	d := &proxyDialer{resolve: func(string) (*url.URL, error) { return pu, nil }}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := d.Dial(ctx, "127.0.0.1:9"); err == nil {
+		t.Fatal("expected timeout error from hanging proxy")
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("dial took %v, context timeout not honored", elapsed)
 	}
 }

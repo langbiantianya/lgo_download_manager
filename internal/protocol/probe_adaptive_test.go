@@ -71,6 +71,27 @@ func TestAdoptFinalURLReusesSameHostOnly(t *testing.T) {
 		}
 	})
 
+	t.Run("同 host 不同端口不复用", func(t *testing.T) {
+		d := &httpBase{url: "http://origin.example:8080/start"}
+		resp := &http.Response{Request: &http.Request{URL: mustURL(t, "http://origin.example:9090/file")}}
+		final, cross := d.adoptFinalURL(resp)
+		if final != "" || !cross {
+			t.Fatalf("final=%q cross=%v, want \"\" / true", final, cross)
+		}
+		if d.url != "http://origin.example:8080/start" {
+			t.Fatalf("同 host 不同端口后 d.url 不应改变: %q", d.url)
+		}
+	})
+
+	t.Run("默认端口与显式端口视为同源", func(t *testing.T) {
+		d := &httpBase{url: "https://origin.example/start"}
+		resp := &http.Response{Request: &http.Request{URL: mustURL(t, "https://ORIGIN.example:443/cdn/file")}}
+		final, cross := d.adoptFinalURL(resp)
+		if final == "" || cross {
+			t.Fatalf("final=%q cross=%v, want final / false", final, cross)
+		}
+	})
+
 	t.Run("缺失响应信息安全返回", func(t *testing.T) {
 		d := &httpBase{url: origin}
 		if final, cross := d.adoptFinalURL(nil); final != "" || cross {

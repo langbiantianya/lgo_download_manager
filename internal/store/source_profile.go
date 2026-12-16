@@ -128,6 +128,7 @@ func (s *Store) UpsertSourceProfiles(profiles []SourceProfile) error {
 		}
 	}
 	if err := tx.Commit(); err != nil {
+		_ = tx.Rollback()
 		return fmt.Errorf("store commit source profiles: %w", err)
 	}
 	return nil

@@ -199,3 +199,21 @@ func TestTryPreservePrefixRejectsDifferentTotal(t *testing.T) {
 		t.Fatalf("different total tryPreservePrefix = (%d, %v), want (0, false)", kept, ok)
 	}
 }
+
+func TestKeepVerifiedPrefixResetsChunkSources(t *testing.T) {
+	j := makeJob(4<<20, Options{ChunkCount: 4})
+	for i := range j.chunks {
+		j.chunks[i].src = 1
+		j.chunks[i].srcFails = 2
+		j.chunks[i].deadSrcs = []int{2}
+		j.chunks[i].progress = j.chunks[i].end + 1
+	}
+	prefix := j.chunks[0].end + 1 + 100
+	j.keepVerifiedPrefix(prefix, nil, nil, nil)
+	for i := range j.chunks {
+		c := &j.chunks[i]
+		if c.src != 0 || c.srcFails != 0 || c.deadSrcs != nil {
+			t.Fatalf("chunk %d 源状态未复位: src=%d fails=%d dead=%v", i, c.src, c.srcFails, c.deadSrcs)
+		}
+	}
+}

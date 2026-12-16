@@ -93,12 +93,16 @@ func dialHTTPConnect(ctx context.Context, pu *url.URL, addr string) (net.Conn, e
 		}
 		conn = tlsConn
 	}
-	// 握手阶段受 ctx 截止时间约束；成功后清掉 deadline，避免影响长连接。
-	hasDeadline := false
-	if dl, ok := ctx.Deadline(); ok {
-		hasDeadline = true
-		_ = conn.SetDeadline(dl)
+	// 握手阶段必须受截止时间约束：即使调用方 ctx 没有 deadline，也要
+	// 用一个默认超时，避免代理只接受 TCP 不回 CONNECT 响应时永久阻塞。
+	deadline := time.Now().Add(15 * time.Second)
+	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
+		deadline = dl
 	}
+	_ = conn.SetDeadline(deadline)
+	// ctx 取消（无 deadline 时也可能发生）立即关闭阻塞中的连接。
+	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopCancel()
 	var req strings.Builder
 	fmt.Fprintf(&req, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n", addr, addr)
 	if pu.User != nil {
@@ -123,9 +127,13 @@ func dialHTTPConnect(ctx context.Context, pu *url.URL, addr string) (net.Conn, e
 		_ = conn.Close()
 		return nil, fmt.Errorf("bittorrent: proxy CONNECT %s failed: %s", addr, resp.Status)
 	}
-	if hasDeadline {
-		_ = conn.SetDeadline(time.Time{})
+	// 握手成功：停止取消回调并清掉 deadline，避免影响长连接。
+	if !stopCancel() {
+		// ctx 在握手完成的同时被取消，连接可能已被关闭。
+		_ = conn.Close()
+		return nil, ctx.Err()
 	}
+	_ = conn.SetDeadline(time.Time{})
 	if br.Buffered() > 0 {
 		return &bufferedConn{Conn: conn, r: br}, nil
 	}
@@ -146,8 +154,11 @@ func proxyHostPort(u *url.URL) string {
 		return u.Host
 	}
 	port := "80"
-	if strings.EqualFold(u.Scheme, "https") {
+	switch strings.ToLower(u.Scheme) {
+	case "https":
 		port = "443"
+	case "socks5", "socks5h":
+		port = "1080"
 	}
 	return net.JoinHostPort(u.Hostname(), port)
 }

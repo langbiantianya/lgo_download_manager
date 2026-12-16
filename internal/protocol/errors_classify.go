@@ -36,6 +36,10 @@ func ClassifyError(err error) ErrorInfo {
 		return ErrorInfo{Kind: "disk_full"}
 	case errors.Is(err, ErrDigestMismatch):
 		return ErrorInfo{Kind: "checksum_mismatch"}
+	case errors.Is(err, ErrChunkDigestMismatch):
+		// 分片级摘要不匹配只说明这一片需要重下，不是终态；与整文件
+		// 摘要失败区分开，避免被自适应重试当成不可重试错误中止。
+		return ErrorInfo{Kind: "chunk_checksum_mismatch", Retryable: true}
 	case errors.Is(err, ErrBodyStalled):
 		return ErrorInfo{Kind: "source_stalled", Retryable: true}
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, os.ErrDeadlineExceeded):

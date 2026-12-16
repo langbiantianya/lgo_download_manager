@@ -266,3 +266,26 @@ func TestChunkDigestMismatchIsRetryable(t *testing.T) {
 		t.Fatal("ErrChunkDigestMismatch must be retryable")
 	}
 }
+
+func TestChunkDigestMismatchIsClassifiedRetryable(t *testing.T) {
+	info := ClassifyError(ErrChunkDigestMismatch)
+	if info.Kind != "chunk_checksum_mismatch" || !info.Retryable {
+		t.Fatalf("ClassifyError(ErrChunkDigestMismatch) = %+v, want chunk_checksum_mismatch retryable", info)
+	}
+	if IsTerminal(ErrChunkDigestMismatch) {
+		t.Fatal("ErrChunkDigestMismatch 不应是终态错误")
+	}
+	// 整文件摘要不匹配仍必须是终态。
+	if !IsTerminal(ErrDigestMismatch) {
+		t.Fatal("ErrDigestMismatch 应保持终态")
+	}
+}
+
+func TestVerifyFileRangeDigestSkipsMalformedDigestLength(t *testing.T) {
+	data := []byte("0123456789abcdef0123456789abcdef")
+	f := writePrefixFile(t, data)
+	// 长度不合法的 base64 摘要按「未声明」处理，返回 nil 而不是误报不匹配。
+	if err := VerifyFileRangeDigest(f, 0, int64(len(data)-1), "sha256", "YWJj"); err != nil {
+		t.Fatalf("malformed digest should be skipped, got %v", err)
+	}
+}

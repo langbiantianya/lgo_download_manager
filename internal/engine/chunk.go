@@ -63,6 +63,9 @@ func downloadFallbackWithRetry(ctx context.Context, j *Job, c *chunk, bytesDone 
 			err = throttleErr
 		}
 		if errors.Is(err, protocol.ErrResumeUnavailable) {
+			if ctrl != nil {
+				releaseRetryProbe(ctrl)
+			}
 			delta := atomic.LoadInt64(&c.progress) - c.start
 			if delta > 0 {
 				bytesDone.Add(-delta)
@@ -85,14 +88,21 @@ func downloadFallbackWithRetry(ctx context.Context, j *Job, c *chunk, bytesDone 
 			return nil
 		}
 		if j.stopped.Load() || ctx.Err() != nil {
+			if ctrl != nil {
+				releaseRetryProbe(ctrl)
+			}
 			return ctx.Err()
 		}
 		if protocol.IsTerminal(err) {
+			if ctrl != nil {
+				releaseRetryProbe(ctrl)
+			}
 			return err
 		}
 		wait := retryDelay(err, backoff)
 		if ctrl != nil {
 			dir := ctrl.OnError(err, consecutiveFails+1)
+			releaseRetryProbe(ctrl)
 			if dir.Action == RetryActionCooldown {
 				j.sawCooldown.Store(true)
 			}

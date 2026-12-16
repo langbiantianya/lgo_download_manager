@@ -161,19 +161,23 @@ func TestAIMDStagnationBackoffAndCeilingMemory(t *testing.T) {
 		t.Fatalf("first stagnant round: %+v", upd)
 	}
 	upd := a.ObserveRound(obs(3, 150, false))
-	if upd.Target != 2 || upd.Ceiling != 2 || upd.Reason != "stagnation_backoff" {
+	if upd.Target != 2 || upd.Ceiling != 3 || upd.Reason != "stagnation_backoff" {
 		t.Fatalf("stagnation_backoff: %+v", upd)
 	}
 	// 回落后吞吐平稳：保持 2，不再往 1 掉。
 	for i := 0; i < 4; i++ {
 		upd = a.ObserveRound(obs(2, 150, false))
-		if upd.Target != 2 || upd.Reason != "observing" {
+		if upd.Target != 2 || upd.Ceiling != 3 || upd.Reason != "observing" {
 			t.Fatalf("round %d after backoff: %+v", i, upd)
 		}
 	}
-	// 吞吐重新显著增长才试探突破 ceiling。
+	// 吞吐重新显著增长：先加性增回到 ceiling，再增长才试探突破。
 	upd = a.ObserveRound(obs(2, 200, false))
-	if upd.Target != 3 || upd.Ceiling != 3 || upd.Reason != "ceiling_probe" {
+	if upd.Target != 3 || upd.Ceiling != 3 || upd.Reason != "additive_increase" {
+		t.Fatalf("recover to ceiling: %+v", upd)
+	}
+	upd = a.ObserveRound(obs(3, 250, false))
+	if upd.Target != 4 || upd.Ceiling != 4 || upd.Reason != "ceiling_probe" {
 		t.Fatalf("re-probe ceiling: %+v", upd)
 	}
 }

@@ -28,6 +28,41 @@ const maxReplanRounds = 3
 
 var errJobStopped = errors.New("engine: job stopped")
 
+// retryProbeReleaser 是 RetryController 的可选扩展：Acquire 授予半开探测
+// 名额后，若本次尝试因取消/终态错误/未回报结果退出，用它归还名额。
+type retryProbeReleaser interface {
+	Release()
+}
+
+func releaseRetryProbe(ctrl RetryController) {
+	if ctrl == nil {
+		return
+	}
+	if r, ok := ctrl.(retryProbeReleaser); ok {
+		r.Release()
+	}
+}
+
+// preferRoundError 汇总同一轮多个 worker 的错误：终态错误、Range 不可用
+// 与源变化优先于普通可重试错误，避免终态错误被先到达的瞬态错误掩盖。
+func preferRoundError(last, err error) error {
+	if err == nil {
+		return last
+	}
+	if last == nil {
+		return err
+	}
+	important := func(e error) bool {
+		return protocol.IsTerminal(e) ||
+			errors.Is(e, protocol.ErrRangeUnavailable) ||
+			errors.Is(e, protocol.ErrSourceChanged)
+	}
+	if important(err) && !important(last) {
+		return err
+	}
+	return last
+}
+
 // jitter 返回 [0, d/2) 的随机抖动，避免多个任务在同一时刻重试形成尖峰。
 
 func jitter(d time.Duration) time.Duration {
@@ -76,9 +111,11 @@ func (j *Job) retrySegmentControlled(ctx context.Context, idx int, attempt func(
 			return nil
 		}
 		if j.stopped.Load() || ctx.Err() != nil {
+			releaseRetryProbe(ctrl)
 			return ctx.Err()
 		}
 		if protocol.IsTerminal(err) {
+			releaseRetryProbe(ctrl)
 			if j.tryFailover(idx, err, bytesDone, resumed) {
 				attempts = 0
 				consecutiveFails = 0
@@ -89,6 +126,7 @@ func (j *Job) retrySegmentControlled(ctx context.Context, idx int, attempt func(
 			return err
 		}
 		if len(j.sources) > 1 && (errors.Is(err, protocol.ErrRangeUnavailable) || errors.Is(err, protocol.ErrSourceChanged)) {
+			releaseRetryProbe(ctrl)
 			if j.tryFailover(idx, err, bytesDone, resumed) {
 				attempts = 0
 				consecutiveFails = 0
@@ -98,6 +136,9 @@ func (j *Job) retrySegmentControlled(ctx context.Context, idx int, attempt func(
 			return err
 		}
 		dir := ctrl.OnError(err, attempts)
+		// OnError 已按错误分类推进熔断器（可重试失败会自行清理/打开）；
+		// 对未走失败计数的动作（如 Fallback/Retry）仍须归还半开探测名额。
+		releaseRetryProbe(ctrl)
 		if dir.Action == RetryActionCooldown {
 			j.sawCooldown.Store(true)
 		}
