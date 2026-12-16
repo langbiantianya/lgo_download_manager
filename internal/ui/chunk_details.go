@@ -136,7 +136,7 @@ func showChunkDetails(t *api.Task, svc rpc.Client, parent *mygo.Window) *btDetai
 		MinHeight: 360,
 		Parent:    parent,
 		Content: ui.View(func() {
-			ui.Column().Style(s.Of(s.Gap(8), s.Padding(12))).Children(func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8), s.Padding(12))).Children(func() {
 				ui.ScrollView().Style(s.Grow(1)).Children(func() {
 					ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
 						ui.Text(titleStr).Style(s.Of(s.FontSize(16), s.FontWeight(s.Bold)))

@@ -324,3 +324,45 @@ func TestBTDetailsPanelViewBuilds(t *testing.T) {
 		t.Errorf("file %q is not rendered", d.Files[0].Path)
 	}
 }
+
+// TestBTDetailsPanelPageScrolls 校验 BT 详情整页可滚动:字段、tracker、
+// 文件清单与两张分片热力图都在同一个滚动容器里,内容超出窗口高度时
+// 滚轮能把下方分区滚进视口,而不是被窗口裁掉。
+func TestBTDetailsPanelPageScrolls(t *testing.T) {
+	setTestLocale(t, "zh-Hans")
+
+	p := newBTDetailsPanel(&api.Task{ID: "bt-1", Protocol: "BT", SavePath: filepath.Join("C:", "dl", "a")})
+	d := sampleBTDetail()
+	p.update(d)
+
+	tt := ui.NewTester(p.contentView, 780, 720)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+
+	title, ok := tt.Find(d.Name)
+	if !ok {
+		t.Fatalf("name %q is not rendered", d.Name)
+	}
+	complete, ok := tt.Find(locales.DetailsBtSectionPiecesComplete())
+	if !ok {
+		t.Fatalf("complete pieces section is not rendered")
+	}
+	if complete.Y < 720 {
+		t.Fatalf("complete pieces section starts at y=%v, want off-screen to exercise scrolling", complete.Y)
+	}
+
+	tt.Scroll(ui.Point{X: 390, Y: 360}, 0, 2000)
+	tt.Frame()
+
+	title, _ = tt.Find(d.Name)
+	complete, ok = tt.Find(locales.DetailsBtSectionPiecesComplete())
+	if !ok {
+		t.Fatalf("complete pieces section disappeared after scrolling")
+	}
+	if title.Y >= 0 {
+		t.Errorf("page did not scroll: title moved to y=%v, want off the top", title.Y)
+	}
+	if complete.Y >= 720 || complete.Y+complete.H <= 0 {
+		t.Errorf("complete pieces section at y=%v h=%v, want scrolled into the viewport", complete.Y, complete.H)
+	}
+}

@@ -191,24 +191,32 @@ func newBTDetailsPanel(t *api.Task) *btDetailsPanel {
 	return p
 }
 
-// content 返回面板的视图:上半是可滚动的种子信息,下半是分片热力图。
+// content 返回面板的视图。种子信息、文件清单与两张分片热力图放在
+// 同一个纵向滚动容器里:BT 任务的信息量大(字段、tracker、文件清单与
+// 热力图合计高度远超窗口),只让信息区滚动会让下半部分热力图被挤出
+// 窗口,必须整页一起滚动。
 //
 // 元素只在视图里创建一次;之后所有变化由信号驱动,轮询 goroutine 不碰
 // 元素树。
 func (p *btDetailsPanel) content() *ui.Content {
-	return ui.View(func() {
-		ui.Column().Style(s.Of(s.Gap(8), s.Padding(12))).Children(func() {
-			ui.ScrollView().Style(s.Grow(1)).Children(func() {
+	return ui.View(p.contentView)
+}
+
+// contentView 构建整页内容,拆出来供测试直接渲染。
+func (p *btDetailsPanel) contentView() {
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12))).Children(func() {
+		ui.ScrollView().Style(s.Grow(1)).Children(func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
 				p.infoView()
-			})
-			ui.Divider()
-			ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
-				btSectionLabel(locales.DetailsBtSectionPieces())
-				p.piecesView()
-			})
-			ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
-				btSectionLabel(locales.DetailsBtSectionPiecesComplete())
-				p.completePiecesView()
+				ui.Divider()
+				ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
+					btSectionLabel(locales.DetailsBtSectionPieces())
+					p.piecesView()
+				})
+				ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
+					btSectionLabel(locales.DetailsBtSectionPiecesComplete())
+					p.completePiecesView()
+				})
 			})
 		})
 	})
