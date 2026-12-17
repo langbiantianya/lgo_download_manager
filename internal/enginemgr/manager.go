@@ -475,6 +475,26 @@ func (m *Manager) Call(ctx context.Context, method string, in, out any) error {
 			}
 			return c.Delete(p.ID)
 
+		case api.MethodResumeSeeding:
+			p, ok := in.(*api.TaskRef)
+			if !ok {
+				return fmt.Errorf("enginemgr: resume_seeding 参数类型不对")
+			}
+			if _, ok := out.(*api.Empty); !ok {
+				return fmt.Errorf("enginemgr: resume_seeding 结果类型不对")
+			}
+			return c.ResumeSeeding(p.ID)
+
+		case api.MethodStopSeeding:
+			p, ok := in.(*api.TaskRef)
+			if !ok {
+				return fmt.Errorf("enginemgr: stop_seeding 参数类型不对")
+			}
+			if _, ok := out.(*api.Empty); !ok {
+				return fmt.Errorf("enginemgr: stop_seeding 结果类型不对")
+			}
+			return c.StopSeeding(p.ID)
+
 		case api.MethodIsPreparing:
 			p, ok := in.(*api.TaskRef)
 			if !ok {

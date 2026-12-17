@@ -13,6 +13,8 @@ const (
 	MethodStart               = "start"
 	MethodPause               = "pause"
 	MethodDelete              = "delete"
+	MethodResumeSeeding       = "resume_seeding"
+	MethodStopSeeding         = "stop_seeding"
 	MethodIsPreparing         = "is_preparing"
 	MethodProbe               = "probe"
 	MethodGetSettings         = "get_settings"
@@ -28,6 +30,7 @@ const (
 // 只想遍历「能走 Transport.Call 的方法」时用 CallMethods。
 var AllMethods = []string{
 	MethodList, MethodAdd, MethodStart, MethodPause, MethodDelete,
+	MethodResumeSeeding, MethodStopSeeding,
 	MethodIsPreparing, MethodProbe, MethodGetSettings, MethodSaveSettings,
 	MethodBTInfo, MethodResetSourceProfiles, MethodStreamMessages,
 }
@@ -71,6 +74,14 @@ var specs = map[string]*MethodSpec{
 		NewOut: func() any { return &Empty{} },
 	},
 	MethodDelete: {
+		NewIn:  func() any { return &TaskRef{} },
+		NewOut: func() any { return &Empty{} },
+	},
+	MethodResumeSeeding: {
+		NewIn:  func() any { return &TaskRef{} },
+		NewOut: func() any { return &Empty{} },
+	},
+	MethodStopSeeding: {
 		NewIn:  func() any { return &TaskRef{} },
 		NewOut: func() any { return &Empty{} },
 	},
@@ -127,6 +138,7 @@ var StreamMethods = []string{
 // 列表，而不是 AllMethods。
 var CallMethods = []string{
 	MethodList, MethodAdd, MethodStart, MethodPause, MethodDelete,
+	MethodResumeSeeding, MethodStopSeeding,
 	MethodIsPreparing, MethodProbe, MethodGetSettings, MethodSaveSettings,
 	MethodBTInfo, MethodResetSourceProfiles,
 }

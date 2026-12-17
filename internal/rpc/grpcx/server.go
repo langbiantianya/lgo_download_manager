@@ -221,6 +221,20 @@ func (s *server) DeleteTask(ctx context.Context, req *pb.TaskRef) (*pb.Empty, er
 	return &pb.Empty{}, nil
 }
 
+func (s *server) ResumeSeeding(ctx context.Context, req *pb.TaskRef) (*pb.Empty, error) {
+	if err := s.h.Call(ctx, api.MethodResumeSeeding, &api.TaskRef{ID: req.GetId()}, &api.Empty{}); err != nil {
+		return nil, internalErr(err)
+	}
+	return &pb.Empty{}, nil
+}
+
+func (s *server) StopSeeding(ctx context.Context, req *pb.TaskRef) (*pb.Empty, error) {
+	if err := s.h.Call(ctx, api.MethodStopSeeding, &api.TaskRef{ID: req.GetId()}, &api.Empty{}); err != nil {
+		return nil, internalErr(err)
+	}
+	return &pb.Empty{}, nil
+}
+
 func (s *server) IsPreparing(ctx context.Context, req *pb.TaskRef) (*pb.BoolResponse, error) {
 	out := &api.BoolResult{}
 	if err := s.h.Call(ctx, api.MethodIsPreparing, &api.TaskRef{ID: req.GetId()}, out); err != nil {

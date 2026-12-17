@@ -175,6 +175,13 @@ func TestResumeCompletedSeedsUploadsToLeecher(t *testing.T) {
 	if !hasActiveSeed(sc, tk.ID) {
 		t.Fatalf("completed task was not resumed for seeding; active=%v", sc.activeSeedingTaskIDs())
 	}
+	marked, err := st.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marked.Status != store.TaskStatus.Seeding {
+		t.Fatalf("legacy completed seed status = %s, want Seeding", marked.Status)
+	}
 
 	leecher, err := bittorrent.New(bittorrent.Config{MaxPeersPerTorrent: 8, EnableDHT: false, EnablePEX: false})
 	if err != nil {
@@ -202,6 +209,9 @@ func TestResumeCompletedSeedsUploadsToLeecher(t *testing.T) {
 	cur, err := st.GetTask(tk.ID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if cur.Status != store.TaskStatus.Seeding {
+		t.Fatalf("CloseBittorrent changed seeding status to %s", cur.Status)
 	}
 	if cur.BTUploaded <= 0 {
 		t.Fatalf("uploaded bytes were not persisted on seed stop: %+v", cur)
@@ -246,6 +256,9 @@ func TestResetTaskClearsPersistedBTUploaded(t *testing.T) {
 	if err := st.UpdateTaskBTUploaded(tk.ID, 12345); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.UpdateTaskBTSeedingState(tk.ID, true, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := sc.ResetTask(tk.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -253,8 +266,9 @@ func TestResetTaskClearsPersistedBTUploaded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cur.Status != store.TaskStatus.Pending || cur.BTUploaded != 0 {
-		t.Fatalf("after reset status=%s uploaded=%d, want Pending/0", cur.Status, cur.BTUploaded)
+	if cur.Status != store.TaskStatus.Pending || cur.BTUploaded != 0 || cur.BTForceSeeding || cur.BTSeedStopped {
+		t.Fatalf("after reset status=%s uploaded=%d force=%v stopped=%v, want Pending/0/false/false",
+			cur.Status, cur.BTUploaded, cur.BTForceSeeding, cur.BTSeedStopped)
 	}
 }
 
@@ -395,5 +409,399 @@ func TestKeepSeedingFromUsesPersistedUploadBase(t *testing.T) {
 	}
 	if got := sc.seedUploadedBytes("seeding", h); got != 40 {
 		t.Fatalf("seedUploadedBytes = %d, want 40", got)
+	}
+}
+
+func TestBTDownloadCompletionEntersSeedingUntilDisabled(t *testing.T) {
+	const size = 1 << 20
+	_, torrentPath, st, sch, dir, cleanup := newBTRestoreFixture(t, size, 64<<10, 512)
+	defer cleanup()
+	btCfg := bittorrent.Config{
+		MaxPeersPerTorrent: 8, EnableDHT: false, EnablePEX: false,
+		SeedRatio: 2, MaxSeeding: 2, MaxConcurrentTasks: 2,
+	}
+	sch.SetBittorrentConfig(btCfg)
+
+	tk, err := sch.Add(AddTaskInput{
+		URL:      torrentPath,
+		SavePath: filepath.Join(dir, "task"),
+		Protocol: protocol.ProtoBT,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sch.Start(tk.ID); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	waitFor(t, 20*time.Second, func() bool {
+		cur, err := st.GetTask(tk.ID)
+		return err == nil && cur.Status == store.TaskStatus.Seeding
+	})
+	seeding, err := st.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seeding.Downloaded != size || seeding.TotalSize != size {
+		t.Fatalf("seeding progress downloaded=%d total=%d, want %d", seeding.Downloaded, seeding.TotalSize, size)
+	}
+	if seeding.CompletedAt.IsZero() {
+		t.Fatal("seeding task should record download completion time")
+	}
+	if !hasActiveSeed(sch, tk.ID) {
+		t.Fatalf("seeding task is not registered for upload; active=%v", sch.activeSeedingTaskIDs())
+	}
+	seedingList, err := sch.List(store.FilterSeeding, store.SortCreatedAsc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(seedingList) != 1 || seedingList[0].ID != tk.ID {
+		t.Fatalf("FilterSeeding = %+v, want task %s", seedingList, tk.ID)
+	}
+	completedList, err := sch.List(store.FilterCompleted, store.SortCreatedAsc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(completedList) != 0 {
+		t.Fatalf("FilterCompleted must exclude Seeding, got %+v", completedList)
+	}
+
+	btCfg.SeedRatio = 0
+	sch.SetBittorrentConfig(btCfg)
+	waitFor(t, 5*time.Second, func() bool {
+		cur, err := st.GetTask(tk.ID)
+		return err == nil && cur.Status == store.TaskStatus.Completed
+	})
+	done, err := st.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !done.CompletedAt.Equal(seeding.CompletedAt) {
+		t.Fatalf("CompletedAt changed from %v to %v", seeding.CompletedAt, done.CompletedAt)
+	}
+	if hasActiveSeed(sch, tk.ID) {
+		t.Fatal("disabling seeding should stop active upload")
+	}
+}
+
+func TestResumeSeedingStatusTransitions(t *testing.T) {
+	content := make([]byte, 256<<10)
+	for i := range content {
+		content[i] = byte((i*23 + 9) % 251)
+	}
+	const pieceLen = 64 << 10
+	infoBytes, torrentBytes := makeSingleFileTorrentBytes(t, "s.bin", content, pieceLen, "")
+	torrentPath := filepath.Join(t.TempDir(), "s.torrent")
+	if err := os.WriteFile(torrentPath, torrentBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	newTask := func(t *testing.T, status store.Status, uploaded int64) (*store.Store, *store.Task, string) {
+		t.Helper()
+		saveDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(saveDir, "s.bin"), content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		st, err := store.Open(filepath.Join(t.TempDir(), "lgdm.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tk := createCompletedBTTask(t, st, torrentPath, saveDir, infoBytes, torrentBytes, int64(len(content)), nil)
+		if status == store.TaskStatus.Seeding {
+			if err := st.UpdateTaskProgress(tk.ID, int64(len(content)), []int64{int64(len(content))}, store.TaskStatus.Seeding, ""); err != nil {
+				st.Close()
+				t.Fatal(err)
+			}
+		}
+		if uploaded > 0 {
+			if err := st.UpdateTaskBTUploaded(tk.ID, uploaded); err != nil {
+				st.Close()
+				t.Fatal(err)
+			}
+		}
+		return st, tk, saveDir
+	}
+
+	t.Run("seeding_disabled", func(t *testing.T) {
+		st, tk, _ := newTask(t, store.TaskStatus.Seeding, 0)
+		defer st.Close()
+		sc := New(st)
+		sc.SetBittorrentConfig(bittorrent.Config{SeedRatio: 0, MaxSeeding: 2, EnableDHT: false, EnablePEX: false})
+		defer sc.CloseBittorrent()
+		sc.ResumeCompletedSeeds()
+		cur, err := st.GetTask(tk.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cur.Status != store.TaskStatus.Completed {
+			t.Fatalf("status with seeding disabled = %s, want Completed", cur.Status)
+		}
+		if len(sc.activeSeedingTaskIDs()) != 0 {
+			t.Fatal("seeding must not start when SeedRatio is 0")
+		}
+	})
+
+	t.Run("ratio_reached", func(t *testing.T) {
+		st, tk, _ := newTask(t, store.TaskStatus.Seeding, 2*int64(len(content)))
+		defer st.Close()
+		sc := New(st)
+		sc.SetBittorrentConfig(bittorrent.Config{SeedRatio: 2, MaxSeeding: 2, EnableDHT: false, EnablePEX: false})
+		defer sc.CloseBittorrent()
+		sc.ResumeCompletedSeeds()
+		cur, err := st.GetTask(tk.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cur.Status != store.TaskStatus.Completed {
+			t.Fatalf("status after ratio reached = %s, want Completed", cur.Status)
+		}
+		if hasActiveSeed(sc, tk.ID) {
+			t.Fatal("ratio-reached task must not resume seeding")
+		}
+	})
+
+	t.Run("persisted_seeding_resumes", func(t *testing.T) {
+		st, tk, _ := newTask(t, store.TaskStatus.Seeding, 0)
+		defer st.Close()
+		sc := New(st)
+		sc.SetBittorrentConfig(bittorrent.Config{SeedRatio: 2, MaxSeeding: 2, EnableDHT: false, EnablePEX: false})
+		defer sc.CloseBittorrent()
+		sc.ResumeCompletedSeeds()
+		if !hasActiveSeed(sc, tk.ID) {
+			t.Fatalf("persisted Seeding task was not resumed; active=%v", sc.activeSeedingTaskIDs())
+		}
+		cur, err := st.GetTask(tk.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cur.Status != store.TaskStatus.Seeding {
+			t.Fatalf("resumed seeding status = %s, want Seeding", cur.Status)
+		}
+	})
+}
+
+func TestManualResumeSeedingBypassesRatioAndSurvivesRestart(t *testing.T) {
+	content := make([]byte, 256<<10)
+	for i := range content {
+		content[i] = byte((i*29 + 11) % 251)
+	}
+	const pieceLen = 64 << 10
+	infoBytes, torrentBytes := makeSingleFileTorrentBytes(t, "s.bin", content, pieceLen, "")
+	torrentPath := filepath.Join(t.TempDir(), "s.torrent")
+	if err := os.WriteFile(torrentPath, torrentBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saveDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(saveDir, "s.bin"), content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "lgdm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	cfg := bittorrent.Config{
+		MaxPeersPerTorrent: 8, EnableDHT: false, EnablePEX: false,
+		SeedRatio: 0, MaxSeeding: 2, MaxConcurrentTasks: 2,
+	}
+	sc := New(st)
+	sc.SetBittorrentConfig(cfg)
+	tk := createCompletedBTTask(t, st, torrentPath, saveDir, infoBytes, torrentBytes, int64(len(content)), nil)
+	if err := sc.ResumeSeeding(tk.ID); err != nil {
+		t.Fatalf("ResumeSeeding: %v", err)
+	}
+	if !hasActiveSeed(sc, tk.ID) {
+		t.Fatalf("manually resumed task not active; active=%v", sc.activeSeedingTaskIDs())
+	}
+	cur, err := st.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur.Status != store.TaskStatus.Seeding || !cur.BTForceSeeding || cur.BTSeedStopped {
+		t.Fatalf("after manual resume: status=%s force=%v stopped=%v", cur.Status, cur.BTForceSeeding, cur.BTSeedStopped)
+	}
+
+	// 关闭做种设置变化不应停掉手动恢复的强制种子。
+	sc.SetBittorrentConfig(cfg)
+	if !hasActiveSeed(sc, tk.ID) {
+		t.Fatal("forced seed stopped after disabling seeding in settings")
+	}
+	sc.CloseBittorrent()
+	if cur, err = st.GetTask(tk.ID); err != nil {
+		t.Fatal(err)
+	}
+	if cur.Status != store.TaskStatus.Seeding || !cur.BTForceSeeding {
+		t.Fatalf("CloseBittorrent lost forced seeding state: %+v", cur)
+	}
+
+	// 引擎重启后，手动恢复的做种在分享率设为 0 时仍继续。
+	sc2 := New(st)
+	sc2.SetBittorrentConfig(cfg)
+	sc2.ResumeCompletedSeeds()
+	if !hasActiveSeed(sc2, tk.ID) {
+		t.Fatalf("forced seed was not resumed on restart; active=%v", sc2.activeSeedingTaskIDs())
+	}
+	cur, err = st.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur.Status != store.TaskStatus.Seeding || !cur.BTForceSeeding || cur.BTSeedStopped {
+		t.Fatalf("resumed forced seed state: status=%s force=%v stopped=%v", cur.Status, cur.BTForceSeeding, cur.BTSeedStopped)
+	}
+
+	if err := sc2.StopSeeding(tk.ID); err != nil {
+		t.Fatalf("StopSeeding: %v", err)
+	}
+	cur, err = st.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur.Status != store.TaskStatus.Completed || cur.BTForceSeeding || !cur.BTSeedStopped {
+		t.Fatalf("after StopSeeding: status=%s force=%v stopped=%v", cur.Status, cur.BTForceSeeding, cur.BTSeedStopped)
+	}
+	if hasActiveSeed(sc2, tk.ID) {
+		t.Fatal("task still active after StopSeeding")
+	}
+	sc2.CloseBittorrent()
+
+	// 手动停止后即使重新打开做种设置，重启也不应把这个任务自动恢复。
+	cfg2 := cfg
+	cfg2.SeedRatio = 2
+	sc3 := New(st)
+	sc3.SetBittorrentConfig(cfg2)
+	defer sc3.CloseBittorrent()
+	sc3.ResumeCompletedSeeds()
+	if hasActiveSeed(sc3, tk.ID) {
+		t.Fatalf("manually stopped task was auto-resumed on restart; active=%v", sc3.activeSeedingTaskIDs())
+	}
+	cur, err = st.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur.Status != store.TaskStatus.Completed {
+		t.Fatalf("manually stopped status changed to %s on restart", cur.Status)
+	}
+}
+
+func TestManualResumeSeedingBypassesReachedRatio(t *testing.T) {
+	content := make([]byte, 256<<10)
+	for i := range content {
+		content[i] = byte((i*37 + 5) % 251)
+	}
+	const pieceLen = 64 << 10
+	infoBytes, torrentBytes := makeSingleFileTorrentBytes(t, "s.bin", content, pieceLen, "")
+	torrentPath := filepath.Join(t.TempDir(), "s.torrent")
+	if err := os.WriteFile(torrentPath, torrentBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saveDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(saveDir, "s.bin"), content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "lgdm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	sc := New(st)
+	sc.SetBittorrentConfig(bittorrent.Config{
+		MaxPeersPerTorrent: 8, EnableDHT: false, EnablePEX: false,
+		SeedRatio: 2, MaxSeeding: 2, MaxConcurrentTasks: 2,
+	})
+	defer sc.CloseBittorrent()
+	tk := createCompletedBTTask(t, st, torrentPath, saveDir, infoBytes, torrentBytes, int64(len(content)), nil)
+	if err := st.UpdateTaskBTUploaded(tk.ID, 10*int64(len(content))); err != nil {
+		t.Fatal(err)
+	}
+	if err := sc.ResumeSeeding(tk.ID); err != nil {
+		t.Fatalf("ResumeSeeding with reached ratio: %v", err)
+	}
+	if !hasActiveSeed(sc, tk.ID) {
+		t.Fatal("forced seed should bypass already reached ratio")
+	}
+	cur, err := st.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur.Status != store.TaskStatus.Seeding || !cur.BTForceSeeding {
+		t.Fatalf("after forced resume: status=%s force=%v", cur.Status, cur.BTForceSeeding)
+	}
+}
+
+func TestResumeCompletedSeedsResumesForcedCompletedWhenSeedingDisabled(t *testing.T) {
+	content := make([]byte, 256<<10)
+	for i := range content {
+		content[i] = byte((i*41 + 7) % 251)
+	}
+	const pieceLen = 64 << 10
+	infoBytes, torrentBytes := makeSingleFileTorrentBytes(t, "s.bin", content, pieceLen, "")
+	torrentPath := filepath.Join(t.TempDir(), "s.torrent")
+	if err := os.WriteFile(torrentPath, torrentBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saveDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(saveDir, "s.bin"), content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "lgdm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	tk := createCompletedBTTask(t, st, torrentPath, saveDir, infoBytes, torrentBytes, int64(len(content)), nil)
+	if err := st.UpdateTaskBTSeedingState(tk.ID, true, false); err != nil {
+		t.Fatal(err)
+	}
+	sc := New(st)
+	sc.SetBittorrentConfig(bittorrent.Config{
+		MaxPeersPerTorrent: 8, EnableDHT: false, EnablePEX: false,
+		SeedRatio: 0, MaxSeeding: 2, MaxConcurrentTasks: 2,
+	})
+	defer sc.CloseBittorrent()
+	sc.ResumeCompletedSeeds()
+	if !hasActiveSeed(sc, tk.ID) {
+		t.Fatalf("forced Completed task was not resumed; active=%v", sc.activeSeedingTaskIDs())
+	}
+	cur, err := st.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur.Status != store.TaskStatus.Seeding || !cur.BTForceSeeding {
+		t.Fatalf("resumed forced completed: status=%s force=%v", cur.Status, cur.BTForceSeeding)
+	}
+}
+
+func TestManualResumeSeedingRejectsMissingFiles(t *testing.T) {
+	content := make([]byte, 256<<10)
+	const pieceLen = 64 << 10
+	infoBytes, torrentBytes := makeSingleFileTorrentBytes(t, "s.bin", content, pieceLen, "")
+	torrentPath := filepath.Join(t.TempDir(), "s.torrent")
+	if err := os.WriteFile(torrentPath, torrentBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "lgdm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	sc := New(st)
+	sc.SetBittorrentConfig(bittorrent.Config{
+		MaxPeersPerTorrent: 8, EnableDHT: false, EnablePEX: false,
+		SeedRatio: 0, MaxSeeding: 2, MaxConcurrentTasks: 2,
+	})
+	defer sc.CloseBittorrent()
+	tk := createCompletedBTTask(t, st, torrentPath, t.TempDir(), infoBytes, torrentBytes, int64(len(content)), nil)
+	if err := sc.ResumeSeeding(tk.ID); err == nil {
+		t.Fatal("ResumeSeeding should fail when data files are missing")
+	}
+	cur, err := st.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur.Status != store.TaskStatus.Completed || cur.BTForceSeeding {
+		t.Fatalf("missing-file resume changed task: status=%s force=%v", cur.Status, cur.BTForceSeeding)
+	}
+	if hasActiveSeed(sc, tk.ID) {
+		t.Fatal("missing-file task must not be active")
 	}
 }

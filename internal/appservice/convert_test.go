@@ -52,6 +52,7 @@ func TestStatusValuesMatchStore(t *testing.T) {
 		{api.StatusPending, store.TaskStatus.Pending},
 		{api.StatusDownloading, store.TaskStatus.Downloading},
 		{api.StatusPaused, store.TaskStatus.Paused},
+		{api.StatusSeeding, store.TaskStatus.Seeding},
 		{api.StatusCompleted, store.TaskStatus.Completed},
 		{api.StatusFailed, store.TaskStatus.Failed},
 		{api.StatusFileLost, store.TaskStatus.FileLost},

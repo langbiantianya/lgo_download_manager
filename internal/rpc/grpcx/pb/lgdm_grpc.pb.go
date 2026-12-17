@@ -30,6 +30,8 @@ const (
 	DownloadService_StartTask_FullMethodName           = "/lgdm.v1.DownloadService/StartTask"
 	DownloadService_PauseTask_FullMethodName           = "/lgdm.v1.DownloadService/PauseTask"
 	DownloadService_DeleteTask_FullMethodName          = "/lgdm.v1.DownloadService/DeleteTask"
+	DownloadService_ResumeSeeding_FullMethodName       = "/lgdm.v1.DownloadService/ResumeSeeding"
+	DownloadService_StopSeeding_FullMethodName         = "/lgdm.v1.DownloadService/StopSeeding"
 	DownloadService_IsPreparing_FullMethodName         = "/lgdm.v1.DownloadService/IsPreparing"
 	DownloadService_Probe_FullMethodName               = "/lgdm.v1.DownloadService/Probe"
 	DownloadService_GetSettings_FullMethodName         = "/lgdm.v1.DownloadService/GetSettings"
@@ -55,6 +57,8 @@ type DownloadServiceClient interface {
 	StartTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	PauseTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	DeleteTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
+	ResumeSeeding(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
+	StopSeeding(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	IsPreparing(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*BoolResponse, error)
 	Probe(ctx context.Context, in *ProbeRequest, opts ...grpc.CallOption) (*ProbeResponse, error)
 	GetSettings(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*GetSettingsResponse, error)
@@ -116,6 +120,26 @@ func (c *downloadServiceClient) DeleteTask(ctx context.Context, in *TaskRef, opt
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Empty)
 	err := c.cc.Invoke(ctx, DownloadService_DeleteTask_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *downloadServiceClient) ResumeSeeding(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, DownloadService_ResumeSeeding_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *downloadServiceClient) StopSeeding(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, DownloadService_StopSeeding_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +241,8 @@ type DownloadServiceServer interface {
 	StartTask(context.Context, *TaskRef) (*Empty, error)
 	PauseTask(context.Context, *TaskRef) (*Empty, error)
 	DeleteTask(context.Context, *TaskRef) (*Empty, error)
+	ResumeSeeding(context.Context, *TaskRef) (*Empty, error)
+	StopSeeding(context.Context, *TaskRef) (*Empty, error)
 	IsPreparing(context.Context, *TaskRef) (*BoolResponse, error)
 	Probe(context.Context, *ProbeRequest) (*ProbeResponse, error)
 	GetSettings(context.Context, *Empty) (*GetSettingsResponse, error)
@@ -248,6 +274,12 @@ func (UnimplementedDownloadServiceServer) PauseTask(context.Context, *TaskRef) (
 }
 func (UnimplementedDownloadServiceServer) DeleteTask(context.Context, *TaskRef) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteTask not implemented")
+}
+func (UnimplementedDownloadServiceServer) ResumeSeeding(context.Context, *TaskRef) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResumeSeeding not implemented")
+}
+func (UnimplementedDownloadServiceServer) StopSeeding(context.Context, *TaskRef) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method StopSeeding not implemented")
 }
 func (UnimplementedDownloadServiceServer) IsPreparing(context.Context, *TaskRef) (*BoolResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method IsPreparing not implemented")
@@ -377,6 +409,42 @@ func _DownloadService_DeleteTask_Handler(srv interface{}, ctx context.Context, d
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DownloadServiceServer).DeleteTask(ctx, req.(*TaskRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DownloadService_ResumeSeeding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TaskRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DownloadServiceServer).ResumeSeeding(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DownloadService_ResumeSeeding_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DownloadServiceServer).ResumeSeeding(ctx, req.(*TaskRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DownloadService_StopSeeding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TaskRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DownloadServiceServer).StopSeeding(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DownloadService_StopSeeding_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DownloadServiceServer).StopSeeding(ctx, req.(*TaskRef))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -526,6 +594,14 @@ var DownloadService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteTask",
 			Handler:    _DownloadService_DeleteTask_Handler,
+		},
+		{
+			MethodName: "ResumeSeeding",
+			Handler:    _DownloadService_ResumeSeeding_Handler,
+		},
+		{
+			MethodName: "StopSeeding",
+			Handler:    _DownloadService_StopSeeding_Handler,
 		},
 		{
 			MethodName: "IsPreparing",

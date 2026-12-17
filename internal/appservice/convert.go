@@ -50,6 +50,8 @@ func toAPITask(t *store.Task) *api.Task {
 		BTSequential:    t.BTSequential,
 		BTFiles:         t.BTFiles,
 		BTUploaded:      t.BTUploaded,
+		BTForceSeeding:  t.BTForceSeeding,
+		BTSeedStopped:   t.BTSeedStopped,
 		FinalURL:        t.FinalURL,
 		ETASeconds:      t.ETASeconds,
 		ETALow:          t.ETALow,

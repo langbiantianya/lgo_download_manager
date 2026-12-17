@@ -220,6 +220,32 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 		}
 		return nil
 
+	case api.MethodResumeSeeding:
+		p, ok := asPtr[api.TaskRef](in)
+		if !ok {
+			return badIn(method, in, "*api.TaskRef")
+		}
+		if _, ok := asPtr[api.Empty](out); !ok {
+			return badOut(method, out, "*api.Empty")
+		}
+		if _, err := c.cli.ResumeSeeding(ctx, &pb.TaskRef{Id: p.ID}); err != nil {
+			return methodErrorf(method, err)
+		}
+		return nil
+
+	case api.MethodStopSeeding:
+		p, ok := asPtr[api.TaskRef](in)
+		if !ok {
+			return badIn(method, in, "*api.TaskRef")
+		}
+		if _, ok := asPtr[api.Empty](out); !ok {
+			return badOut(method, out, "*api.Empty")
+		}
+		if _, err := c.cli.StopSeeding(ctx, &pb.TaskRef{Id: p.ID}); err != nil {
+			return methodErrorf(method, err)
+		}
+		return nil
+
 	case api.MethodIsPreparing:
 		p, ok := asPtr[api.TaskRef](in)
 		if !ok {

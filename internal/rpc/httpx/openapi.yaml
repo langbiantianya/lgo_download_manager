@@ -125,6 +125,44 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /lgdm.v1.DownloadService/resume_seeding:
+    post:
+      summary: 手动恢复 BT 任务做种（忽略分享率限制）
+      operationId: resumeSeeding
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskRef" }
+      responses:
+        "200":
+          description: 已恢复做种
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /lgdm.v1.DownloadService/stop_seeding:
+    post:
+      summary: 手动停止 BT 任务做种
+      operationId: stopSeeding
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskRef" }
+      responses:
+        "200":
+          description: 已停止做种
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/InternalError" }
   /lgdm.v1.DownloadService/is_preparing:
     post:
       summary: 报告任务是否处于「已预留 slot 但引擎未启动」的准备阶段
@@ -454,6 +492,8 @@ components:
           type: array
           items: { type: string }
         bt_uploaded: { type: integer, format: int64 }
+        bt_force_seeding: { type: boolean }
+        bt_seed_stopped: { type: boolean }
         final_url: { type: string }
     BTInfoParams:
       type: object

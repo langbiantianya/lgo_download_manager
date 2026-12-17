@@ -228,9 +228,10 @@ func TestKeepSeedingIgnoresHandleSeeding(t *testing.T) {
 	}
 }
 
-// TestListFilterSeeding 校验「做种中」筛选:只返回当前真正在对外做种的
-// Completed 任务;排队等待上传名额的种子、未做种的已完成任务与下载中的
-// 任务都不在其中。名额扩大后排队种子被提升为做种,筛选结果随之变化。
+// TestListFilterSeeding 校验「做种中」是持久化状态：FilterSeeding 只返回
+// 状态为 Seeding 的任务(含因同时做种上限排队等待上传的种子)，未进入
+// 做种的 Completed 与下载中任务都不在其中；FilterCompleted 只返回真正
+// 做种结束后的 Completed 任务。
 func TestListFilterSeeding(t *testing.T) {
 	oldStart := startSeedMonitor
 	startSeedMonitor = func(*Scheduler, string, *bittorrent.Handle, int64) {}
@@ -252,8 +253,8 @@ func TestListFilterSeeding(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mk("seed-a", store.TaskStatus.Completed)
-	mk("seed-queued", store.TaskStatus.Completed)
+	mk("seed-a", store.TaskStatus.Seeding)
+	mk("seed-queued", store.TaskStatus.Seeding)
 	mk("done", store.TaskStatus.Completed)
 	mk("downloading", store.TaskStatus.Downloading)
 
@@ -265,17 +266,20 @@ func TestListFilterSeeding(t *testing.T) {
 	if !s.keepSeeding("seed-queued", &bittorrent.Handle{}, 100) {
 		t.Fatal("keepSeeding(seed-queued) failed")
 	}
+	// 排队中的 seed-queued 未获准上传，但状态仍属于做种中。
+	if active := s.activeSeedingTaskIDs(); len(active) != 1 {
+		t.Fatalf("activeSeedingTaskIDs = %v, want only seed-a", active)
+	}
 
 	got, err := s.List(store.FilterSeeding, store.SortCreatedDesc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].ID != "seed-a" {
-		t.Fatalf("FilterSeeding = %v, want only seed-a", taskIDs(got))
+	if ids := taskIDs(got); len(ids) != 2 || !ids["seed-a"] || !ids["seed-queued"] {
+		t.Fatalf("FilterSeeding = %v, want seed-a and seed-queued", ids)
 	}
 
-	// 上限提高到 2:排队种子被提升为上传状态,筛选结果包含两者但仍排除
-	// 未做种的已完成任务与下载中任务。
+	// 上限提高到 2:排队种子被提升为上传状态,筛选集合保持不变。
 	s.btMu.Lock()
 	s.btCfg.MaxSeeding = 2
 	s.btMu.Unlock()
@@ -289,18 +293,18 @@ func TestListFilterSeeding(t *testing.T) {
 		t.Fatalf("FilterSeeding after raise = %v, want seed-a and seed-queued", ids)
 	}
 
-	// 其它筛选走原样查询:Completed 含全部已完成任务(含未做种的 done)。
+	// Completed 只含真正完成做种/不做种的任务。
 	done, err := s.List(store.FilterCompleted, store.SortCreatedDesc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(done) != 3 {
-		t.Fatalf("FilterCompleted = %d tasks, want 3", len(done))
+	if ids := taskIDs(done); len(ids) != 1 || !ids["done"] {
+		t.Fatalf("FilterCompleted = %v, want only done", ids)
 	}
 }
 
 // TestSeedingChangePublishesEvent 校验做种集合变化会发布 why="seeding"
-// 事件,让 UI 重新拉取「做种中」筛选(做种状态不在任务快照里)。
+// 事件,让 UI 重新取数确认「做种中」筛选。
 func TestSeedingChangePublishesEvent(t *testing.T) {
 	oldStart := startSeedMonitor
 	startSeedMonitor = func(*Scheduler, string, *bittorrent.Handle, int64) {}

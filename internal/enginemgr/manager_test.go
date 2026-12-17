@@ -124,6 +124,8 @@ func (h *helperEngine) Call(ctx context.Context, method string, in, out any) err
 		pr.TotalSize = 123
 		pr.Filename = "probe.bin"
 		return nil
+	case api.MethodResumeSeeding, api.MethodStopSeeding:
+		return nil
 	case api.MethodResetSourceProfiles:
 		return nil
 	case api.MethodBTInfo:
@@ -158,7 +160,7 @@ func filterMatch(f api.StatusFilter, st api.Status) bool {
 	case api.FilterDownloading:
 		return st == api.StatusDownloading
 	case api.FilterSeeding:
-		return false
+		return st == api.StatusSeeding
 	case api.FilterPaused:
 		return st == api.StatusPaused
 	case api.FilterAll:

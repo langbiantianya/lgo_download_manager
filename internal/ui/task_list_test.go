@@ -195,12 +195,12 @@ func TestTaskListStatusChangeUnderFilterRefetches(t *testing.T) {
 }
 
 // TestTaskListSeedingEventRefetches 校验做种集合变化事件（任务开始做种
-// 或分享率达标停止做种）会让按「做种中」等状态筛选的列表重新取数：做种
-// 状态不进任务快照，只有重新 List 才能让任务进入/退出集合。
+// 或分享率达标停止做种）会让按「做种中」等状态筛选的列表重新取数，使
+// 任务进入/退出对应集合。
 func TestTaskListSeedingEventRefetches(t *testing.T) {
 	seed := &api.Task{
 		ID: "seed-1", URL: "https://example.com/seed.iso", SavePath: "/tmp/seed.iso",
-		Status: api.StatusCompleted,
+		Status: api.StatusSeeding,
 	}
 	svc := &countingService{tasks: []*api.Task{seed}}
 	tl := newTaskList(svc, ui.NewSignal(string(api.FilterSeeding)))

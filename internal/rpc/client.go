@@ -27,6 +27,8 @@ type Client interface {
 	Start(taskID string) error
 	Pause(taskID string) error
 	Delete(taskID string) error
+	ResumeSeeding(taskID string) error
+	StopSeeding(taskID string) error
 	IsPreparing(taskID string) bool
 	Probe(url string) (*api.ProbeResult, error)
 	BTTaskDetail(taskID string) (*api.BTDetail, error)
@@ -343,6 +345,16 @@ func (c *client) Pause(taskID string) error {
 // Delete 删除任务。
 func (c *client) Delete(taskID string) error {
 	return c.call(c.session(), api.MethodDelete, &api.TaskRef{ID: taskID}, &api.Empty{})
+}
+
+// ResumeSeeding 手动恢复 BT 任务做种（忽略分享率限制）。
+func (c *client) ResumeSeeding(taskID string) error {
+	return c.call(c.session(), api.MethodResumeSeeding, &api.TaskRef{ID: taskID}, &api.Empty{})
+}
+
+// StopSeeding 手动停止 BT 任务做种。
+func (c *client) StopSeeding(taskID string) error {
+	return c.call(c.session(), api.MethodStopSeeding, &api.TaskRef{ID: taskID}, &api.Empty{})
 }
 
 // IsPreparing 报告任务是否处于「Start 已预留 slot 但引擎尚未启动」的

@@ -109,6 +109,7 @@ func TestStatusValuesMatchStore(t *testing.T) {
 		StatusPending:     "Pending",
 		StatusDownloading: "Downloading",
 		StatusPaused:      "Paused",
+		StatusSeeding:     "Seeding",
 		StatusCompleted:   "Completed",
 		StatusFailed:      "Failed",
 		StatusFileLost:    "FileLost",

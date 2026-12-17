@@ -46,6 +46,7 @@ var statusToPB = map[api.Status]pb.Status{
 	api.StatusPending:     pb.Status_STATUS_PENDING,
 	api.StatusDownloading: pb.Status_STATUS_DOWNLOADING,
 	api.StatusPaused:      pb.Status_STATUS_PAUSED,
+	api.StatusSeeding:     pb.Status_STATUS_SEEDING,
 	api.StatusCompleted:   pb.Status_STATUS_COMPLETED,
 	api.StatusFailed:      pb.Status_STATUS_FAILED,
 	api.StatusFileLost:    pb.Status_STATUS_FILE_LOST,
@@ -56,6 +57,7 @@ var statusFromPB = map[pb.Status]api.Status{
 	pb.Status_STATUS_PENDING:     api.StatusPending,
 	pb.Status_STATUS_DOWNLOADING: api.StatusDownloading,
 	pb.Status_STATUS_PAUSED:      api.StatusPaused,
+	pb.Status_STATUS_SEEDING:     api.StatusSeeding,
 	pb.Status_STATUS_COMPLETED:   api.StatusCompleted,
 	pb.Status_STATUS_FAILED:      api.StatusFailed,
 	pb.Status_STATUS_FILE_LOST:   api.StatusFileLost,
@@ -206,6 +208,8 @@ func taskToPB(t *api.Task) *pb.Task {
 		BtSequential:    t.BTSequential,
 		BtFiles:         slices.Clone(t.BTFiles),
 		BtUploaded:      t.BTUploaded,
+		BtForceSeeding:  t.BTForceSeeding,
+		BtSeedStopped:   t.BTSeedStopped,
 		FinalUrl:        t.FinalURL,
 	}
 }
@@ -249,6 +253,8 @@ func taskFromPB(t *pb.Task) *api.Task {
 		BTSequential:    t.GetBtSequential(),
 		BTFiles:         nilIfEmptyStrings(t.GetBtFiles()),
 		BTUploaded:      t.GetBtUploaded(),
+		BTForceSeeding:  t.GetBtForceSeeding(),
+		BTSeedStopped:   t.GetBtSeedStopped(),
 		FinalURL:        t.GetFinalUrl(),
 	}
 }

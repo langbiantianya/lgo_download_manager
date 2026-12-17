@@ -56,10 +56,20 @@ HTTP 链接都会标记为 `BT`）；BT 配额与目录语义用 `IsBittorrentTa
 `Downloading` 任务改为 `Paused`，保留已下载字节和分片进度，并发送 `paused` 事件。
 这覆盖进程被 SIGKILL、断电或 OOM kill 后留下「下载中但没有 engine」的情况。
 
-随后在配置就绪后调用 `ResumeCompletedSeeds()`：扫描 `Completed` 的 BT 任务，按完成
-时间恢复做种上传。持久化的 `bt_uploaded` 作为分享率基数，已达标任务不再恢复；数据
-文件缺失、大小变化或元数据不可解析的任务跳过，选择性下载只校验选中的文件。恢复的
-任务同样受 `BTSeedRatio` 与 `BTMaxSeeding` 约束，超出上限的进入等待队列。
+随后在配置就绪后调用 `ResumeCompletedSeeds()`：扫描 `Seeding` 的 BT 任务以及旧版本
+遗留为 `Completed` 的 BT 任务，按完成时间恢复做种上传；遗留任务成功恢复后改写为
+`Seeding`。持久化的 `bt_uploaded` 作为分享率基数。下载完成时分享率未达标的任务保持
+`Seeding` 状态，只有分享率达到设置值、关闭做种或做种失败/数据缺失时才由
+`CompleteSeeding` 转为 `Completed`；引擎退出关闭 BT 客户端不会改写状态，下次启动
+继续恢复。自动恢复的做种受 `BTSeedRatio` 与 `BTMaxSeeding` 约束，超出上限的进入
+等待队列。
+
+已完成的 BT 任务支持手动「恢复做种」（`ResumeSeeding`）与「停止做种」
+（`StopSeeding`）。手动恢复会把 `bt_force_seeding` 置为 true，忽略分享率是否达标、
+是否已关闭做种以及之后的设置变化，持续上传直到用户手动停止；重启后仍按强制做种
+恢复，并同样按 `BTMaxSeeding` 参与排队。手动停止会停止上传、清除强制标记并把任务
+转为 `Completed`，同时写入 `bt_seed_stopped`，避免下次启动被遗留任务扫描自动拉起。
+重新开始下载或重置任务会清空这两个标记。
 
 托盘退出或空闲回收会关闭引擎子进程的 stdin 管道；引擎检测到 EOF 后按以下顺序退出：
 
@@ -103,7 +113,9 @@ go test -v ./internal/scheduler/
   多源筛选、优先级/ETA 排序与带宽守恒；
 - `bittorrent_test.go`：设置映射、tracker 拆分、任务目录推导、BT 分片进度持久化；
 - `torrent_http_test.go`：HTTP 响应在探测期与下载完成后转换为 BT 任务、无效种子回退；
-- `bt_resume_seed_test.go`：引擎重启后恢复已完成 BT 做种、上传给 leecher、累计上传
-  量落盘，以及跳过分享率达标、数据缺失和选择性文件校验。
+- `bt_resume_seed_test.go`：下载完成未达标进入 `Seeding` 并在关闭做种后转为
+  `Completed`、引擎重启后恢复做种、上传给 leecher、累计上传量落盘、跳过分享率
+  达标/数据缺失与选择性文件校验，以及手动恢复做种忽略分享率与做种开关、重启后
+  保持强制做种、手动停止后不再被重启自动拉起。
 
 测试使用 `blockingServer` 稳定停留在 prepare 阶段，以精确验证上限和 promote 时机。

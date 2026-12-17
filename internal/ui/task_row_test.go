@@ -31,10 +31,12 @@ import (
 // nopClient 提供。
 type rowActionSvc struct {
 	nopClient
-	mu      sync.Mutex
-	deleted []string
-	started []string
-	paused  []string
+	mu             sync.Mutex
+	deleted        []string
+	started        []string
+	paused         []string
+	resumedSeeding []string
+	stoppedSeeding []string
 }
 
 func (s *rowActionSvc) Delete(id string) error {
@@ -58,6 +60,20 @@ func (s *rowActionSvc) Pause(id string) error {
 	return nil
 }
 
+func (s *rowActionSvc) ResumeSeeding(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.resumedSeeding = append(s.resumedSeeding, id)
+	return nil
+}
+
+func (s *rowActionSvc) StopSeeding(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stoppedSeeding = append(s.stoppedSeeding, id)
+	return nil
+}
+
 func (s *rowActionSvc) deleteCalls() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -76,6 +92,18 @@ func (s *rowActionSvc) pauseCalls() []string {
 	return append([]string(nil), s.paused...)
 }
 
+func (s *rowActionSvc) resumeSeedingCalls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.resumedSeeding...)
+}
+
+func (s *rowActionSvc) stopSeedingCalls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.stoppedSeeding...)
+}
+
 // errStartBoom 是 Start/Pause 失败路径里注入的错误，与 nopClient 的默认
 // 成功行为区分开。
 var errStartBoom = errors.New("start failed: boom")
@@ -83,8 +111,10 @@ var errStartBoom = errors.New("start failed: boom")
 // failingActionSvc 让 Start/Pause 必定失败，用来验证乐观状态会回滚。
 type failingActionSvc struct{ nopClient }
 
-func (failingActionSvc) Start(string) error { return errStartBoom }
-func (failingActionSvc) Pause(string) error { return errStartBoom }
+func (failingActionSvc) Start(string) error         { return errStartBoom }
+func (failingActionSvc) Pause(string) error         { return errStartBoom }
+func (failingActionSvc) ResumeSeeding(string) error { return errStartBoom }
+func (failingActionSvc) StopSeeding(string) error   { return errStartBoom }
 
 // stubConfirm 替换掉确认对话框:confirmed 决定是否执行回调,模拟用户
 // 点「删除」还是点「取消」;shown（非 nil 时）收到对话框正文,便于断言
@@ -327,6 +357,14 @@ func TestTaskRowStatusShapesSignals(t *testing.T) {
 			kind:      startPlay,
 		},
 		{
+			name:       "seeding",
+			task:       &api.Task{ID: "seed", Status: api.StatusSeeding},
+			status:     locales.TaskRowStatusSeeding(),
+			showFolder: true,
+			showFile:   true,
+			kind:       startPlay,
+		},
+		{
 			name:       "completed",
 			task:       &api.Task{ID: "c", Status: api.StatusCompleted},
 			status:     locales.TaskRowStatusCompleted(),
@@ -492,5 +530,87 @@ func TestTaskRowStartFailureRevertsOptimistic(t *testing.T) {
 	}
 	if !row.showStart.Get() || row.showPause.Get() {
 		t.Fatal("回滚后应重新显示开始按钮")
+	}
+}
+
+func TestTaskRowBTSeedingButtons(t *testing.T) {
+	t.Run("completed_bt_shows_resume", func(t *testing.T) {
+		svc := &rowActionSvc{}
+		task := &api.Task{
+			ID: "bt1", URL: "magnet:?xt=urn:btih:0000000000000000000000000000000000000000",
+			Protocol: string(api.ProtoBT), SavePath: "/tmp/bt1", Status: api.StatusCompleted,
+			TotalSize: 100, Downloaded: 100,
+		}
+		row := newTaskRowSignals(task, svc)
+		row.refresh()
+		if !row.showResumeSeeding.Get() || row.showStopSeeding.Get() {
+			t.Fatalf("completed BT row should show resume seeding only: resume=%v stop=%v",
+				row.showResumeSeeding.Get(), row.showStopSeeding.Get())
+		}
+		tt := ui.NewTester(func() { buildTaskRow(row) }, 900, 200)
+		if err := tt.Click(locales.TaskRowActionResumeSeeding()); err != nil {
+			t.Fatalf("点击恢复做种失败: %v", err)
+		}
+		if got := svc.resumeSeedingCalls(); len(got) != 1 || got[0] != "bt1" {
+			t.Fatalf("ResumeSeeding 调用 = %v, want [bt1]", got)
+		}
+		if got, want := row.status.Get(), locales.TaskRowStatusSeeding(); got != want {
+			t.Fatalf("点击后状态 = %q, want %q", got, want)
+		}
+		if !row.showStopSeeding.Get() || row.showResumeSeeding.Get() {
+			t.Fatal("点击恢复做种后应显示停止做种按钮")
+		}
+	})
+
+	t.Run("seeding_bt_shows_stop", func(t *testing.T) {
+		svc := &rowActionSvc{}
+		task := &api.Task{
+			ID: "bt2", URL: "magnet:?xt=urn:btih:1111111111111111111111111111111111111111",
+			Protocol: string(api.ProtoBT), SavePath: "/tmp/bt2", Status: api.StatusSeeding,
+			TotalSize: 100, Downloaded: 100,
+		}
+		row := newTaskRowSignals(task, svc)
+		row.refresh()
+		if !row.showStopSeeding.Get() || row.showResumeSeeding.Get() {
+			t.Fatalf("seeding BT row should show stop seeding only: resume=%v stop=%v",
+				row.showResumeSeeding.Get(), row.showStopSeeding.Get())
+		}
+		tt := ui.NewTester(func() { buildTaskRow(row) }, 900, 200)
+		if err := tt.Click(locales.TaskRowActionStopSeeding()); err != nil {
+			t.Fatalf("点击停止做种失败: %v", err)
+		}
+		if got := svc.stopSeedingCalls(); len(got) != 1 || got[0] != "bt2" {
+			t.Fatalf("StopSeeding 调用 = %v, want [bt2]", got)
+		}
+		if got, want := row.status.Get(), locales.TaskRowStatusCompleted(); got != want {
+			t.Fatalf("点击后状态 = %q, want %q", got, want)
+		}
+		if !row.showResumeSeeding.Get() || row.showStopSeeding.Get() {
+			t.Fatal("点击停止做种后应显示恢复做种按钮")
+		}
+	})
+}
+
+func TestTaskRowBTSeedingActionFailureRevertsOptimistic(t *testing.T) {
+	old := globalWin
+	t.Cleanup(func() { globalWin = old })
+	globalWin = nil
+
+	task := &api.Task{
+		ID: "bt3", URL: "magnet:?xt=urn:btih:2222222222222222222222222222222222222222",
+		Protocol: string(api.ProtoBT), SavePath: "/tmp/bt3", Status: api.StatusCompleted,
+		TotalSize: 100, Downloaded: 100,
+	}
+	row := newTaskRowSignals(task, failingActionSvc{})
+	row.refresh()
+	row.resumeSeeding()
+	if row.optimisticStatus != nil {
+		t.Fatalf("恢复做种失败后仍保留乐观状态: %v", *row.optimisticStatus)
+	}
+	if got, want := row.status.Get(), locales.TaskRowStatusCompleted(); got != want {
+		t.Fatalf("回滚后状态 = %q, want %q", got, want)
+	}
+	if !row.showResumeSeeding.Get() || row.showStopSeeding.Get() {
+		t.Fatal("回滚后应重新显示恢复做种按钮")
 	}
 }

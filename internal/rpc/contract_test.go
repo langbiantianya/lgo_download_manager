@@ -147,7 +147,8 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		s.mu.Lock()
 		*out.(*api.BTDetail) = s.btDetail
 		s.mu.Unlock()
-	case api.MethodStart, api.MethodPause, api.MethodDelete, api.MethodResetSourceProfiles:
+	case api.MethodStart, api.MethodPause, api.MethodDelete,
+		api.MethodResumeSeeding, api.MethodStopSeeding, api.MethodResetSourceProfiles:
 		// 无负载：调用序列本身就是断言对象。
 	}
 	return nil
@@ -657,7 +658,14 @@ func caseStartPauseDelete(t *testing.T, env *contractEnv) {
 	if err := env.cli.Delete("t1"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{api.MethodStart, api.MethodPause, api.MethodDelete}
+	if err := env.cli.ResumeSeeding("t1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.cli.StopSeeding("t1"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{api.MethodStart, api.MethodPause, api.MethodDelete,
+		api.MethodResumeSeeding, api.MethodStopSeeding}
 	got := env.h.methodSequence()
 	if len(got) != len(want) {
 		t.Fatalf("调用序列不对: %v", got)

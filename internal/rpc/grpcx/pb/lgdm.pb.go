@@ -38,6 +38,7 @@ const (
 	Status_STATUS_COMPLETED   Status = 4
 	Status_STATUS_FAILED      Status = 5
 	Status_STATUS_FILE_LOST   Status = 6
+	Status_STATUS_SEEDING     Status = 7
 )
 
 // Enum value maps for Status.
@@ -50,6 +51,7 @@ var (
 		4: "STATUS_COMPLETED",
 		5: "STATUS_FAILED",
 		6: "STATUS_FILE_LOST",
+		7: "STATUS_SEEDING",
 	}
 	Status_value = map[string]int32{
 		"STATUS_UNSPECIFIED": 0,
@@ -59,6 +61,7 @@ var (
 		"STATUS_COMPLETED":   4,
 		"STATUS_FAILED":      5,
 		"STATUS_FILE_LOST":   6,
+		"STATUS_SEEDING":     7,
 	}
 )
 
@@ -1046,7 +1049,11 @@ type Task struct {
 	// 探测后记录的重定向链终点地址（仅安全时复用）。
 	FinalUrl string `protobuf:"bytes,33,opt,name=final_url,json=finalUrl,proto3" json:"final_url,omitempty"`
 	// BT 任务累计已上传负载字节数，用于重启后延续做种分享率判断。
-	BtUploaded    int64 `protobuf:"varint,34,opt,name=bt_uploaded,json=btUploaded,proto3" json:"bt_uploaded,omitempty"`
+	BtUploaded int64 `protobuf:"varint,34,opt,name=bt_uploaded,json=btUploaded,proto3" json:"bt_uploaded,omitempty"`
+	// 用户手动恢复做种：忽略分享率与做种开关，直到手动停止。
+	BtForceSeeding bool `protobuf:"varint,35,opt,name=bt_force_seeding,json=btForceSeeding,proto3" json:"bt_force_seeding,omitempty"`
+	// 任务曾明确结束过做种，重启时不再作为旧版本遗留任务自动恢复。
+	BtSeedStopped bool `protobuf:"varint,36,opt,name=bt_seed_stopped,json=btSeedStopped,proto3" json:"bt_seed_stopped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1317,6 +1324,20 @@ func (x *Task) GetBtUploaded() int64 {
 		return x.BtUploaded
 	}
 	return 0
+}
+
+func (x *Task) GetBtForceSeeding() bool {
+	if x != nil {
+		return x.BtForceSeeding
+	}
+	return false
+}
+
+func (x *Task) GetBtSeedStopped() bool {
+	if x != nil {
+		return x.BtSeedStopped
+	}
+	return false
 }
 
 // Settings 是权威设置快照。
@@ -2498,7 +2519,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\bbt_files\x18\n" +
 	" \x03(\tR\abtFiles\"4\n" +
 	"\x0fAddTaskResponse\x12!\n" +
-	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\xa5\b\n" +
+	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\xf7\b\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x1b\n" +
@@ -2543,7 +2564,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\bbt_files\x18  \x03(\tR\abtFiles\x12\x1b\n" +
 	"\tfinal_url\x18! \x01(\tR\bfinalUrl\x12\x1f\n" +
 	"\vbt_uploaded\x18\" \x01(\x03R\n" +
-	"btUploaded\"\x8e\r\n" +
+	"btUploaded\x12(\n" +
+	"\x10bt_force_seeding\x18# \x01(\bR\x0ebtForceSeeding\x12&\n" +
+	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\"\x8e\r\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -2655,7 +2678,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\rshow_add_task\x18\x04 \x01(\v2\x1a.lgdm.v1.ShowAddTaskParamsH\x00R\vshowAddTask\x12\x1c\n" +
 	"\blanguage\x18\x05 \x01(\tH\x00R\blanguage\x12\x16\n" +
 	"\x05close\x18\x06 \x01(\bH\x00R\x05closeB\t\n" +
-	"\apayload*\x9e\x01\n" +
+	"\apayload*\xb2\x01\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_PENDING\x10\x01\x12\x16\n" +
@@ -2663,7 +2686,8 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\rSTATUS_PAUSED\x10\x03\x12\x14\n" +
 	"\x10STATUS_COMPLETED\x10\x04\x12\x11\n" +
 	"\rSTATUS_FAILED\x10\x05\x12\x14\n" +
-	"\x10STATUS_FILE_LOST\x10\x06*\x87\x02\n" +
+	"\x10STATUS_FILE_LOST\x10\x06\x12\x12\n" +
+	"\x0eSTATUS_SEEDING\x10\a*\x87\x02\n" +
 	"\fStatusFilter\x12\x1d\n" +
 	"\x19STATUS_FILTER_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11STATUS_FILTER_ALL\x10\x01\x12\x19\n" +
@@ -2691,14 +2715,16 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x13PROTOCOL_KIND_HTTPS\x10\x02\x12\x15\n" +
 	"\x11PROTOCOL_KIND_FTP\x10\x03\x12\x18\n" +
 	"\x14PROTOCOL_KIND_WEBDAV\x10\x04\x12\x14\n" +
-	"\x10PROTOCOL_KIND_BT\x10\x052\xad\x05\n" +
+	"\x10PROTOCOL_KIND_BT\x10\x052\x91\x06\n" +
 	"\x0fDownloadService\x123\n" +
 	"\x04List\x12\x14.lgdm.v1.ListRequest\x1a\x15.lgdm.v1.ListResponse\x12<\n" +
 	"\aAddTask\x12\x17.lgdm.v1.AddTaskRequest\x1a\x18.lgdm.v1.AddTaskResponse\x12-\n" +
 	"\tStartTask\x12\x10.lgdm.v1.TaskRef\x1a\x0e.lgdm.v1.Empty\x12-\n" +
 	"\tPauseTask\x12\x10.lgdm.v1.TaskRef\x1a\x0e.lgdm.v1.Empty\x12.\n" +
 	"\n" +
-	"DeleteTask\x12\x10.lgdm.v1.TaskRef\x1a\x0e.lgdm.v1.Empty\x126\n" +
+	"DeleteTask\x12\x10.lgdm.v1.TaskRef\x1a\x0e.lgdm.v1.Empty\x121\n" +
+	"\rResumeSeeding\x12\x10.lgdm.v1.TaskRef\x1a\x0e.lgdm.v1.Empty\x12/\n" +
+	"\vStopSeeding\x12\x10.lgdm.v1.TaskRef\x1a\x0e.lgdm.v1.Empty\x126\n" +
 	"\vIsPreparing\x12\x10.lgdm.v1.TaskRef\x1a\x15.lgdm.v1.BoolResponse\x126\n" +
 	"\x05Probe\x12\x15.lgdm.v1.ProbeRequest\x1a\x16.lgdm.v1.ProbeResponse\x12;\n" +
 	"\vGetSettings\x12\x0e.lgdm.v1.Empty\x1a\x1c.lgdm.v1.GetSettingsResponse\x12<\n" +
@@ -2774,27 +2800,31 @@ var file_lgdm_v1_lgdm_proto_depIdxs = []int32{
 	6,  // 20: lgdm.v1.DownloadService.StartTask:input_type -> lgdm.v1.TaskRef
 	6,  // 21: lgdm.v1.DownloadService.PauseTask:input_type -> lgdm.v1.TaskRef
 	6,  // 22: lgdm.v1.DownloadService.DeleteTask:input_type -> lgdm.v1.TaskRef
-	6,  // 23: lgdm.v1.DownloadService.IsPreparing:input_type -> lgdm.v1.TaskRef
-	8,  // 24: lgdm.v1.DownloadService.Probe:input_type -> lgdm.v1.ProbeRequest
-	5,  // 25: lgdm.v1.DownloadService.GetSettings:input_type -> lgdm.v1.Empty
-	19, // 26: lgdm.v1.DownloadService.SaveSettings:input_type -> lgdm.v1.SaveSettingsRequest
-	5,  // 27: lgdm.v1.DownloadService.ResetSourceProfiles:input_type -> lgdm.v1.Empty
-	20, // 28: lgdm.v1.DownloadService.BTTaskDetail:input_type -> lgdm.v1.BTInfoRequest
-	5,  // 29: lgdm.v1.DownloadService.StreamMessages:input_type -> lgdm.v1.Empty
-	12, // 30: lgdm.v1.DownloadService.List:output_type -> lgdm.v1.ListResponse
-	15, // 31: lgdm.v1.DownloadService.AddTask:output_type -> lgdm.v1.AddTaskResponse
-	5,  // 32: lgdm.v1.DownloadService.StartTask:output_type -> lgdm.v1.Empty
-	5,  // 33: lgdm.v1.DownloadService.PauseTask:output_type -> lgdm.v1.Empty
-	5,  // 34: lgdm.v1.DownloadService.DeleteTask:output_type -> lgdm.v1.Empty
-	7,  // 35: lgdm.v1.DownloadService.IsPreparing:output_type -> lgdm.v1.BoolResponse
-	10, // 36: lgdm.v1.DownloadService.Probe:output_type -> lgdm.v1.ProbeResponse
-	18, // 37: lgdm.v1.DownloadService.GetSettings:output_type -> lgdm.v1.GetSettingsResponse
-	5,  // 38: lgdm.v1.DownloadService.SaveSettings:output_type -> lgdm.v1.Empty
-	5,  // 39: lgdm.v1.DownloadService.ResetSourceProfiles:output_type -> lgdm.v1.Empty
-	23, // 40: lgdm.v1.DownloadService.BTTaskDetail:output_type -> lgdm.v1.BTDetailResponse
-	26, // 41: lgdm.v1.DownloadService.StreamMessages:output_type -> lgdm.v1.Message
-	30, // [30:42] is the sub-list for method output_type
-	18, // [18:30] is the sub-list for method input_type
+	6,  // 23: lgdm.v1.DownloadService.ResumeSeeding:input_type -> lgdm.v1.TaskRef
+	6,  // 24: lgdm.v1.DownloadService.StopSeeding:input_type -> lgdm.v1.TaskRef
+	6,  // 25: lgdm.v1.DownloadService.IsPreparing:input_type -> lgdm.v1.TaskRef
+	8,  // 26: lgdm.v1.DownloadService.Probe:input_type -> lgdm.v1.ProbeRequest
+	5,  // 27: lgdm.v1.DownloadService.GetSettings:input_type -> lgdm.v1.Empty
+	19, // 28: lgdm.v1.DownloadService.SaveSettings:input_type -> lgdm.v1.SaveSettingsRequest
+	5,  // 29: lgdm.v1.DownloadService.ResetSourceProfiles:input_type -> lgdm.v1.Empty
+	20, // 30: lgdm.v1.DownloadService.BTTaskDetail:input_type -> lgdm.v1.BTInfoRequest
+	5,  // 31: lgdm.v1.DownloadService.StreamMessages:input_type -> lgdm.v1.Empty
+	12, // 32: lgdm.v1.DownloadService.List:output_type -> lgdm.v1.ListResponse
+	15, // 33: lgdm.v1.DownloadService.AddTask:output_type -> lgdm.v1.AddTaskResponse
+	5,  // 34: lgdm.v1.DownloadService.StartTask:output_type -> lgdm.v1.Empty
+	5,  // 35: lgdm.v1.DownloadService.PauseTask:output_type -> lgdm.v1.Empty
+	5,  // 36: lgdm.v1.DownloadService.DeleteTask:output_type -> lgdm.v1.Empty
+	5,  // 37: lgdm.v1.DownloadService.ResumeSeeding:output_type -> lgdm.v1.Empty
+	5,  // 38: lgdm.v1.DownloadService.StopSeeding:output_type -> lgdm.v1.Empty
+	7,  // 39: lgdm.v1.DownloadService.IsPreparing:output_type -> lgdm.v1.BoolResponse
+	10, // 40: lgdm.v1.DownloadService.Probe:output_type -> lgdm.v1.ProbeResponse
+	18, // 41: lgdm.v1.DownloadService.GetSettings:output_type -> lgdm.v1.GetSettingsResponse
+	5,  // 42: lgdm.v1.DownloadService.SaveSettings:output_type -> lgdm.v1.Empty
+	5,  // 43: lgdm.v1.DownloadService.ResetSourceProfiles:output_type -> lgdm.v1.Empty
+	23, // 44: lgdm.v1.DownloadService.BTTaskDetail:output_type -> lgdm.v1.BTDetailResponse
+	26, // 45: lgdm.v1.DownloadService.StreamMessages:output_type -> lgdm.v1.Message
+	32, // [32:46] is the sub-list for method output_type
+	18, // [18:32] is the sub-list for method input_type
 	18, // [18:18] is the sub-list for extension type_name
 	18, // [18:18] is the sub-list for extension extendee
 	0,  // [0:18] is the sub-list for field type_name

@@ -115,7 +115,8 @@ func (m *mockHandler) Call(ctx context.Context, method string, in, out any) erro
 		o.SavePath = p.SavePath
 		o.Protocol = string(p.Protocol)
 		o.Status = api.StatusPending
-	case api.MethodStart, api.MethodPause, api.MethodDelete, api.MethodSaveSettings:
+	case api.MethodStart, api.MethodPause, api.MethodDelete,
+		api.MethodResumeSeeding, api.MethodStopSeeding, api.MethodSaveSettings:
 		// 没有返回值的方法。
 	default:
 		return errors.New("mock: 未知方法 " + method)
@@ -724,6 +725,8 @@ func TestCallRejectsWrongTypesForEveryMethod(t *testing.T) {
 		{api.MethodStart, &api.TaskRef{}, &api.Empty{}},
 		{api.MethodPause, &api.TaskRef{}, &api.Empty{}},
 		{api.MethodDelete, &api.TaskRef{}, &api.Empty{}},
+		{api.MethodResumeSeeding, &api.TaskRef{}, &api.Empty{}},
+		{api.MethodStopSeeding, &api.TaskRef{}, &api.Empty{}},
 		{api.MethodIsPreparing, &api.TaskRef{}, &api.BoolResult{}},
 		{api.MethodProbe, &api.ProbeParams{}, &api.ProbeResult{}},
 		{api.MethodGetSettings, &api.Empty{}, &api.Settings{}},

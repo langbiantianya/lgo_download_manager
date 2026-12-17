@@ -450,6 +450,22 @@ func (s *ResilientClient) Delete(taskID string) error {
 	return c.Delete(taskID)
 }
 
+func (s *ResilientClient) ResumeSeeding(taskID string) error {
+	c := s.current()
+	if c == nil {
+		return errResilientClosed
+	}
+	return c.ResumeSeeding(taskID)
+}
+
+func (s *ResilientClient) StopSeeding(taskID string) error {
+	c := s.current()
+	if c == nil {
+		return errResilientClosed
+	}
+	return c.StopSeeding(taskID)
+}
+
 func (s *ResilientClient) IsPreparing(taskID string) bool {
 	c := s.current()
 	if c == nil {

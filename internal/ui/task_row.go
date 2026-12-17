@@ -68,12 +68,14 @@ type taskRowSignals struct {
 	eta   *ui.Signal[string]
 
 	// 可见性与按钮形态。
-	showStart    *ui.Signal[bool]
-	showPause    *ui.Signal[bool]
-	showFolder   *ui.Signal[bool]
-	showFile     *ui.Signal[bool]
-	showSpeed    *ui.Signal[bool]
-	startKindSig *ui.Signal[startKind]
+	showStart         *ui.Signal[bool]
+	showPause         *ui.Signal[bool]
+	showResumeSeeding *ui.Signal[bool]
+	showStopSeeding   *ui.Signal[bool]
+	showFolder        *ui.Signal[bool]
+	showFile          *ui.Signal[bool]
+	showSpeed         *ui.Signal[bool]
+	startKindSig      *ui.Signal[startKind]
 }
 
 // newTaskRowSignals 创建一个行的状态容器。
@@ -84,22 +86,24 @@ func newTaskRowSignals(t *api.Task, svc rpc.Client) *taskRowSignals {
 	seed := &taskRowSignals{svc: svc, task: t}
 	v := seed.computeValues()
 	return &taskRowSignals{
-		svc:          svc,
-		task:         t,
-		name:         ui.NewSignal(v.name),
-		priority:     ui.NewSignal(v.priority),
-		size:         ui.NewSignal(v.size),
-		created:      ui.NewSignal(v.created),
-		status:       ui.NewSignal(v.status),
-		pct:          ui.NewSignal(v.pct),
-		speed:        ui.NewSignal(v.speed),
-		eta:          ui.NewSignal(v.eta),
-		startKindSig: ui.NewSignal(v.startKind),
-		showStart:    ui.NewSignal(v.showStart),
-		showPause:    ui.NewSignal(v.showPause),
-		showFolder:   ui.NewSignal(v.showFolder),
-		showFile:     ui.NewSignal(v.showFile),
-		showSpeed:    ui.NewSignal(v.showSpeed),
+		svc:               svc,
+		task:              t,
+		name:              ui.NewSignal(v.name),
+		priority:          ui.NewSignal(v.priority),
+		size:              ui.NewSignal(v.size),
+		created:           ui.NewSignal(v.created),
+		status:            ui.NewSignal(v.status),
+		pct:               ui.NewSignal(v.pct),
+		speed:             ui.NewSignal(v.speed),
+		eta:               ui.NewSignal(v.eta),
+		startKindSig:      ui.NewSignal(v.startKind),
+		showStart:         ui.NewSignal(v.showStart),
+		showPause:         ui.NewSignal(v.showPause),
+		showResumeSeeding: ui.NewSignal(v.showResumeSeeding),
+		showStopSeeding:   ui.NewSignal(v.showStopSeeding),
+		showFolder:        ui.NewSignal(v.showFolder),
+		showFile:          ui.NewSignal(v.showFile),
+		showSpeed:         ui.NewSignal(v.showSpeed),
 	}
 }
 
@@ -180,10 +184,11 @@ func (s *taskRowSignals) isPreparingCached(id string) bool {
 // 里写，不能在视图体/effect 里写。所以「算值」与「写信号」分两步：
 // 构造行时用算出来的初始值直接建信号（不需要写），之后由事件触发 apply。
 type rowValues struct {
-	name, priority, size, created, status, speed, eta     string
-	pct                                                   float64
-	startKind                                             startKind
-	showStart, showPause, showFolder, showFile, showSpeed bool
+	name, priority, size, created, status, speed, eta        string
+	pct                                                      float64
+	startKind                                                startKind
+	showStart, showPause, showResumeSeeding, showStopSeeding bool
+	showFolder, showFile, showSpeed                          bool
 }
 
 // computeValues 纯计算，不碰任何信号。
@@ -232,10 +237,16 @@ func (s *taskRowSignals) computeValues() rowValues {
 	case api.StatusPaused:
 		v.status = locales.TaskRowStatusPaused()
 		v.showStart = true
+	case api.StatusSeeding:
+		v.status = locales.TaskRowStatusSeeding()
+		v.showFolder = true
+		v.showFile = true
+		v.showStopSeeding = isBittorrentTask(t)
 	case api.StatusCompleted:
 		v.status = locales.TaskRowStatusCompleted()
 		v.showFolder = true
 		v.showFile = true
+		v.showResumeSeeding = isBittorrentTask(t)
 	case api.StatusFileLost:
 		v.status = locales.TaskRowStatusFilelost()
 		v.startKind = startDownload
@@ -266,6 +277,8 @@ func (s *taskRowSignals) apply(v rowValues) {
 	s.startKindSig.Set(v.startKind)
 	s.showStart.Set(v.showStart)
 	s.showPause.Set(v.showPause)
+	s.showResumeSeeding.Set(v.showResumeSeeding)
+	s.showStopSeeding.Set(v.showStopSeeding)
 	s.showFolder.Set(v.showFolder)
 	s.showFile.Set(v.showFile)
 	s.showSpeed.Set(v.showSpeed)
@@ -293,6 +306,8 @@ func buildTaskRow(s *taskRowSignals) {
 		ui.Row().Style(st.Of(st.Gap(6), st.Align(st.Center))).Children(func() {
 			s.startButton()
 			s.pauseButton()
+			s.resumeSeedingButton()
+			s.stopSeedingButton()
 			s.folderButton()
 			s.fileButton()
 			iconButton(iconInfo, locales.TaskRowActionDetails(),
@@ -330,6 +345,20 @@ func (s *taskRowSignals) pauseButton() {
 	ui.Show(func() bool { return s.showPause.Get() }, func() {
 		iconButton(iconPause, locales.TaskRowActionPause(),
 			locales.TaskRowActionPause(), func() { s.pause() })
+	})
+}
+
+func (s *taskRowSignals) resumeSeedingButton() {
+	ui.Show(func() bool { return s.showResumeSeeding.Get() }, func() {
+		iconButton(iconPlay, locales.TaskRowActionResumeSeeding(),
+			locales.TaskRowActionResumeSeeding(), func() { s.resumeSeeding() })
+	})
+}
+
+func (s *taskRowSignals) stopSeedingButton() {
+	ui.Show(func() bool { return s.showStopSeeding.Get() }, func() {
+		iconButton(iconPause, locales.TaskRowActionStopSeeding(),
+			locales.TaskRowActionStopSeeding(), func() { s.stopSeeding() })
 	})
 }
 
@@ -381,6 +410,36 @@ func (s *taskRowSignals) pause() {
 	paused := api.StatusPaused
 	s.setOptimistic(&paused)
 	if err := s.svc.Pause(taskID); err != nil {
+		s.setOptimistic(nil)
+		showError(globalWin, err)
+	}
+}
+
+// resumeSeeding 手动恢复做种，乐观切到做种中；失败时回滚。
+func (s *taskRowSignals) resumeSeeding() {
+	t := s.task
+	if t == nil || s.svc == nil {
+		return
+	}
+	taskID := t.ID
+	seeding := api.StatusSeeding
+	s.setOptimistic(&seeding)
+	if err := s.svc.ResumeSeeding(taskID); err != nil {
+		s.setOptimistic(nil)
+		showError(globalWin, err)
+	}
+}
+
+// stopSeeding 手动停止做种，乐观切到已完成；失败时回滚。
+func (s *taskRowSignals) stopSeeding() {
+	t := s.task
+	if t == nil || s.svc == nil {
+		return
+	}
+	taskID := t.ID
+	completed := api.StatusCompleted
+	s.setOptimistic(&completed)
+	if err := s.svc.StopSeeding(taskID); err != nil {
 		s.setOptimistic(nil)
 		showError(globalWin, err)
 	}

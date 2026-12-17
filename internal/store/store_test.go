@@ -1215,3 +1215,72 @@ func TestConvertTaskToBittorrent(t *testing.T) {
 		t.Fatal("empty info should fail")
 	}
 }
+
+func TestCompleteSeedingPreservesCompletionTimeAndProgress(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	tk := &Task{ID: "seed-1", URL: "/x.torrent", SavePath: t.TempDir(), Protocol: "BT"}
+	if err := s.CreateTask(tk); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateTaskProgress(tk.ID, 100, []int64{100}, TaskStatus.Seeding, ""); err != nil {
+		t.Fatal(err)
+	}
+	seeding, err := s.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seeding.Status != TaskStatus.Seeding || seeding.CompletedAt.IsZero() {
+		t.Fatalf("seeding row status=%s completed_at=%v", seeding.Status, seeding.CompletedAt)
+	}
+	seedList, err := s.ListTasks(FilterSeeding, SortCreatedAsc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(seedList) != 1 || seedList[0].ID != tk.ID {
+		t.Fatalf("seeding filter = %+v, want seed-1", seedList)
+	}
+	completedList, err := s.ListTasks(FilterCompleted, SortCreatedAsc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(completedList) != 0 {
+		t.Fatalf("completed filter must exclude Seeding, got %+v", completedList)
+	}
+
+	changed, err := s.CompleteSeeding(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("CompleteSeeding should transition from Seeding")
+	}
+	done, err := s.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Status != TaskStatus.Completed || done.Downloaded != 100 {
+		t.Fatalf("after complete status=%s downloaded=%d", done.Status, done.Downloaded)
+	}
+	if !done.CompletedAt.Equal(seeding.CompletedAt) {
+		t.Fatalf("CompletedAt changed from %v to %v", seeding.CompletedAt, done.CompletedAt)
+	}
+	changed, err = s.CompleteSeeding(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Fatal("CompleteSeeding must be a no-op when status is not Seeding")
+	}
+	changed, err = s.CompleteSeeding("missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Fatal("CompleteSeeding should return false for missing task")
+	}
+}

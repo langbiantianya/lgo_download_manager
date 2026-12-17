@@ -596,7 +596,7 @@ func TestEnumTablesCoverAllConstants(t *testing.T) {
 func TestEnumTablesCoverEveryConstant(t *testing.T) {
 	for _, s := range []api.Status{
 		api.StatusPending, api.StatusDownloading, api.StatusPaused,
-		api.StatusCompleted, api.StatusFailed, api.StatusFileLost,
+		api.StatusSeeding, api.StatusCompleted, api.StatusFailed, api.StatusFileLost,
 	} {
 		if _, ok := statusToPB[s]; !ok {
 			t.Fatalf("状态 %q 缺少 proto 映射", s)

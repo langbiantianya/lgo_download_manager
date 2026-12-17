@@ -331,6 +331,8 @@ func TestCallWithoutSchedulerReturnsError(t *testing.T) {
 		api.MethodStart,
 		api.MethodPause,
 		api.MethodDelete,
+		api.MethodResumeSeeding,
+		api.MethodStopSeeding,
 		api.MethodIsPreparing,
 		api.MethodBTInfo,
 		api.MethodResetSourceProfiles,

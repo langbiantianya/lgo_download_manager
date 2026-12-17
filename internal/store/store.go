@@ -18,7 +18,7 @@
 //	is_allocated    INTEGER (0/1)
 //	chunk_count     INTEGER
 //	chunk_progress  TEXT  JSON 数组
-//	status          TEXT  Pending/Downloading/Paused/Completed/Failed
+//	status          TEXT  Pending/Downloading/Seeding/Paused/Completed/Failed/FileLost
 //	auth_data       TEXT  JSON (目前以明文保存，详见代码内注释)
 //	error_message   TEXT
 //	created_at      DATETIME
@@ -55,6 +55,7 @@ type Status string
 const (
 	_pending     Status = "Pending"
 	_downloading Status = "Downloading"
+	_seeding     Status = "Seeding"
 	_paused      Status = "Paused"
 	_completed   Status = "Completed"
 	_failed      Status = "Failed"
@@ -66,6 +67,7 @@ const (
 var TaskStatus = struct {
 	Pending     Status
 	Downloading Status
+	Seeding     Status
 	Paused      Status
 	Completed   Status
 	Failed      Status
@@ -73,6 +75,7 @@ var TaskStatus = struct {
 }{
 	Pending:     _pending,
 	Downloading: _downloading,
+	Seeding:     _seeding,
 	Paused:      _paused,
 	Completed:   _completed,
 	Failed:      _failed,
@@ -112,9 +115,9 @@ func (f StatusFilter) filterStatus() (Status, bool) {
 		return _downloading, true
 	case FilterPaused:
 		return _paused, true
-	case FilterCompleted, FilterSeeding:
-		// 做种中的任务在库里仍是 Completed，是否真的做种由调度器
-		// 结合内存中的做种集合进一步筛选。
+	case FilterSeeding:
+		return _seeding, true
+	case FilterCompleted:
 		return _completed, true
 	case FilterFailed:
 		return _failed, true
@@ -210,6 +213,12 @@ type Task struct {
 	// BTUploaded 是 BT 任务累计已上传的负载字节数。落库用于重启后恢复
 	// 做种时延续分享率判断；非 BT 任务恒为 0。
 	BTUploaded int64 `json:"bt_uploaded,omitempty"`
+	// BTForceSeeding 表示任务由用户手动恢复做种：忽略设置里的分享率与
+	// 做种开关，一直上传到用户手动停止做种。重启后仍然有效。
+	BTForceSeeding bool `json:"bt_force_seeding,omitempty"`
+	// BTSeedStopped 表示任务曾明确结束过做种（手动停止、分享率达标或
+	// 关闭做种），重启时不再作为旧版本遗留 Completed 任务自动恢复做种。
+	BTSeedStopped bool `json:"bt_seed_stopped,omitempty"`
 	// FinalURL 是探测后记录的重定向链终点地址（仅安全时复用，见
 	// protocol.DriverCapabilities.FinalURL）。
 	FinalURL string `json:"final_url,omitempty"`
@@ -314,6 +323,9 @@ func (s *Store) migrate() error {
 		mirrors         TEXT NOT NULL DEFAULT '[]',
 		bt_sequential   INTEGER NOT NULL DEFAULT 0,
 		bt_files        TEXT NOT NULL DEFAULT '[]',
+		bt_uploaded     INTEGER NOT NULL DEFAULT 0,
+		bt_force_seeding INTEGER NOT NULL DEFAULT 0,
+		bt_seed_stopped INTEGER NOT NULL DEFAULT 0,
 		final_url       TEXT NOT NULL DEFAULT '',
 		created_at      DATETIME NOT NULL,
 		updated_at      DATETIME NOT NULL
@@ -392,6 +404,12 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	// bt_uploaded 记录 BT 任务累计已上传的负载字节数,用于进程重启后
 	// 继续做种时接续分享率判断,也在分享率达到后阻止再次登记做种。
 	if err := s.addColumnIfMissing("tasks", "bt_uploaded", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("tasks", "bt_force_seeding", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("tasks", "bt_seed_stopped", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
 	if err := s.addColumnIfMissing("tasks", "final_url", `TEXT NOT NULL DEFAULT ''`); err != nil {
@@ -623,8 +641,8 @@ func (s *Store) CreateTask(t *Task) error {
 	_, err := s.db.Exec(`INSERT INTO tasks (
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,final_url
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ID, t.URL, t.SavePath, t.Protocol, t.TotalSize, t.Downloaded,
 		boolToInt(t.SupportRange), t.ETag, t.LastModified,
 		t.DigestAlgorithm, t.Digest,
@@ -633,7 +651,8 @@ func (s *Store) CreateTask(t *Task) error {
 		string(cpJSON), string(rgJSON), string(t.Status), t.AuthData,
 		t.ErrorMessage, t.ErrorKind, t.CreatedAt, t.UpdatedAt, nil, t.BTFile,
 		t.Priority, t.SchedPolicy, string(mirrorsJSON),
-		boolToInt(t.BTSequential), string(btFilesJSON), t.FinalURL,
+		boolToInt(t.BTSequential), string(btFilesJSON), t.BTUploaded,
+		boolToInt(t.BTForceSeeding), boolToInt(t.BTSeedStopped), t.FinalURL,
 	)
 	if err != nil {
 		return fmt.Errorf("store insert: %w", err)
@@ -650,6 +669,12 @@ type ProgressUpdate struct {
 	ErrMsg        string
 }
 
+// recordsCompletion 表示该状态对应下载内容已经完整落盘。Seeding 也属于
+// 已完成下载，需记录首次完成时间；后续转为 Completed 时保留原时间。
+func recordsCompletion(st Status) bool {
+	return st == _completed || st == _seeding
+}
+
 // progressArgs 把一次进度更新编码为 SQL 参数。
 func progressArgs(u ProgressUpdate, now time.Time) ([]any, error) {
 	if u.ChunkProgress == nil {
@@ -660,7 +685,7 @@ func progressArgs(u ProgressUpdate, now time.Time) ([]any, error) {
 		return nil, fmt.Errorf("store marshal chunk progress: %w", err)
 	}
 	args := []any{u.Downloaded, string(cpJSON), string(u.Status), u.ErrMsg, now}
-	if u.Status == _completed {
+	if recordsCompletion(u.Status) {
 		args = append(args, now, u.ID)
 	} else {
 		args = append(args, u.ID)
@@ -675,7 +700,7 @@ func (s *Store) writeProgress(u ProgressUpdate, now time.Time) error {
 		return err
 	}
 	var stmt *sql.Stmt
-	if u.Status == _completed {
+	if recordsCompletion(u.Status) {
 		stmt = s.stmtCompleted
 	} else {
 		stmt = s.stmtProgress
@@ -685,13 +710,32 @@ func (s *Store) writeProgress(u ProgressUpdate, now time.Time) error {
 }
 
 // UpdateTaskProgress 是 engine 使用的高频刷盘路径。仅更新易变列
-// （downloaded、chunk_progress、status）。当状态变为 Completed 时，
-// 自动写入 completed_at；其余情况保持原值。
+// （downloaded、chunk_progress、status）。当状态变为 Completed 或
+// Seeding 时，首次写入 completed_at；其余情况保持原值。
 func (s *Store) UpdateTaskProgress(id string, downloaded int64, chunkProgress []int64, status Status, errMsg string) error {
 	u := ProgressUpdate{ID: id, Downloaded: downloaded, ChunkProgress: chunkProgress, Status: status, ErrMsg: errMsg}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.writeProgress(u, time.Now().UTC())
+}
+
+// CompleteSeeding 把仍在做种的任务转为 Completed，保留已完成下载的时间与
+// 进度。仅当当前状态确为 Seeding 时生效，返回是否发生了状态转换。
+func (s *Store) CompleteSeeding(id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`UPDATE tasks SET status=?, error_message='', updated_at=?,
+		bt_force_seeding=0, bt_seed_stopped=1
+		WHERE id=? AND status=?`,
+		string(_completed), time.Now().UTC(), id, string(_seeding))
+	if err != nil {
+		return false, fmt.Errorf("store complete seeding: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("store complete seeding rows: %w", err)
+	}
+	return n > 0, nil
 }
 
 // UpdateTasksProgress 在一个事务里批量落盘多条进度。
@@ -715,7 +759,7 @@ func (s *Store) UpdateTasksProgress(updates []ProgressUpdate) error {
 			return aerr
 		}
 		query := sqlProgress
-		if u.Status == _completed {
+		if recordsCompletion(u.Status) {
 			query = sqlProgressCompleted
 		}
 		if _, err := tx.Exec(query, args...); err != nil {
@@ -794,7 +838,7 @@ func (s *Store) GetTask(id string) (*Task, error) {
 	row := s.db.QueryRow(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
 		FROM tasks WHERE id=?`, id)
 	return scanTask(row)
 }
@@ -807,7 +851,7 @@ func (s *Store) ListTasks(filter StatusFilter, sort TaskSort) ([]*Task, error) {
 	query := `SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
 		FROM tasks`
 	if useWhere {
 		query += ` WHERE status = ?`
@@ -847,7 +891,7 @@ func (s *Store) ListPendingTasks(limit int) ([]*Task, error) {
 	rows, err := s.db.Query(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
 		FROM tasks WHERE status=? ORDER BY created_at ASC, id ASC LIMIT ?`,
 		string(TaskStatus.Pending), limit)
 	if err != nil {
@@ -892,7 +936,7 @@ func (s *Store) ListPendingTasksByProtocolOrdered(limit int, bittorrent, priorit
 	rows, err := s.db.Query(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
 		FROM tasks WHERE status=? AND `+condition+`
 		ORDER BY `+order+` LIMIT ?`,
 		string(TaskStatus.Pending), arg, limit)
@@ -969,6 +1013,24 @@ func (s *Store) UpdateTaskBTUploaded(id string, uploaded int64) error {
 	return err
 }
 
+// UpdateTaskBTSeedingState 持久化手动做种开关与「已结束做种」标记。
+func (s *Store) UpdateTaskBTSeedingState(id string, force, stopped bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`UPDATE tasks SET bt_force_seeding=?, bt_seed_stopped=?, updated_at=? WHERE id=?`,
+		boolToInt(force), boolToInt(stopped), time.Now().UTC(), id)
+	return err
+}
+
+// UpdateTaskBTForceSeeding 只更新手动做种标记（不改变「已结束做种」标记）。
+func (s *Store) UpdateTaskBTForceSeeding(id string, force bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`UPDATE tasks SET bt_force_seeding=?, updated_at=? WHERE id=?`,
+		boolToInt(force), time.Now().UTC(), id)
+	return err
+}
+
 // SaveTorrentMetainfo 缓存一个 BT 任务的 info 字典(bencode 原始字节)。
 // 磁力链接在首次拿到元数据后调用;任务重启时优先用它恢复,避免再次
 // 依赖 DHT/tracker 抓元数据(离线或 tracker 全挂时也能续传)。
@@ -1033,7 +1095,8 @@ func (s *Store) ConvertTaskToBittorrent(id, savePath string, info, metainfo []by
 		etag='', last_modified='', digest_algorithm='', digest='',
 		is_allocated=0, chunk_progress='[]', chunk_ranges='[]',
 		status=?, error_message='', error_kind='', completed_at=NULL,
-		bt_file='', mirrors='[]', bt_sequential=0, bt_files='[]', final_url='',
+		bt_file='', mirrors='[]', bt_sequential=0, bt_files='[]',
+		bt_uploaded=0, bt_force_seeding=0, bt_seed_stopped=0, final_url='',
 		updated_at=?
 		WHERE id=?`,
 		string(protocol.ProtoBT), savePath, string(status), now, id)
@@ -1132,21 +1195,23 @@ type scanner interface {
 
 func scanTask(s scanner) (*Task, error) {
 	var (
-		t             Task
-		cp, rg, mir   string
-		btf           string
-		support       int
-		alloc         int
-		seq           int
-		total, dwn    int64
-		completedAtNS sql.NullTime
+		t              Task
+		cp, rg, mir    string
+		btf            string
+		support        int
+		alloc          int
+		seq            int
+		force, stopped int
+		total, dwn     int64
+		completedAtNS  sql.NullTime
 	)
 	err := s.Scan(&t.ID, &t.URL, &t.SavePath, &t.Protocol, &total, &dwn,
 		&support, &t.ETag, &t.LastModified, &t.DigestAlgorithm, &t.Digest,
 		&alloc, &t.ChunkCount, &t.MinChunkSize,
 		&cp, &rg, &t.Status, &t.AuthData,
 		&t.ErrorMessage, &t.ErrorKind, &t.CreatedAt, &t.UpdatedAt, &completedAtNS, &t.BTFile,
-		&t.Priority, &t.SchedPolicy, &mir, &seq, &btf, &t.BTUploaded, &t.FinalURL)
+		&t.Priority, &t.SchedPolicy, &mir, &seq, &btf, &t.BTUploaded,
+		&force, &stopped, &t.FinalURL)
 	if err != nil {
 		return nil, err
 	}
@@ -1158,6 +1223,8 @@ func scanTask(s scanner) (*Task, error) {
 	t.SupportRange = support != 0
 	t.IsAllocated = alloc != 0
 	t.BTSequential = seq != 0
+	t.BTForceSeeding = force != 0
+	t.BTSeedStopped = stopped != 0
 	t.ChunkProgress = []int64{}
 	if cp != "" {
 		_ = json.Unmarshal([]byte(cp), &t.ChunkProgress)

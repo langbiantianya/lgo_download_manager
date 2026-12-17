@@ -35,6 +35,7 @@ const (
 	StatusPending     Status = "Pending"
 	StatusDownloading Status = "Downloading"
 	StatusPaused      Status = "Paused"
+	StatusSeeding     Status = "Seeding"
 	StatusCompleted   Status = "Completed"
 	StatusFailed      Status = "Failed"
 	StatusFileLost    Status = "FileLost"

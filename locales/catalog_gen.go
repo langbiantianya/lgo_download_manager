@@ -1099,6 +1099,16 @@ func (msgs Messages) TaskRowStatusCompleted() string {
 	return Catalog.Format(msgs.locale, "taskRowStatusCompleted", nil)
 }
 
+// TaskRowStatusSeeding says "做种中"
+// in the language the app shows.
+func TaskRowStatusSeeding() string { return In(i18n.Locale()).TaskRowStatusSeeding() }
+
+// TaskRowStatusSeeding says "做种中"
+// in the language of msgs.
+func (msgs Messages) TaskRowStatusSeeding() string {
+	return Catalog.Format(msgs.locale, "taskRowStatusSeeding", nil)
+}
+
 // TaskRowStatusFailed says "失败"
 // in the language the app shows.
 func TaskRowStatusFailed() string { return In(i18n.Locale()).TaskRowStatusFailed() }
@@ -1361,6 +1371,26 @@ func TaskRowActionPause() string { return In(i18n.Locale()).TaskRowActionPause()
 // in the language of msgs.
 func (msgs Messages) TaskRowActionPause() string {
 	return Catalog.Format(msgs.locale, "taskRowActionPause", nil)
+}
+
+// TaskRowActionResumeSeeding says "恢复做种"
+// in the language the app shows.
+func TaskRowActionResumeSeeding() string { return In(i18n.Locale()).TaskRowActionResumeSeeding() }
+
+// TaskRowActionResumeSeeding says "恢复做种"
+// in the language of msgs.
+func (msgs Messages) TaskRowActionResumeSeeding() string {
+	return Catalog.Format(msgs.locale, "taskRowActionResumeSeeding", nil)
+}
+
+// TaskRowActionStopSeeding says "停止做种"
+// in the language the app shows.
+func TaskRowActionStopSeeding() string { return In(i18n.Locale()).TaskRowActionStopSeeding() }
+
+// TaskRowActionStopSeeding says "停止做种"
+// in the language of msgs.
+func (msgs Messages) TaskRowActionStopSeeding() string {
+	return Catalog.Format(msgs.locale, "taskRowActionStopSeeding", nil)
 }
 
 // TaskRowActionDetails says "详情"

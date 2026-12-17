@@ -183,7 +183,8 @@ func (s *Service) Events() (<-chan api.Event, func()) {
 func needsScheduler(method string) bool {
 	switch method {
 	case api.MethodList, api.MethodAdd, api.MethodStart, api.MethodPause,
-		api.MethodDelete, api.MethodIsPreparing, api.MethodBTInfo,
+		api.MethodDelete, api.MethodResumeSeeding, api.MethodStopSeeding,
+		api.MethodIsPreparing, api.MethodBTInfo,
 		api.MethodResetSourceProfiles:
 		return true
 	}
@@ -276,6 +277,20 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			return fmt.Errorf("appservice: delete 参数类型不对")
 		}
 		return s.sc.Delete(p.ID)
+
+	case api.MethodResumeSeeding:
+		p, ok := in.(*api.TaskRef)
+		if !ok {
+			return fmt.Errorf("appservice: resume_seeding 参数类型不对")
+		}
+		return s.sc.ResumeSeeding(p.ID)
+
+	case api.MethodStopSeeding:
+		p, ok := in.(*api.TaskRef)
+		if !ok {
+			return fmt.Errorf("appservice: stop_seeding 参数类型不对")
+		}
+		return s.sc.StopSeeding(p.ID)
 
 	case api.MethodIsPreparing:
 		p, ok := in.(*api.TaskRef)

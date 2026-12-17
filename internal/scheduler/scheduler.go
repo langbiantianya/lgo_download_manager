@@ -98,8 +98,8 @@ type Scheduler struct {
 	btMaxConcurrent int
 
 	// seedsMu 保护 btSeeds:「已下载完成但按设置继续做种」的任务句柄。
-	// 这些任务已经 Completed、不占并发槽位,但客户端仍在为它们上传,
-	// 直到任务被删除或程序退出(见 bittorrent.go)。
+	// 这些任务状态为 Seeding、不占并发槽位,但客户端仍在为它们上传,
+	// 直到分享率达标、关闭做种或任务被删除(见 bittorrent.go)。
 	seedsMu     sync.Mutex
 	btSeeds     map[string]*seedEntry
 	btSeedOrder []string // 正在上传的种子,按进入顺序排列
@@ -134,6 +134,7 @@ type seedEntry struct {
 	handle       *bittorrent.Handle
 	total        int64
 	baseUploaded int64 // 本次进程启动前已持久化的累计上传字节数
+	force        bool  // 用户手动恢复做种：忽略分享率与做种开关
 }
 
 type runningJob struct {
@@ -576,6 +577,11 @@ func (s *Scheduler) Start(taskID string) error {
 	tk0, err := s.st.GetTask(taskID)
 	if err != nil {
 		return fmt.Errorf("scheduler: %w", err)
+	}
+	if tk0.BTForceSeeding || tk0.BTSeedStopped {
+		_ = s.st.UpdateTaskBTSeedingState(taskID, false, false)
+		tk0.BTForceSeeding = false
+		tk0.BTSeedStopped = false
 	}
 
 	for {
@@ -1510,6 +1516,7 @@ func (s *Scheduler) Cancel(taskID string) error {
 	s.dropSeed(taskID)
 	s.forgetBTDetail(taskID)
 	removeTaskData(tk)
+	_ = s.st.UpdateTaskBTSeedingState(tk.ID, false, false)
 	if err := s.markStatus(tk.ID, store.TaskStatus.Failed); err != nil {
 		return err
 	}
@@ -1543,25 +1550,9 @@ func (s *Scheduler) Delete(taskID string) error {
 	return nil
 }
 
-// UI 侧边栏应当传 StoreFilterAll 或其它 StatusFilter 来获取子集。
-// 「做种中」不是数据库里的状态(做种中的任务在库里仍是 Completed),
-// 而是调度器内存里的做种集合:先取出 Completed 任务,再按当前真正在
-// 上传的做种任务过滤。
+// UI 侧边栏应当传 FilterAll 或其它 StatusFilter 来获取子集。
+// 做种中已是持久化状态，直接由 store 在 SQL 层按状态过滤。
 func (s *Scheduler) List(filter store.StatusFilter, sort store.TaskSort) ([]*store.Task, error) {
-	if filter == store.FilterSeeding {
-		tasks, err := s.st.ListTasks(store.FilterCompleted, sort)
-		if err != nil {
-			return nil, err
-		}
-		active := s.activeSeedingTaskIDs()
-		out := make([]*store.Task, 0, len(active))
-		for _, tk := range tasks {
-			if _, ok := active[tk.ID]; ok {
-				out = append(out, tk)
-			}
-		}
-		return out, nil
-	}
 	return s.st.ListTasks(filter, sort)
 }
 
@@ -1593,6 +1584,7 @@ func (s *Scheduler) ValidateFileExistence() {
 			// 文件保持种子)。放在状态落盘之后,避免与引擎收尾竞争。
 			s.dropSeed(tk.ID)
 			s.forgetBTDetail(tk.ID)
+			_ = s.st.UpdateTaskBTSeedingState(tk.ID, false, true)
 			tk.Status = store.TaskStatus.FileLost
 			s.publish(Event{Why: "updated", Task: tk})
 		}
@@ -1606,7 +1598,7 @@ func taskExistingDataPath(tk *store.Task, running bool) (string, bool) {
 		return "", false
 	}
 	switch tk.Status {
-	case store.TaskStatus.Completed:
+	case store.TaskStatus.Completed, store.TaskStatus.Seeding:
 		return tk.SavePath, true
 	case store.TaskStatus.Paused:
 		if !taskHasResumeState(tk) {
@@ -1643,6 +1635,7 @@ func (s *Scheduler) ResetTask(taskID string) error {
 	}
 	_ = s.st.UpdateTaskErrorKind(tk.ID, "")
 	_ = s.st.UpdateTaskBTUploaded(tk.ID, 0)
+	_ = s.st.UpdateTaskBTSeedingState(tk.ID, false, false)
 	// 重新获取最新状态的任务用于发布事件
 	tk, _ = s.st.GetTask(taskID)
 	s.publish(Event{Why: "updated", Task: tk})
@@ -1889,6 +1882,8 @@ func statusWhy(s store.Status) string {
 	switch s {
 	case store.TaskStatus.Paused:
 		return "paused"
+	case store.TaskStatus.Seeding:
+		return "seeding"
 	case store.TaskStatus.Completed:
 		return "completed"
 	case store.TaskStatus.Failed:

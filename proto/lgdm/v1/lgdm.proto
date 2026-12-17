@@ -22,6 +22,8 @@ service DownloadService {
   rpc StartTask(TaskRef) returns (Empty);
   rpc PauseTask(TaskRef) returns (Empty);
   rpc DeleteTask(TaskRef) returns (Empty);
+  rpc ResumeSeeding(TaskRef) returns (Empty);
+  rpc StopSeeding(TaskRef) returns (Empty);
   rpc IsPreparing(TaskRef) returns (BoolResponse);
   rpc Probe(ProbeRequest) returns (ProbeResponse);
   rpc GetSettings(Empty) returns (GetSettingsResponse);
@@ -40,6 +42,7 @@ enum Status {
   STATUS_COMPLETED = 4;
   STATUS_FAILED = 5;
   STATUS_FILE_LOST = 6;
+  STATUS_SEEDING = 7;
 }
 
 // StatusFilter 是任务列表的筛选条件。UNSPECIFIED 表示不过滤。
@@ -208,6 +211,10 @@ message Task {
   string final_url = 33;
   // BT 任务累计已上传负载字节数，用于重启后延续做种分享率判断。
   int64 bt_uploaded = 34;
+  // 用户手动恢复做种：忽略分享率与做种开关，直到手动停止。
+  bool bt_force_seeding = 35;
+  // 任务曾明确结束过做种，重启时不再作为旧版本遗留任务自动恢复。
+  bool bt_seed_stopped = 36;
 }
 
 // Settings 是权威设置快照。
