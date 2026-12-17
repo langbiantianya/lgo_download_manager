@@ -21,7 +21,7 @@
 // 已知限制：anacrolix 的限速器是客户端级的，BT 内部不能按种子分配，
 // 多个 BT 任务平分 BT 那一块预算。
 //
-// 预算只依据用户显式限速与时段策略，不读取任何系统级网络统计（决策 3）。
+// 预算只依据用户显式限速与时段策略，不读取任何系统级网络统计。
 // 时段限速表（Schedule）命中时覆盖的是**全局下行限速**；全局上行限速
 // 不受时段表影响。
 //
@@ -43,7 +43,7 @@ import (
 const (
 	// DefaultBTDownloadWeight / DefaultBTUploadWeight 是 BT 类别相对
 	// 普通 HTTP 任务（权重 1）的默认权重：BT 下载低于普通 HTTP 任务、
-	// BT 上传最低（设计文档 §9 决策 4）。BTUploadWeight 仅作兼容保留。
+	// BT 上传权重最低。BTUploadWeight 仅作兼容保留。
 	DefaultBTDownloadWeight = 2
 	DefaultBTUploadWeight   = 1
 	// maxBandwidthWeight 是权重允许的上限，防止手滑填出离谱的值。
@@ -440,7 +440,7 @@ type bwShare struct {
 
 // priorityWeight 把任务优先级映射为权重倍数：0=普通 4，1=高 8，2=紧急 16。
 // 普通任务的基准权重刻意高于 BT 下载默认权重（2），让 BT 下载在下行
-// 预算中的份额低于一个下载中的普通 HTTP 任务（设计文档 §9 决策 4）。
+// 预算中的份额低于一个下载中的普通 HTTP 任务。
 func priorityWeight(p int) int {
 	switch {
 	case p >= 2:

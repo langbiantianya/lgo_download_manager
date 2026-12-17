@@ -24,8 +24,8 @@ artifact 上传并保留 30 天；只有 `v*` tag 会运行 release job，把全
 | Linux 额外依赖 | 跨架构时需要 qemu | 无 |
 | 架构校验 | 有 | 有，预检即拒绝不匹配 |
 
-Flatpak 原生构建仍使用目标 runtime 的 SDK 作为 sysroot，确保二进制链接它要运行的
-libc。
+桌面端三个二进制均为纯 Go（`CGO_ENABLED=0`）。Flatpak 构建需要目标架构的 SDK
+作为 `flatpak-builder` 构建环境，但不再用它生成 sysroot，也不需要 C/C++ 编译器。
 
 ## Windows 构建
 

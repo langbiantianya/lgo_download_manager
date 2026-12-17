@@ -6,10 +6,10 @@
 
 // Package ui 为下载管理器提供基于 mygo 的原生图形界面。
 //
-// 界面跑在独立的 UI 子进程里（cmd/lgdm-ui），通过 rpc.Client 连回业务
-// 进程。mygo 是保留式 + 信号驱动的模型：视图函数只在窗口显示时运行一次，
+// 界面跑在独立的 UI 子进程里（cmd/lgdm-ui），通过 rpc.Client 连回托盘
+// 主进程。mygo 是保留式 + 信号驱动的模型：视图函数只在窗口显示时运行一次，
 // 之后所有变化都写 ui.Signal，由框架自己重绘受影响的元素。所以这里没有
-// Fyne 那套「切回 UI 线程改 widget」的逻辑，后台 goroutine 直接写信号即可。
+// 后台 goroutine 直接写信号，由 mygo 在主线程重绘。
 package ui
 
 import (
@@ -138,7 +138,7 @@ func (m *MainWindow) attach(win *mygo.Window) {
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if GlobalSettings.LightMode {
 			// LightMode（默认）：整个 UI 子进程退出，内存由操作系统彻底
-			// 回收；业务进程不受影响，托盘可随时重新拉起 UI。
+			// 回收；托盘与引擎不受影响，可随时重新拉起 UI。
 			go func() {
 				m.Close()
 				mygo.App.Quit()

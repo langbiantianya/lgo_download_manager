@@ -16,7 +16,7 @@ import (
 )
 
 // maxChunkFailsPerSource 是同一分片在同一源上连续失败多少次后触发换源
-// （设计文档 D3：连续 3 次同一片失败 → 该片换源）。
+// （连续 3 次同一片失败 → 该片换源）。
 const maxChunkFailsPerSource = 3
 
 var errSourceNotStreamer = errors.New("engine: source does not support chunk streaming")

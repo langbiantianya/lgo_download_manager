@@ -4,7 +4,7 @@
 //
 // Copyright (c) 2026 langbiantianya
 
-// Package api 是业务主进程与 UI 子进程之间的契约层：只包含与传输
+// Package api 是托盘、引擎与 UI 进程之间的契约层：只包含与传输
 // 无关的词汇表（枚举取值）与 DTO（请求/响应数据结构）。
 //
 // 本包是叶子包，只依赖 internal/urlkind 与标准库，因此可以被

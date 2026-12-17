@@ -89,7 +89,7 @@ func (m *speedMeter) reset() {
 	m.mu.Unlock()
 }
 
-// etaEstimator 实现设计文档 D6 的三层 ETA 模型：
+// etaEstimator 实现三层 ETA 模型：
 //  1. 最近 4 个进度节拍（≈1s）的区间吞吐，用于估计波动（方差）；
 //  2. 任务级 EWMA 平滑分片交接空窗带来的跳变；
 //  3. 尾部修正：剩余分片数少于并发上限时，可用带宽按

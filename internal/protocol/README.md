@@ -37,7 +37,7 @@ BT 使用动态代理解析函数，修改设置不需要重建正在运行的 B
 
 ## 配置层
 
-`protocol.SetProxyConfig()` 设置进程级全局代理。每个任务可通过
+`protocol.SetProxyConfig()` 设置引擎进程级全局代理。每个任务可通过
 `AuthOptions{ProxyMode, ProxyURL, ProxyBypass, ProxyAutoConfigURL}` 覆盖。
 `effectiveAuth()` 合并 per-call 与全局配置，`proxyFunc()` 按以下顺序选择：
 
@@ -55,6 +55,4 @@ go test -v ./internal/protocol/
 ```
 
 HTTP/WebDAV 使用 `net/http/httptest`。FTP 的在线用例自动启动纯 Go 测试服务器
-`scripts/ftp_test_server/ftpd.go`，不依赖外部服务。完整测试清单见
-[scripts/TESTING.md](../../scripts/TESTING.md)，覆盖报告见
-[TEST_REPORT.md](TEST_REPORT.md)。
+`scripts/ftp_test_server/ftpd.go`，不依赖外部服务。完整测试清单见 [scripts/TESTING.md](../../scripts/TESTING.md)。

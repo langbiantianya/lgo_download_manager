@@ -34,7 +34,7 @@ const (
 	ProtoBT ProtocolKind = "BT"
 )
 
-// DetectKind 解析给定 URL 应使用的协议。映射规则遵循设计文档：
+// DetectKind 解析给定 URL 应使用的协议。映射规则：
 //
 //   - http://、https://   -> HTTP / HTTPS（webdav:// 被改写为 https 以兼容
 //     部分 NAS 固件；我们仍保留独立的代码路径）

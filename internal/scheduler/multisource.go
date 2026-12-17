@@ -21,8 +21,8 @@ import (
 	"lgo_download_manager/internal/store"
 )
 
-// maxMirrorProbeConcurrent 限制添加任务时风格不会触发的并发探测数，
-// 避免一次填十几个镜像同时打出十几路探测请求。
+// maxMirrorProbeConcurrent 限制启动任务时镜像探测的并发数，避免一次填十几个
+// 镜像同时打出十几路探测请求。
 const maxMirrorProbeConcurrent = 4
 
 // normalizeMirrors 校验并规范化用户手填的镜像地址：
@@ -89,7 +89,7 @@ type mirrorProbeResult struct {
 // buildMirrorSourcePool 并发探测镜像并筛选出可用源，返回包含主源的完整
 // 源池（下标 0 为主源）。没有可用镜像时返回 nil（调用方退回单源路径）。
 //
-// 筛选规则（设计文档 D4）：
+// 筛选规则：
 //   - 探测失败 / 不支持 Range / 总大小与主源不一致 → 剔除；
 //   - 摘要算法相同但摘要值不同 → 永久剔除并告警；
 //   - 强 ETag 或摘要与主源一致 → SpliceSafe=true（允许分片中途换源）；

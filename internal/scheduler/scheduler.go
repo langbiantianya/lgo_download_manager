@@ -232,7 +232,7 @@ func New(s *store.Store) *Scheduler {
 		btSeeds:         map[string]*seedEntry{},
 		btMaxConcurrent: store.DefaultBTMaxConcurrent,
 		// BT 客户端的首启默认配置:随机端口、DHT/PEX 开启、不限速、
-		// 完成后不做种。main/uimgr 会用持久化设置覆盖它。
+		// 完成后不做种。引擎启动时用持久化设置覆盖它。
 		btCfg: bittorrent.Config{
 			MaxPeersPerTorrent: store.DefaultBTMaxPeers,
 			EnableDHT:          true,
@@ -398,7 +398,7 @@ func (s *Scheduler) promotePending() {
 
 // sortPending 对候选 Pending 任务排序：
 //   - 带宽预算关闭（priorityFirst=false）时按 created_at, id FIFO；
-//   - 开启时按设计文档 D6：priority DESC, estimated_finish ASC,
+//   - 开启时按 priority DESC, estimated_finish ASC,
 //     created_at ASC。estimated_finish = now + remaining/max(throughput_ewma, ε)；
 //     没有新鲜吞吐画像的任务视为「预计最晚完成」，在同优先级里排在后面，
 //     彼此之间仍按创建时间 FIFO。

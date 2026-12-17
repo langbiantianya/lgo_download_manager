@@ -24,30 +24,8 @@
 // 与 HTTP 分片引擎的关系:scheduler 对 BT 任务不再构造 ProtocolDriver,
 // 而是走本包的 Manager/Handle,进度由 Handle.Snapshot 提供。
 //
-// uTP 传输层:anacrolix/torrent 经 github.com/anacrolix/go-utp 二选一 ——
-// cgo 打开且没传 purego / purego_utp 时用 C++ 参考实现(go-libutp),否则用
-// 纯 Go 实现(见上游 go-utp 的 libutp.go 构建约束)。也就是说
-// **CGO_ENABLED=0 会自动退到纯 Go uTP,不需要任何 build tag**;
-// 曾经的 `disable_libutp` 在当前依赖版本里已经不存在。
-//
-// 下面两条是仍开着 cgo 时的构建约束(C++ 那套被选中时才有意义),
-// cgo 关闭后整段失效:
-//
-//  1. 必须同时给出 C 与 C++ 编译器。Go 编 .cpp 用 CXX,并且只要依赖里有
-//     任何一个包带 .cpp,整个二进制的外部链接也改用 CXX
-//     (cmd/go/internal/work/gc.go 的 ld());而 Go 在 Windows 上的默认 CXX
-//     是写死的 "g++"、**不从 CC 推导**(cmd/go/internal/cfg/zdefaultcc.go),
-//     只给 gcc 不给 g++ 会直接报 "exec: \"g++\": executable file not found"。
-//     交叉编译时给错目标的 g++ 更致命:目标文件与 GOARCH 不匹配,链接阶段才炸。
-//     打包脚本因此按 CC 推导同目录、同目标的 C++ 编译器并显式传给 Go。
-//
-//  2. 链接时加 -extldflags=-static,把 C++ 运行时(static libstdc++/libc++、
-//     libgcc/libunwind、winpthread)静态进 exe。安装包不带那些 DLL;动态链的话
-//     程序能启动、一建 BT 客户端就以 0xc0000135
-//     (STATUS_DLL_NOT_FOUND)退出 —— BT 客户端是懒创建的,这个坑只在开任务时炸。
-//
-// 两条随 Fyne → mygo 迁移一起作废:见
-// docs/superpowers/plans/2026-12-10-mygo-ui-migration.md。
+// uTP 传输层:github.com/anacrolix/go-utp 在 CGO_ENABLED=0 时自动使用纯 Go
+// 实现,不需要额外 build tag;项目正式构建固定 CGO_ENABLED=0。
 package bittorrent
 
 import (

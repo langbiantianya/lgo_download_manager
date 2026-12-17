@@ -4,11 +4,9 @@
 //
 // Copyright (c) 2026 langbiantianya
 
-// Package settings 提供业务进程对 store.Settings 的加载/保存封装：
-// 首次运行默认值、--light 强制、下载引擎的进程级代理配置同步，
-// 以及「开机自启」开关位与操作系统登录启动项的真实注册/撤销。
-// 该包只依赖 store、protocol、autostart —— 不依赖 fyne ——
-// 供业务主进程与 UI 子进程（经 IPC 触发）共用。
+// Package settings 提供下载引擎进程对 store.Settings 的加载/保存封装：
+// 首次运行默认值、--light 强制、进程级代理配置同步，以及「开机自启」
+// 开关位与操作系统登录启动项的真实注册/撤销。
 package settings
 
 import (
@@ -91,7 +89,7 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 		persisted.BTMaxUnverifiedMiB = store.DefaultBTMaxUnverifiedMiB
 		persisted.BTMaxPeerReqKiB = store.DefaultBTMaxPeerReqKiB
 		persisted.BTPeersHighWater = store.DefaultBTPeersHighWater
-		// 自适应下载策略默认开启（设计文档决策 1）。
+		// 自适应下载策略首次运行默认开启。
 		persisted.AdaptiveEnabled = true
 		persisted.AdaptiveConcurrency = true
 		persisted.AdaptiveRetry = true
@@ -240,8 +238,8 @@ func normalizeBandwidthSchedule(raw string) string {
 // NormalizeRPCTransport 把持久化值或 UI 提交的协议名归一为 grpc / http。
 //
 // 空值与无法识别的取值（包括旧版可能残留的 auto）一律落到 grpc：那是引入
-// 「可选协议」之前的默认行为，老用户的升级路径因此不带任何变化。业务进程
-// 每次只启动这一种协议服务。
+// 「可选协议」之前的默认行为，老用户的升级路径因此不带任何变化。托盘
+// 每次只启动这一种 UI 通道协议服务。
 func NormalizeRPCTransport(v string) string {
 	if strings.TrimSpace(v) == rpc.TransportHTTP {
 		return rpc.TransportHTTP

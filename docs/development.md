@@ -7,8 +7,8 @@
   `CGO_ENABLED=0` 即可构建，不需要 C/C++ 工具链。
 - BitTorrent 使用纯 Go 的 `github.com/anacrolix/torrent`，同样无 C 依赖。
 
-Linux 打包（Flatpak）以 `CGO_ENABLED=0` 交叉编译各架构；Windows 打包脚本
-说明见 [Windows 打包](../installer/README.md)。
+Flatpak 与 Windows 打包均以 `CGO_ENABLED=0` 按目标架构构建；打包说明见
+[Flatpak 安装包](../flatpak/README.md) 与 [Windows 安装包](../installer/README.md)。
 
 ## 本机构建
 
@@ -21,8 +21,7 @@ go build -o bin/lgdm-ui ./cmd/lgdm-ui              # Linux / macOS 独立 UI
 go build -o bin/lgdm-engine ./cmd/lgdm-engine      # Linux / macOS 下载引擎
 ```
 
-托盘主进程按需拉起同目录的 `lgdm-ui` 与 `lgdm-engine`；缺少任一程序时会明确报错
-（没有自我复刻回退），所以三个二进制都要构建。正式打包始终同时发布这三个程序。
+托盘主进程按需拉起同目录的 `lgdm-ui` 与 `lgdm-engine`；缺少任一程序时会明确报错，所以三个二进制都要构建。正式打包始终同时发布这三个程序。
 
 正式安装包由各平台脚本生成，统一写入版本信息并校验目标架构：
 

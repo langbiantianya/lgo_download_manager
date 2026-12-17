@@ -36,15 +36,15 @@ HTTP 传输适合 curl、Swagger UI 和协议调试。gRPC 契约权威源是
 
 同一通道承载三类内容：
 
-- **调用**：UI → 业务。共 11 个方法：`list`、`add`、`start`、`pause`、`delete`、
+- **调用**：UI → 托盘（经 `enginemgr` 转发到引擎）。共 11 个方法：`list`、`add`、`start`、`pause`、`delete`、
   `is_preparing`、`probe`、`get_settings`、`save_settings`、`bt_info`、
   `stream_messages`。请求/响应由 `api.Spec(method)` 固定，两种传输调用前都做类型
   校验。
-- **事件流**：业务 → UI。scheduler 事件（added、started、progress、paused、
+- **事件流**：引擎 → 托盘 → UI。scheduler 事件（added、started、progress、paused、
   completed、failed、updated、speed）在 HTTP 下是 NDJSON 长连接，在 gRPC 下是
   server-streaming。`speed` 是每秒一次的全局上下行速度事件，`task` 为空，
   `speed_bps` 是全局下载速度、`upload_bps` 是全局上传速度。
-- **控制消息**：业务 → UI。包括托盘「显示窗口」、语言变更和业务退出。
+- **控制消息**：托盘 → UI。包括「显示窗口」、语言变更和退出。
 
 握手使用 token，HTTP 为 `Authorization: Bearer <token>`，gRPC 放在 metadata 中。
 每次调用都校验 token。
@@ -56,9 +56,9 @@ HTTP 传输适合 curl、Swagger UI 和协议调试。gRPC 契约权威源是
 | 环境变量 | 含义 |
 | --- | --- |
 | `LDM_UI_CHILD` | `1` 表示当前进程是 UI 子进程 |
-| `LDM_UI_LISTEN` | 业务监听地址，`unix:<path>` 或 `tcp:<host:port>` |
+| `LDM_UI_LISTEN` | 托盘监听地址，`unix:<path>` 或 `tcp:<host:port>` |
 | `LDM_UI_TOKEN` | 握手 token |
-| `LDM_UI_TRANSPORT` | 本会话唯一使用的协议：`grpc` 或 `http`。由持久化设置 `rpc_transport` 决定；业务侧也可用同名环境变量强制覆盖（旧值 `auto` 按跟随设置处理） |
+| `LDM_UI_TRANSPORT` | 本会话唯一使用的协议：`grpc` 或 `http`。由持久化设置 `rpc_transport` 决定；托盘侧也可用同名环境变量强制覆盖（旧值 `auto` 按跟随设置处理） |
 
 监听地址也可通过 `--rpc-listen` 或 `LDM_RPC_LISTEN` 配置，命令行优先。留空时使用
 默认 Unix socket，权限 `0600`，路径位于
@@ -115,7 +115,7 @@ curl -i -X POST http://127.0.0.1:17830/lgdm.v1.DownloadService/list \
 
 ## 故障处理
 
-业务 handler 的 panic 由传输层捕获，避免连带结束仍在执行下载的引擎进程。
+服务端 handler 的 panic 由传输层捕获，避免连带结束仍在执行下载的引擎进程。
 gRPC 侧将 panic 转为 `Internal` 错误，HTTP 侧转为 500 和
 `{"ok":false,"error":…}`。UI 回调中的 panic 也会捕获并标记会话断开。
 
@@ -128,7 +128,7 @@ gRPC 侧将 panic 转为 `Internal` 错误，HTTP 侧转为 500 和
   退出，而不是无限重试。
 - 重连期间到达的事件会丢失——重连成功后界面重新拉一次状态来补齐，不重放事件。
 - HTTP 绑定到非回环地址时，token 是唯一防线。
-- 业务错误统一映射为 500，不细分业务错误码。
+- 调用错误统一映射为 500，不细分业务错误码。
 - proto3 枚举无法表达未知值，gRPC 侧可能降级为 `UNSPECIFIED`；空切片和未设置
   也无法区分。差异表位于 `contract_test.go`。
 - 两种传输的响应外壳不同：gRPC 的 `add`、`get_settings`、`bt_info` 会使用具名

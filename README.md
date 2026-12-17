@@ -61,7 +61,6 @@ go build -o bin/lgdm-engine ./cmd/lgdm-engine
 | 任务调度 | [internal/scheduler](internal/scheduler/README.md) |
 | 任务存储与状态 | [internal/store](internal/store/README.md) |
 | 进程间 RPC | [internal/rpc](internal/rpc/README.md) |
-| 下载引擎进程管理 | [internal/enginemgr](internal/enginemgr/manager.go) |
 | UI 子进程 | [internal/ui](internal/ui/README.md) |
 | 浏览器端口接力 | [internal/handoff](internal/handoff/README.md) |
 | URL 协议 | [internal/urllauncher](internal/urllauncher/README.md) |

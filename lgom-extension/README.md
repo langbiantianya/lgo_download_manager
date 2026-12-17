@@ -256,7 +256,7 @@ Chrome manifest 中用 `key` 固定（CI 用的是 `CHROME_EXTENSION_KEY` 对应
   在弹窗打开之后才启动的，不用关掉弹窗再开。
 - 扩展控制台（`chrome://extensions` → 服务工作进程 / `about:debugging` →
   检查）里出现 `local port hand-off failed (…)` → 客户端在，但拒了这条请求：
-  多为来源不是扩展、或业务进程弹不出对话框。
+  多为来源不是扩展、或桌面客户端弹不出对话框。
 - 客户端侧 `--debug` 日志会打出 `handoff: listening on 127.0.0.1:<端口>`、
   每条请求的 `origin`（`handoff: request … origin=…`）与拒绝原因。
 - 客户端配置目录下的 `handoff.json` 记录当前监听端口、pid 与版本，供排障与

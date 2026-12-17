@@ -15,7 +15,7 @@ permissions:
 #   - x86_64:  ubuntu-24.04(原生 amd64)
 #   - aarch64: ubuntu-24.04-arm(原生 arm64)
 # 脚本要求 --arch 与宿主架构一致;不装 qemu-user-static,也不需要
-# gcc-aarch64-linux-gnu 之类的交叉工具链 —— 原生构建用宿主 gcc。
+# C 交叉工具链 —— 二进制以 CGO_ENABLED=0 纯 Go 构建。
 
 jobs:
   portability:
@@ -31,13 +31,8 @@ jobs:
           go-version: '1.27.4'
           cache: true
 
-      # 跨平台编译检查。整棵树现在都是纯 Go 的(Fyne 已换成 mygo 原生 UI),
-      # 含 internal/ui 在内都可以在 CGO_ENABLED=0 下为
-      # linux / darwin / windows × amd64 / arm64 全部编译一遍。
-      #
-      # 之前 internal/ui/disk_unix.go 里 Statfs_t.Bsize 的类型在 darwin 上
-      # 是 uint32,在 linux 上是 int64,macOS 构建直接编译失败——CI 没有
-      # macOS 作业,这个洞就漏了过去。这个 job 就是来堵这类洞的。
+      # 跨平台编译检查:整棵树都是纯 Go,含 internal/ui 在内都可以在
+      # CGO_ENABLED=0 下为 linux / darwin / windows × amd64 / arm64 编译。
       - name: cross-compile the cgo-free packages
         run: |
           set -euo pipefail
@@ -85,14 +80,8 @@ jobs:
           go-version: '1.27.4'
           cache: true
 
-      # C 工具链。GL/X11/Wayland 那一套（`libgl1-mesa-dev xorg-dev
-      # libwayland-dev libxkbcommon-dev`）是 Fyne 时代给 go-gl/glfw 装的，
-      # Fyne 换成 mygo 原生 UI 之后整棵树不再需要任何图形头文件，已删除；
-      # 实测 `go list -deps -test ./internal/ui/` 里没有 glfw / go-gl / x11。
-      #
-      # 仍然要 gcc + g++：这里跑测试时 CGO_ENABLED 默认是 1（runner 自带
-      # gcc），于是 anacrolix/go-libutp 会编它的 C++ 源码；`-race` 那一步
-      # 本身也要求 cgo。它们不是图形依赖，跟 Fyne 无关。
+      # 测试与 -race 默认开启 cgo:gcc/g++ 用于编译 go-utp 的 C++ 源码并支持
+      # race detector;图形界面不依赖这些工具链。
       - name: install C toolchain (cgo-enabled deps + race detector)
         run: |
           set -euo pipefail
@@ -114,15 +103,8 @@ jobs:
 
       # race 只对本分支新增/改造的包强制。
       #
-      # internal/ui 现在也在门禁里。以前它被排除，理由是 -race 在 Fyne 的
-      # 文本整形库里 flaky（Fyne 已换掉）；真正把它加进来之后，-race 立刻
-      # 抓到一批真实的数据竞争：mygo 的信号内部没有同步，定时器、RPC 读
-      # 循环、磁盘探测这些后台 goroutine 直接 Set 就会和数据渲染抢同一块
-      # 内存。那些路径已经改成一律经 Window.Update 切回主线程再写（见
-      # internal/ui/thread.go 与 attach 里的启动顺序），所以这里必须设卡，
-      # 免得下一个提交又把信号写回后台 goroutine。
-      #
-      # 代价：这一步现在要 ~10s。
+      # internal/ui、RPC、uimgr 与 enginemgr 都在竞态门禁内，改动信号、
+      # 事件流或子进程状态时先跑这一步。
       - name: go test -race (contract + boundary packages)
         run: |
           set -euo pipefail
@@ -190,18 +172,14 @@ jobs:
           go-version: '1.27.4'
           cache: true
 
-      # 只装原生构建需要的东西:flatpak / flatpak-builder / 宿主 gcc。
-      # (脚本会把 flatpak SDK 当 sysroot,GL/X11/wayland 的头与库都在里面,
-      # 不需要额外的 -devel 包。)
+      # 二进制在宿主机上以 CGO_ENABLED=0 构建,只需要 flatpak 工具链。
       - name: install flatpak toolchain
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y \
             flatpak \
-            flatpak-builder \
-            build-essential \
-            pkg-config
+            flatpak-builder
 
       - name: install runtime and SDK
         # 用 sudo(系统安装):脚本里的 flatpak info / flatpak-builder 都不带
@@ -249,9 +227,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             flatpak \
-            flatpak-builder \
-            build-essential \
-            pkg-config
+            flatpak-builder
 
       - name: install runtime and SDK
         # 与 x86_64 job 同理:sudo 装到系统安装,脚本内部的 flatpak info /

@@ -8,7 +8,7 @@
 // 以及它们共享的能力/选项结构体。具体的驱动实现位于同包的
 // protocol_*.go 文件中。
 //
-// 该接口有意与设计文档保持一致：Probe 用于资源探测，
+// 接口职责划分：Probe 用于资源探测，
 // DownloadChunk 用于多线程区间下载，DownloadFallback 用于
 // 不支持 Range 的服务器下的单流下载。
 package protocol

@@ -5,12 +5,12 @@
 // Copyright (c) 2026 langbiantianya
 
 // Package tray 提供系统托盘（mygo 的 StatusNotifierItem / Win32 托盘）。
-// 托盘运行在业务主进程中：UI 子进程关闭/崩溃不影响托盘，
+// 托盘运行在托盘主进程中：UI 子进程关闭/崩溃不影响托盘，
 // 菜单可随时重新拉起 UI。
 //
 // Linux 上 mygo 把图标当作 org.kde.StatusNotifierItem 直接挂在会话总线上，
 // 菜单是 com.canonical.dbusmenu，全程不经过 GTK 控件；但 mygo 的 App 仍要
-// gtk_init_check 才能"就绪"，而 NewTray 只能在就绪后创建。因此业务主进程
+// gtk_init_check 才能"就绪"，而 NewTray 只能在就绪后创建。因此托盘主进程
 // 的主 goroutine 必须交给 mygo 的事件循环（见 main.go）。
 package tray
 
@@ -47,7 +47,7 @@ type Callbacks struct {
 	Open func()
 
 	// Quit 在用户点击 "退出" 菜单项时调用。
-	// 调用方负责结束业务进程（并顺带回收 UI 子进程）。
+	// 调用方负责结束托盘进程（并回收 UI 与引擎子进程）。
 	Quit func()
 }
 

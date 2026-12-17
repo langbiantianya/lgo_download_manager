@@ -4,11 +4,11 @@
 //
 // Copyright (c) 2026 langbiantianya
 
-// lgdm-ui 是只包含 Fyne UI 与 RPC 客户端的独立进程入口。
+// lgdm-ui 是只包含 mygo UI 与 RPC 客户端的独立进程入口。
 //
-// 业务主进程优先拉起同目录的 lgdm-ui；找不到它时才回退到业务二进制的
-// LDM_UI_CHILD 角色。独立入口不导入 store、scheduler、协议或 BitTorrent，
-// 因此 UI 进程不会为业务侧的包级初始化和运行时状态付出内存成本。
+// 托盘主进程按需拉起同目录的 lgdm-ui；找不到它时会明确报错。独立入口不导入
+// store、scheduler、协议或 BitTorrent，因此 UI 进程不会为业务侧的包级初始化
+// 和运行时状态付出内存成本。
 package main
 
 import (

@@ -162,34 +162,35 @@ REST 风格路径、NDJSON 事件流和内置 OpenAPI/Swagger UI。详细说明�
 ## 模块目录
 
 ```text
-cmd/lgdm-engine            独立下载引擎进程入口
-main.go                    托盘主进程入口
-  ├── internal/tray          常驻托盘
-  ├── internal/urllauncher   lgom:// 解析、单实例锁与 URL 转发
-  ├── internal/handoff       浏览器扩展本地端口接力
-  ├── internal/uimgr         UI 子进程与会话管理
-  ├── internal/enginemgr     下载引擎子进程生命周期、调用与事件转发
-  └── internal/rpc           托盘 ↔ UI / 托盘 ↔ 引擎通信
-      （引擎进程内承载以下业务模块）
-      ├── internal/store         SQLite 持久化
-      ├── internal/scheduler     任务生命周期、状态、并发与 BT 编排
-      ├── internal/engine        HTTP 分片规划、Range 下载与重试
-      ├── internal/protocol      HTTP/HTTPS/FTP/WebDAV、代理与系统代理探测
-      ├── internal/bittorrent    anacrolix/torrent 封装与种子元数据
-      ├── internal/settings      设置默认值、持久化与跨模块同步
-      ├── internal/autostart     Windows / Linux / macOS / Flatpak 自启
-      ├── internal/logging       slog 门面、轮转文件和 Windows 控制台挂接
-      ├── internal/api           进程间契约 DTO 与词汇表
-      └── internal/appservice    契约层 Handler 实现
+main.go                        托盘主进程入口
+  ├── internal/tray              常驻托盘
+  ├── internal/urllauncher       lgom:// 解析、单实例锁与 URL 转发
+  ├── internal/handoff           浏览器扩展本地端口接力
+  ├── internal/uimgr             UI 子进程与会话管理
+  ├── internal/enginemgr         下载引擎子进程生命周期、调用与事件转发
+  └── internal/rpc               托盘 ↔ UI / 托盘 ↔ 引擎通信
 
-cmd/lgdm-ui                独立 mygo UI 进程入口
-internal/ui                mygo 原生窗口与交互
+cmd/lgdm-engine                独立下载引擎进程入口
+  ├── internal/appservice        契约层 Handler 实现
+  ├── internal/scheduler         任务生命周期、状态、并发与 BT 编排
+  ├── internal/engine            HTTP 分片规划、Range 下载、重试与自适应接口
+  ├── internal/adaptive          源画像、AIMD、熔断、选源与带宽预算
+  ├── internal/protocol          HTTP/HTTPS/FTP/WebDAV、代理与系统代理探测
+  ├── internal/bittorrent        anacrolix/torrent 封装与种子元数据
+  ├── internal/store             SQLite 持久化
+  ├── internal/settings          设置默认值、持久化与跨模块同步
+  ├── internal/autostart         Windows / Linux / macOS / Flatpak 自启
+  ├── internal/logging           slog 门面、轮转文件和 Windows 控制台挂接
+  └── internal/api               进程间契约 DTO 与词汇表
 
-installer/                  Windows MSI / EXE
-flatpak/                    AppStream 元数据
-scripts/                    构建、打包、测试与协议生成
-.github/workflows/          桌面端与扩展 CI
-lgom-extension/             Chrome / Firefox MV3 扩展
+cmd/lgdm-ui                    独立 mygo UI 进程入口
+internal/ui                    mygo 原生窗口与交互
+
+installer/                      Windows MSI / EXE
+flatpak/                        AppStream 元数据
+scripts/                        构建、打包、测试与协议生成
+.github/workflows/              桌面端与扩展 CI
+lgom-extension/                 Chrome / Firefox MV3 扩展
 ```
 
 ## 关键数据流
@@ -212,5 +213,3 @@ lgom-extension/             Chrome / Firefox MV3 扩展
 - [UI 进程](../internal/ui/README.md)
 - [浏览器接力](../internal/handoff/README.md)
 - [URL 协议](../internal/urllauncher/README.md)
-
-各特性的设计文档位于 [docs/superpowers/specs](superpowers/specs/2026-12-15-smart-download-engine-design.md)。

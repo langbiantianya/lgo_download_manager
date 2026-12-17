@@ -6,7 +6,7 @@
 
 // Package store 是下载任务的 SQLite 持久化层。
 //
-// 表结构（对应设计文档 IV 节）：
+// 表结构：
 //
 //	id              TEXT PK
 //	url             TEXT
@@ -1124,9 +1124,8 @@ type Settings struct {
 	// DownloadLimitKiB（全局下行限速）彼此独立，各自生效。
 	UploadLimitKiB int
 
-	// LightMode 为 true 时，关闭主窗口会同时销毁窗口内的 widget 树，
-	// 释放任务行、磁盘条等占用的内存，仅保留调度器和系统托盘。
-	// 重新打开主窗口时按需重建。
+	// LightMode 为 true 时，关闭主窗口会直接退出 UI 子进程并释放其内存，
+	// 仅保留托盘主进程；重新打开 UI 时再拉起子进程。
 	LightMode bool
 
 	// MaxConcurrent 是同时运行的最大下载任务数。<=0 表示使用默认值
@@ -1134,9 +1133,9 @@ type Settings struct {
 	// 但超出限额后新加入的任务会保持 Pending 直到有 slot 释放。
 	MaxConcurrent int
 
-	// AutoStart 控制操作系统登录后是否自动启动业务主进程。
-	// 启用时,业务进程会以静默(隐藏主窗口)方式拉起,
-	// 只保留调度器与系统托盘;用户在托盘菜单「显示窗口」恢复 UI。
+	// AutoStart 控制操作系统登录后是否自动启动托盘主进程。
+	// 启用时托盘以 --autostart 静默启动、不显示 UI 窗口；用户可从托盘菜单
+	// 打开 UI。
 	// 持久化与实际注册表/.desktop/LaunchAgent 是否一致由
 	// settings.ApplyAutoStart 在 Save/启动时调和。
 	AutoStart bool
@@ -1146,10 +1145,10 @@ type Settings struct {
 	// settings.Load 也会校验持久化的值,不再受支持的标签会被替换为默认。
 	Language string
 
-	// RpcTransport 是业务进程与 UI 子进程之间使用的连接协议:grpc 或 http。
+	// RpcTransport 是托盘与 UI 子进程之间使用的连接协议:grpc 或 http。
 	// 空值/非法值由 settings.Load 归一为 grpc(与改动前的默认一致)。
 	//
-	// 业务进程每个 UI 会话只启动这一种协议服务(不再同时运行 gRPC 与
+	// 托盘每个 UI 会话只启动这一种协议服务(不再同时运行 gRPC 与
 	// net/http)。修改后保存即写库,下次打开界面(新的 UI 会话)时生效。
 	RpcTransport string
 
@@ -1207,7 +1206,7 @@ type Settings struct {
 	// anacrolix 默认 500;调低减少地址簿占用,<=0 表示默认值。
 	BTPeersHighWater int
 
-	// ---- 自适应下载策略（见 docs/superpowers/specs/2026-12-15-smart-download-engine-design.md）----
+	// ---- 自适应下载策略 ----
 
 	// AdaptiveEnabled 是自适应总开关；关闭时并发/重试/预算全部退回旧行为。
 	AdaptiveEnabled bool
@@ -1288,7 +1287,7 @@ const (
 	MaxBTPeersHighWater   = 10000
 )
 
-// 自适应并发的默认边界。自适应开关默认开启（见设计文档决策 1），
+// 自适应并发的默认边界。自适应开关首次运行默认开启，
 // 用户可在设置页单独关闭或回退到旧行为。
 const (
 	DefaultAdaptiveMinConcurrency = 1

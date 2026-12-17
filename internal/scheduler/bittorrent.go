@@ -43,7 +43,7 @@ func init() {
 }
 
 // BittorrentConfigFrom 把持久化设置映射为 BT 客户端配置。
-// 供 main.go 启动时与 uimgr 每次保存设置时调用。
+// 供引擎进程启动时与保存设置时调用。
 func BittorrentConfigFrom(s store.Settings) bittorrent.Config {
 	return bittorrent.Config{
 		ListenPort:         s.BTPort,

@@ -11,7 +11,7 @@
 ./lgdm
 ```
 
-无界面运行（仅保留调度器，不启动 GUI 窗口）：
+无界面运行（托盘与下载引擎后台运行，不启动 UI 窗口）：
 
 ```sh
 ./lgdm -no-gui
@@ -35,14 +35,17 @@ flatpak run --arch=aarch64 org.langbiantianya.LGDM  # 已安装 aarch64 版本�
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `-config` | 见下文 | 运行时目录，SQLite 数据库与日志都保存到这里 |
-| `-no-gui` | `false` | 启动时不打开 GUI |
+| `-no-gui` | `false` | 不启动 UI 窗口；URL/扩展请求经托盘直接转给引擎 Add+Start |
 | `-open-url` | `""` | 将一条 `lgom://...` URL 加入队列 |
 | `-light` | `false` | 强制开启轻量模式，关闭主窗口时退出 UI 子进程 |
 | `-debug` | `false` | 输出 Debug 日志；Windows 下优先写回父终端，无法挂接时写文件 |
-| `-autostart` | `false` | 由系统登录启动项触发；初始只保留托盘，按需拉起 UI 与下载引擎 |
+| `-autostart` | `false` | 由系统登录启动项触发；初始不显示 UI 窗口，以托盘常驻并按需拉起 UI |
 | `-rpc-listen` | `""` | 托盘对 UI 暴露的通道监听地址，格式为 `unix:<path>` 或 `tcp:<host:port>` |
 
 也支持通过位置参数传入 `lgom://` URL，部分桌面环境会以这种方式转交协议 URL。
+
+`lgdm` 是托盘主进程；`lgdm-ui` 与 `lgdm-engine` 是它按需拉起的子进程，通常不需要
+手动启动。
 
 ## 运行时目录
 
@@ -55,8 +58,6 @@ Windows 使用绝对路径，确保从任意工作目录启动的托盘实例和
 数据库。SQLite 数据库固定为 `<config>/lgdm.sqlite`，日志与 `handoff.json` 也位于
 该目录。
 
-> 数据库文件名已从 `ldm.sqlite` 改为 `lgdm.sqlite`，目录名仍是
-> `lgo_download_manager`。旧文件不会被自动读取，需要时可手工改名。
 
 环境变量 `LDM_RPC_LISTEN` 可提供与 `-rpc-listen` 相同的 UI 通道设置，命令行参数
 优先。详细协议与调试方式见 [进程间 RPC](../internal/rpc/README.md)。
