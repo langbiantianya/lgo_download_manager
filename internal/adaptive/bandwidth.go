@@ -13,13 +13,13 @@
 //	  └─ BT 下载：整体一块（权重低于普通 HTTP 任务）
 //
 //	全局上行预算（UploadLimitKiB）
-//	  └─ BT 上传（做种）：整体一块
+//	  └─ BT 上传（下载中上传已有分片 + 完成后做种）：整体一块
 //
 // 两个预算互不影响：下行限速只约束下行流量之和，上行限速只约束上行流量，
 // 各自为 0 表示该方向不限速。BT 不再有独立的下载/上传限速设置。
 //
-// 已知限制：anacrolix 的限速器是客户端级的，BT 内部不能按种子分配，
-// 多个 BT 任务平分 BT 那一块预算。
+// 已知限制：BT 内部不能按种子分配，多个 BT 任务共用同一对限速器，
+// 平分 BT 那一块预算。
 //
 // 预算只依据用户显式限速与时段策略，不读取任何系统级网络统计。
 // 时段限速表（Schedule）命中时覆盖的是**全局下行限速**；全局上行限速
@@ -211,8 +211,8 @@ type BandwidthResult struct {
 	// BTDownloadBPS 是 BT 下载的速率上限（属于全局下行预算的一份，
 	// 与 HTTP 任务合计不超过 TargetBPS）；0 表示不限速。
 	BTDownloadBPS int64
-	// BTUploadBPS 是 BT 上传（做种）的速率上限（来自独立的全局上行
-	// 预算）；0 表示不限速。
+	// BTUploadBPS 是 BT 上传（下载中上传已有分片与完成后做种）的速率
+	// 上限（来自独立的全局上行预算）；0 表示不限速。
 	BTUploadBPS int64
 }
 
@@ -250,20 +250,21 @@ func (b *BandwidthBroker) Config() BandwidthConfig {
 	return cp
 }
 
-// Allocate 用当前时间重算一次分配并缓存结果。
-func (b *BandwidthBroker) Allocate(tasks []BandwidthTask, btDownloading, btSeeding bool) BandwidthResult {
+// Allocate 用当前时间重算一次分配并缓存结果。btDownloading 表示存在
+// BT 下载活动，btUploading 表示存在 BT 上传活动（下载中上传与做种均算）。
+func (b *BandwidthBroker) Allocate(tasks []BandwidthTask, btDownloading, btUploading bool) BandwidthResult {
 	b.mu.Lock()
 	now := b.now()
 	b.mu.Unlock()
-	return b.AllocateAt(tasks, btDownloading, btSeeding, now)
+	return b.AllocateAt(tasks, btDownloading, btUploading, now)
 }
 
 // AllocateAt 在指定时刻重算分配（便于测试时段策略）。
-func (b *BandwidthBroker) AllocateAt(tasks []BandwidthTask, btDownloading, btSeeding bool, now time.Time) BandwidthResult {
+func (b *BandwidthBroker) AllocateAt(tasks []BandwidthTask, btDownloading, btUploading bool, now time.Time) BandwidthResult {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	cfg := b.cfg
-	res := allocateBandwidth(cfg, tasks, btDownloading, btSeeding, now)
+	res := allocateBandwidth(cfg, tasks, btDownloading, btUploading, now)
 	b.last = res
 	return cloneBandwidthResult(res)
 }
@@ -292,7 +293,7 @@ func cloneBandwidthResult(res BandwidthResult) BandwidthResult {
 	return cp
 }
 
-func allocateBandwidth(cfg BandwidthConfig, tasks []BandwidthTask, btDownloading, btSeeding bool, now time.Time) BandwidthResult {
+func allocateBandwidth(cfg BandwidthConfig, tasks []BandwidthTask, btDownloading, btUploading bool, now time.Time) BandwidthResult {
 	limitKiB := cfg.DownloadLimitKiB
 	scheduled := false
 	if cfg.Enabled {
@@ -311,9 +312,10 @@ func allocateBandwidth(cfg BandwidthConfig, tasks []BandwidthTask, btDownloading
 	}
 
 	// ---- 上行预算（独立于下行预算） ----
-	// 当前唯一的上行流量是 BT 做种上传：全局上行限速 >0 时整个额度就是
-	// BT 客户端的上传上限；0 表示不限速。没有做种活动时保持 0（无流量）。
-	if btSeeding && upTarget > 0 {
+	// 上行流量全部来自 BT（下载中上传已有分片与完成后做种）：全局上行
+	// 限速 >0 时整个额度就是 BT 客户端的上传上限；0 表示不限速。没有
+	// BT 上传活动时保持 0（无流量）。
+	if btUploading && upTarget > 0 {
 		res.BTUploadBPS = upTarget
 	}
 

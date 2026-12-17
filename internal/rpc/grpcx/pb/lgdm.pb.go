@@ -1044,7 +1044,9 @@ type Task struct {
 	BtSequential bool     `protobuf:"varint,31,opt,name=bt_sequential,json=btSequential,proto3" json:"bt_sequential,omitempty"`
 	BtFiles      []string `protobuf:"bytes,32,rep,name=bt_files,json=btFiles,proto3" json:"bt_files,omitempty"`
 	// 探测后记录的重定向链终点地址（仅安全时复用）。
-	FinalUrl      string `protobuf:"bytes,33,opt,name=final_url,json=finalUrl,proto3" json:"final_url,omitempty"`
+	FinalUrl string `protobuf:"bytes,33,opt,name=final_url,json=finalUrl,proto3" json:"final_url,omitempty"`
+	// BT 任务累计已上传负载字节数，用于重启后延续做种分享率判断。
+	BtUploaded    int64 `protobuf:"varint,34,opt,name=bt_uploaded,json=btUploaded,proto3" json:"bt_uploaded,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1308,6 +1310,13 @@ func (x *Task) GetFinalUrl() string {
 		return x.FinalUrl
 	}
 	return ""
+}
+
+func (x *Task) GetBtUploaded() int64 {
+	if x != nil {
+		return x.BtUploaded
+	}
+	return 0
 }
 
 // Settings 是权威设置快照。
@@ -2489,7 +2498,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\bbt_files\x18\n" +
 	" \x03(\tR\abtFiles\"4\n" +
 	"\x0fAddTaskResponse\x12!\n" +
-	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\x84\b\n" +
+	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\xa5\b\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x1b\n" +
@@ -2532,7 +2541,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\amirrors\x18\x1e \x03(\tR\amirrors\x12#\n" +
 	"\rbt_sequential\x18\x1f \x01(\bR\fbtSequential\x12\x19\n" +
 	"\bbt_files\x18  \x03(\tR\abtFiles\x12\x1b\n" +
-	"\tfinal_url\x18! \x01(\tR\bfinalUrl\"\x8e\r\n" +
+	"\tfinal_url\x18! \x01(\tR\bfinalUrl\x12\x1f\n" +
+	"\vbt_uploaded\x18\" \x01(\x03R\n" +
+	"btUploaded\"\x8e\r\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +

@@ -140,6 +140,9 @@ func main() {
 
 	svc := appservice.New(st, sc)
 	svc.SetSettings(cur)
+	// 恢复已完成 BT 任务在本次引擎会话中的做种上传(受分享率与同时
+	// 做种上限约束;缺失数据的任务会被跳过)。
+	sc.ResumeCompletedSeeds()
 	svc.OnLanguageChanged = func(lang string) {
 		svc.PushControl(api.Message{Kind: api.MessageKindLanguage, Language: lang})
 	}

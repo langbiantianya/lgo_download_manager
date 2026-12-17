@@ -453,6 +453,7 @@ components:
         bt_files:
           type: array
           items: { type: string }
+        bt_uploaded: { type: integer, format: int64 }
         final_url: { type: string }
     BTInfoParams:
       type: object

@@ -39,6 +39,7 @@ type Task struct {
 	Mirrors         []string  `json:"mirrors,omitempty"`
 	BTSequential    bool      `json:"bt_sequential,omitempty"`
 	BTFiles         []string  `json:"bt_files,omitempty"`
+	BTUploaded      int64     `json:"bt_uploaded,omitempty"`
 	FinalURL        string    `json:"final_url,omitempty"`
 	ETASeconds      int64     `json:"eta_seconds,omitempty"`
 	ETALow          int64     `json:"eta_low,omitempty"`

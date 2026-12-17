@@ -265,6 +265,38 @@ func TestRebalanceBandwidthRoutesWithBTActivity(t *testing.T) {
 	}
 }
 
+// TestRebalanceBandwidthAppliesUploadLimitDuringBTDownload 回归用例：
+// BT 下载过程中也会上传已有分片，即使还没有任务进入做种集合，全局上行
+// 限速也必须下发给 BT 客户端；没有任何 BT 任务时保持 0（不限速）。
+func TestRebalanceBandwidthAppliesUploadLimitDuringBTDownload(t *testing.T) {
+	sc, _ := newAdaptiveTestScheduler(t)
+	sc.SetBandwidthConfig(adaptive.BandwidthConfig{
+		Enabled:          true,
+		DownloadLimitKiB: 100,
+		UploadLimitKiB:   40,
+		BTDownloadWeight: 2,
+		BTUploadWeight:   1,
+		MaxConcurrency:   8,
+	})
+
+	sc.mu.Lock()
+	sc.jobs["bt1"] = &runningJob{bt: true}
+	sc.mu.Unlock()
+	sc.rebalanceBandwidth()
+	res := sc.broker.Current()
+	if got, want := res.BTUploadBPS, int64(40*1024); got != want {
+		t.Fatalf("仅下载中的 BT 任务时 BTUploadBPS = %d, want %d", got, want)
+	}
+
+	sc.mu.Lock()
+	delete(sc.jobs, "bt1")
+	sc.mu.Unlock()
+	sc.rebalanceBandwidth()
+	if got := sc.broker.Current().BTUploadBPS; got != 0 {
+		t.Fatalf("没有 BT 活动时 BTUploadBPS = %d, want 0", got)
+	}
+}
+
 type fixedConcurrencyController struct {
 	initial int
 	update  engine.ConcurrencyUpdate

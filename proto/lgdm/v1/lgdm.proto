@@ -206,6 +206,8 @@ message Task {
   repeated string bt_files = 32;
   // 探测后记录的重定向链终点地址（仅安全时复用）。
   string final_url = 33;
+  // BT 任务累计已上传负载字节数，用于重启后延续做种分享率判断。
+  int64 bt_uploaded = 34;
 }
 
 // Settings 是权威设置快照。

@@ -217,7 +217,7 @@ func TestConvertCarriesEveryFieldValue(t *testing.T) {
 				IsAllocated: true, ChunkCount: 4, MinChunkSize: 1024,
 				ChunkProgress: []int64{1, 2}, ChunkRanges: []int64{0, 9},
 				Status: store.TaskStatus.Downloading, AuthData: "{}", ErrorMessage: "err",
-				ErrorKind: "kind", BTFile: "bt",
+				ErrorKind: "kind", BTFile: "bt", BTUploaded: 123,
 			}
 			return t, toAPITask(&t)
 		}},

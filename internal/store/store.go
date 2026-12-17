@@ -207,6 +207,9 @@ type Task struct {
 	// BTFiles 是 BT 选择性下载的文件列表（种子内相对路径）；为空表示
 	// 下载种子内全部文件。
 	BTFiles []string `json:"bt_files,omitempty"`
+	// BTUploaded 是 BT 任务累计已上传的负载字节数。落库用于重启后恢复
+	// 做种时延续分享率判断；非 BT 任务恒为 0。
+	BTUploaded int64 `json:"bt_uploaded,omitempty"`
 	// FinalURL 是探测后记录的重定向链终点地址（仅安全时复用，见
 	// protocol.DriverCapabilities.FinalURL）。
 	FinalURL string `json:"final_url,omitempty"`
@@ -384,6 +387,11 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 		return err
 	}
 	if err := s.addColumnIfMissing("tasks", "bt_files", `TEXT NOT NULL DEFAULT '[]'`); err != nil {
+		return err
+	}
+	// bt_uploaded 记录 BT 任务累计已上传的负载字节数,用于进程重启后
+	// 继续做种时接续分享率判断,也在分享率达到后阻止再次登记做种。
+	if err := s.addColumnIfMissing("tasks", "bt_uploaded", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
 	if err := s.addColumnIfMissing("tasks", "final_url", `TEXT NOT NULL DEFAULT ''`); err != nil {
@@ -786,7 +794,7 @@ func (s *Store) GetTask(id string) (*Task, error) {
 	row := s.db.QueryRow(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,final_url
 		FROM tasks WHERE id=?`, id)
 	return scanTask(row)
 }
@@ -799,7 +807,7 @@ func (s *Store) ListTasks(filter StatusFilter, sort TaskSort) ([]*Task, error) {
 	query := `SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,final_url
 		FROM tasks`
 	if useWhere {
 		query += ` WHERE status = ?`
@@ -839,7 +847,7 @@ func (s *Store) ListPendingTasks(limit int) ([]*Task, error) {
 	rows, err := s.db.Query(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,final_url
 		FROM tasks WHERE status=? ORDER BY created_at ASC, id ASC LIMIT ?`,
 		string(TaskStatus.Pending), limit)
 	if err != nil {
@@ -884,7 +892,7 @@ func (s *Store) ListPendingTasksByProtocolOrdered(limit int, bittorrent, priorit
 	rows, err := s.db.Query(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,final_url
 		FROM tasks WHERE status=? AND `+condition+`
 		ORDER BY `+order+` LIMIT ?`,
 		string(TaskStatus.Pending), arg, limit)
@@ -945,6 +953,19 @@ func (s *Store) UpdateTaskBTFile(id, rel string) error {
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`UPDATE tasks SET bt_file=?, updated_at=? WHERE id=?`,
 		rel, time.Now().UTC(), id)
+	return err
+}
+
+// UpdateTaskBTUploaded 持久化 BT 任务累计已上传字节数，供重启后接续
+// 做种分享率判断。
+func (s *Store) UpdateTaskBTUploaded(id string, uploaded int64) error {
+	if uploaded < 0 {
+		uploaded = 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`UPDATE tasks SET bt_uploaded=?, updated_at=? WHERE id=?`,
+		uploaded, time.Now().UTC(), id)
 	return err
 }
 
@@ -1125,7 +1146,7 @@ func scanTask(s scanner) (*Task, error) {
 		&alloc, &t.ChunkCount, &t.MinChunkSize,
 		&cp, &rg, &t.Status, &t.AuthData,
 		&t.ErrorMessage, &t.ErrorKind, &t.CreatedAt, &t.UpdatedAt, &completedAtNS, &t.BTFile,
-		&t.Priority, &t.SchedPolicy, &mir, &seq, &btf, &t.FinalURL)
+		&t.Priority, &t.SchedPolicy, &mir, &seq, &btf, &t.BTUploaded, &t.FinalURL)
 	if err != nil {
 		return nil, err
 	}

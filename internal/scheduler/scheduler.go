@@ -131,8 +131,9 @@ type Scheduler struct {
 
 // seedEntry 是一个已完成后保留在 BT 客户端里的做种句柄。
 type seedEntry struct {
-	handle *bittorrent.Handle
-	total  int64
+	handle       *bittorrent.Handle
+	total        int64
+	baseUploaded int64 // 本次进程启动前已持久化的累计上传字节数
 }
 
 type runningJob struct {
@@ -1630,6 +1631,9 @@ func (s *Scheduler) ResetTask(taskID string) error {
 	if s.running(taskID) {
 		return errors.New("scheduler: task is running, pause it first")
 	}
+	// 已完成任务可能仍在做种:重置前先停止并落盘上传量,避免旧句柄继续
+	// 上传并覆盖下面的计数清零。
+	s.dropSeed(taskID)
 	tk, err := s.st.GetTask(taskID)
 	if err != nil {
 		return err
@@ -1638,6 +1642,7 @@ func (s *Scheduler) ResetTask(taskID string) error {
 		return err
 	}
 	_ = s.st.UpdateTaskErrorKind(tk.ID, "")
+	_ = s.st.UpdateTaskBTUploaded(tk.ID, 0)
 	// 重新获取最新状态的任务用于发布事件
 	tk, _ = s.st.GetTask(taskID)
 	s.publish(Event{Why: "updated", Task: tk})

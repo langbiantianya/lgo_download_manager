@@ -61,7 +61,8 @@ type Config struct {
 	ListenPort int
 	// MaxPeersPerTorrent 是每个种子允许建立的已连接 peer 数上限;<=0 用默认值。
 	MaxPeersPerTorrent int
-	// DownloadLimit / UploadLimit 是客户端级限速(字节/秒);<=0 表示不限速。
+	// DownloadLimit / UploadLimit 是全局共享限速(字节/秒,所有种子合计);
+	// <=0 表示不限速。限速器挂在每个种子上,支持原地调整。
 	DownloadLimit int64
 	UploadLimit   int64
 	// EnableDHT 控制是否启用 DHT(磁力链接无 tracker 时的主要 peer 来源)。
@@ -135,8 +136,9 @@ type Manager struct {
 	// cfg 是最近一次生效的配置;重启客户端的延迟重建也以它为准。
 	cfg Config
 	cl  *torrent.Client
-	// dl/ul 是客户端持有的限速器指针,原地 SetLimit 即可动态改限速,
-	// 因此不必为了改限速重建客户端。
+	// dl/ul 是客户端持有的共享限速器指针（每个种子通过 SetRateLimiters
+	// 共用它们），原地 SetLimit 即可动态改限速，因此不必为了改限速重建
+	// 客户端。
 	dl, ul *rate.Limiter
 	// active 是当前已加入客户端的种子数(下载中 + 做种中)。
 	active int
@@ -389,8 +391,17 @@ func (m *Manager) startClientLocked() error {
 	}
 	m.dl = newLimiter(cfg.DownloadLimit, 1<<20)
 	m.ul = newLimiter(cfg.UploadLimit, 1<<17)
-	tc.DownloadRateLimiter = m.dl
-	tc.UploadRateLimiter = m.ul
+	// 限速器挂到每个种子（addSpec 中 SetRateLimiters），而不是客户端的
+	// DownloadRateLimiter/UploadRateLimiter：上游在客户端级下载限速器
+	// tokens 耗尽时会拒绝所有新连接（newConnsAllowed），限速期间连下载
+	// 中的上传也会被阻断。per-torrent 共享同一对限速器仍保持全局合计
+	// 限速。客户端级下载限速器保持 nil；上传限速器保持默认的非 nil
+	// 不限速（上游上传路径直接对客户端上传限速器 ReserveN）。
+	tc.DownloadRateLimiter = nil
+	// 磁力链接拿到元数据后会合并其中的 webseed（UrlList）；上游默认
+	// 合并时用客户端下载限速器（此时为 nil）作为 webseed 限速，这里改为
+	// 挂共享的 m.dl，避免元数据里的 webseed 绕过全局限速。
+	tc.MetainfoSourcesMerger = mergeMetaInfoWithWebseedLimit(m.dl)
 
 	cl, err := torrent.NewClient(tc)
 	if err != nil {
@@ -699,6 +710,27 @@ func InfoBytesFromTorrentFile(data []byte) ([]byte, error) {
 	return mi.InfoBytes, nil
 }
 
+// mergeMetaInfoWithWebseedLimit 与上游默认的 MetainfoSourcesMerger 相同，
+// 但把元数据里带的 webseed 挂到共享下载限速器上，而不是用可能为 nil 的
+// 客户端级下载限速器。
+func mergeMetaInfoWithWebseedLimit(dl *rate.Limiter) func(*torrent.Torrent, *metainfo.MetaInfo) error {
+	return func(t *torrent.Torrent, mi *metainfo.MetaInfo) error {
+		spec, err := torrent.TorrentSpecFromMetaInfoErr(mi)
+		if err != nil {
+			return err
+		}
+		webseeds := append([]string(nil), spec.Webseeds...)
+		spec.Webseeds = nil
+		if err := t.MergeSpec(spec); err != nil {
+			return err
+		}
+		if len(webseeds) > 0 {
+			t.AddWebSeeds(webseeds, torrent.WebSeedResponseBodyRateLimiter(dl))
+		}
+		return nil
+	}
+}
+
 // addSpec 是把 TorrentSpec 落到客户端的唯一路径。添加本身是同步且快速的
 // (不等待元数据/peer),ctx 只用于在调用方已经取消时快速失败。
 func (m *Manager) addSpec(ctx context.Context, spec *torrent.TorrentSpec, dir string) (*Handle, error) {
@@ -724,6 +756,10 @@ func (m *Manager) addSpec(ctx context.Context, spec *torrent.TorrentSpec, dir st
 	for _, tr := range m.cfg.ExtraTrackers {
 		spec.Trackers = append(spec.Trackers, []string{tr})
 	}
+	// webseed 先不交给 AddTorrentSpec：它内部会用客户端下载限速器（nil）
+	// 添加 webseed，绕过全局限速；添加成功后单独挂共享下载限速器。
+	webseeds := append([]string(nil), spec.Webseeds...)
+	spec.Webseeds = nil
 	t, isNew, err := cl.AddTorrentSpec(spec)
 	if err != nil {
 		_ = st.Close()
@@ -732,6 +768,10 @@ func (m *Manager) addSpec(ctx context.Context, spec *torrent.TorrentSpec, dir st
 	if !isNew {
 		_ = st.Close()
 		return nil, ErrAlreadyAdded
+	}
+	t.SetRateLimiters(m.dl, m.ul)
+	if len(webseeds) > 0 {
+		t.AddWebSeeds(webseeds, torrent.WebSeedResponseBodyRateLimiter(m.dl))
 	}
 	m.active++
 	return &Handle{
@@ -793,6 +833,9 @@ func (h *Handle) Seeding() bool {
 
 // UploadedData 返回已上传的负载字节数,供分享率控制使用。
 func (h *Handle) UploadedData() int64 {
+	if h == nil || h.t == nil {
+		return 0
+	}
 	stats := h.t.Stats()
 	return stats.BytesWrittenData.Int64()
 }

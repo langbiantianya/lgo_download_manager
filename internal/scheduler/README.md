@@ -56,6 +56,11 @@ HTTP 链接都会标记为 `BT`）；BT 配额与目录语义用 `IsBittorrentTa
 `Downloading` 任务改为 `Paused`，保留已下载字节和分片进度，并发送 `paused` 事件。
 这覆盖进程被 SIGKILL、断电或 OOM kill 后留下「下载中但没有 engine」的情况。
 
+随后在配置就绪后调用 `ResumeCompletedSeeds()`：扫描 `Completed` 的 BT 任务，按完成
+时间恢复做种上传。持久化的 `bt_uploaded` 作为分享率基数，已达标任务不再恢复；数据
+文件缺失、大小变化或元数据不可解析的任务跳过，选择性下载只校验选中的文件。恢复的
+任务同样受 `BTSeedRatio` 与 `BTMaxSeeding` 约束，超出上限的进入等待队列。
+
 托盘退出或空闲回收会关闭引擎子进程的 stdin 管道；引擎检测到 EOF 后按以下顺序退出：
 
 1. 停止周期文件存在性校验；
@@ -80,7 +85,9 @@ UI 子进程关闭不影响调度器。托盘只在没有 UI 会话、没有在�
 - 多源任务在启动时并发探测用户手填的镜像，剔除失败、不支持 Range、总大小不一致
   或摘要冲突的源；BT 任务不支持镜像。
 - 全局下行限速由所有下行流量（HTTP/FTP/WebDAV + BT 下载）共享；全局上行限速由
-  BT 上传/做种共享，两者彼此独立。
+  BT 上传（下载中上传已有分片 + 完成后做种）共享，两者彼此独立。
+- BT 下载期间的上传量与做种上传量累计持久化到 `bt_uploaded`，任务完成时不会重置，
+  并作为做种初始分享率与重启后继续做种的基数。
 
 ## 测试
 
@@ -95,6 +102,8 @@ go test -v ./internal/scheduler/
 - `adaptive_test.go` / `multisource_test.go` / `bandwidth_test.go`：AIMD、源画像、
   多源筛选、优先级/ETA 排序与带宽守恒；
 - `bittorrent_test.go`：设置映射、tracker 拆分、任务目录推导、BT 分片进度持久化；
-- `torrent_http_test.go`：HTTP 响应在探测期与下载完成后转换为 BT 任务、无效种子回退。
+- `torrent_http_test.go`：HTTP 响应在探测期与下载完成后转换为 BT 任务、无效种子回退；
+- `bt_resume_seed_test.go`：引擎重启后恢复已完成 BT 做种、上传给 leecher、累计上传
+  量落盘，以及跳过分享率达标、数据缺失和选择性文件校验。
 
 测试使用 `blockingServer` 稳定停留在 prepare 阶段，以精确验证上限和 promote 时机。

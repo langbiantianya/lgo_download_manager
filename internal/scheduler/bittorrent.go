@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -384,11 +385,20 @@ func (s *Scheduler) btDetailFromStore(tk *store.Task) *bittorrent.Detail {
 // 达到同时做种上限时,新完成的种子进入等待队列并暂停上传;已有种子
 // 达到分享率释放名额后,队列按 FIFO 顺序接替上传。
 func (s *Scheduler) keepSeeding(taskID string, h *bittorrent.Handle, total int64) bool {
+	return s.keepSeedingFrom(taskID, h, total, 0)
+}
+
+// keepSeedingFrom 与 keepSeeding 相同,但允许带入本次进程启动前已经持久化
+// 的累计上传量 baseUploaded,使重启后的做种接续原分享率判断。
+func (s *Scheduler) keepSeedingFrom(taskID string, h *bittorrent.Handle, total, baseUploaded int64) bool {
 	s.btMu.Lock()
 	ratio := s.btCfg.SeedRatio
 	limit := s.btCfg.MaxSeeding
 	s.btMu.Unlock()
 	if ratio <= 0 || total <= 0 {
+		return false
+	}
+	if seedRatioReached(baseUploaded+h.UploadedData(), total, ratio) {
 		return false
 	}
 	if limit <= 0 {
@@ -400,7 +410,7 @@ func (s *Scheduler) keepSeeding(taskID string, h *bittorrent.Handle, total int64
 		s.btSeeds = map[string]*seedEntry{}
 	}
 	old := s.removeSeedLocked(taskID)
-	entry := &seedEntry{handle: h, total: total}
+	entry := &seedEntry{handle: h, total: total, baseUploaded: baseUploaded}
 	s.btSeeds[taskID] = entry
 	queued := len(s.btSeedOrder) >= limit
 	if queued {
@@ -502,7 +512,9 @@ func (s *Scheduler) monitorSeedRatio(taskID string, h *bittorrent.Handle, total 
 				_ = s.dropSeedIf(taskID, h)
 				return
 			}
-			if seedRatioReached(h.UploadedData(), total, ratio) {
+			uploaded := s.seedUploadedBytes(taskID, h)
+			s.persistBTUploaded(taskID, uploaded)
+			if seedRatioReached(uploaded, total, ratio) {
 				if s.dropSeedIf(taskID, h) {
 					logging.Printf("scheduler: bt task %s reached seed ratio %.2f; stopping seed", taskID, ratio)
 				}
@@ -517,6 +529,31 @@ func seedRatioReached(uploaded, total int64, ratio float64) bool {
 	return ratio > 0 && total > 0 && float64(uploaded) >= float64(total)*ratio
 }
 
+// seedUploadedBytes 返回任务本次做种周期内的累计上传量(含重启前持久化
+// 的基数)。句柄已被替换或不存在时只计算当前句柄本身的增量。
+func (s *Scheduler) seedUploadedBytes(taskID string, h *bittorrent.Handle) int64 {
+	s.seedsMu.Lock()
+	base := int64(0)
+	if e := s.btSeeds[taskID]; e != nil && e.handle == h {
+		base = e.baseUploaded
+	}
+	s.seedsMu.Unlock()
+	if h == nil {
+		return base
+	}
+	return base + h.UploadedData()
+}
+
+// persistBTUploaded 把累计上传量写入任务表,重启后据此延续分享率判断。
+func (s *Scheduler) persistBTUploaded(taskID string, uploaded int64) {
+	if s.st == nil || taskID == "" || uploaded < 0 {
+		return
+	}
+	if err := s.st.UpdateTaskBTUploaded(taskID, uploaded); err != nil {
+		logging.Printf("scheduler: persist bt uploaded bytes: %v", err)
+	}
+}
+
 // dropSeedIf 仅在 taskID 仍指向 h 时停止做种,避免误关同一任务的新句柄。
 func (s *Scheduler) dropSeedIf(taskID string, h *bittorrent.Handle) bool {
 	s.seedsMu.Lock()
@@ -527,6 +564,7 @@ func (s *Scheduler) dropSeedIf(taskID string, h *bittorrent.Handle) bool {
 	}
 	s.removeSeedLocked(taskID)
 	s.seedsMu.Unlock()
+	s.persistBTUploaded(taskID, e.baseUploaded+h.UploadedData())
 	// 句柄即将关闭:先保存最后一份详情供面板继续展示,再从查询表摘除。
 	s.rememberLiveBTDetail(taskID, h)
 	s.unregisterBTHandle(taskID, h)
@@ -542,6 +580,7 @@ func (s *Scheduler) dropSeed(taskID string) {
 	e := s.removeSeedLocked(taskID)
 	s.seedsMu.Unlock()
 	if e != nil && e.handle != nil {
+		s.persistBTUploaded(taskID, e.baseUploaded+e.handle.UploadedData())
 		s.unregisterBTHandle(taskID, e.handle)
 		e.handle.Close()
 	}
@@ -561,6 +600,7 @@ func (s *Scheduler) dropAllSeeds() {
 	s.seedsMu.Unlock()
 	for taskID, e := range seeds {
 		if e != nil && e.handle != nil {
+			s.persistBTUploaded(taskID, e.baseUploaded+e.handle.UploadedData())
 			s.unregisterBTHandle(taskID, e.handle)
 			e.handle.Close()
 		}
@@ -678,12 +718,18 @@ func (s *Scheduler) startBittorrent(taskID string, tk *store.Task, rj *runningJo
 			handle      *bittorrent.Handle
 			seedingKept bool
 		)
+		// BT 下载期间也会向其他 peer 上传已有分片，关闭句柄前要把这段
+		// 上传量累加持久化，避免暂停/失败/完成时丢失。
+		uploadBase := tk.BTUploaded
 		defer func() {
 			s.mu.Lock()
 			delete(s.jobs, taskID)
 			s.mu.Unlock()
 			// 未转交给做种簿记的句柄在这里摘除种子(下载中/暂停/失败)。
 			if handle != nil && !seedingKept {
+				if !handle.Closed() {
+					s.persistBTUploaded(taskID, uploadBase+handle.UploadedData())
+				}
 				s.unregisterBTHandle(taskID, handle)
 				handle.Close()
 			}
@@ -731,6 +777,7 @@ func (s *Scheduler) startBittorrent(taskID string, tk *store.Task, rj *runningJo
 			if err := s.preflightBittorrentDisk(tk, snap); err != nil {
 				// 先关闭句柄再释放 slot，避免同 infohash 的等待任务立即启动
 				// 时撞上 ErrAlreadyAdded，或短暂超过 BT 并发上限。
+				s.persistBTUploaded(taskID, uploadBase+handle.UploadedData())
 				handle.Close()
 				s.fail(tk, err)
 				s.releaseSlot(taskID)
@@ -757,7 +804,7 @@ func (s *Scheduler) startBittorrent(taskID string, tk *store.Task, rj *runningJo
 		// BT 任务开始时立即按预算分配一次，不等首个刷盘节拍。
 		s.rebalanceBandwidth()
 
-		s.runBittorrent(ctx, taskID, tk, rjRef, handle, &seedingKept, diskChecked)
+		s.runBittorrent(ctx, taskID, tk, rjRef, handle, &seedingKept, uploadBase, diskChecked)
 	}()
 	return true
 }
@@ -783,6 +830,7 @@ func (s *Scheduler) runBittorrent(
 	rj *runningJob,
 	handle *bittorrent.Handle,
 	seedingKept *bool,
+	uploadBase int64,
 	diskChecked bool,
 ) {
 	metaSaved := false
@@ -807,6 +855,7 @@ func (s *Scheduler) runBittorrent(
 		// 不足时立即失败，避免下载到一半才因磁盘写满反复报错。
 		if !diskChecked && snap.Total > 0 {
 			if err := s.preflightBittorrentDisk(tk, snap); err != nil {
+				s.persistBTUploaded(taskID, uploadBase+handle.UploadedData())
 				handle.Close()
 				s.fail(tk, err)
 				s.releaseSlot(taskID)
@@ -860,7 +909,7 @@ func (s *Scheduler) runBittorrent(
 			}
 		}
 		if snap.Total > 0 && snap.Complete {
-			s.completeBittorrent(taskID, tk, rj, handle, snap, seedingKept)
+			s.completeBittorrent(taskID, tk, rj, handle, snap, seedingKept, uploadBase)
 			return
 		}
 		s.markBittorrentProgress(taskID, rj, snap)
@@ -916,6 +965,7 @@ func (s *Scheduler) completeBittorrent(
 	handle *bittorrent.Handle,
 	snap bittorrent.Snapshot,
 	seedingKept *bool,
+	uploadBase int64,
 ) {
 	progress := btChunkProgress(snap.Files)
 	ranges := btChunkRanges(snap.Files)
@@ -945,11 +995,16 @@ func (s *Scheduler) completeBittorrent(
 	// 保存一份最终详情:即使随后因不做种/分享率达标而关闭句柄,详情面板
 	// 仍能显示完整的种子信息。
 	s.rememberLiveBTDetail(taskID, handle)
+	// 下载期间已经上传的字节要计入累计上传量：持久化 uploadBase + 当前
+	// 句柄上传量，并把它作为做种周期的基数传给 keepSeedingFrom，使初始
+	// 分享率判断和后续监控都不会丢失或重复计算下载期上传。
+	uploaded := uploadBase + handle.UploadedData()
+	s.persistBTUploaded(taskID, uploaded)
 	// 做种:任务已 Completed、槽位即将释放,但客户端继续保持该种子上传。
 	// 句柄因此不在 defer 里摘除,而是登记到 btSeeds,等分享率达标、删除
-	// 任务或退出时停止。是否做种由设置里的分享率决定(keepSeeding 内部
-	// 判断),不能用上游 Seeding() 代替——它只表示「愿意上传」。
-	if s.keepSeeding(taskID, handle, snap.Total) {
+	// 任务或退出时停止。是否做种由设置里的分享率决定(keepSeedingFrom
+	// 内部判断),不能用上游 Seeding() 代替——它只表示「愿意上传」。
+	if s.keepSeedingFrom(taskID, handle, snap.Total, uploadBase) {
 		*seedingKept = true
 		logging.Printf("scheduler: bt task %s completed, seeding registered", taskID)
 	} else {
@@ -998,6 +1053,138 @@ func (s *Scheduler) PreviewBTFiles(ctx context.Context, raw string) (string, []b
 	}
 	name, files := h.TorrentFiles()
 	return name, files, nil
+}
+
+// ResumeCompletedSeeds 在引擎启动时恢复已完成 BT 任务的做种上传。
+// 恢复受当前分享率与同时做种上限约束:分享率已达标、种子数据文件缺失
+// 或元数据不可解析的任务会被跳过;其余任务按完成时间从早到晚重新登记,
+// 超出上限的进入等待队列,由既有队列机制在名额释放后接替上传。
+func (s *Scheduler) ResumeCompletedSeeds() {
+	if s == nil || s.st == nil {
+		return
+	}
+	s.btMu.Lock()
+	ratio := s.btCfg.SeedRatio
+	s.btMu.Unlock()
+	if ratio <= 0 {
+		return
+	}
+	tasks, err := s.st.ListTasks(store.FilterCompleted, store.SortCreatedAsc)
+	if err != nil {
+		logging.Printf("scheduler: list completed tasks for seeding resume: %v", err)
+		return
+	}
+	sort.SliceStable(tasks, func(i, j int) bool {
+		ai, aj := tasks[i].CompletedAt, tasks[j].CompletedAt
+		if !ai.Equal(aj) {
+			if ai.IsZero() {
+				return false
+			}
+			if aj.IsZero() {
+				return true
+			}
+			return ai.Before(aj)
+		}
+		return tasks[i].CreatedAt.Before(tasks[j].CreatedAt)
+	})
+	var client *bittorrent.Manager
+	for _, tk := range tasks {
+		if !IsBittorrentTask(tk) || tk.TotalSize <= 0 {
+			continue
+		}
+		if seedRatioReached(tk.BTUploaded, tk.TotalSize, ratio) {
+			continue
+		}
+		if s.running(tk.ID) {
+			continue
+		}
+		s.seedsMu.Lock()
+		_, alreadySeeding := s.btSeeds[tk.ID]
+		s.seedsMu.Unlock()
+		if alreadySeeding {
+			continue
+		}
+		if !s.completedBTFilesPresent(tk) {
+			logging.Printf("scheduler: skip bt seed %s: downloaded files missing or changed", tk.ID)
+			continue
+		}
+		if client == nil {
+			var cerr error
+			client, cerr = s.bittorrentClient()
+			if cerr != nil {
+				logging.Printf("scheduler: resume completed seeds: %v", cerr)
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		h, aerr := s.addBittorrentTorrent(ctx, client, tk)
+		cancel()
+		if aerr != nil {
+			logging.Printf("scheduler: resume bt seed %s: %v", tk.ID, aerr)
+			continue
+		}
+		if len(tk.BTFiles) > 0 {
+			if perr := h.SetFilePriority(tk.BTFiles); perr != nil {
+				logging.Printf("scheduler: bt resume set file selection: %v", perr)
+			}
+		}
+		snap := h.Snapshot()
+		if !snap.Complete || snap.Total <= 0 {
+			logging.Printf("scheduler: skip bt seed %s: data not complete on disk", tk.ID)
+			h.Close()
+			continue
+		}
+		s.registerBTHandle(tk.ID, h)
+		if !s.keepSeedingFrom(tk.ID, h, snap.Total, tk.BTUploaded) {
+			s.unregisterBTHandle(tk.ID, h)
+			h.Close()
+			continue
+		}
+		logging.Printf("scheduler: resumed bt seed %s (uploaded=%d total=%d)", tk.ID, tk.BTUploaded, snap.Total)
+	}
+}
+
+// completedBTFilesPresent 校验已完成 BT 任务选中的文件仍完整存在于
+// SavePath 下(存在且大小与落库元数据一致),避免种子数据被删除或截断后
+// 仍把它当作可做种任务。缺少元数据时保守返回 false。
+func (s *Scheduler) completedBTFilesPresent(tk *store.Task) bool {
+	if tk == nil || tk.SavePath == "" {
+		return false
+	}
+	info, fullMeta, err := s.st.LoadTorrentMeta(tk.ID)
+	if err != nil {
+		logging.Printf("scheduler: load bt meta for %s: %v", tk.ID, err)
+	}
+	sum, err := bittorrent.ParseStoredMeta(fullMeta, info)
+	if err != nil || len(sum.Files) == 0 {
+		return false
+	}
+	allow := make(map[string]struct{}, len(tk.BTFiles))
+	for _, f := range tk.BTFiles {
+		rel := strings.TrimPrefix(strings.ReplaceAll(f, "\\", "/"), "./")
+		allow[rel] = struct{}{}
+	}
+	checked := 0
+	for _, f := range sum.Files {
+		rel := f.Path
+		if sum.Name != "" {
+			rel = strings.TrimPrefix(f.Path, strings.TrimSuffix(sum.Name, "/")+"/")
+		}
+		if len(allow) > 0 {
+			if _, ok := allow[rel]; !ok {
+				if _, ok2 := allow[f.Path]; !ok2 {
+					continue
+				}
+			}
+		}
+		full := filepath.Join(tk.SavePath, filepath.FromSlash(f.Path))
+		st, serr := os.Stat(full)
+		if serr != nil || st.IsDir() || st.Size() != f.Length {
+			return false
+		}
+		checked++
+	}
+	return checked > 0
 }
 
 // addBittorrentTorrent 按任务 URL 的形态把种子添加到客户端。

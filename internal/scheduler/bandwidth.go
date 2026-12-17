@@ -12,7 +12,8 @@
 // 「限速」设置拆成两个彼此独立的全局限速：
 //   - 全局下行限速：所有下行流量（HTTP/FTP/WebDAV 任务与 BT 下载）共享
 //     同一份预算，合计不会超过该值；
-//   - 全局上行限速：所有上行流量（当前为 BT 上传/做种）共享同一份预算。
+//   - 全局上行限速：所有上行流量（BT 下载中上传已有分片与完成后做种）
+//     共享同一份预算。
 //
 // 两者互不影响，各自为 0 表示该方向不限速。无论自适应加权是否开启，
 // 预算器都会把全局下行限速分配给各活动下行流量（关闭自适应加权时
@@ -167,6 +168,9 @@ func (s *Scheduler) rebalanceBandwidth() {
 	s.seedsMu.Lock()
 	btSeeding := len(s.btSeedOrder) > 0 || len(s.btSeeds) > 0
 	s.seedsMu.Unlock()
+	// BT 下载过程中也会向其他 peer 上传已有分片，因此有下载中的 BT
+	// 任务同样属于上行活动，需要套用全局上行限速。
+	btUploading := btDownloading || btSeeding
 
 	tasks := make([]adaptive.BandwidthTask, 0, len(jobs))
 	taskIDByRJ := make(map[*runningJob]string, len(jobs))
@@ -200,7 +204,7 @@ func (s *Scheduler) rebalanceBandwidth() {
 		})
 	}
 
-	res := broker.Allocate(tasks, btDownloading, btSeeding)
+	res := broker.Allocate(tasks, btDownloading, btUploading)
 	s.logBandwidthDecision(cfg, res, tasks)
 
 	// 应用 HTTP 侧限速：每个任务拿到的都是全局下行限速的一部分，所有

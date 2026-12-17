@@ -187,8 +187,9 @@ func TestBandwidthAllocationSplitDownAndUp(t *testing.T) {
 	}
 }
 
-func TestBandwidthUploadOnlyWhenSeeding(t *testing.T) {
-	// 全局上行限速只在有做种活动时下发给 BT 上传；没有做种时为 0（无流量）。
+func TestBandwidthUploadOnlyWithBTUploadActivity(t *testing.T) {
+	// 全局上行限速只在有 BT 上传活动（下载中上传已有分片或完成后做种）
+	// 时下发给 BT 上传；没有任何 BT 上传活动时为 0（无流量）。
 	b := NewBandwidthBroker(BandwidthConfig{
 		Enabled:          true,
 		DownloadLimitKiB: 100,
@@ -197,10 +198,25 @@ func TestBandwidthUploadOnlyWhenSeeding(t *testing.T) {
 	})
 	res := b.Allocate([]BandwidthTask{{ID: "http", Priority: 0, RemainingBytes: 100}}, true, false)
 	if res.BTUploadBPS != 0 {
-		t.Errorf("没有做种时 BTUploadBPS = %d, want 0", res.BTUploadBPS)
+		t.Errorf("没有 BT 上传活动时 BTUploadBPS = %d, want 0", res.BTUploadBPS)
 	}
 	if res.UploadTargetBPS != 30*1024 {
 		t.Errorf("UploadTargetBPS = %d, want %d", res.UploadTargetBPS, 30*1024)
+	}
+
+	// 仅做种（无下载）与仅下载（下载中也会上传已有分片）都属于上传活动。
+	for _, c := range []struct {
+		name        string
+		downloading bool
+		uploading   bool
+	}{
+		{"seeding_only", false, true},
+		{"downloading_only", true, true},
+	} {
+		res = b.Allocate([]BandwidthTask{{ID: "http", Priority: 0, RemainingBytes: 100}}, c.downloading, c.uploading)
+		if got, want := res.BTUploadBPS, int64(30*1024); got != want {
+			t.Errorf("%s: BTUploadBPS = %d, want %d", c.name, got, want)
+		}
 	}
 
 	// 即使全局下行不限速，上行限速仍独立生效。

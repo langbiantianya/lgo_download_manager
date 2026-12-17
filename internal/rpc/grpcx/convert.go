@@ -205,6 +205,7 @@ func taskToPB(t *api.Task) *pb.Task {
 		Mirrors:         slices.Clone(t.Mirrors),
 		BtSequential:    t.BTSequential,
 		BtFiles:         slices.Clone(t.BTFiles),
+		BtUploaded:      t.BTUploaded,
 		FinalUrl:        t.FinalURL,
 	}
 }
@@ -247,6 +248,7 @@ func taskFromPB(t *pb.Task) *api.Task {
 		Mirrors:         nilIfEmptyStrings(t.GetMirrors()),
 		BTSequential:    t.GetBtSequential(),
 		BTFiles:         nilIfEmptyStrings(t.GetBtFiles()),
+		BTUploaded:      t.GetBtUploaded(),
 		FinalURL:        t.GetFinalUrl(),
 	}
 }
