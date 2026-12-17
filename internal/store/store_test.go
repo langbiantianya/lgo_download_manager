@@ -1134,3 +1134,84 @@ func TestTaskMirrorsRoundtrip(t *testing.T) {
 		t.Errorf("plain mirrors = %v, want empty", gotPlain.Mirrors)
 	}
 }
+
+func TestConvertTaskToBittorrent(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	tk := &Task{
+		ID: "conv-1", URL: "https://example.com/download?id=1",
+		SavePath: "/old/dir/download.bin", Protocol: "HTTP",
+		TotalSize: 4096, Downloaded: 1024, SupportRange: true,
+		ETag: `"v1"`, LastModified: "Thu, 29 Oct 2026 04:00:00 GMT",
+		DigestAlgorithm: "sha256", Digest: "abc",
+		IsAllocated: true, ChunkCount: 4,
+		ChunkProgress: []int64{256, 256, 0, 0},
+		ChunkRanges:   []int64{0, 1023, 1024, 2047, 2048, 3071, 3072, 4095},
+		Status:        TaskStatus.Pending,
+		AuthData:      `{"user":"u"}`, Priority: 2, SchedPolicy: "p",
+		Mirrors: []string{"https://mirror.example/download"}, BTSequential: true,
+		BTFiles: []string{"a.bin"}, FinalURL: "https://example.com/final",
+	}
+	if err := s.CreateTask(tk); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateTaskProgress(tk.ID, 4096, tk.ChunkProgress, TaskStatus.Completed, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateTaskErrorKind(tk.ID, "network"); err != nil {
+		t.Fatal(err)
+	}
+	info := []byte("info-bytes")
+	meta := []byte("full-metainfo-bytes")
+	if err := s.ConvertTaskToBittorrent(tk.ID, "/new/seed-dir", info, meta, TaskStatus.Paused); err != nil {
+		t.Fatalf("ConvertTaskToBittorrent: %v", err)
+	}
+	got, err := s.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Protocol != "BT" || got.SavePath != "/new/seed-dir" || got.Status != TaskStatus.Paused {
+		t.Fatalf("converted identity = protocol %q path %q status %q", got.Protocol, got.SavePath, got.Status)
+	}
+	if got.TotalSize != 0 || got.Downloaded != 0 || got.SupportRange || got.IsAllocated {
+		t.Fatalf("progress not reset: total=%d downloaded=%d range=%v alloc=%v",
+			got.TotalSize, got.Downloaded, got.SupportRange, got.IsAllocated)
+	}
+	if got.ETag != "" || got.LastModified != "" || got.DigestAlgorithm != "" || got.Digest != "" {
+		t.Fatalf("validators not cleared: %q/%q/%q/%q",
+			got.ETag, got.LastModified, got.DigestAlgorithm, got.Digest)
+	}
+	if len(got.ChunkProgress) != 0 || len(got.ChunkRanges) != 0 {
+		t.Fatalf("chunk progress not cleared: %v / %v", got.ChunkProgress, got.ChunkRanges)
+	}
+	if got.ErrorMessage != "" || got.ErrorKind != "" || !got.CompletedAt.IsZero() {
+		t.Fatalf("terminal fields not cleared: err=%q kind=%q completed=%v",
+			got.ErrorMessage, got.ErrorKind, got.CompletedAt)
+	}
+	if got.BTFile != "" || len(got.Mirrors) != 0 || got.BTSequential || len(got.BTFiles) != 0 || got.FinalURL != "" {
+		t.Fatalf("BT/aux fields not reset: btfile=%q mirrors=%v seq=%v btfiles=%v final=%q",
+			got.BTFile, got.Mirrors, got.BTSequential, got.BTFiles, got.FinalURL)
+	}
+	if got.AuthData != tk.AuthData || got.Priority != 2 || got.SchedPolicy != "p" {
+		t.Fatalf("preserved fields changed: auth=%q priority=%d policy=%q",
+			got.AuthData, got.Priority, got.SchedPolicy)
+	}
+	gotInfo, gotMeta, err := s.LoadTorrentMeta(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotInfo) != string(info) || string(gotMeta) != string(meta) {
+		t.Fatalf("meta = %q / %q, want %q / %q", gotInfo, gotMeta, info, meta)
+	}
+
+	if err := s.ConvertTaskToBittorrent("missing", "/x", info, meta, TaskStatus.Pending); err == nil {
+		t.Fatal("converting missing task should fail")
+	}
+	if err := s.ConvertTaskToBittorrent(tk.ID, "/x", nil, meta, TaskStatus.Pending); err == nil {
+		t.Fatal("empty info should fail")
+	}
+}

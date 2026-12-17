@@ -81,6 +81,11 @@ type Scheduler struct {
 	// DB 仍是 Downloading"的窗口。
 	wg sync.WaitGroup
 
+	// flushMu 防止周期刷盘与「任务原地转换为 BT」交错：flushAll 持读锁，
+	// 转换持写锁并在事务前清掉该任务的 dirty，避免旧 HTTP 进度在转换后
+	// 覆盖 BT 任务的字段。
+	flushMu sync.RWMutex
+
 	// ---- BitTorrent ----
 
 	// btMu 保护 bt(共享的 BT 客户端管理器)与 btCfg(最近一次设置)。
@@ -375,7 +380,7 @@ func (s *Scheduler) promotePending() {
 		s.mu.Lock()
 		_, busy := s.jobs[tk.ID]
 		full := len(s.jobs) >= s.maxConcurrent
-		btFull := protocol.ProtocolKind(tk.Protocol) == protocol.ProtoBT &&
+		btFull := IsBittorrentTask(tk) &&
 			s.btJobsLocked() >= s.effectiveBTMaxConcurrentLocked()
 		s.mu.Unlock()
 		if full {
@@ -507,6 +512,11 @@ func (s *Scheduler) Add(in AddTaskInput) (*store.Task, error) {
 	if in.Priority > 2 {
 		in.Priority = 2
 	}
+	if in.Protocol == "" {
+		if detected, derr := protocol.DetectKind(in.URL, ""); derr == nil {
+			in.Protocol = detected
+		}
+	}
 	normalizedMirrors, err := normalizeMirrors(in.URL, in.Protocol, in.Mirrors)
 	if err != nil {
 		return nil, err
@@ -595,7 +605,7 @@ func (s *Scheduler) Start(taskID string) error {
 		// btMaxConcurrent 约束。超出时留在 Pending 不报错——调用方(UI
 		// 对话框)无需特殊处理,等待 promotePending 自然提升即可。
 		if tk0.Status == store.TaskStatus.Pending {
-			btFull := protocol.ProtocolKind(tk0.Protocol) == protocol.ProtoBT &&
+			btFull := IsBittorrentTask(tk0) &&
 				s.btJobsLocked() >= s.effectiveBTMaxConcurrentLocked()
 			if len(s.jobs) >= s.maxConcurrent || btFull {
 				s.mu.Unlock()
@@ -611,7 +621,7 @@ func (s *Scheduler) Start(taskID string) error {
 		s.jobs[taskID] = &runningJob{
 			prepareCtx:    prepareCtx,
 			prepareCancel: prepareCancel,
-			bt:            protocol.ProtocolKind(tk0.Protocol) == protocol.ProtoBT,
+			bt:            IsBittorrentTask(tk0),
 			sess:          newJobSession(),
 		}
 		s.wg.Add(1)
@@ -725,6 +735,13 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 	}
 	// 探测结果就是源画像的第一手观测：能力位、服务端指纹、测速与 TTFB。
 	s.recordProbeProfile(tk.URL, caps)
+	// 响应头或重定向终点明确指向 .torrent 时，先小流量读取并严格校验；
+	// 成功后把任务原地转成 BT 任务，交给 BT 调度路径重新排队。
+	if s.tryConvertProbeTorrent(taskID, tk, driver, caps, prepareCtx) {
+		_ = driver.Close()
+		s.releaseSlot(taskID)
+		return
+	}
 	// 把安全复用（同源）的重定向终点写回任务，供展示与后续复用。
 	if caps.FinalURL != "" && caps.FinalURL != tk.URL && caps.FinalURL != tk.FinalURL {
 		if err := s.st.UpdateTaskFinalURL(tk.ID, caps.FinalURL); err != nil {
@@ -1081,6 +1098,11 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 		if err := os.Rename(downloadPath, tk.SavePath); err != nil {
 			rjRef.setError(fmt.Errorf("publish completed file: %w", err))
 			s.markStatusFromJob(tk.ID, store.TaskStatus.Failed, rjRef)
+			return
+		}
+		// 没有响应头提示的来源也可能实际下载到了 .torrent。发布正式
+		// 文件后做一次有界的首字节/后缀嗅探，成功则转成 BT 任务。
+		if s.tryConvertDownloadedTorrent(tk, rjRef, ctx) {
 			return
 		}
 		if err := syncParentDir(tk.SavePath); err != nil {
@@ -1595,7 +1617,7 @@ func taskExistingDataPath(tk *store.Task, running bool) (string, bool) {
 	default:
 		return "", false
 	}
-	if protocol.ProtocolKind(tk.Protocol) == protocol.ProtoBT {
+	if IsBittorrentTask(tk) {
 		return tk.SavePath, true
 	}
 	return tk.SavePath + ".part", true
@@ -2002,6 +2024,8 @@ func (s *Scheduler) totalUploadBPS() float64 {
 func (s *Scheduler) flushAll() {
 	s.flushProfiles()
 	s.rebalanceBandwidth()
+	s.flushMu.RLock()
+	defer s.flushMu.RUnlock()
 	s.mu.Lock()
 	jobs := make([]*runningJob, 0, len(s.jobs))
 	for _, rj := range s.jobs {

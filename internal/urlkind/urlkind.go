@@ -14,8 +14,10 @@ package urlkind
 
 import (
 	"fmt"
+	"mime"
 	"net/url"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 )
@@ -81,15 +83,134 @@ func detectBitTorrent(raw string) (ProtocolKind, bool) {
 	if strings.HasPrefix(strings.ToLower(trimmed), "magnet:") {
 		return ProtoBT, true
 	}
-	// 去掉 query/fragment 后再看扩展名,避免 "x.torrent?token=..." 漏判。
-	path := trimmed
-	if i := strings.IndexAny(path, "?#"); i >= 0 {
-		path = path[:i]
-	}
-	if strings.HasSuffix(strings.ToLower(path), ".torrent") {
+	if LooksLikeTorrentName(trimmed) {
 		return ProtoBT, true
 	}
 	return "", false
+}
+
+// LocalPath 尝试把 raw 解析为本机文件路径。支持普通本地路径（含 Windows
+// 盘符路径）与 file:// URL；带其它 scheme 的字符串返回 false。file:// 会
+// 解码百分号转义并处理 localhost、UNC 主机与 Windows 盘符形式。
+func LocalPath(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	if isWindowsDrivePath(trimmed) {
+		return trimmed, true
+	}
+	if runtime.GOOS == "windows" && strings.HasPrefix(trimmed, `\\`) {
+		return trimmed, true
+	}
+	if strings.EqualFold(urlScheme(trimmed), "file") {
+		u, err := url.Parse(trimmed)
+		if err != nil {
+			return "", false
+		}
+		p := u.Path
+		if p == "" {
+			p = u.Opaque
+		}
+		if p == "" {
+			return "", false
+		}
+		if runtime.GOOS == "windows" {
+			if len(u.Host) == 2 && u.Host[1] == ':' {
+				return filepath.FromSlash(u.Host + "/" + strings.TrimPrefix(p, "/")), true
+			}
+			if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+				return filepath.FromSlash("//" + u.Host + "/" + strings.TrimPrefix(p, "/")), true
+			}
+			return filepath.FromSlash(strings.TrimPrefix(p, "/")), true
+		}
+		if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+			p = "//" + u.Host + p
+		}
+		return filepath.FromSlash(p), true
+	}
+	if strings.Contains(trimmed, "://") {
+		return "", false
+	}
+	switch strings.ToLower(urlScheme(trimmed)) {
+	case "http", "https", "ftp", "webdav", "dav", "magnet":
+		return "", false
+	}
+	return trimmed, true
+}
+
+// urlScheme 提取 "scheme:" 前缀里的 scheme；没有合法 scheme 前缀时返回空串。
+// 不调用 url.Parse，避免本地文件名里的 '%' 等字符触发解析错误。
+func urlScheme(s string) string {
+	if s == "" || !isSchemeStart(s[0]) {
+		return ""
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == ':':
+			return s[:i]
+		case isSchemeChar(c):
+		default:
+			return ""
+		}
+	}
+	return ""
+}
+
+func isSchemeStart(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isSchemeChar(c byte) bool {
+	return isSchemeStart(c) || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'
+}
+
+func isWindowsDrivePath(p string) bool {
+	if len(p) < 2 || p[1] != ':' {
+		return false
+	}
+	c := p[0]
+	if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+		return false
+	}
+	return len(p) == 2 || p[2] == '\\' || p[2] == '/'
+}
+
+// LooksLikeTorrentName 判断路径、URL 或文件名是否以 .torrent 结尾
+// （忽略 query/fragment 与大小写）。本地路径中的 ?/# 属于文件名，不做
+// query/fragment 截断。
+func LooksLikeTorrentName(name string) bool {
+	trimmed := strings.TrimSpace(name)
+	if p, ok := LocalPath(trimmed); ok {
+		return strings.HasSuffix(strings.ToLower(p), ".torrent")
+	}
+	if i := strings.IndexAny(trimmed, "?#"); i >= 0 {
+		trimmed = trimmed[:i]
+	}
+	return strings.HasSuffix(strings.ToLower(trimmed), ".torrent")
+}
+
+// IsTorrentContentType 报告 HTTP Content-Type 是否明确指向 BitTorrent
+// 种子。application/octet-stream 这类泛化类型不算提示，需要靠下载后的
+// 内容校验兜底判断。
+func IsTorrentContentType(contentType string) bool {
+	value := strings.TrimSpace(contentType)
+	mediaType, _, err := mime.ParseMediaType(value)
+	if err != nil {
+		if i := strings.IndexByte(value, ';'); i >= 0 {
+			mediaType = value[:i]
+		} else {
+			mediaType = value
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(mediaType)) {
+	case "application/x-bittorrent", "application/bittorrent",
+		"application/x-bt", "application/torrent":
+		return true
+	default:
+		return false
+	}
 }
 
 // IsBitTorrent 报告 raw 是否应交给 BitTorrent 引擎处理。
@@ -148,15 +269,24 @@ func MagnetInfoHash(raw string) string {
 // TorrentNameFromPath 从 .torrent 的 HTTP URL 或本地路径推导种子名
 // (去掉 .torrent 后缀的文件名),用于默认任务目录名。
 func TorrentNameFromPath(raw string) string {
-	path := strings.TrimSpace(raw)
-	if i := strings.IndexAny(path, "?#"); i >= 0 {
-		path = path[:i]
+	trimmed := strings.TrimSpace(raw)
+	var path string
+	if local, ok := LocalPath(trimmed); ok {
+		path = local
+	} else {
+		path = trimmed
+		if i := strings.IndexAny(path, "?#"); i >= 0 {
+			path = path[:i]
+		}
+		if u, err := url.Parse(path); err == nil && u.Path != "" {
+			path = u.Path
+		}
 	}
-	if u, err := url.Parse(path); err == nil && u.Path != "" {
-		path = u.Path
+	base := path
+	if i := strings.LastIndexAny(base, `/\`); i >= 0 {
+		base = base[i+1:]
 	}
-	base := filepath.Base(path)
-	if base == "" || base == "." || base == string(filepath.Separator) {
+	if base == "" || base == "." || base == ".." {
 		return ""
 	}
 	return strings.TrimSuffix(base, filepath.Ext(base))

@@ -72,7 +72,9 @@ flatpak uninstall --user org.langbiantianya.LGDM
   共用；单实例锁保证只运行一个实例。
 - **三个进程**：托盘、`lgdm-ui` 与 `lgdm-engine` 都在同一 Flatpak 沙箱内运行，托盘
   按需拉起 UI 与引擎并支持空闲释放。
-- **`lgom://`**：Flatpak 导出带 `MimeType=x-scheme-handler/lgom` 的桌面文件。
+- **`lgom://` 与 `.torrent`**：Flatpak 导出带
+  `MimeType=x-scheme-handler/lgom;application/x-bittorrent;` 的桌面文件；宿主打开
+  链接或双击 `.torrent` 时把 URL/本地路径作为参数传给主进程。
 - **本地端口**：`--share=network` 让沙箱与宿主共用网络命名空间，扩展探测
   `127.0.0.1:17821` 即可发现实例。
 - **托盘**：`--socket=session-bus`；GNOME 需要 AppIndicator 扩展才显示图标。

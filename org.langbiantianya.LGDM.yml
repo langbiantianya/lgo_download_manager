@@ -22,7 +22,9 @@
 # URL scheme: lgom://download?url=<encoded>[&name=<encoded>[&ua=<encoded>
 #             [&headers=<encoded>[&cookies=<encoded>]]]]
 # 经 .desktop 的 MimeType=x-scheme-handler/lgom 注册;Flatpak 导出后宿主
-# 点链接会把 URL 转给本应用。运行中的主实例通过 Unix socket 接收转发
+# 点链接会把 URL 转给本应用。.desktop 同时声明 application/x-bittorrent,
+# 宿主双击或“打开方式”选择 .torrent 时会把本地文件路径转给本应用。
+# 运行中的主实例通过 Unix socket 接收转发
 # (urllauncher 把 socket 放在 ~/.local/share/lgo_download_manager),
 # 因此需要 --filesystem=home 之类的家目录访问。
 #
@@ -129,7 +131,7 @@ modules:
 
   # ---------------------------------------------------------------
   # 桌面集成:.desktop / AppStream metainfo / 图标。
-  # .desktop 里的 MimeType=x-scheme-handler/lgom 注册 lgom:// 协议,
+  # .desktop 里的 MimeType 同时注册 lgom:// 协议与 .torrent 文件类型,
   # 安装时必须叫 <app-id>.desktop,否则 Flatpak 不导出。
   # 图标用 internal/tray/assets/tray.png(64x64,与应用图标同一份美术),
   # 按 hicolor 规范放进与像素尺寸一致的 64x64 目录,不做放大。

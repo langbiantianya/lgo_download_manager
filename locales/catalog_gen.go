@@ -117,6 +117,16 @@ func (msgs Messages) MainToolbarNew() string {
 	return Catalog.Format(msgs.locale, "mainToolbarNew", nil)
 }
 
+// MainToolbarAddTorrent says "添加 Torrent 任务"
+// in the language the app shows.
+func MainToolbarAddTorrent() string { return In(i18n.Locale()).MainToolbarAddTorrent() }
+
+// MainToolbarAddTorrent says "添加 Torrent 任务"
+// in the language of msgs.
+func (msgs Messages) MainToolbarAddTorrent() string {
+	return Catalog.Format(msgs.locale, "mainToolbarAddTorrent", nil)
+}
+
 // MainToolbarPauseAll says "暂停全部"
 // in the language the app shows.
 func MainToolbarPauseAll() string { return In(i18n.Locale()).MainToolbarPauseAll() }
@@ -865,6 +875,26 @@ func AddTaskUrlPlaceholder() string { return In(i18n.Locale()).AddTaskUrlPlaceho
 // in the language of msgs.
 func (msgs Messages) AddTaskUrlPlaceholder() string {
 	return Catalog.Format(msgs.locale, "addTaskUrlPlaceholder", nil)
+}
+
+// AddTaskPickTorrent says "选择本地种子..."
+// in the language the app shows.
+func AddTaskPickTorrent() string { return In(i18n.Locale()).AddTaskPickTorrent() }
+
+// AddTaskPickTorrent says "选择本地种子..."
+// in the language of msgs.
+func (msgs Messages) AddTaskPickTorrent() string {
+	return Catalog.Format(msgs.locale, "addTaskPickTorrent", nil)
+}
+
+// AddTaskTorrentFilter says "BitTorrent 种子 (*.torrent)"
+// in the language the app shows.
+func AddTaskTorrentFilter() string { return In(i18n.Locale()).AddTaskTorrentFilter() }
+
+// AddTaskTorrentFilter says "BitTorrent 种子 (*.torrent)"
+// in the language of msgs.
+func (msgs Messages) AddTaskTorrentFilter() string {
+	return Catalog.Format(msgs.locale, "addTaskTorrentFilter", nil)
 }
 
 // AddTaskSizeLabel says "文件大小"

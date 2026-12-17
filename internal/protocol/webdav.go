@@ -154,6 +154,12 @@ func (d *webdavDriver) probeOnce(ctx context.Context) (*DriverCapabilities, erro
 		if rangeCaps.LastModified != "" {
 			caps.LastModified = rangeCaps.LastModified
 		}
+		if rangeCaps.ContentType != "" {
+			caps.ContentType = rangeCaps.ContentType
+		}
+		if caps.Filename == "" {
+			caps.Filename = rangeCaps.Filename
+		}
 	}
 	d.setValidators(caps.ETag, caps.LastModified)
 	return caps, nil
@@ -179,6 +185,7 @@ func (d *webdavDriver) fallbackProbe(ctx context.Context) (*DriverCapabilities, 
 		SupportRange: strings.EqualFold(resp.Header.Get("Accept-Ranges"), "bytes"),
 		ServerInfo:   strings.Join(resp.Header["Server"], ", "),
 		Filename:     dispositionFilename(resp.Header.Values("Content-Disposition")),
+		ContentType:  resp.Header.Get("Content-Type"),
 	}
 	captureValidators(caps, resp.Header)
 	d.setValidators(caps.ETag, caps.LastModified)

@@ -331,10 +331,14 @@ func (f *addTaskForm) view() {
 		Children(func() {
 			ui.Form(func() {
 				ui.Field(locales.AddTaskUrlLabel(), func() {
-					ui.TextArea(f.url).
-						Placeholder(locales.AddTaskUrlPlaceholder()).
-						Lines(3, 3).
-						OnSubmit(f.startDownload)
+					ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
+						ui.TextArea(f.url).
+							Placeholder(locales.AddTaskUrlPlaceholder()).
+							Lines(3, 3).
+							OnSubmit(f.startDownload).
+							Style(s.Grow(1))
+						ui.Button(locales.AddTaskPickTorrent()).OnClick(f.pickTorrent)
+					})
 				}).Error(func() string {
 					// 提交失败之前不打扰用户;之后空 URL 会标红并给出提示。
 					if !f.touched.Get() {
@@ -457,6 +461,107 @@ func (f *addTaskForm) browse() {
 		// 不更新 autoPath:手动选过的目录必须被视为用户输入,后续
 		// URL 变化不再覆盖它。
 	}()
+}
+
+// openFileDialog 供「选择本地种子」使用；测试可替换为假的原生文件选择器。
+var openFileDialog = mygo.Dialog.Open
+
+// torrentDialogOptions 构造「选择一个或多个本地 .torrent」的原生文件
+// 选择器参数，新建任务对话框与主界面工具栏共用。
+func torrentDialogOptions(parent *mygo.Window, title, defaultPath string) mygo.OpenDialogOptions {
+	return mygo.OpenDialogOptions{
+		Parent:      parent,
+		Title:       title,
+		DefaultPath: defaultPath,
+		Filters: []mygo.FileFilter{{
+			Name:       locales.AddTaskTorrentFilter(),
+			Extensions: []string{"torrent"},
+			MIMETypes:  []string{"application/x-bittorrent"},
+		}},
+		Multiple: true,
+	}
+}
+
+// pickTorrent 用系统原生文件选择器挑选一个或多个本地 .torrent 文件，
+// 填入 URL 输入框后沿用现有的 BT 语义、预览与目录推导流程。
+func (f *addTaskForm) pickTorrent() {
+	startDir := GlobalSettings.DefaultSaveDir
+	if urls := parseDownloadURLs(f.url.Peek()); len(urls) == 1 {
+		if local, ok := urlkind.LocalPath(urls[0]); ok {
+			if dir := filepath.Dir(local); dir != "" && dir != "." {
+				startDir = dir
+			}
+		}
+	}
+	go func() {
+		paths, err := openFileDialog(torrentDialogOptions(
+			f.parent,
+			locales.AddTaskPickTorrent(),
+			startDir,
+		))
+		if err != nil {
+			showError(f.parent, err)
+			return
+		}
+		if len(paths) == 0 {
+			return
+		}
+		f.post(func() {
+			f.setTorrentPaths(paths)
+		})
+	}()
+}
+
+// filterTorrentPaths 只保留本地 .torrent 文件并规范化为绝对路径，
+// 避免 UI 与引擎子进程工作目录不同导致相对路径失效。
+func filterTorrentPaths(paths []string) []string {
+	seen := make(map[string]struct{}, len(paths))
+	out := make([]string, 0, len(paths))
+	for _, raw := range paths {
+		p := strings.TrimSpace(raw)
+		if p == "" || !urlkind.IsBitTorrent(p) {
+			continue
+		}
+		if local, ok := urlkind.LocalPath(p); ok {
+			if abs, err := filepath.Abs(local); err == nil {
+				p = abs
+			} else {
+				p = local
+			}
+		}
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	return out
+}
+
+// setTorrentPaths 把拖入或选中的本地种子文件写入 URL 输入框（每行一个）。
+func (f *addTaskForm) setTorrentPaths(paths []string) bool {
+	torrents := filterTorrentPaths(paths)
+	if len(torrents) == 0 {
+		return false
+	}
+	f.url.Set(strings.Join(torrents, "\n"))
+	return true
+}
+
+// normalizeTorrentSource 把本地种子路径转成绝对路径；网络 URL 与磁力链接
+// 保持原样，避免改变其已有行为。
+func normalizeTorrentSource(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if !urlkind.IsBitTorrent(trimmed) {
+		return trimmed
+	}
+	if local, ok := urlkind.LocalPath(trimmed); ok {
+		if abs, err := filepath.Abs(local); err == nil {
+			return abs
+		}
+		return local
+	}
+	return trimmed
 }
 
 // btFilesField 构造 BT 文件区的动态内容：解析中 / 文件列表（多文件可勾选）/
@@ -657,8 +762,9 @@ func (f *addTaskForm) updateFromURL(rawURL string) {
 // 用户没有手动改过保存路径时回填。
 func (f *addTaskForm) probeMetadata(rawURL string, seq uint64) {
 	isBT := urlkind.IsBitTorrent(rawURL)
+	probeURL := normalizeTorrentSource(rawURL)
 	go func() {
-		info, perr := f.svc.Probe(rawURL)
+		info, perr := f.svc.Probe(probeURL)
 		f.post(func() {
 			if perr != nil || info == nil {
 				if f.probe.IsCurrent(seq) {
@@ -808,6 +914,7 @@ func (f *addTaskForm) startDownload() {
 		var failures []string
 		var failedURLs []string
 		for i, rawURL := range urls {
+			rawURL = normalizeTorrentSource(rawURL)
 			done := i + 1
 			commit(func() {
 				f.submitText.Set(locales.AddTaskSubmitting(strconv.Itoa(done), strconv.Itoa(total)))
@@ -880,6 +987,14 @@ func showAddTaskDialogWithPreset(parent *mygo.Window, svc rpc.Client, preset add
 	// 回来后也只会更新一个没人看的信号。
 	f.win.OnClosed(func() {
 		f.probe.Stop()
+	})
+	f.win.OnFileDrop(func(e *mygo.FileDropEvent) {
+		if e == nil || len(e.Paths) == 0 {
+			return
+		}
+		f.post(func() {
+			f.setTorrentPaths(e.Paths)
+		})
 	})
 	f.win.Show()
 

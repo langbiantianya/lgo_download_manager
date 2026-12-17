@@ -112,7 +112,7 @@ func main() {
 
 	configPath := flag.String("config", defaultConfigPath(), "directory for lgdm runtime files (db + logs)")
 	noGUI := flag.Bool("no-gui", false, "start without spawning the UI child")
-	openURL := flag.String("open-url", "", "download URL (lgom://... format)")
+	openURL := flag.String("open-url", "", "download URL or local .torrent path (lgom://... or file path)")
 	light := flag.Bool("light", false, "force lightweight mode (destroy UI on close)")
 	debugFlag := flag.Bool("debug", false, "log to stderr instead of rotating file (also enables pprof on 127.0.0.1:6060)")
 	autostartSilent := flag.Bool("autostart", false, "invoked by OS login autostart: start hidden in tray and open the UI on demand")
@@ -171,14 +171,15 @@ func main() {
 		os.Exit(2)
 	}
 
-	// 收集 URL：--open-url 与位置参数两种来源都支持。
+	// 收集打开参数：--open-url 与位置参数两种来源都支持 lgom:// URL、
+	// 本地 .torrent 路径与 file:// 形式的种子地址。
 	var urls []string
 	if *openURL != "" {
-		urls = append(urls, *openURL)
+		urls = append(urls, normalizeOpenArg(*openURL))
 	}
 	for _, arg := range flag.Args() {
-		if strings.HasPrefix(arg, "lgom://") {
-			urls = append(urls, arg)
+		if isOpenArg(arg) {
+			urls = append(urls, normalizeOpenArg(arg))
 		}
 	}
 
@@ -299,10 +300,10 @@ func main() {
 		return nil
 	}
 
-	handleDownloadURL := func(rawURL string) {
-		req, err := urllauncher.HandleURL(rawURL)
+	handleDownloadURL := func(raw string) {
+		req, err := downloadRequestFromArg(raw)
 		if err != nil {
-			logging.Printf("invalid URL: %v", err)
+			logging.Printf("invalid download source: %v", err)
 			return
 		}
 		if err := handleRequest(req); err != nil {
@@ -440,6 +441,41 @@ func main() {
 	// 事件循环已经结束：等收尾真正跑完再返回。
 	requestQuit()
 	<-done
+}
+
+// isOpenArg 判断命令行参数是否是程序接受的外部下载来源：lgom:// 协议 URL
+// 或 BT 源（本地 .torrent 路径、file:// 种子地址、磁力链接、.torrent HTTP URL）。
+func isOpenArg(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	return strings.HasPrefix(strings.ToLower(trimmed), "lgom://") || urlkind.IsBitTorrent(trimmed)
+}
+
+// normalizeOpenArg 把本地路径/ file:// 种子地址规范化成绝对路径，避免
+// 第二实例转发时相对路径落在不同工作目录下，也让引擎子进程能直接读取。
+func normalizeOpenArg(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if path, ok := urlkind.LocalPath(trimmed); ok {
+		if abs, err := filepath.Abs(path); err == nil {
+			return abs
+		}
+		return path
+	}
+	return trimmed
+}
+
+// downloadRequestFromArg 把命令行/单实例转发收到的参数解析成下载请求。
+func downloadRequestFromArg(raw string) (*urllauncher.DownloadRequest, error) {
+	normalized := normalizeOpenArg(raw)
+	if strings.HasPrefix(strings.ToLower(normalized), "lgom://") {
+		return urllauncher.HandleURL(normalized)
+	}
+	if urlkind.IsBitTorrent(normalized) {
+		return &urllauncher.DownloadRequest{URL: normalized}, nil
+	}
+	return nil, fmt.Errorf("unsupported download source: %s", raw)
 }
 
 // savePathFor 推导保存路径：URL 中指定的文件名 → 默认下载目录 + 推导名。

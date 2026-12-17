@@ -13,8 +13,9 @@ lgom://download?url=<encoded>
 "<install>\lgdm.exe" "%1"
 ```
 
-Linux 通过 `.desktop` 的 `MimeType=x-scheme-handler/lgom` 注册；Flatpak 会把同一
-份桌面文件导出给宿主，并在导出的 `Exec` 中使用
+Linux 通过 `.desktop` 的
+`MimeType=x-scheme-handler/lgom;application/x-bittorrent;` 注册协议与种子文件类型；
+Flatpak 会把同一份桌面文件导出给宿主，并在导出的 `Exec` 中使用
 `flatpak run … @@u %u @@`，让 `%u` 作为位置参数传给主进程。
 
 ## 冷启动与单实例转发
@@ -23,8 +24,9 @@ Linux 通过 `.desktop` 的 `MimeType=x-scheme-handler/lgom` 注册；Flatpak �
 新进程通过 Windows 命名管道或其它平台的 Unix socket 把 URL 转交给主实例，然后
 退出。主实例刚退出导致转发失败时，新进程以非零状态结束并打印原因。
 
-`--open-url` 和位置参数都支持 `lgom://` URL。多个 URL 会逐个转发，首个失败不会
-丢弃后续 URL。
+`--open-url` 和位置参数都支持 `lgom://` URL、本地 `.torrent` 路径、`file://` 种子
+地址、磁力链接与 HTTP `.torrent` 链接。多个 URL 会逐个转发，首个失败不会丢弃后续
+URL；本地路径在转发前会规范化为绝对路径。
 
 ## 支持的下载来源
 

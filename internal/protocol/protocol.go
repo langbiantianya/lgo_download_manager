@@ -176,6 +176,7 @@ type DriverCapabilities struct {
 	SupportRange    bool   // 服务器是否支持 Range / FTP REST
 	ServerInfo      string // 自由形式的 banner / 服务器响应头
 	Filename        string // 服务器建议的文件名（Content-Disposition）
+	ContentType     string // HTTP/WebDAV 响应的原始 Content-Type
 	ETag            string // HTTP 响应 ETag，用于跨会话校验资源版本
 	LastModified    string // HTTP Last-Modified / FTP MDTM，用于没有强 ETag 时的版本校验
 	DigestAlgorithm string // 规范化后的摘要算法：sha256、sha512 或 md5
@@ -403,4 +404,12 @@ type ChunkStreamer interface {
 	// OpenChunk 打开 [start, end] 区间的响应流。返回的 ReadCloser
 	// 由调用方负责关闭；关闭会同时中止底层请求。
 	OpenChunk(ctx context.Context, start, end int64) (io.ReadCloser, error)
+}
+
+// FullBodyStreamer 是 ProtocolDriver 的可选能力：以完整 GET 响应流打开
+// 资源，返回响应体与 Content-Length（未知为 -1）。调用方负责关闭。
+// 它用于在不落盘的前提下读取疑似 .torrent 的小型响应，调用方必须自行
+// 限制读取长度。
+type FullBodyStreamer interface {
+	OpenFull(ctx context.Context) (io.ReadCloser, int64, error)
 }

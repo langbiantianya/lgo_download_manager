@@ -11,11 +11,30 @@ SIZE 等探测在 `startAsync()` 的后台 goroutine 中执行。失败时任务
 错误信息持久化并通过事件总线发送给 UI；事件经托盘转发到 UI 子进程，由 UI 侧的
 事件泵合并后投递到 UI 主线程应用。
 
+## HTTP 响应自动转为 BT 任务
+
+未以 `.torrent` 结尾的 HTTP/HTTPS/WebDAV URL 如果实际返回种子文件，调度器会在两个
+阶段识别并原地把任务转换为 BT 任务：
+
+- 探测阶段：响应体或重定向终点带有 torrent 提示（`Content-Type` 为
+  `application/x-bittorrent` 等、文件名或终点 URL 以 `.torrent` 结尾）时，通过
+  `FullBodyStreamer.OpenFull` 有界读取响应并严格解析；成功后在单个 SQLite 事务中
+  重置 HTTP 字段、切换保存目录并缓存完整 metainfo，任务转为 `Pending` 后按 BT
+  并发限制调度。
+- 下载完成兜底：普通下载落盘后，对不超过 `bittorrent.MaxTorrentFileSize` 且扩展名
+  为 `.torrent` 或首字节为 `d` 的文件尝试解析；成功后在同一互斥保护下原子转换并删除
+  刚下载的种子文件。
+
+提示误报或内容无效时只记录日志，任务继续按普通 HTTP 下载，不会丢失已下载内容。
+
 ## 并发上限与排序
 
 `MaxConcurrent` 默认 3，限制同时占用 engine slot 的任务数；BT 还受
 `BTMaxConcurrent` 默认 2 的限制。超过上限时 `Start` 静默返回 nil，任务保持
-`Pending` 并显示为「等待中」，不占 slot、不增加 WaitGroup。
+`Pending` 并显示为「等待中」，不占 slot、不增加 WaitGroup。`Add` 会在 `Protocol`
+为空时按 URL 形态自动推断（本地 `.torrent` 路径、`file://` 种子、磁力与 `.torrent`
+HTTP 链接都会标记为 `BT`）；BT 配额与目录语义用 `IsBittorrentTask` 判定，兼容历史
+空协议行与自动推断出的任务。
 
 `releaseSlot` 和 `startAsync` 的清理 defer 会触发 `promotePending`，按 SQL `LIMIT`
 读取足够填满空闲槽位的候选。被 BT 专用上限跳过的任务不会阻塞后面的 HTTP/FTP
@@ -75,6 +94,7 @@ go test -v ./internal/scheduler/
 - `TestMaxConcurrent_*`：静默排队、槽位释放后 FIFO 拉起、调大上限立即 promote；
 - `adaptive_test.go` / `multisource_test.go` / `bandwidth_test.go`：AIMD、源画像、
   多源筛选、优先级/ETA 排序与带宽守恒；
-- `bittorrent_test.go`：设置映射、tracker 拆分、任务目录推导、BT 分片进度持久化。
+- `bittorrent_test.go`：设置映射、tracker 拆分、任务目录推导、BT 分片进度持久化；
+- `torrent_http_test.go`：HTTP 响应在探测期与下载完成后转换为 BT 任务、无效种子回退。
 
 测试使用 `blockingServer` 稳定停留在 prepare 阶段，以精确验证上限和 promote 时机。

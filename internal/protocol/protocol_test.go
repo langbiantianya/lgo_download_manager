@@ -2422,3 +2422,99 @@ func TestBodyStallGuardArmsOnFirstRead(t *testing.T) {
 	}
 	t.Fatal("读取阻塞后没有触发停滞判定")
 }
+
+func TestHTTPOpenFullStreamsBodyWithAuth(t *testing.T) {
+	payload := []byte("d4:infod4:name4:testee")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("method = %s, want GET", r.Method)
+		}
+		if got := r.Header.Get("Accept-Encoding"); got != "identity" {
+			t.Errorf("Accept-Encoding = %q, want identity", got)
+		}
+		if got := r.Header.Get("User-Agent"); got != "test-agent" {
+			t.Errorf("User-Agent = %q", got)
+		}
+		if got := r.Header.Get("Cookie"); got != "sid=1" {
+			t.Errorf("Cookie = %q", got)
+		}
+		if got := r.Header.Get("Referer"); got != "https://ref.example" {
+			t.Errorf("Referer = %q", got)
+		}
+		if u, p, ok := r.BasicAuth(); !ok || u != "user" || p != "pass" {
+			t.Errorf("BasicAuth = %q/%q/%v", u, p, ok)
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+
+	driver, err := newHTTPDriver(srv.URL, AuthOptions{
+		Username: "user", Password: "pass", UserAgent: "test-agent",
+		Cookies: "sid=1", Referer: "https://ref.example", ProxyMode: ProxyModeDisabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	streamer, ok := driver.(FullBodyStreamer)
+	if !ok {
+		t.Fatal("http driver does not implement FullBodyStreamer")
+	}
+	body, size, err := streamer.OpenFull(context.Background())
+	if err != nil {
+		t.Fatalf("OpenFull: %v", err)
+	}
+	got, err := io.ReadAll(body)
+	if closeErr := body.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		t.Fatalf("read OpenFull body: %v", err)
+	}
+	if size != int64(len(payload)) || !bytes.Equal(got, payload) {
+		t.Fatalf("OpenFull = %d bytes %q, want %d bytes", len(got), got, len(payload))
+	}
+}
+
+func TestHTTPOpenFullRejectsNon200(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	driver, err := newHTTPDriver(srv.URL, AuthOptions{ProxyMode: ProxyModeDisabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	body, _, err := driver.(FullBodyStreamer).OpenFull(context.Background())
+	if err == nil {
+		body.Close()
+		t.Fatal("OpenFull should reject 404")
+	}
+	if HTTPStatus(err) != http.StatusNotFound {
+		t.Fatalf("HTTPStatus = %d, want 404 (err=%v)", HTTPStatus(err), err)
+	}
+}
+
+func TestHTTPProbeCapturesContentType(t *testing.T) {
+	payload := []byte("abc")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-bittorrent; charset=binary")
+		http.ServeContent(w, r, "download.bin", time.Time{}, bytes.NewReader(payload))
+	}))
+	defer srv.Close()
+	driver, err := newHTTPDriver(srv.URL, AuthOptions{ProxyMode: ProxyModeDisabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	caps, err := driver.Probe(context.Background())
+	if err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+	if caps.ContentType != "application/x-bittorrent; charset=binary" {
+		t.Fatalf("ContentType = %q", caps.ContentType)
+	}
+}

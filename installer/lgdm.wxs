@@ -14,6 +14,9 @@
     - 注册 lgom:// 协议:命令行 "<install>\lgdm.exe" "%1"。浏览器把 URL 作为
       argv[1] 交给新进程;主实例已在运行时,新进程通过命名管道把 URL 转发过去
       再退出(见 internal/urllauncher/urllauncher_windows.go)。
+    - 注册 .torrent 文件关联(.torrent → LGDM.Torrent),命令行同样是
+      "<install>\lgdm.exe" "%1";资源管理器双击种子文件或“打开方式”选择
+      lgdm 时把本地路径交给新进程并转发给主实例。
     - 同时安装 lgdm.exe、同目录的 lgdm-ui.exe 与 lgdm-engine.exe；托盘分别
       拉起独立 UI 与下载引擎子进程。
     - 安装/升级/卸载前先用 taskkill 结束正在运行的 lgdm、lgdm-ui 与
@@ -65,6 +68,7 @@
     <Feature Id="Main" Title="lgo_download_manager" Level="1">
       <ComponentGroupRef Id="AppFiles" />
       <ComponentRef Id="UrlScheme" />
+      <ComponentRef Id="TorrentFileAssociation" />
     </Feature>
 
     <!--
@@ -213,6 +217,47 @@
       <RegistryValue Id="LgomOpenCommand"
                      Root="HKCU"
                      Key="Software\Classes\lgom\shell\open\command"
+                     Value="&quot;[INSTALLFOLDER]lgdm.exe&quot; &quot;%1&quot;"
+                     Type="string" />
+    </Component>
+
+    <!--
+      .torrent 文件关联:.torrent 默认值指向 LGDM.Torrent,卸载时由 MSI
+      清理自身写入的键;OpenWithProgids 让“打开方式”也能选中 lgdm。
+      与 UrlScheme 同理放在 INSTALLFOLDER 下并用 HKCU 注册表作为 KeyPath。
+    -->
+    <Component Id="TorrentFileAssociation" Directory="INSTALLFOLDER" Guid="7F3B1C84-2A6D-4E19-B5A0-9C8D4E6F1A23">
+      <RegistryValue Id="TorrentExt"
+                     Root="HKCU"
+                     Key="Software\Classes\.torrent"
+                     Value="LGDM.Torrent"
+                     Type="string"
+                     KeyPath="yes" />
+      <RegistryValue Id="TorrentOpenWithProgId"
+                     Root="HKCU"
+                     Key="Software\Classes\.torrent\OpenWithProgids"
+                     Name="LGDM.Torrent"
+                     Value=""
+                     Type="string" />
+      <RegistryValue Id="TorrentProgId"
+                     Root="HKCU"
+                     Key="Software\Classes\LGDM.Torrent"
+                     Value="BitTorrent 种子文件"
+                     Type="string" />
+      <RegistryValue Id="TorrentFriendlyName"
+                     Root="HKCU"
+                     Key="Software\Classes\LGDM.Torrent"
+                     Name="FriendlyTypeName"
+                     Value="BitTorrent 种子文件"
+                     Type="string" />
+      <RegistryValue Id="TorrentDefaultIcon"
+                     Root="HKCU"
+                     Key="Software\Classes\LGDM.Torrent\DefaultIcon"
+                     Value="&quot;[INSTALLFOLDER]lgdm.ico&quot;,0"
+                     Type="string" />
+      <RegistryValue Id="TorrentOpenCommand"
+                     Root="HKCU"
+                     Key="Software\Classes\LGDM.Torrent\shell\open\command"
                      Value="&quot;[INSTALLFOLDER]lgdm.exe&quot; &quot;%1&quot;"
                      Type="string" />
     </Component>

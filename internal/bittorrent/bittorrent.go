@@ -518,6 +518,40 @@ func (m *Manager) AddInfoBytes(ctx context.Context, info []byte, trackers [][]st
 	return m.addSpec(ctx, spec, dir)
 }
 
+// ParsedTorrentFile 是严格校验后的 .torrent 内容摘要。
+type ParsedTorrentFile struct {
+	Name      string
+	Total     int64
+	InfoBytes []byte
+}
+
+// ParseTorrentFile 严格解析并校验 .torrent 内容。供 HTTP 响应自动识别
+// 种子时使用：任何结构错误或超限都返回错误，调用方据此回退普通下载。
+func ParseTorrentFile(data []byte) (ParsedTorrentFile, error) {
+	if len(data) == 0 {
+		return ParsedTorrentFile{}, errors.New("bittorrent: empty torrent file")
+	}
+	if len(data) > MaxTorrentFileSize {
+		return ParsedTorrentFile{}, fmt.Errorf("bittorrent: torrent file too large (>%d bytes)", MaxTorrentFileSize)
+	}
+	mi, err := metainfo.Load(bytes.NewReader(data))
+	if err != nil {
+		return ParsedTorrentFile{}, fmt.Errorf("bittorrent: parse torrent file: %w", err)
+	}
+	if len(mi.InfoBytes) == 0 {
+		return ParsedTorrentFile{}, errors.New("bittorrent: torrent file has no info dictionary")
+	}
+	info, err := mi.UnmarshalInfo()
+	if err != nil {
+		return ParsedTorrentFile{}, fmt.Errorf("bittorrent: decode torrent info: %w", err)
+	}
+	return ParsedTorrentFile{
+		Name:      info.BestName(),
+		Total:     info.TotalLength(),
+		InfoBytes: append([]byte(nil), mi.InfoBytes...),
+	}, nil
+}
+
 // TorrentFileInfo 解析 .torrent 文件内容,返回种子名与总字节数。
 // 供「新建任务」对话框在下载前预览体积,以及 UI 推导默认任务目录名。
 func TorrentFileInfo(data []byte) (name string, total int64, err error) {

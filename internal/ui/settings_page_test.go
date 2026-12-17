@@ -53,6 +53,7 @@ func TestSettingsPageReplacesWholeWindow(t *testing.T) {
 	// 这条回归了。
 	for _, label := range []string{
 		locales.MainToolbarNew(),
+		locales.MainToolbarAddTorrent(),
 		locales.MainToolbarPauseAll(),
 		locales.MainToolbarResumeAll(),
 	} {
@@ -67,6 +68,7 @@ func TestSettingsPageReplacesWholeWindow(t *testing.T) {
 	// 设置页:工具栏按钮一个都不该在。
 	for _, label := range []string{
 		locales.MainToolbarNew(),
+		locales.MainToolbarAddTorrent(),
 		locales.MainToolbarPauseAll(),
 		locales.MainToolbarResumeAll(),
 	} {

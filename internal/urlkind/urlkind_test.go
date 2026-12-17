@@ -7,6 +7,7 @@
 package urlkind
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -86,6 +87,9 @@ func TestBittorrentDefaultDir(t *testing.T) {
 		{"https://example.com/files/debian-13.iso.torrent", "debian-13.iso"},
 		{"/home/user/incoming/ubuntu.torrent", "ubuntu"},
 		{"https://example.com/files/debian.iso.torrent?token=abc", "debian.iso"},
+		{"file:///home/user/incoming/My%20Seed.torrent", "My Seed"},
+		{"/tmp/a?b#c.torrent", "a_b#c"},
+		{`C:\downloads\WinSeed.torrent`, "WinSeed"},
 		{"https://example.com/a.zip", ""},
 	}
 	for _, c := range cases {
@@ -136,5 +140,123 @@ func TestSafeDirNameKeepsShortNamesUnchanged(t *testing.T) {
 	}
 	if got := SafeDirName("a/b:c", "fb"); got != "a_b_c" {
 		t.Fatalf("非法字符未被替换: %q", got)
+	}
+}
+
+func TestLocalPath(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+		ok   bool
+	}{
+		{raw: "/tmp/ubuntu.torrent", want: "/tmp/ubuntu.torrent", ok: true},
+		{raw: "relative/seed.torrent", want: "relative/seed.torrent", ok: true},
+		{raw: "a?b#c.torrent", want: "a?b#c.torrent", ok: true},
+		{raw: "/tmp/100% legit.torrent", want: "/tmp/100% legit.torrent", ok: true},
+		{raw: "foo:bar.torrent", want: "foo:bar.torrent", ok: true},
+		{raw: `C:\downloads\seed.torrent`, want: `C:\downloads\seed.torrent`, ok: true},
+		{raw: "https://example.com/a.torrent", ok: false},
+		{raw: "magnet:?xt=urn:btih:abc", ok: false},
+		{raw: "ftp://example.com/a.torrent", ok: false},
+		{raw: "file:///tmp/bad%ZZ.torrent", ok: false},
+		{raw: "", ok: false},
+	}
+	if runtime.GOOS != "windows" {
+		cases = append(cases,
+			struct {
+				raw  string
+				want string
+				ok   bool
+			}{raw: "file:///tmp/My%20Seed.torrent", want: "/tmp/My Seed.torrent", ok: true},
+			struct {
+				raw  string
+				want string
+				ok   bool
+			}{raw: "file://localhost/tmp/seed.torrent", want: "/tmp/seed.torrent", ok: true},
+			struct {
+				raw  string
+				want string
+				ok   bool
+			}{raw: "file://server/share/seed.torrent", want: "//server/share/seed.torrent", ok: true},
+		)
+	} else {
+		cases = append(cases,
+			struct {
+				raw  string
+				want string
+				ok   bool
+			}{raw: "file:///C:/downloads/My%20Seed.torrent", want: `C:\downloads\My Seed.torrent`, ok: true},
+			struct {
+				raw  string
+				want string
+				ok   bool
+			}{raw: "file://localhost/C:/downloads/seed.torrent", want: `C:\downloads\seed.torrent`, ok: true},
+			struct {
+				raw  string
+				want string
+				ok   bool
+			}{raw: `\\server\share\seed.torrent`, want: `\\server\share\seed.torrent`, ok: true},
+		)
+	}
+	for _, c := range cases {
+		got, ok := LocalPath(c.raw)
+		if ok != c.ok || (ok && got != c.want) {
+			t.Errorf("LocalPath(%q) = (%q, %v), want (%q, %v)", c.raw, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestTorrentNameFromPathKeepsLocalSpecialChars(t *testing.T) {
+	cases := map[string]string{
+		"/tmp/a?b#c.torrent":                         "a?b#c",
+		"file:///tmp/My%20Seed.torrent":              "My Seed",
+		"file:///tmp/Decoded%23Hash.torrent":         "Decoded#Hash",
+		"https://example.com/a.torrent?token=1#frag": "a",
+	}
+	for raw, want := range cases {
+		if got := TorrentNameFromPath(raw); got != want {
+			t.Errorf("TorrentNameFromPath(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestLooksLikeTorrentName(t *testing.T) {
+	cases := []struct {
+		name string
+		want bool
+	}{
+		{"https://example.com/a.torrent", true},
+		{"https://example.com/a.TORRENT?token=1#frag", true},
+		{"/tmp/ubuntu.torrent", true},
+		{"/tmp/a?b#c.torrent", true},
+		{"file:///tmp/My%20Seed.torrent", true},
+		{`C:\downloads\seed.TORRENT`, true},
+		{"https://example.com/a.torrent/download", false},
+		{"https://example.com/a.zip", false},
+		{"", false},
+	}
+	for _, c := range cases {
+		if got := LooksLikeTorrentName(c.name); got != c.want {
+			t.Errorf("LooksLikeTorrentName(%q) = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestIsTorrentContentType(t *testing.T) {
+	cases := []struct {
+		value string
+		want  bool
+	}{
+		{"application/x-bittorrent", true},
+		{"Application/X-BitTorrent; charset=binary", true},
+		{"application/bittorrent", true},
+		{"application/octet-stream", false},
+		{"text/html", false},
+		{"", false},
+	}
+	for _, c := range cases {
+		if got := IsTorrentContentType(c.value); got != c.want {
+			t.Errorf("IsTorrentContentType(%q) = %v, want %v", c.value, got, c.want)
+		}
 	}
 }

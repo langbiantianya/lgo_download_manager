@@ -643,3 +643,33 @@ func TestMetainfoBytesPreservesSources(t *testing.T) {
 		t.Errorf("webseeds = %v, want https://webseed.example/meta.bin", re.UrlList)
 	}
 }
+
+func TestParseTorrentFile(t *testing.T) {
+	content := fakePayload(3 << 10)
+	_, data := makeSingleFileTorrent(t, "parse.bin", content, 1<<10)
+
+	parsed, err := ParseTorrentFile(data)
+	if err != nil {
+		t.Fatalf("ParseTorrentFile: %v", err)
+	}
+	if parsed.Name != "parse.bin" || parsed.Total != int64(len(content)) {
+		t.Fatalf("parsed = %+v, want name parse.bin total %d", parsed, len(content))
+	}
+	mi, err := metainfo.Load(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(parsed.InfoBytes, mi.InfoBytes) {
+		t.Fatal("InfoBytes differs from source info dictionary")
+	}
+
+	for _, bad := range [][]byte{nil, []byte("not bencode"), []byte("de")} {
+		if _, err := ParseTorrentFile(bad); err == nil {
+			t.Errorf("ParseTorrentFile(%q) should fail", bad)
+		}
+	}
+	oversized := make([]byte, MaxTorrentFileSize+1)
+	if _, err := ParseTorrentFile(oversized); err == nil {
+		t.Fatal("oversized torrent data should fail")
+	}
+}

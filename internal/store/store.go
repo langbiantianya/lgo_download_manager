@@ -984,6 +984,63 @@ func (s *Store) SaveTorrentMeta(id string, info, metainfo []byte) error {
 	return nil
 }
 
+// ConvertTaskToBittorrent 将任务原地转换为 BT 任务，并在同一事务内
+// 重置 HTTP 侧状态、切换保存目录为 BT 任务目录、写入完整种子元数据。
+// status 由调用方决定（通常为 Pending；准备阶段被暂停时为 Paused）。
+func (s *Store) ConvertTaskToBittorrent(id, savePath string, info, metainfo []byte, status Status) error {
+	if id == "" {
+		return errors.New("store: empty task id")
+	}
+	if savePath == "" {
+		return errors.New("store: empty bt save path")
+	}
+	if len(info) == 0 {
+		return errors.New("store: empty torrent info")
+	}
+	if status == "" {
+		status = _pending
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("store convert begin: %w", err)
+	}
+	now := time.Now().UTC()
+	res, err := tx.Exec(`UPDATE tasks SET
+		protocol=?, save_path=?, total_size=0, downloaded=0, support_range=0,
+		etag='', last_modified='', digest_algorithm='', digest='',
+		is_allocated=0, chunk_progress='[]', chunk_ranges='[]',
+		status=?, error_message='', error_kind='', completed_at=NULL,
+		bt_file='', mirrors='[]', bt_sequential=0, bt_files='[]', final_url='',
+		updated_at=?
+		WHERE id=?`,
+		string(protocol.ProtoBT), savePath, string(status), now, id)
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("store convert task: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("store convert task rows: %w", err)
+	}
+	if n == 0 {
+		_ = tx.Rollback()
+		return sql.ErrNoRows
+	}
+	if _, err := tx.Exec(`INSERT INTO bt_metainfo (task_id, info, metainfo) VALUES (?, ?, ?)
+		ON CONFLICT(task_id) DO UPDATE SET info=excluded.info, metainfo=excluded.metainfo`,
+		id, info, metainfo); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("store convert metainfo: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store convert commit: %w", err)
+	}
+	return nil
+}
+
 // LoadTorrentMeta 读取缓存的 info 字典与完整 metainfo。没有缓存时返回
 // (nil, nil, nil)；旧版本缓存只有 info 时 metainfo 为 nil，调用方需要
 // 回退到仅 info 的恢复路径。

@@ -12,7 +12,7 @@
 ## 主要能力
 
 - HTTP、HTTPS、FTP、WebDAV 并发下载、断点续传与完整性校验。
-- 磁力链接和 `.torrent` 文件下载、做种、DHT/PEX 与分享率控制。
+- 磁力链接和 `.torrent` 文件下载、做种、DHT/PEX 与分享率控制；支持主工具栏按钮多选本地 `.torrent`、新建任务选择或拖入本地 `.torrent`、系统文件关联打开，普通 HTTP 响应实际为 `.torrent` 时自动转为 BT 任务。
 - 系统、手动和 PAC/WPAD 代理。
 - 浏览器扩展本地端口接力，以及 `lgom://` URL 协议。
 - Windows MSI/EXE 与 Linux Flatpak 安装包。

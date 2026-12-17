@@ -10,6 +10,9 @@
 ;     "<install>\lgdm.exe" "%1"。浏览器/资源管理器把 URL 作为 argv[1]
 ;     交给新进程;若主实例已在运行,新进程会通过命名管道把 URL 转发
 ;     过去再退出(见 internal/urllauncher/urllauncher_windows.go)。
+;   - 写 HKCU\Software\Classes\.torrent 与 LGDM.Torrent 注册 .torrent 文件
+;     关联,命令行同样是 "<install>\lgdm.exe" "%1";资源管理器双击种子文件
+;     或“打开方式”选择 lgdm 时把本地路径交给新进程并转发给主实例。
 ;   - 同时安装 lgdm.exe、同目录的 lgdm-ui.exe 与 lgdm-engine.exe；托盘分别
 ;     拉起独立 UI 与下载引擎子进程。
 ;   - 安装/升级/卸载前都要结束正在运行的 lgdm、lgdm-ui 与 lgdm-engine
@@ -142,6 +145,17 @@ Root: HKCU; Subkey: "Software\Classes\lgom"; ValueType: string; ValueName: "Frie
 Root: HKCU; Subkey: "Software\Classes\lgom"; ValueType: dword; ValueName: "EditFlags"; ValueData: "2"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\lgom\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\lgdm.ico"",0"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\lgom\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey
+
+; -------------------------------------------------------------------
+; .torrent 文件关联 —— 用户级注册。.torrent 默认值指向 ProgID,
+; 卸载时只清理自己写入的值;OpenWithProgids 让“打开方式”也能选中 lgdm。
+; -------------------------------------------------------------------
+Root: HKCU; Subkey: "Software\Classes\.torrent"; ValueType: string; ValueName: ""; ValueData: "LGDM.Torrent"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.torrent\OpenWithProgids"; ValueType: string; ValueName: "LGDM.Torrent"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\LGDM.Torrent"; ValueType: string; ValueName: ""; ValueData: "BitTorrent 种子文件"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\LGDM.Torrent"; ValueType: string; ValueName: "FriendlyTypeName"; ValueData: "BitTorrent 种子文件"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\LGDM.Torrent\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\lgdm.ico"",0"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\LGDM.Torrent\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent

@@ -428,6 +428,29 @@ func (d *httpBase) DownloadChunk(ctx context.Context, start, end int64, file *os
 	return nil
 }
 
+// OpenFull 实现 FullBodyStreamer：发起完整 GET 并返回尚未读取的响应流。
+// 非 200 响应与意外的 206 都作为错误返回；响应体带停滞保护，调用方关闭
+// 返回的 ReadCloser 即可释放连接与内部 context。
+func (d *httpBase) OpenFull(ctx context.Context) (io.ReadCloser, int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.url, nil)
+	if err != nil {
+		return nil, 0, fmt.Errorf("%s full build: %w", d.kind, err)
+	}
+	d.decorate(req)
+	resp, err := d.cli.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("%s full do: %w", d.kind, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusPartialContent {
+			return nil, 0, fmt.Errorf("%s full: unexpected partial response", d.kind)
+		}
+		return nil, 0, newHTTPStatusError(d.kind+" full", resp)
+	}
+	return newBodyStallGuard(ctx, resp.Body, bodyStallTimeout), resp.ContentLength, nil
+}
+
 // OpenChunk 实现 ChunkStreamer：打开区间响应流但不读取，供引擎预取。
 //
 // 预取的价值在于「响应头与连接建立」这一段延迟被当前分片的传输时间
@@ -770,6 +793,7 @@ func (d *httpDriver) probeOnce(ctx context.Context) (*DriverCapabilities, error)
 		SupportRange:      supportsRanges(resp),
 		TotalSize:         parseInt64(resp.Header.Get("Content-Length")),
 		Filename:          dispositionFilename(resp.Header.Values("Content-Disposition")),
+		ContentType:       resp.Header.Get("Content-Type"),
 		FinalURL:          finalURL,
 		CrossHostRedirect: crossHost,
 	}
@@ -810,6 +834,9 @@ func (d *httpDriver) probeOnce(ctx context.Context) (*DriverCapabilities, error)
 	// 仍保留 HEAD 的建议名。
 	if rangeCaps.Filename != "" {
 		caps.Filename = rangeCaps.Filename
+	}
+	if rangeCaps.ContentType != "" {
+		caps.ContentType = rangeCaps.ContentType
 	}
 	// 只有 HEAD 的 200 响应才可信地代表完整表示摘要。1 字节 Range
 	// 响应上的 Content-Digest 可能只是该分片的摘要，不能用于整文件校验。
@@ -954,6 +981,7 @@ func (d *httpBase) probeWithRange(ctx context.Context) (*DriverCapabilities, err
 		SupportRange:      resp.StatusCode == http.StatusPartialContent,
 		ServerInfo:        strings.Join(resp.Header["Server"], ", "),
 		Filename:          dispositionFilename(resp.Header.Values("Content-Disposition")),
+		ContentType:       resp.Header.Get("Content-Type"),
 		TTFB:              ttfb,
 		FinalURL:          finalURL,
 		CrossHostRedirect: crossHost,

@@ -13,6 +13,7 @@
 package ui
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -26,6 +27,7 @@ import (
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/diskstat"
 	"lgo_download_manager/internal/rpc"
+	"lgo_download_manager/internal/urlkind"
 	"lgo_download_manager/locales"
 )
 
@@ -135,6 +137,19 @@ func (m *MainWindow) attach(win *mygo.Window) {
 	m.subscribe()
 	m.refreshDiskSpace()
 	m.startDiskTicker()
+	win.OnFileDrop(func(e *mygo.FileDropEvent) {
+		if e == nil || len(e.Paths) == 0 {
+			return
+		}
+		paths := filterTorrentPaths(e.Paths)
+		if len(paths) == 0 {
+			return
+		}
+		m.post(func() {
+			m.ShowFromTray()
+			showAddTaskDialogWithPreset(win, m.svc, addTaskPreset{URL: strings.Join(paths, "\n")})
+		})
+	})
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if GlobalSettings.LightMode {
 			// LightMode（默认）：整个 UI 子进程退出，内存由操作系统彻底
@@ -192,13 +207,16 @@ func (m *MainWindow) viewMain() {
 	})
 }
 
-// viewToolbar 渲染顶部工具栏:新建 / 暂停全部 / 恢复全部 / 搜索 / 设置。
+// viewToolbar 渲染顶部工具栏:新建 / 添加 Torrent / 暂停全部 / 恢复全部 / 搜索 / 设置。
 //
 // 它只属于主视图:设置页有自己的标题栏(返回 + 标题),不叠工具栏。
 func (m *MainWindow) viewToolbar() {
 	ui.Toolbar(func() {
 		iconButton(iconPlus, locales.MainToolbarNew(), locales.MainToolbarNew(), func() {
 			showAddTaskDialog(m.win, m.svc)
+		})
+		iconButton(iconFile, locales.MainToolbarAddTorrent(), locales.MainToolbarAddTorrent(), func() {
+			m.pickTorrentTasks()
 		})
 		iconButton(iconPause, locales.MainToolbarPauseAll(), locales.MainToolbarPauseAll(), func() {
 			go m.pauseAllTasks(GlobalSettings.TaskSort)
@@ -226,6 +244,65 @@ func (m *MainWindow) viewToolbar() {
 			m.settingsPage.Set(true)
 		})
 	}).Label(locales.MainWindowTitle()).Style(s.Width(s.Fill))
+}
+
+// pickTorrentTasks 让用户从本地挑选一个或多个 .torrent 文件，并按默认
+// 保存目录直接创建、启动 BT 任务；需要自定义保存目录或高级选项时仍可走
+// 「新建任务」。
+func (m *MainWindow) pickTorrentTasks() {
+	settings := GlobalSettings
+	svc := m.svc
+	parent := m.win
+	go func() {
+		paths, err := openFileDialog(torrentDialogOptions(
+			parent,
+			locales.MainToolbarAddTorrent(),
+			settings.DefaultSaveDir,
+		))
+		if err != nil {
+			showError(parent, err)
+			return
+		}
+		torrents := filterTorrentPaths(paths)
+		if len(torrents) == 0 {
+			return
+		}
+		usedPaths := make(map[string]struct{}, len(torrents))
+		auth := api.AuthOptions{
+			UserAgent: settings.UserAgent,
+			Cookies:   settings.Cookies,
+		}
+		var failures []string
+		for _, rawURL := range torrents {
+			rawURL = normalizeTorrentSource(rawURL)
+			kind, _ := urlkind.DetectKind(rawURL, "")
+			taskPath := batchTaskPath(rawURL, settings.DefaultSaveDir, usedPaths)
+			usedPaths[taskPath] = struct{}{}
+			tk, err := svc.AddTask(api.AddTaskInput{
+				URL:          rawURL,
+				SavePath:     taskPath,
+				Protocol:     kind,
+				ChunkCount:   settings.DefaultThreads,
+				MinChunkSize: settings.MinChunkSize,
+				Auth:         auth,
+			})
+			if err == nil {
+				if tk == nil {
+					err = fmt.Errorf("empty task response")
+				} else {
+					err = svc.Start(tk.ID)
+				}
+			}
+			if err != nil {
+				failures = append(failures, fmt.Sprintf("%s: %v", rawURL, err))
+			}
+		}
+		if len(failures) > 0 {
+			m.post(func() {
+				showError(parent, fmt.Errorf("%s", strings.Join(failures, "\n")))
+			})
+		}
+	}()
 }
 
 // viewSidebar 渲染筛选侧边栏。

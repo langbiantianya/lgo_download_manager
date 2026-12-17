@@ -136,6 +136,9 @@ go build -trimpath -ldflags '-H windowsgui' -o bin\lgdm-engine-arm64.exe ./cmd/l
   不安装服务，不改 PATH。MSI 使用 `Scope="perUser"`，EXE 固定使用 HKCU。
 - 注册 `HKCU\Software\Classes\lgom`，命令行是
   `"<install>\lgdm.exe" "%1"`，`DefaultIcon` 指向 `lgdm.ico`。
+- 注册 `.torrent` 文件关联：`HKCU\Software\Classes\.torrent` 默认值指向
+  `LGDM.Torrent`，并写入 `OpenWithProgids`、`DefaultIcon` 与
+  `"<install>\lgdm.exe" "%1"` 打开命令；卸载时清理这些自建键。
 - 同时安装同目录的 `lgdm-ui.exe` 与 `lgdm-engine.exe`；托盘按需启动二者，缺失时
   会明确报错。
 - 创建开始菜单快捷方式；EXE 安装包还提供桌面快捷方式选项，MSI 直接创建。
@@ -153,7 +156,9 @@ msiexec /x {ProductCode} /qn
 ```
 
 安装完成后，浏览器或资源管理器中的 `lgom://download?url=...` 会启动 lgdm 并加入
-队列。已有托盘实例时，新进程通过命名管道转交 URL 后退出。
+队列。双击 `.torrent` 文件或通过“打开方式”选择 lgdm 时，资源管理器把本地路径作为
+参数交给 `lgdm.exe`，同样会进入新建任务对话框（`-no-gui` 下直接入队）。已有托盘
+实例时，新进程通过命名管道转交 URL/种子路径后退出。
 
 ## 已验证与限制
 

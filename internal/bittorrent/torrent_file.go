@@ -15,6 +15,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"lgo_download_manager/internal/urlkind"
 )
 
 // MaxTorrentFileSize 是允许读取/下载的 .torrent 体积上限:种子文件本身
@@ -38,14 +40,41 @@ func FetchTorrentFile(ctx context.Context, raw string, proxy func(*http.Request)
 	if trimmed == "" {
 		return nil, fmt.Errorf("bittorrent: empty torrent source")
 	}
-	if u, err := url.Parse(trimmed); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-		return fetchRemoteTorrentFile(ctx, u.String(), proxy)
+	if u, err := url.Parse(trimmed); err == nil {
+		switch strings.ToLower(u.Scheme) {
+		case "http", "https":
+			return fetchRemoteTorrentFile(ctx, u.String(), proxy)
+		}
 	}
-	path := trimmed
-	if u, err := url.Parse(trimmed); err == nil && u.Scheme == "file" {
-		path = u.Path
+	path, ok := urlkind.LocalPath(trimmed)
+	if !ok {
+		return nil, fmt.Errorf("bittorrent: unsupported torrent source: %s", trimmed)
 	}
-	data, err := os.ReadFile(path)
+	return readLocalTorrentFile(ctx, path)
+}
+
+// readLocalTorrentFile 在读取前先用 Stat 拒绝目录和超限文件，避免把超大
+// 的本地文件整个读进内存后再报错。
+func readLocalTorrentFile(ctx context.Context, path string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("bittorrent: read torrent file: %w", err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("bittorrent: stat torrent file: %w", err)
+	}
+	if info.IsDir() {
+		return nil, fmt.Errorf("bittorrent: torrent source is a directory: %s", path)
+	}
+	if info.Size() > MaxTorrentFileSize {
+		return nil, fmt.Errorf("bittorrent: torrent file too large (>%d bytes)", MaxTorrentFileSize)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxTorrentFileSize+1))
 	if err != nil {
 		return nil, fmt.Errorf("bittorrent: read torrent file: %w", err)
 	}

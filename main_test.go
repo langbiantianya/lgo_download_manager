@@ -7,6 +7,8 @@
 package main
 
 import (
+	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -89,6 +91,92 @@ func TestSavePathForUsesFilenameCarriedByQueryOrPreset(t *testing.T) {
 	got = savePathFor(settings, "https://example.com/download", "../../browser-name.zip")
 	if want := filepath.Join(dir, "browser-name.zip"); got != want {
 		t.Fatalf("savePathFor preset filename = %q, want %q", got, want)
+	}
+}
+
+func TestIsOpenArgAcceptsLocalTorrentSources(t *testing.T) {
+	trueCases := []string{
+		"lgom://download?url=https%3A%2F%2Fexample.com%2Fa.zip",
+		"/tmp/ubuntu.torrent",
+		"relative/seed.torrent",
+		"file:///tmp/ubuntu.torrent",
+		"magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+		"https://example.com/a.torrent",
+	}
+	for _, raw := range trueCases {
+		if !isOpenArg(raw) {
+			t.Errorf("isOpenArg(%q) = false, want true", raw)
+		}
+	}
+	for _, raw := range []string{"", "  ", "https://example.com/a.zip", "/tmp/a.txt"} {
+		if isOpenArg(raw) {
+			t.Errorf("isOpenArg(%q) = true, want false", raw)
+		}
+	}
+}
+
+func mainTestFileURL(path string) string {
+	p := filepath.ToSlash(path)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
+}
+
+func TestDownloadRequestFromArg(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	localPath := filepath.Join(dir, "sub", "My Seed#1.torrent")
+	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(localPath, []byte("torrent"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "relative local path", raw: filepath.Join("sub", "My Seed#1.torrent"), want: localPath},
+		{name: "absolute local path", raw: localPath, want: localPath},
+		{name: "file URL", raw: mainTestFileURL(localPath), want: localPath},
+		{name: "magnet", raw: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", want: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"},
+		{name: "http torrent", raw: "https://example.com/a.torrent?token=1", want: "https://example.com/a.torrent?token=1"},
+	}
+	for _, c := range cases {
+		req, err := downloadRequestFromArg(c.raw)
+		if err != nil {
+			t.Errorf("%s: downloadRequestFromArg(%q): %v", c.name, c.raw, err)
+			continue
+		}
+		if req.URL != c.want {
+			t.Errorf("%s: URL = %q, want %q", c.name, req.URL, c.want)
+		}
+	}
+
+	req, err := downloadRequestFromArg("lgom://download?url=https%3A%2F%2Fexample.com%2Fa.zip")
+	if err != nil {
+		t.Fatalf("lgom URL: %v", err)
+	}
+	if req.URL != "https://example.com/a.zip" {
+		t.Errorf("lgom URL parsed = %q, want https://example.com/a.zip", req.URL)
+	}
+
+	if _, err := downloadRequestFromArg("https://example.com/a.zip"); err == nil {
+		t.Error("plain HTTP URL should be rejected")
+	}
+}
+
+func TestSavePathForLocalTorrentUsesTaskDirectory(t *testing.T) {
+	dir := t.TempDir()
+	settings := api.Settings{DefaultSaveDir: dir}
+	for _, raw := range []string{"/tmp/My Seed.torrent", "file:///tmp/My%20Seed.torrent"} {
+		if got, want := savePathFor(settings, raw, ""), filepath.Join(dir, "My Seed"); got != want {
+			t.Errorf("savePathFor(%q) = %q, want %q", raw, got, want)
+		}
 	}
 }
 
