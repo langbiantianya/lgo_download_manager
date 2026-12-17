@@ -1,7 +1,8 @@
-# UI RPC
+# 进程间 RPC
 
-业务进程与 UI 子进程之间的跨进程通信统一走 `internal/rpc`，不再维护自定义帧协议。
-整体进程模型见 [架构说明](../../docs/architecture.md)。
+托盘主进程与 UI 子进程、托盘主进程与下载引擎子进程之间的跨进程通信统一走
+`internal/rpc`，不再维护自定义帧协议。整体进程模型见
+[架构说明](../../docs/architecture.md)。
 
 ## 分层与传输
 
@@ -10,18 +11,19 @@
 | 契约层 | `internal/api` | DTO 与词汇表，定义每个方法的请求/响应类型 |
 | 接口层 | `internal/rpc` | `Transport` / `Handler` / `Client` 与注册表 |
 | 传输实现 | `internal/rpc/httpx`、`internal/rpc/grpcx` | net/http REST + JSON，或 gRPC server-streaming |
-| 业务侧 | `internal/appservice` | 契约 Handler，把调用转给 scheduler/store |
+| 业务实现 | `internal/appservice` | 契约 Handler，把调用转给 scheduler/store（位于引擎进程） |
 
 `internal/ui` 只依赖契约层和接口层，不认识 `store`、`scheduler`、`protocol` 的
-具体类型。`internal/uimgr` 负责进程和通道装配。边界测试位于
-`internal/ui/boundary_test.go` 与 `internal/rpc/boundary_test.go`。
+具体类型。`internal/uimgr` 负责 UI 通道装配，`internal/enginemgr` 负责托盘到下载
+引擎的通道装配与生命周期管理。边界测试位于 `internal/ui/boundary_test.go`、
+`internal/rpc/boundary_test.go` 与各 `cmd/lgdm-*` 入口。
 
-业务进程每个 UI 会话只启动**一种**协议服务（gRPC 或 net/http），不再在
+托盘主进程为每个 UI 会话只启动**一种**协议服务（gRPC 或 net/http），不再在
 同一地址同时启动两套服务端，避免两套协议栈同时常驻占用内存。协议取自持久化
 设置的 `rpc_transport`（缺省 gRPC），也可用 `LDM_UI_TRANSPORT=grpc|http` 强制：
 
 - 在「设置 → 连接协议」里修改后只落盘设置，状态行提示需要重新打开界面；
-  下次打开界面（新的 UI 会话）时业务进程按新协议启动服务、子进程按新协议
+  下次打开界面（新的 UI 会话）时托盘按新协议启动服务、子进程按新协议
   建连，正在跑的下载不受影响；
 - 事件流断开后自动用**同一协议**重连（退避 150ms 起、最多 5 次），重连成功
   会通知界面重新拉取状态（`rpc.Resyncer`），不再需要重启 UI 子进程。
@@ -49,7 +51,7 @@ HTTP 传输适合 curl、Swagger UI 和协议调试。gRPC 契约权威源是
 
 ## 子进程参数
 
-业务进程拉起 UI 子进程时通过环境变量传入通道参数：
+托盘主进程拉起 UI 子进程时通过环境变量传入通道参数：
 
 | 环境变量 | 含义 |
 | --- | --- |
@@ -63,6 +65,23 @@ HTTP 传输适合 curl、Swagger UI 和协议调试。gRPC 契约权威源是
 `$XDG_CACHE_HOME/lgo_download_manager/ui-<随机后缀>.sock` 一带。
 
 TCP 默认只绑回环地址。绑定到非回环地址时程序会告警，因为此时 token 是唯一防线。
+
+## 下载引擎通道
+
+托盘主进程通过 `internal/enginemgr` 拉起并连接同目录的 `lgdm-engine`，同样复用
+`internal/rpc` 的契约与传输实现，内部默认使用 HTTP JSON，以完整携带
+`api.Settings` 中的 `rpc_transport` 字段。引擎子进程由以下环境变量接收通道参数：
+
+| 环境变量 | 含义 |
+| --- | --- |
+| `LDM_ENGINE_CHILD` | `1` 表示当前进程是下载引擎子进程；直接运行 `lgdm-engine` 会立即退出 |
+| `LDM_ENGINE_LISTEN` | 引擎监听地址，`unix:<path>` 或 `tcp:<host:port>` |
+| `LDM_ENGINE_TOKEN` | 握手 token |
+| `LDM_ENGINE_TRANSPORT` | 内部通道协议，默认 `http` |
+
+托盘侧的 `enginemgr` 实现 `rpc.Handler`，把 UI 的调用与事件转发给引擎；没有 UI、
+没有进行中的调用且没有 Pending/Downloading/Seeding 任务时，托盘会在空闲宽限期后
+关闭引擎 stdin 管道，让引擎完成 `PauseAll` 与 `CloseBittorrent` 后优雅退出。
 
 ```sh
 # TCP，仅本机
@@ -96,16 +115,16 @@ curl -i -X POST http://127.0.0.1:17830/lgdm.v1.DownloadService/list \
 
 ## 故障处理
 
-业务 handler 的 panic 由传输层捕获，避免连带结束仍在执行下载的业务进程。
+业务 handler 的 panic 由传输层捕获，避免连带结束仍在执行下载的引擎进程。
 gRPC 侧将 panic 转为 `Internal` 错误，HTTP 侧转为 500 和
 `{"ok":false,"error":…}`。UI 回调中的 panic 也会捕获并标记会话断开。
 
-业务进程每个时刻只对应一个 UI 会话。UI 断开时 `cmd.Wait()` 触发会话清理，
+托盘主进程每个时刻只对应一个 UI 会话。UI 断开时 `cmd.Wait()` 触发会话清理，
 托盘可再次拉起 UI。
 
 ## 已知限制
 
-- 事件流重连有上限（5 次、约 4.6 秒）：业务进程真的退出时，界面会按「会话结束」
+- 事件流重连有上限（5 次、约 4.6 秒）：托盘进程真的退出时，界面会按「会话结束」
   退出，而不是无限重试。
 - 重连期间到达的事件会丢失——重连成功后界面重新拉一次状态来补齐，不重放事件。
 - HTTP 绑定到非回环地址时，token 是唯一防线。

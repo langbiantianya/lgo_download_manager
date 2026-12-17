@@ -45,6 +45,12 @@ type Service struct {
 	OnSettingsChanged func(cur store.Settings)
 }
 
+// SetOnLanguageChanged 设置语言变更回调。保留这个 setter 是为了让
+// uimgr 仍可通过可选接口接线（同时兼容直接字段赋值的历史测试/调用）。
+func (s *Service) SetOnLanguageChanged(f func(lang string)) {
+	s.OnLanguageChanged = f
+}
+
 // ControlBuffer 是控制通道的缓冲容量。
 //
 // 它决定了「UI 子进程还没连上来」这段窗口里能攒下多少条控制消息。

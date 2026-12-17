@@ -13,14 +13,16 @@ Linux 打包（Flatpak）以 `CGO_ENABLED=0` 交叉编译各架构；Windows 打
 ## 本机构建
 
 ```sh
-go build -o bin/lgdm.exe .                    # Windows 业务进程
-go build -o bin/lgdm-ui.exe ./cmd/lgdm-ui     # Windows 独立 UI
-go build -o bin/lgdm .                        # Linux / macOS 业务进程
-go build -o bin/lgdm-ui ./cmd/lgdm-ui         # Linux / macOS 独立 UI
+go build -o bin/lgdm.exe .                         # Windows 托盘主进程
+go build -o bin/lgdm-ui.exe ./cmd/lgdm-ui          # Windows 独立 UI
+go build -o bin/lgdm-engine.exe ./cmd/lgdm-engine  # Windows 下载引擎
+go build -o bin/lgdm .                             # Linux / macOS 托盘主进程
+go build -o bin/lgdm-ui ./cmd/lgdm-ui              # Linux / macOS 独立 UI
+go build -o bin/lgdm-engine ./cmd/lgdm-engine      # Linux / macOS 下载引擎
 ```
 
-业务进程启动同目录的 `lgdm-ui` 作为界面；缺少 `lgdm-ui` 时会明确报错
-（没有自我复刻回退），所以两个二进制都要构建。正式打包始终同时发布两个程序。
+托盘主进程按需拉起同目录的 `lgdm-ui` 与 `lgdm-engine`；缺少任一程序时会明确报错
+（没有自我复刻回退），所以三个二进制都要构建。正式打包始终同时发布这三个程序。
 
 正式安装包由各平台脚本生成，统一写入版本信息并校验目标架构：
 
@@ -38,10 +40,10 @@ pwsh -File scripts\package.ps1
 Windows 与 Linux 打包脚本会通过 `go build -ldflags -X` 注入 `git describe`、
 短提交号和 UTC 构建时间。手工构建也可以传入同样的链接参数。
 
-启动时日志会打印：
+启动时日志会打印版本信息（托盘与引擎都会输出，格式如下）：
 
 ```text
-lgdm <version> (commit <commit>, built <date>)
+lgdm-engine <version> (commit <commit>, built <date>)
 ```
 
 ## 测试
@@ -58,5 +60,5 @@ go test ./...
 
 ## 代码入口
 
-业务进程、UI 子进程和浏览器接力的整体关系见
+托盘主进程、UI 子进程、下载引擎子进程和浏览器接力的整体关系见
 [架构说明](architecture.md)。各模块职责见根 README 的文档索引。

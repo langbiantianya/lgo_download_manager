@@ -1,7 +1,9 @@
 # lgdm
 
 本地下载管理器，提供原生 mygo GUI、SQLite 状态持久化、并发分片下载、BitTorrent 和浏览器
-接力。业务进程持有下载任务与调度器，mygo UI 作为独立子进程通过 gRPC 或 HTTP 连接。
+接力。进程分为三部分：托盘主进程 `lgdm`、独立 UI 子进程 `lgdm-ui`、独立下载引擎子进程
+`lgdm-engine`。UI 与引擎都通过 RPC 与托盘通信；没有 UI 且没有活动任务时，托盘会释放
+引擎子进程以节省内存，有请求或打开界面时再按需拉起。
 
 使用原生ui来实现尽可能低的内存占用，现在内存这么贵不如来试试看，linux上内存占用相更高一些。
 
@@ -24,11 +26,12 @@
 ```sh
 go build -o bin/lgdm .
 go build -o bin/lgdm-ui ./cmd/lgdm-ui
+go build -o bin/lgdm-engine ./cmd/lgdm-engine
 ./bin/lgdm
 ```
 
-`lgdm` 会启动同目录的 `lgdm-ui` 作为界面；两个二进制都需要构建，找不到
-`lgdm-ui` 时业务进程会明确报错。
+`lgdm` 是托盘主进程，会按需拉起同目录的 `lgdm-ui` 与 `lgdm-engine`；三个二进制
+都需要构建，对应程序缺失时托盘会明确报错。
 
 无界面运行：
 
@@ -57,7 +60,8 @@ go build -o bin/lgdm-ui ./cmd/lgdm-ui
 | BitTorrent | [internal/bittorrent](internal/bittorrent/README.md) |
 | 任务调度 | [internal/scheduler](internal/scheduler/README.md) |
 | 任务存储与状态 | [internal/store](internal/store/README.md) |
-| 业务/UI RPC | [internal/rpc](internal/rpc/README.md) |
+| 进程间 RPC | [internal/rpc](internal/rpc/README.md) |
+| 下载引擎进程管理 | [internal/enginemgr](internal/enginemgr/manager.go) |
 | UI 子进程 | [internal/ui](internal/ui/README.md) |
 | 浏览器端口接力 | [internal/handoff](internal/handoff/README.md) |
 | URL 协议 | [internal/urllauncher](internal/urllauncher/README.md) |

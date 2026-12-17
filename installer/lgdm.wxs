@@ -14,9 +14,10 @@
     - 注册 lgom:// 协议:命令行 "<install>\lgdm.exe" "%1"。浏览器把 URL 作为
       argv[1] 交给新进程;主实例已在运行时,新进程通过命名管道把 URL 转发过去
       再退出(见 internal/urllauncher/urllauncher_windows.go)。
-    - 同时安装 lgdm.exe 与同目录的 lgdm-ui.exe；uimgr 优先拉起后者。
-    - 安装/升级/卸载前先用 taskkill 结束正在运行的 lgdm 与 lgdm-ui,
-      避免 exe 被占用。
+    - 同时安装 lgdm.exe、同目录的 lgdm-ui.exe 与 lgdm-engine.exe；托盘分别
+      拉起独立 UI 与下载引擎子进程。
+    - 安装/升级/卸载前先用 taskkill 结束正在运行的 lgdm、lgdm-ui 与
+      lgdm-engine,避免 exe 被占用。
     - ProductVersion 由 -d 传入,必须是 X.Y.Z.W 数字形式(MSI 只比较前三段)。
 
   架构:MSI 一个包只能装一种架构,所以 -arch 与 -d Arch 必须成对出现
@@ -91,10 +92,15 @@
                   ExeCommand="taskkill.exe /IM lgdm-ui.exe /F"
                   Execute="immediate"
                   Return="ignore" />
+    <CustomAction Id="StopRunningLgdmEngine"
+                  Directory="System64Folder"
+                  ExeCommand="taskkill.exe /IM lgdm-engine.exe /F"
+                  Execute="immediate"
+                  Return="ignore" />
 
     <!--
       卸载时删掉用户数据目录 %LOCALAPPDATA%\lgo_download_manager
-      (lgdm.sqlite 任务库 + wal/shm + UI IPC 的 ui-*.sock)。这个目录
+      (lgdm.sqlite 任务库 + wal/shm + UI/引擎 IPC 的 ui-*.sock、engine-*.sock)。这个目录
       不是安装包创建的,而是程序首次运行时建的,所以只能用自定义动作删。
 
       条件里的 UPGRADINGPRODUCTCODE 是关键:大版本升级时,旧产品的卸载
@@ -112,6 +118,7 @@
                   Return="ignore" />
 
     <InstallExecuteSequence>
+      <Custom Action="StopRunningLgdmEngine" Before="StopRunningLgdmUI" />
       <Custom Action="StopRunningLgdmUI" Before="StopRunningLgdm" />
       <Custom Action="StopRunningLgdm" Before="InstallValidate" />
       <Custom Action="RemoveUserData" After="InstallFinalize"
@@ -152,6 +159,13 @@
         <File Id="LdmUIExe"
               Source="$(sys.SOURCEFILEDIR)\..\bin\lgdm-ui-$(var.Arch).exe"
               Name="lgdm-ui.exe"
+              KeyPath="yes" />
+      </Component>
+
+      <Component Id="EngineExecutable" Guid="D4F2B6A9-7C1E-4D3B-9F6A-1B8C2D3E4F5A">
+        <File Id="LdmEngineExe"
+              Source="$(sys.SOURCEFILEDIR)\..\bin\lgdm-engine-$(var.Arch).exe"
+              Name="lgdm-engine.exe"
               KeyPath="yes" />
       </Component>
 

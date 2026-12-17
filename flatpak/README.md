@@ -41,7 +41,7 @@ Fedora 等发行版自带的 flathub 可能过滤非本机架构 ref，需要添
 | --- | --- | --- |
 | `--arch` | `x86_64,aarch64` | 逗号分隔，接受 `amd64`/`x64`、`arm64`/`aarch64` |
 | `--version` | `git describe --tags --always --dirty` | 写入二进制与安装包文件名 |
-| `--skip-build` | 关 | 复用已有的业务与 UI 二进制，校验 ELF 架构 |
+| `--skip-build` | 关 | 复用已有的托盘、UI 与引擎二进制，校验 ELF 架构 |
 | `--install` | 关 | 出包后安装本机架构那份 |
 | `--cc-x86_64` / `--cc-aarch64` | 自动查找 | 指定对应架构 C 编译器 |
 
@@ -52,15 +52,17 @@ dist/lgdm-<版本>-x86_64.flatpak
 dist/lgdm-<版本>-aarch64.flatpak
 bin/lgo_download_manager-<架构>
 bin/lgdm-ui-<架构>
+bin/lgdm-engine-<架构>
 dist/flatpak/<架构>/build-dir/
 dist/flatpak/<架构>/repo/
 dist/flatpak/<架构>/state/
 dist/flatpak/<架构>/sysroot/
 ```
 
-Flatpak bundle 与架构绑定，不能合并。manifest 用 `only-arches` module 把
-`lgo_download_manager` 与独立 UI `lgdm-ui` 安装到同一个 `/app/bin`；
-`flatpak-builder --arch=X` 缺任一文件都会直接报错，避免串架构。安装与卸载：
+Flatpak bundle 与架构绑定，不能合并。manifest 用 `only-arches` module 把托盘
+`lgo_download_manager`、独立 UI `lgdm-ui` 与下载引擎 `lgdm-engine` 安装到同一个
+`/app/bin`；`flatpak-builder --arch=X` 缺任一文件都会直接报错，避免串架构。
+安装与卸载：
 
 ```sh
 flatpak install --user dist/lgdm-<版本>-<架构>.flatpak
@@ -117,6 +119,7 @@ gcc-aarch64-linux-gnu 环境下已验证：
 | `找不到 aarch64 的 C 交叉编译器` | 安装 `gcc-aarch64-linux-gnu` 或指定 `--cc-aarch64` |
 | ELF 架构与目标不符 | `--skip-build` 复用了错误架构二进制 |
 | `create: 'lgo_download_manager' not found` | 先不带 `--skip-build` 构建 |
+| 缺少 `lgdm-engine` 或 `lgdm-ui` | 先不带 `--skip-build` 重新构建三个二进制 |
 | `bits/wordsize.h` 缺失 | sysroot 不完整；重跑脚本重建 |
 | 链接时报 `-latomic_asneeded` 或 undefined reference | SDK 布局变化导致 sysroot 视图失效；重建 sysroot |
 | AppStream 校验失败 | 检查 `flatpak/org.langbiantianya.LGDM.metainfo.xml` |

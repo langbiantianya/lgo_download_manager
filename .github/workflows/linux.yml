@@ -48,6 +48,7 @@ jobs:
             ./internal/bittorrent/
             ./internal/diskstat/
             ./internal/engine/
+            ./internal/enginemgr/
             ./internal/logging/
             ./internal/protocol/
             ./internal/rpc/
@@ -129,6 +130,7 @@ jobs:
             ./internal/rpc/... \
             ./internal/appservice/ \
             ./internal/uimgr/... \
+            ./internal/enginemgr/... \
             ./internal/api/ \
             ./internal/urlkind/ \
             ./internal/ui/...

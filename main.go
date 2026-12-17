@@ -4,29 +4,27 @@
 //
 // Copyright (c) 2026 langbiantianya
 
-// lgdm（lgo_download_manager）默认作为业务主进程运行：
+// lgdm（lgo_download_manager）默认作为托盘主进程运行。整个应用拆成三个
+// 进程：
 //
-//  1. 业务主进程（默认）：SQLite store + 下载 scheduler + 托盘 +
-//     URL 转发 socket server + UI 管理器（拉起 UI 子进程）。
-//     主 goroutine 交给 mygo 的事件循环——托盘要在 mygo App 就绪后才能
-//     创建（见 internal/tray 的包注释）。
-//  2. UI 子进程：固定使用同目录的独立 lgdm-ui，不存在自我复刻回退。
-//     UI 与托盘都跑 mygo（原生控件，CGO_ENABLED=0 可构建）；迁移记录见
-//     docs/superpowers/plans/2026-12-10-mygo-ui-migration.md。
+//  1. 托盘主进程（本程序）：常驻系统托盘、单实例锁与 URL 转发、浏览器
+//     handoff、UI 子进程管理与下载引擎子进程监督。主 goroutine 交给
+//     mygo 的事件循环——托盘要在 mygo App 就绪后才能创建（见 internal/tray
+//     的包注释）。
+//  2. UI 子进程（同目录独立 lgdm-ui）：只包含窗口、设置与对话框，经
+//     internal/rpc 连回托盘主进程。
+//  3. 下载引擎子进程（同目录独立 lgdm-engine）：承载 SQLite store、
+//     scheduler、协议/BitTorrent、设置与 appservice；由托盘按需拉起，
+//     在没有 UI 会话且没有活动任务时释放。
 //
-// 业务进程刻意不链接 internal/ui：窗口、对话框、分片马赛克等 UI 代码
-// 全部留在 lgdm-ui 里。业务进程只保留托盘（internal/tray）所需的 mygo
-// 运行时，省掉整包 UI 的代码段与包级初始化。找不到同目录 lgdm-ui 时
-// uimgr 明确报错，而不是回退到业务二进制自我复刻。
-//
-// UI 子进程通过 gRPC 或 net/http 连回业务进程，关闭即由操作系统回收其
-// 内存。业务进程拉起子进程时会把 rpc.EnvUIChild=1 与监听地址/token/
-// 传输协议名一并注入；本进程见到该变量会直接退出并提示改用 lgdm-ui。
+// 托盘进程刻意不链接 internal/ui、store、scheduler、engine、protocol、
+// bittorrent 或 appservice：这些都在对应子进程里。托盘只保留 mygo 托盘
+// 运行时、UI 进程管理与引擎 RPC 客户端，空闲释放引擎后常驻内存很小。
 //
 // 浏览器接力有两条通道，扩展侧按这个优先级尝试：
 //
-//  1. 本地端口（internal/handoff）：业务进程在 127.0.0.1 的候选端口上
-//     收 JSON 请求，不弹确认框、不开标签页、不依赖额外安装；
+//  1. 本地端口（internal/handoff）：托盘主进程在 127.0.0.1 的候选端口
+//     上收 JSON 请求，不弹确认框、不开标签页、不依赖额外安装；
 //  2. URL scheme（本文件的最后手段）：lgom://download?url=<encoded>
 //     [&name=<encoded>[&ua=<encoded>[&headers=<encoded>[&cookies=<encoded>]]]]
 //     —— 能冷启动客户端，但浏览器会弹「打开 LGOM？」确认框。
@@ -36,37 +34,33 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
 	"runtime/debug"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
 
 	"github.com/egoist/mygo"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/appservice"
 	"lgo_download_manager/internal/downloaddir"
+	"lgo_download_manager/internal/enginemgr"
 	"lgo_download_manager/internal/handoff"
 	"lgo_download_manager/internal/logging"
-	"lgo_download_manager/internal/protocol"
 	"lgo_download_manager/internal/rpc"
-	"lgo_download_manager/internal/scheduler"
-	"lgo_download_manager/internal/settings"
-	"lgo_download_manager/internal/store"
 	"lgo_download_manager/internal/tray"
 	"lgo_download_manager/internal/uimgr"
 	"lgo_download_manager/internal/urlkind"
 	"lgo_download_manager/internal/urllauncher"
 	"lgo_download_manager/internal/version"
-	"log/slog"
-	"os"
-	"os/signal"
-	"path/filepath"
-	"runtime"
-	"strings"
-	"sync"
-	"syscall"
-	"time"
 )
 
 // memoryLimitBytes 是 Go 运行时的软内存上限（GOMEMLIMIT）。
@@ -86,14 +80,12 @@ const gcPercent = 50
 // 不对外暴露进程内部状态。
 const pprofAddr = "127.0.0.1:6060"
 
-const defaultDBFile = "lgdm.sqlite"
-
 // handoffInfoFile 是本地端口通道的发现文件（落在 --config 目录）：
 // 记录实际监听的端口,供排障与其它本机工具读取。浏览器扩展不读它,
 // 扩展是探测 handoff.PortCandidates 那几个固定端口来发现业务进程的。
 const handoffInfoFile = "handoff.json"
 
-// startupMode 描述业务进程的启动参数。autostart 决定登录启动时是否立即
+// startupMode 描述托盘进程的启动参数。autostart 决定登录启动时是否立即
 // 展示窗口，不能参与后续 URL 请求的交互决策；只有显式 noGUI 才改变请求
 // 的落地方式。
 type startupMode struct {
@@ -101,7 +93,7 @@ type startupMode struct {
 	autostart bool
 }
 
-// startUIOnLaunch 报告业务进程启动时是否应立即拉起 UI。
+// startUIOnLaunch 报告启动时是否应立即拉起 UI。
 func (m startupMode) startUIOnLaunch() bool {
 	return !m.noGUI && !m.autostart
 }
@@ -119,7 +111,7 @@ func main() {
 	debug.SetGCPercent(gcPercent)
 
 	configPath := flag.String("config", defaultConfigPath(), "directory for lgdm runtime files (db + logs)")
-	noGUI := flag.Bool("no-gui", false, "start without spawning the Fyne UI child")
+	noGUI := flag.Bool("no-gui", false, "start without spawning the UI child")
 	openURL := flag.String("open-url", "", "download URL (lgom://... format)")
 	light := flag.Bool("light", false, "force lightweight mode (destroy UI on close)")
 	debugFlag := flag.Bool("debug", false, "log to stderr instead of rotating file (also enables pprof on 127.0.0.1:6060)")
@@ -135,14 +127,12 @@ func main() {
 		os.Setenv(uimgr.EnvRPCListen, *rpcListen)
 	}
 
-	// 把 --debug 通过环境变量传给即将拉起的 UI 子进程,
+	// 把 --debug 通过环境变量传给即将拉起的 UI / 引擎子进程,
 	// 让子进程日志也走 stderr,而不是悄悄落到文件里。
 	if *debugFlag {
 		os.Setenv(logging.EnvDebug, "1")
 	}
 
-	// UI 子进程在 spawn 时也会走到这里(被业务进程自我复刻拉起),
-	// 它没有自己的 --debug,但父进程已经把 LGDM_DEBUG 传过来。
 	childDebug := os.Getenv(logging.EnvDebug) == "1"
 	debugEnabled := childDebug || *debugFlag
 	// 日志与 db 落在同一目录:用户传 --config 时跟 --config,否则跟 defaultConfigPath()。
@@ -151,14 +141,9 @@ func main() {
 	if logDir == "" {
 		logDir = "."
 	}
-	// 独立 lgdm-ui 没有业务命令行参数，靠这个环境变量找到同一份轮转日志。
+	// 独立 lgdm-ui / lgdm-engine 没有主程序命令行参数，靠这个环境变量
+	// 找到同一份轮转日志。
 	os.Setenv(logging.EnvLogDir, logDir)
-	// Windows 上二进制是用 -H windowsgui 编译的——运行时没有 console。
-	// 当用户从 cmd/PowerShell 加 --debug 启动时,我们要把进程挂回父
-	// console,让日志直接落到终端而不是凭空消失;若 attach 失败
-	// (从 Explorer/浏览器 URL 协议拉起),则回退到文件日志(同样开
-	// Debug 级别),保证 debug 信息不丢。非 Windows 平台 AttachParentConsole
-	// 永远返回 true,行为不变。
 	logLevel := slog.LevelInfo
 	logToStderr := false
 	if debugEnabled {
@@ -175,15 +160,14 @@ func main() {
 
 	logging.Printf("lgdm %s", version.String())
 
-	// 业务进程不再链接 internal/ui：UI 只能由独立的 lgdm-ui 进程提供。
-	// 自我复刻回退（业务二进制带 LDM_UI_CHILD 扮演 UI）已经移除，否则
-	// 业务进程必须整包链接 mygo/UI 栈，常驻内存与运行时初始化都白付。
-	//
-	// 这里仍要识别 LDM_UI_CHILD：旧安装包或脚本可能仍以该环境变量拉起
-	// 业务二进制当 UI 用，此时必须明确失败并提示，而不是继续解析业务
-	// flag、拉起 store 后变成一个没有窗口的僵尸业务进程。
+	// 角色边界：UI 与下载引擎各有独立入口，误用本程序扮演这些角色时
+	// 必须明确失败，而不是继续按托盘逻辑启动。
 	if os.Getenv(rpc.EnvUIChild) == "1" {
 		fmt.Fprintln(os.Stderr, "lgdm: UI 角色已迁移到独立进程 lgdm-ui；请改用同目录的 lgdm-ui 可执行文件")
+		os.Exit(2)
+	}
+	if os.Getenv(rpc.EnvEngineChild) == "1" {
+		fmt.Fprintln(os.Stderr, "lgdm: 下载引擎角色已迁移到独立进程 lgdm-engine；请改用同目录的 lgdm-engine 可执行文件")
 		os.Exit(2)
 	}
 
@@ -234,72 +218,39 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// 拼接 db 实际路径:配置目录 + db 文件名。配置目录可能在 lgom://
-	// 协议首次拉起时还不存在(冷启动),先建目录再开库。
-	dbPath := filepath.Join(*configPath, defaultDBFile)
-	if dir := *configPath; dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			logging.Fatalf("store: create database directory: %v", err)
-		}
+	// 下载引擎管理器：启动时拉起一次引擎拿到权威设置（语言、UI 连接协议
+	// 等），之后由 WatchIdle 在无 UI 且无活动任务时释放子进程，有请求/打开
+	// UI 时再按需拉起。
+	eng := enginemgr.New(enginemgr.Config{
+		ConfigDir: *configPath,
+		Light:     *light,
+	})
+	if err := eng.Ensure(ctx); err != nil {
+		logging.Fatalf("engine: %v", err)
 	}
-	st, err := store.Open(dbPath)
-	if err != nil {
-		logging.Fatalf("store: %v", err)
+	cur := eng.Settings()
+
+	ensureEngine := func() error {
+		ensureCtx, ensureCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer ensureCancel()
+		return eng.Ensure(ensureCtx)
 	}
-	defer st.Close()
 
-	cur, err := settings.Load(st, *light)
-	if err != nil {
-		logging.Fatalf("settings: %v", err)
-	}
-	// 启动调和:用户开关位与 OS 真实注册状态可能漂移(第三方工具、
-	// 安装/卸载残留),以持久化的 AutoStart 为准重新对齐。
-	settings.ReconcileAutoStart(cur.AutoStart)
-
-	// 调度器。
-	sc := scheduler.New(st)
-	sc.SetPrealloc(cur.Prealloc)
-	sc.SetDownloadLimitKiB(scheduler.EffectiveGlobalDownloadLimitKiB(cur))
-	sc.SetUploadLimitKiB(scheduler.EffectiveGlobalUploadLimitKiB(cur))
-	sc.SetAdaptiveConfig(scheduler.AdaptiveConfigFrom(cur))
-
-	// 把设置中的并发上限推到 scheduler。SetMaxConcurrent 还会触发一次
-	// promotePending,确保上次进程残留的 Pending 任务在当前 cap 下被
-	// 合理启动(老库可能没有 max_concurrent 列,EffectiveMaxConcurrent
-	// 会回退到 DefaultMaxConcurrent)。
-	sc.SetMaxConcurrent(cur.EffectiveMaxConcurrent())
-
-	// BitTorrent 设置推到 scheduler。BT 客户端是懒创建的:没有 BT 任务
-	// 时不会监听端口、不会建 DHT 路由表,因此这里只是登记配置。
-	sc.SetBittorrentConfig(scheduler.BittorrentConfigFrom(cur))
-	sc.SetBandwidthConfig(scheduler.BandwidthConfigFrom(cur))
-
-	// 冷启动兜底：上次进程崩溃/被 kill -9 时,残留的 Downloading 任务
-	// 没有 engine 在跑,必须在 Run 之前把它们回收成 Paused,否则 UI 会
-	// 把这些任务显示为「下载中」却永远没有进度,用户无法恢复。
-	if err := sc.ReclaimDownloadingTasks(); err != nil {
-		logging.Printf("scheduler: reclaim downloading tasks: %v", err)
-	}
-	go sc.Run(ctx)
-
-	// 业务侧应用服务：把 scheduler/store 的能力包装成契约层（api 包）。
-	// 传输层（gRPC / net/http）只认这一层，不直接接触数据库与调度器。
-	svc := appservice.New(st, sc)
-	svc.SetSettings(cur)
-
-	// UI 管理器：优先拉起独立 lgdm-ui（缺失时自我复刻），并对外提供
-	// 业务接口服务。必须先于 handleDownloadURL 创建,后者把 URL 转发给
-	// UI 弹弹对话框。
-	uim := uimgr.New(svc)
+	// UI 管理器：在托盘进程内起 UI 通道服务并拉起独立 lgdm-ui；业务调用
+	// 与事件流由 enginemgr 转发到下载引擎子进程。
+	uim := uimgr.New(eng)
 	uim.SetSettings(cur)
-	// 设置保存后同步给 uimgr：每次启动 UI 会话时按这份快照里的连接协议
-	// 只启动一种传输服务（同步即更新，下次打开界面生效）。
-	svc.OnSettingsChanged = uim.SetSettings
+	// 引擎握手/保存设置后同步给 uimgr：下次启动 UI 会话时按新协议启动
+	// 服务，语言变更同时触发托盘与 UI 的本地化刷新。
+	eng.SetOnSettings(func(s api.Settings) {
+		uim.SetSettings(s)
+		uim.SetLanguage(s.Language)
+	})
 	// 语言切到 mygo 官方 i18n:权威 Language 交给 mygo.App.SetLocale,本进程
 	// 所有 locales.* 文案与原生控件都跟着 App.Locale() 走。UI 在「设置」里
-	// 切语言时 uim.SetLanguage 会回调这里,重新 SetLocale;托盘菜单由
-	// OnLocaleChanged 重建(SetLocale 是投递到主线程的,直接调 tray.Reload
-	// 可能还读到旧语言)。
+	// 切语言时保存设置经引擎回调 updateSettings → uim.SetLanguage 触发这里;
+	// 托盘菜单由 OnLocaleChanged 重建(SetLocale 是投递到主线程的,直接调
+	// tray.Reload 可能还读到旧语言)。
 	mygo.App.SetLocale(cur.Language)
 	uim.OnLanguageChanged(func(lang string) {
 		mygo.App.SetLocale(lang)
@@ -307,32 +258,35 @@ func main() {
 	mygo.App.OnLocaleChanged(func(string) { tray.Reload() })
 	// 同步 curLang 到 uimgr:冷启动场景握手时的 get_settings 快照会携带
 	// Language,这里提前置好,避免 UI 起来后 SetLanguage 因 curLang 与
-	// s.Language 相等而误判"无变更"。运行中切语言由 save_settings →
-	// appservice → SetLanguage 处理,hook 同步刷新本进程本地化界面。
+	// s.Language 相等而误判"无变更"。
 	uim.SetLanguage(cur.Language)
+
+	// 空闲回收：UI 关闭且没有活动任务连续达到宽限期后释放引擎子进程。
+	go eng.WatchIdle(ctx, uim.Running)
 
 	// handleRequest 是「本地端口」与「lgom:// URL」两条通道共用的落地逻辑:
 	// 把一条下载请求的预填值交给 UI 子进程的「新建下载任务」对话框,任务
 	// 提交由用户在该对话框中确认后触发;与 UI 内点「新建任务」按钮走的是
-	// 同一条 IPC + Service.AddTask/Start 路径,只在是否预填
+	// 同一条 IPC + 客户端 AddTask/Start 路径,只在是否预填
 	// URL/Name/UA/Cookies 上不同。
 	//
-	// --no-gui 模式下没有 UI 实例:此时回退到原先的「业务进程直接 Add+Start」,
-	// 服务/CLI 形态仍可独立工作;--autostart 只控制首次启动是否展示主窗口,
+	// --no-gui 模式下没有 UI 实例:此时回退到原先的「直接 Add+Start」,
+	// 由引擎子进程完成全部业务;--autostart 只控制首次启动是否展示主窗口,
 	// 不应改变之后交接请求的交互语义,否则登录自启实例会把扩展请求静默入队。
-	// 其它路径只要 UI 子进程拉起失败就只记录 warning,由用户从托盘或重新
-	// 转发 URL 触发。
 	//
-	// 返回错误表示这条请求没有被业务进程接收(例如 UI 弹不出来),本地端口
-	// 通道会把它作为 {"ok":false,…} 回给扩展,扩展据此退到下一个通道。
+	// 返回错误表示这条请求没有被业务进程接收(例如引擎或 UI 弹不出来),本地
+	// 端口通道会把它作为 {"ok":false,…} 回给扩展,扩展据此退到下一个通道。
 	handleRequest := func(req *urllauncher.DownloadRequest) error {
 		logging.Printf("queueing download request: %s", req.URL)
 		// 只有显式 --no-gui 才绕过 UI 直接 Add+Start。--autostart 只影响
 		// 本次进程首次拉起的呈现方式;后续扩展/URL 请求仍应拉起 UI 并弹
 		// 出确认对话框。
 		if startup.addURLDirectly() {
-			addAndStartFromURL(sc, cur, req)
+			addAndStartFromURL(ctx, eng, eng.Settings(), req)
 			return nil
+		}
+		if err := ensureEngine(); err != nil {
+			return fmt.Errorf("cannot start download engine: %w", err)
 		}
 		if err := uim.SendShowAddTask(api.ShowAddTaskParams{
 			URL:     req.URL,
@@ -396,9 +350,9 @@ func main() {
 		handleDownloadURL(u)
 	}
 
-	// 退出信号：业务进程同时监听 SIGINT/SIGTERM 和托盘「退出」菜单。
+	// 退出信号：托盘进程同时监听 SIGINT/SIGTERM 和托盘「退出」菜单。
 	// 两者都只投递一次退出请求，走同一条优雅退出路径
-	// （cancel → uim.Close → tray.Stop → mygo.App.Quit）。
+	// （cancel → uim.Close → engine graceful stop → tray.Stop → mygo.App.Quit）。
 	// 用关闭通道而不是发送值：主 goroutine（mygo 事件循环）与收尾
 	// goroutine 都要在同一时刻被唤醒，发送只能叫醒其中一个。
 	quit := make(chan struct{})
@@ -412,13 +366,21 @@ func main() {
 		requestQuit()
 	}()
 
-	// 托盘:与 UI 子进程解耦,常驻业务进程;Open 拉起/显示 UI,
+	// 托盘:常驻托盘进程;Open 拉起/显示 UI（先确保引擎可用）,
 	// Quit 投递与 SIGINT/SIGTERM 等价的退出请求。
 	// mygo 要求托盘在应用就绪之后创建（NewTray 会 panic），
 	// 就绪回调在主线程上执行。
 	mygo.App.WhenReady(func() {
 		tray.Start(tray.Callbacks{
-			Open: uim.Open,
+			Open: func() {
+				go func() {
+					if err := ensureEngine(); err != nil {
+						logging.Printf("tray: cannot open UI, download engine unavailable: %v", err)
+						return
+					}
+					uim.Open()
+				}()
+			},
 			Quit: requestQuit,
 		})
 	})
@@ -427,10 +389,8 @@ func main() {
 	// URL 在 uim 起来之前就已经被上面循环处理——SendShowAddTask 会把消息放进
 	// 控制通道的缓冲里，UI 连上来之后照常收到（不再靠等待握手）。
 	//
-	// --autostart 是 OS 登录启动项触发的静默拉起:初始只保留调度器 +
+	// --autostart 是 OS 登录启动项触发的静默拉起:初始只保留引擎监督与
 	// 系统托盘,等用户点托盘「显示窗口」或由扩展/URL 请求按需打开 UI。
-	// 与 Windows 资源管理器/HKCU Run 的「登录后立即拉起」、Linux XDG
-	// autostart、macOS launchd RunAtLoad 的语义对齐。
 	if startup.startUIOnLaunch() {
 		if err := uim.Start(); err != nil {
 			logging.Printf("uimgr: cannot start UI child: %v", err)
@@ -443,26 +403,16 @@ func main() {
 		stopOnce.Do(func() {
 			defer close(done)
 			logging.Println("shutting down...")
-			// 先停掉所有正在下载的 engine job 并落盘 Paused, 再 cancel root ctx。
-			// 顺序很重要:scheduler.Run 在 ctx.Done 上调用 flushAll, 会用
-			// rj.status(=Downloading)覆盖 store;PauseAll 在 cancel 之前跑完,
-			// 那些 job 都已从 s.jobs 删除、状态已是 Paused,flushAll 不会再写回。
-			//
-			// 阻塞上限 5s:任何 job 超过这个时间还没退出,就不再等,直接 log 后
-			// os.Exit(1) 兜底结束进程(残余 Downloading 由下次冷启动的
-			// ReclaimDownloadingTasks 回收)。
-			shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			pauseErr := sc.PauseAll(shutdownCtx)
-			shutdownCancel()
-			if pauseErr != nil {
-				logging.Printf("scheduler: pause all timed out after 5s, forcing exit: %v", pauseErr)
-				os.Exit(1)
-			}
-			// 关闭 BT 客户端:断开所有 peer 连接、停止做种(磁盘数据保留)。
-			// 放在 PauseAll 之后,确保 BT 任务的 Paused 状态已经落盘。
-			sc.CloseBittorrent()
+			// 先停掉空闲巡检与 UI 子进程，再优雅关闭引擎（引擎内部会
+			// PauseAll 落盘 Paused 并 CloseBittorrent；若超时则强杀，
+			// 残余 Downloading 由下次引擎启动的 ReclaimDownloadingTasks 回收）。
 			cancel()
 			uim.Close()
+			stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if err := eng.Stop(stopCtx); err != nil {
+				logging.Printf("enginemgr: stop engine: %v", err)
+			}
+			stopCancel()
 			tray.Stop()
 			// 让 mygo 的事件循环退出。App 根本没起来时（无显示会话）
 			// IsReady 为 false，此时调用 Quit 会 panic，故先判断。
@@ -482,13 +432,12 @@ func main() {
 
 	if err := mygo.App.Run(); err != nil {
 		// 没有显示会话或缺 GTK4（例如 ssh / systemd 下直接跑业务进程）：
-		// 托盘不可用，退化为「只有信号能退出」的无界面业务进程。
+		// 托盘不可用，退化为「只有信号能退出」的无界面监督进程。
 		logging.Printf("tray: mygo app unavailable, running without tray: %v", err)
 		<-quit
 		shutdown()
 	}
-	// 事件循环已经结束：等收尾真正跑完再返回，否则 defer 里的 st.Close()
-	// 会和收尾 goroutine 并发访问 store。
+	// 事件循环已经结束：等收尾真正跑完再返回。
 	requestQuit()
 	<-done
 }
@@ -499,7 +448,7 @@ func main() {
 // 链接里的 dn(没有则 infohash 前缀)、.torrent 按去掉后缀的文件名建目录,
 // 种子内容随后下载到该目录之下。这与「新建任务」对话框里的推导规则
 // 一致(见 urlkind.BittorrentDefaultDir)。
-func savePathFor(s store.Settings, rawURL, name string) string {
+func savePathFor(s api.Settings, rawURL, name string) string {
 	saveDir := s.DefaultSaveDir
 	if saveDir == "" {
 		saveDir = downloaddir.Default()
@@ -520,31 +469,22 @@ func savePathFor(s store.Settings, rawURL, name string) string {
 	return filepath.Join(saveDir, name)
 }
 
-// addAndStartFromURL 把一个 lgom:// 解析出的 DownloadRequest 直接
-// 落地到 scheduler：探测协议、构造 AddTaskInput、Add + Start。
+// addAndStartFromURL 把一个 lgom:// 解析出的 DownloadRequest 直接落地到
+// 引擎：探测协议（由引擎在 AddTask 中完成）、Add + Start。
 //
-// 仅在 --no-gui 这条路径上调用——没有 UI 可弹,业务侧独立完成所有工作;
+// 仅在 --no-gui 这条路径上调用——没有 UI 可弹,托盘完成所有转发工作;
 // 其它路径都走 uim.SendShowAddTask 让用户在对话框里确认。
-//
-// 行为/错误日志与原先 handleDownloadURL 内联实现保持一致,以便
-// --no-gui 用户得到与历史版本兼容的行为。
-func addAndStartFromURL(sc *scheduler.Scheduler, cur store.Settings, req *urllauncher.DownloadRequest) {
-	kind, err := protocol.DetectKind(req.URL, "")
-	if err != nil {
-		logging.Printf("unsupported URL %s: %v", req.URL, err)
-		return
-	}
+func addAndStartFromURL(ctx context.Context, eng *enginemgr.Manager, cur api.Settings, req *urllauncher.DownloadRequest) {
 	logging.Printf("adding download: %s", req.URL)
 
-	auth := protocol.AuthOptions{
+	auth := api.AuthOptions{
 		UserAgent: req.UA,
 		Cookies:   req.Cookies,
 	}
 
-	tk, err := sc.Add(scheduler.AddTaskInput{
+	tk, err := eng.AddTask(ctx, api.AddTaskInput{
 		URL:          req.URL,
 		SavePath:     savePathFor(cur, req.URL, req.Name),
-		Protocol:     kind,
 		Auth:         auth,
 		ChunkCount:   defaultChunks(cur.DefaultThreads),
 		MinChunkSize: cur.MinChunkSize,
@@ -553,7 +493,7 @@ func addAndStartFromURL(sc *scheduler.Scheduler, cur store.Settings, req *urllau
 		logging.Printf("failed to add task: %v", err)
 		return
 	}
-	if err := sc.Start(tk.ID); err != nil {
+	if err := eng.StartTask(ctx, tk.ID); err != nil {
 		logging.Printf("failed to start task: %v", err)
 	}
 }

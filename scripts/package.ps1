@@ -23,7 +23,7 @@
       - 注册 HKCU\Software\Classes\lgom,命令行 "<install>\lgdm.exe" "%1";
       - 装好后浏览器/资源管理器里的 lgom://download?url=... 会拉起 lgdm 并开始下载;
         lgdm 已在运行时,新进程把 URL 经命名管道转发给主实例后退出;
-      - 安装/升级/卸载前会结束正在运行的 lgdm 与 lgdm-ui,避免 exe 被占用;
+      - 安装/升级/卸载前会结束正在运行的 lgdm、lgdm-ui 与 lgdm-engine,避免 exe 被占用;
       - 卸载时连同用户数据目录一起删除,覆盖安装/升级不动它。
 
     依赖的工具如果缺失,脚本会尝试用 winget 安装(可用 -SkipToolInstall 关闭,
@@ -95,10 +95,11 @@ Set-StrictMode -Version Latest
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $OutputDir) { $OutputDir = Join-Path $RepoRoot 'dist' }
 
-# 装到目标机器上的文件名固定是 lgdm.exe / lgdm-ui.exe(协议注册表命令行与
-# uimgr 的同目录查找都按这两个名字找);架构只体现在 bin\ 里待打包的文件名上。
+# 装到目标机器上的文件名固定是 lgdm.exe / lgdm-ui.exe / lgdm-engine.exe(协议注册表命令行与
+# uimgr、enginemgr 的同目录查找都按这些名字找);架构只体现在 bin\ 里待打包的文件名上。
 $AppExeName = 'lgdm.exe'
 $AppUIExeName = 'lgdm-ui.exe'
+$AppEngineExeName = 'lgdm-engine.exe'
 $BinDir = Join-Path $RepoRoot 'bin'
 $IconPath = Join-Path $RepoRoot 'assets\lgdm.ico'
 $WxsPath = Join-Path $RepoRoot 'installer\lgdm.wxs'
@@ -182,6 +183,7 @@ function Get-ArchSpec([string]$Slug) {
             PE      = $PeMachineArm64
             ExePath = (Join-Path $BinDir 'lgdm-arm64.exe')
             UIExePath = (Join-Path $BinDir 'lgdm-ui-arm64.exe')
+            EngineExePath = (Join-Path $BinDir 'lgdm-engine-arm64.exe')
         }
     }
     return [pscustomobject]@{
@@ -191,6 +193,7 @@ function Get-ArchSpec([string]$Slug) {
         PE      = $PeMachineX64
         ExePath = (Join-Path $BinDir 'lgdm-x64.exe')
         UIExePath = (Join-Path $BinDir 'lgdm-ui-x64.exe')
+        EngineExePath = (Join-Path $BinDir 'lgdm-engine-x64.exe')
     }
 }
 
@@ -212,7 +215,7 @@ function Get-PEMachine([string]$Path) {
 }
 
 function Assert-PEMachine([pscustomobject]$Spec) {
-    foreach ($path in @($Spec.ExePath, $Spec.UIExePath)) {
+    foreach ($path in @($Spec.ExePath, $Spec.UIExePath, $Spec.EngineExePath)) {
         $machine = Get-PEMachine $path
         if ($machine -eq $Spec.PE) { continue }
         $msg = "{0} 的 PE 架构是 0x{1:X4},期望 0x{2:X4}({3});请检查工具链 target,或去掉 -SkipBuild 重新编译。" -f `
@@ -297,6 +300,7 @@ function Invoke-Build([pscustomobject]$Spec) {
     try {
         Invoke-Native 'go' @('build', '-trimpath', '-ldflags', $ldflags, '-o', $Spec.ExePath, '.') $RepoRoot
         Invoke-Native 'go' @('build', '-trimpath', '-ldflags', $uiLdflags, '-o', $Spec.UIExePath, './cmd/lgdm-ui') $RepoRoot
+        Invoke-Native 'go' @('build', '-trimpath', '-ldflags', $ldflags, '-o', $Spec.EngineExePath, './cmd/lgdm-engine') $RepoRoot
     } finally {
         Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue
     }
@@ -306,6 +310,8 @@ function Invoke-Build([pscustomobject]$Spec) {
         $Spec.ExePath, $size, $Spec.Goarch, $v, $commit)
     $uiSize = [math]::Round((Get-Item -LiteralPath $Spec.UIExePath).Length / 1MB, 1)
     Write-Note ("built {0} ({1} MB, standalone UI)" -f $Spec.UIExePath, $uiSize)
+    $engineSize = [math]::Round((Get-Item -LiteralPath $Spec.EngineExePath).Length / 1MB, 1)
+    Write-Note ("built {0} ({1} MB, download engine)" -f $Spec.EngineExePath, $engineSize)
 }
 
 # ---------------------------------------------------------------------------
@@ -545,7 +551,7 @@ foreach ($slug in $archSlugs) {
         Write-Step ("go build ({0})" -f $spec.Slug)
         Invoke-Build $spec
     } else {
-        foreach ($path in @($spec.ExePath, $spec.UIExePath)) {
+        foreach ($path in @($spec.ExePath, $spec.UIExePath, $spec.EngineExePath)) {
             if (-not (Test-Path -LiteralPath $path)) {
                 throw ("-SkipBuild 指定为跳过编译,但 {0} 不存在" -f $path)
             }

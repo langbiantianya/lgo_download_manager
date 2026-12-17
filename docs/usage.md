@@ -17,7 +17,7 @@
 ./lgdm -no-gui
 ```
 
-强制开启轻量模式（关闭主窗口时释放 widget 树）：
+强制开启轻量模式（关闭主窗口时释放 UI 进程；引擎仍按活动任务与空闲策略管理）：
 
 ```sh
 ./lgdm --light
@@ -37,10 +37,10 @@ flatpak run --arch=aarch64 org.langbiantianya.LGDM  # 已安装 aarch64 版本�
 | `-config` | 见下文 | 运行时目录，SQLite 数据库与日志都保存到这里 |
 | `-no-gui` | `false` | 启动时不打开 GUI |
 | `-open-url` | `""` | 将一条 `lgom://...` URL 加入队列 |
-| `-light` | `false` | 强制开启轻量模式，关闭主窗口时释放视图树 |
+| `-light` | `false` | 强制开启轻量模式，关闭主窗口时退出 UI 子进程 |
 | `-debug` | `false` | 输出 Debug 日志；Windows 下优先写回父终端，无法挂接时写文件 |
-| `-autostart` | `false` | 由系统登录启动项触发；初始只保留调度器和托盘，按需拉起 UI |
-| `-rpc-listen` | `""` | UI 通道监听地址，格式为 `unix:<path>` 或 `tcp:<host:port>` |
+| `-autostart` | `false` | 由系统登录启动项触发；初始只保留托盘，按需拉起 UI 与下载引擎 |
+| `-rpc-listen` | `""` | 托盘对 UI 暴露的通道监听地址，格式为 `unix:<path>` 或 `tcp:<host:port>` |
 
 也支持通过位置参数传入 `lgom://` URL，部分桌面环境会以这种方式转交协议 URL。
 
@@ -59,7 +59,11 @@ Windows 使用绝对路径，确保从任意工作目录启动的托盘实例和
 > `lgo_download_manager`。旧文件不会被自动读取，需要时可手工改名。
 
 环境变量 `LDM_RPC_LISTEN` 可提供与 `-rpc-listen` 相同的 UI 通道设置，命令行参数
-优先。详细协议与调试方式见 [UI RPC](../internal/rpc/README.md)。
+优先。详细协议与调试方式见 [进程间 RPC](../internal/rpc/README.md)。
+
+托盘主进程在没有 UI 会话、没有进行中的 RPC 调用且没有 Pending/Downloading/Seeding
+任务时，会在一段空闲宽限期（默认 30 秒）后优雅关闭 `lgdm-engine` 子进程，仅保留托盘；
+之后打开 UI、接收 `lgom://` 或浏览器接力请求时会重新拉起引擎。
 
 ## 相关文档
 

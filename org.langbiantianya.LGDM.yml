@@ -86,8 +86,9 @@ finish-args:
 modules:
   # ---------------------------------------------------------------
   # 应用二进制:scripts/build_flatpak.sh 在宿主机上按目标架构
-  # go build 出 bin/lgo_download_manager-<arch> 与 bin/lgdm-ui-<arch>,
-  # 这里把它们装进同一个 /app/bin,供 uimgr 优先拉起独立 UI。
+  # go build 出 bin/lgo_download_manager-<arch>、bin/lgdm-ui-<arch> 与
+  # bin/lgdm-engine-<arch>,这里把它们装进同一个 /app/bin,供托盘分别拉起
+  # 独立 UI 与下载引擎子进程。
   # only-arches 保证每个架构只取自己那一份(dest-filename 统一成
   # 装进沙箱后的名字,两条 build-commands 因此完全一致)。
   # ---------------------------------------------------------------
@@ -97,6 +98,7 @@ modules:
     build-commands:
       - install -Dm755 lgo_download_manager /app/bin/lgo_download_manager
       - install -Dm755 lgdm-ui /app/bin/lgdm-ui
+      - install -Dm755 lgdm-engine /app/bin/lgdm-engine
     sources:
       - type: file
         path: bin/lgo_download_manager-x86_64
@@ -104,6 +106,9 @@ modules:
       - type: file
         path: bin/lgdm-ui-x86_64
         dest-filename: lgdm-ui
+      - type: file
+        path: bin/lgdm-engine-x86_64
+        dest-filename: lgdm-engine
 
   - name: lgdm
     buildsystem: simple
@@ -111,6 +116,7 @@ modules:
     build-commands:
       - install -Dm755 lgo_download_manager /app/bin/lgo_download_manager
       - install -Dm755 lgdm-ui /app/bin/lgdm-ui
+      - install -Dm755 lgdm-engine /app/bin/lgdm-engine
     sources:
       - type: file
         path: bin/lgo_download_manager-aarch64
@@ -118,6 +124,9 @@ modules:
       - type: file
         path: bin/lgdm-ui-aarch64
         dest-filename: lgdm-ui
+      - type: file
+        path: bin/lgdm-engine-aarch64
+        dest-filename: lgdm-engine
 
   # ---------------------------------------------------------------
   # 桌面集成:.desktop / AppStream metainfo / 图标。

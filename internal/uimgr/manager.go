@@ -4,15 +4,14 @@
 //
 // Copyright (c) 2026 langbiantianya
 
-// Package uimgr 管理 Fyne UI 子进程的生命周期，并在业务主进程里对外
-// 提供业务接口服务。
+// Package uimgr 管理 UI 子进程的生命周期，并在托盘主进程里对 UI 提供
+// 业务接口服务。
 //
-// 它运行在业务主进程中：负责生成监听地址与 token、spawn 同目录的独立
-// lgdm-ui（业务进程不再链接 internal/ui，因此没有自我复刻回退）、
-// 用 rpc.Serve 起传输层服务（gRPC 或 net/http），并把控制消息
-// （显示窗口 / 弹对话框 / 语言变更 / 退出）推进业务服务的控制通道。
-// 业务调用本身由 internal/appservice 承担——本包不再自己实现线协议，
-// 只做「进程与通道」的装配。
+// 它运行在托盘主进程中：负责生成监听地址与 token、spawn 同目录的独立
+// lgdm-ui、用 rpc.Serve 起传输层服务（gRPC 或 net/http），并把控制消息
+// （显示窗口 / 弹对话框 / 语言变更 / 退出）推进后端的控制通道。
+// 业务调用本身由后端（生产中为 internal/enginemgr 转发到下载引擎进程）
+// 承担——本包不再自己实现线协议，只做「进程与通道」的装配。
 package uimgr
 
 import (
@@ -30,11 +29,9 @@ import (
 	"time"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/appservice"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/rpc"
 	addrpkg "lgo_download_manager/internal/rpc/addr"
-	"lgo_download_manager/internal/store"
 )
 
 const (
@@ -65,14 +62,36 @@ const (
 // 配置项（业务进程读自己的地址，再把地址透传给 UI 子进程）。
 const EnvRPCListen = "LDM_RPC_LISTEN"
 
+// Backend 是 UI 通道所需的后端能力：契约层 Handler 加控制消息推送。
+// 生产环境中由 internal/enginemgr.Manager 实现（转发到下载引擎子进程），
+// 测试里也兼容直接传入 appservice.Service。
+type Backend interface {
+	Call(ctx context.Context, method string, in, out any) error
+	Events() (<-chan api.Event, func())
+	Controls() <-chan api.Message
+	PushControl(api.Message)
+}
+
+// languageHookSetter 是可选能力：后端支持把语言变更回调接到 uimgr。
+// appservice.Service 通过此接口保持旧接线方式；enginemgr 不实现它，
+// 语言同步由托盘主进程的 OnSettings 回调负责。
+type languageHookSetter interface {
+	SetOnLanguageChanged(func(string))
+}
+
+// fileValidator 是可选能力：后端自行做文件存在性校验（旧测试与直接
+// 使用 appservice 的场景）；引擎进程自己周期校验时不实现。
+type fileValidator interface {
+	ValidateFileExistence()
+}
+
 // Manager 拥有一个（至多一个）UI 子进程会话。
 type Manager struct {
-	// svc 是业务侧应用服务：契约层的 Handler 实现，也是传输层服务的
-	// 业务后端。控制消息经它推给 UI。
-	svc *appservice.Service
+	// svc 是 UI 通道的后端：契约层的 Handler 实现。控制消息经它推给 UI。
+	svc Backend
 
 	mu       sync.Mutex
-	settings store.Settings
+	settings api.Settings
 	curLang  string // 上次推给 UI 的语言，用于 SetLanguage 判变更
 
 	addr string // 监听地址（unix 路径或 host:port）
@@ -103,22 +122,21 @@ type Manager struct {
 	startSession func() error
 }
 
-// New 创建 UI 管理器。svc 是业务侧应用服务。
+// New 创建 UI 管理器。backend 是 UI 通道的后端。
 //
-// 构造时把 appservice 的语言变更回调接到本管理器的 SetLanguage 上：UI
-// 在「设置」里保存新语言时，appservice 先落库再回调这里，由它触发本地
-// 化刷新并把权威语言推给 UI 子进程——与旧实现（dispatch 的 save_settings
-// 分支 → SetSettings → SetLanguage）等价。
-func New(svc *appservice.Service) *Manager {
+// 若后端实现可选的语言回调 setter（如 appservice.Service），构造时把
+// 语言变更回调接到本管理器的 SetLanguage 上；托盘进程里的 enginemgr
+// 不实现该接口，语言同步由 OnSettings 回调显式触发。
+func New(backend Backend) *Manager {
 	m := &Manager{
-		svc:       svc,
+		svc:       backend,
 		transport: transportFromEnv(),
 		onExit: func() {
-			logging.Println("uimgr: UI session ended; business keeps running")
+			logging.Println("uimgr: UI session ended; tray keeps running")
 		},
 	}
-	if svc != nil {
-		svc.OnLanguageChanged = m.SetLanguage
+	if setter, ok := backend.(languageHookSetter); ok && backend != nil {
+		setter.SetOnLanguageChanged(m.SetLanguage)
 	}
 	m.startSession = m.Start
 	return m
@@ -158,22 +176,18 @@ func (m *Manager) sessionTransport() string {
 	return m.sessionTransportLocked()
 }
 
-// SetSettings 更新管理器持有的权威设置（业务进程内共享）。
+// SetSettings 更新管理器持有的权威设置快照。
 //
-// 权威快照同时进 appservice：它会把设置应用到调度器（并发上限、
-// 预分配、限速、BT 配置），与旧实现一致。连接协议变更只影响下一次 UI
-// 会话（重新打开界面时按新协议启动服务），当前会话保持已建立的连接。
-func (m *Manager) SetSettings(s store.Settings) {
+// 连接协议变更只影响下一次 UI 会话（重新打开界面时按新协议启动服务），
+// 当前会话保持已建立的连接。设置对调度器的应用由引擎进程内部完成。
+func (m *Manager) SetSettings(s api.Settings) {
 	m.mu.Lock()
 	m.settings = s
 	m.mu.Unlock()
-	if m.svc != nil {
-		m.svc.SetSettings(s)
-	}
 }
 
 // Settings 返回当前权威设置的副本。
-func (m *Manager) Settings() store.Settings {
+func (m *Manager) Settings() api.Settings {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.settings
@@ -399,8 +413,8 @@ func (m *Manager) validateLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if m.svc != nil {
-				m.svc.ValidateFileExistence()
+			if v, ok := m.svc.(fileValidator); ok && v != nil {
+				v.ValidateFileExistence()
 			}
 		}
 	}

@@ -9,8 +9,8 @@ package uimgr
 import (
 	"testing"
 
+	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/rpc"
-	"lgo_download_manager/internal/store"
 )
 
 // TestTransportFromEnvDefaultsToSettings 验证未设置环境变量时不由环境
@@ -40,7 +40,7 @@ func TestTransportFromEnvHonoursOverride(t *testing.T) {
 // TestSessionTransport 验证每次会话只选择一个协议：环境变量覆盖优先，
 // 其次跟随持久化设置，缺省落到 gRPC。
 func TestSessionTransport(t *testing.T) {
-	m := &Manager{transport: "", settings: store.Settings{RpcTransport: rpc.TransportHTTP}}
+	m := &Manager{transport: "", settings: api.Settings{RpcTransport: rpc.TransportHTTP}}
 	if got := m.sessionTransport(); got != rpc.TransportHTTP {
 		t.Fatalf("会话协议 = %q，期望跟随设置 http", got)
 	}

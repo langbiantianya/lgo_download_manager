@@ -182,12 +182,14 @@ if ($slug -eq 'arm64') {
     $peMachine = $PeMachineArm64
     $exePath = Join-Path $BinDir 'lgdm-arm64.exe'
     $uiExePath = Join-Path $BinDir 'lgdm-ui-arm64.exe'
+    $engineExePath = Join-Path $BinDir 'lgdm-engine-arm64.exe'
 } else {
     $goarch = 'amd64'
     $wixArch = 'x64'
     $peMachine = $PeMachineX64
     $exePath = Join-Path $BinDir 'lgdm-x64.exe'
     $uiExePath = Join-Path $BinDir 'lgdm-ui-x64.exe'
+    $engineExePath = Join-Path $BinDir 'lgdm-engine-x64.exe'
 }
 
 # 读 PE 头的 Machine 字段。防的是「-SkipBuild 复用了另一个架构的 bin 文件」——
@@ -207,7 +209,7 @@ function Get-PEMachine([string]$Path) {
 }
 
 function Assert-PEMachine {
-    foreach ($path in @($exePath, $uiExePath)) {
+    foreach ($path in @($exePath, $uiExePath, $engineExePath)) {
         $machine = Get-PEMachine $path
         if ($machine -eq $peMachine) { continue }
         throw ("{0} 的 PE 架构是 0x{1:X4},期望 0x{2:X4}({3});请去掉 -SkipBuild 重新编译。" -f `
@@ -351,6 +353,7 @@ function Invoke-Build {
     try {
         Invoke-Native 'go' @('build', '-trimpath', '-ldflags', $ldflags, '-o', $exePath, '.') $RepoRoot
         Invoke-Native 'go' @('build', '-trimpath', '-ldflags', $uiLdflags, '-o', $uiExePath, './cmd/lgdm-ui') $RepoRoot
+        Invoke-Native 'go' @('build', '-trimpath', '-ldflags', $ldflags, '-o', $engineExePath, './cmd/lgdm-engine') $RepoRoot
     } finally {
         Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue
     }
@@ -360,6 +363,8 @@ function Invoke-Build {
         $exePath, $size, $goarch, $v, $commit)
     $uiSize = [math]::Round((Get-Item -LiteralPath $uiExePath).Length / 1MB, 1)
     Write-Note ("built {0} ({1} MB, standalone UI)" -f $uiExePath, $uiSize)
+    $engineSize = [math]::Round((Get-Item -LiteralPath $engineExePath).Length / 1MB, 1)
+    Write-Note ("built {0} ({1} MB, download engine)" -f $engineExePath, $engineSize)
 }
 
 # ---------------------------------------------------------------------------
@@ -531,7 +536,7 @@ if (-not $SkipBuild) {
     Write-Step "go build ($slug)"
     Invoke-Build
 } else {
-    foreach ($path in @($exePath, $uiExePath)) {
+    foreach ($path in @($exePath, $uiExePath, $engineExePath)) {
         if (-not (Test-Path -LiteralPath $path)) {
             throw ("-SkipBuild 指定为跳过编译,但 {0} 不存在" -f $path)
         }

@@ -10,9 +10,11 @@
 ;     "<install>\lgdm.exe" "%1"。浏览器/资源管理器把 URL 作为 argv[1]
 ;     交给新进程;若主实例已在运行,新进程会通过命名管道把 URL 转发
 ;     过去再退出(见 internal/urllauncher/urllauncher_windows.go)。
-;   - 同时安装 lgdm.exe 与同目录的 lgdm-ui.exe；uimgr 优先拉起独立 UI。
-;   - 安装/升级/卸载前都要结束正在运行的 lgdm(托盘常驻,exe 被占用会
-;     让文件替换失败):安装时 [Code] 的 PrepareToInstall 直接 taskkill,
+;   - 同时安装 lgdm.exe、同目录的 lgdm-ui.exe 与 lgdm-engine.exe；托盘分别
+;     拉起独立 UI 与下载引擎子进程。
+;   - 安装/升级/卸载前都要结束正在运行的 lgdm、lgdm-ui 与 lgdm-engine
+;     (托盘常驻、子进程 exe 被占用都会让文件替换失败):安装时 [Code] 的
+;     PrepareToInstall 直接 taskkill,
 ;     配合 CloseApplications 的 Restart Manager 兜底;卸载时 UninstallRun
 ;     里 taskkill。
 ;
@@ -35,18 +37,21 @@
   #define MyArchInstallMode "arm64"
   #define MyAppSourceExe "lgdm-arm64.exe"
   #define MyAppSourceUIExe "lgdm-ui-arm64.exe"
+  #define MyAppSourceEngineExe "lgdm-engine-arm64.exe"
 #else
   #define MyArchAllowed "x64compatible"
   #define MyArchInstallMode "x64compatible"
   #define MyAppSourceExe "lgdm-x64.exe"
   #define MyAppSourceUIExe "lgdm-ui-x64.exe"
+  #define MyAppSourceEngineExe "lgdm-engine-x64.exe"
 #endif
 
 #define MyAppName "lgo_download_manager"
-; 装到目标机器上的文件名固定是 lgdm.exe / lgdm-ui.exe(协议注册表命令行与
-; uimgr 的同目录查找都按这两个名字找),架构只体现在 bin\ 里的待打包文件名上。
+; 装到目标机器上的文件名固定是 lgdm.exe / lgdm-ui.exe / lgdm-engine.exe(协议注册表命令行与
+; uimgr、enginemgr 的同目录查找都按这些名字找),架构只体现在 bin\ 里的待打包文件名上。
 #define MyAppExeName "lgdm.exe"
 #define MyAppUIExeName "lgdm-ui.exe"
+#define MyAppEngineExeName "lgdm-engine.exe"
 #define MyAppPublisher "langbiantianya"
 #define MyAppURL "https://github.com/langbiantianya/lgo_download_manager"
 ; AppId 是卸载/升级的身份标识;Inno 里 "{{" 转义成字面量 "{"。
@@ -117,6 +122,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 [Files]
 Source: "{#SourcePath}\..\bin\{#MyAppSourceExe}"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
 Source: "{#SourcePath}\..\bin\{#MyAppSourceUIExe}"; DestDir: "{app}"; DestName: "{#MyAppUIExeName}"; Flags: ignoreversion
+Source: "{#SourcePath}\..\bin\{#MyAppSourceEngineExe}"; DestDir: "{app}"; DestName: "{#MyAppEngineExeName}"; Flags: ignoreversion
 Source: "{#SourcePath}\..\assets\lgdm.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -141,12 +147,13 @@ Root: HKCU; Subkey: "Software\Classes\lgom\shell\open\command"; ValueType: strin
 Filename: "{app}\{#MyAppExeName}"; Description: "运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-; 卸载前结束业务进程与 UI 子进程(exe 被占用会导致文件删不掉)。
+; 卸载前结束托盘、UI 与下载引擎子进程(exe 被占用会导致文件删不掉)。
 Filename: "{cmd}"; Parameters: "/C taskkill /IM {#MyAppExeName} /F"; Flags: runhidden; RunOnceId: "StopLdmBeforeUninstall"
 Filename: "{cmd}"; Parameters: "/C taskkill /IM {#MyAppUIExeName} /F"; Flags: runhidden; RunOnceId: "StopLdmUIBeforeUninstall"
+Filename: "{cmd}"; Parameters: "/C taskkill /IM {#MyAppEngineExeName} /F"; Flags: runhidden; RunOnceId: "StopLdmEngineBeforeUninstall"
 
 [UninstallDelete]
-; 用户数据目录(lgdm.sqlite 任务库 + wal/shm + UI IPC 的 ui-*.sock)。
+; 用户数据目录(lgdm.sqlite 任务库 + wal/shm + UI/引擎 IPC 的 ui-*.sock、engine-*.sock)。
 ; 它不是安装包创建的,而是程序首次运行时建的,所以得显式删。
 ; UninstallDelete 只在卸载时执行 —— 覆盖安装/升级不会走到这里,
 ; 用户的任务列表不会因为升级而丢。
@@ -163,6 +170,8 @@ begin
   Exec(ExpandConstant('{cmd}'), '/C taskkill /IM {#MyAppExeName} /F',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{cmd}'), '/C taskkill /IM {#MyAppUIExeName} /F',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{cmd}'), '/C taskkill /IM {#MyAppEngineExeName} /F',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := '';
 end;

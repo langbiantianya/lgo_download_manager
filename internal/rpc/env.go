@@ -27,4 +27,14 @@ const (
 	// net/http），子进程按这个值建连。业务侧若用同名环境变量强制协议，服务端
 	// 与子进程会一起采用该值；旧脚本里的 auto 按「跟随持久化设置」处理。
 	EnvUITransport = "LDM_UI_TRANSPORT"
+
+	// EnvEngineChild 标记当前进程是下载引擎子进程。托盘进程拉起同目录的
+	// lgdm-engine 时设置；缺少该变量的 lgdm-engine 会直接退出，避免误起
+	// 一个无人监督的引擎实例。
+	EnvEngineChild = "LDM_ENGINE_CHILD"
+	// EnvEngineListen / EnvEngineToken / EnvEngineTransport 是托盘进程与
+	// 引擎子进程之间通道的连接参数，语义与 UI 通道的三个变量一一对应。
+	EnvEngineListen    = "LDM_ENGINE_LISTEN"
+	EnvEngineToken     = "LDM_ENGINE_TOKEN"
+	EnvEngineTransport = "LDM_ENGINE_TRANSPORT"
 )

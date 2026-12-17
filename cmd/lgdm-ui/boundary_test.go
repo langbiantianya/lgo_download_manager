@@ -27,6 +27,7 @@ func TestUIDoesNotLinkBusinessPackages(t *testing.T) {
 		"lgo_download_manager/internal/bittorrent":  true,
 		"lgo_download_manager/internal/appservice":  true,
 		"lgo_download_manager/internal/settings":    true,
+		"lgo_download_manager/internal/enginemgr":   true,
 		"lgo_download_manager/internal/urllauncher": true,
 		"lgo_download_manager/internal/handoff":     true,
 		"lgo_download_manager/internal/tray":        true,

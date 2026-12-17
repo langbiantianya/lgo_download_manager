@@ -8,7 +8,7 @@
 # 用法:
 #   ./scripts/build_flatpak_native.sh                     # 在本机架构上出包
 #   ./scripts/build_flatpak_native.sh --arch=aarch64      # 只能在 aarch64 机器上跑
-#   ./scripts/build_flatpak_native.sh --skip-build        # 复用已有业务/UI 二进制
+#   ./scripts/build_flatpak_native.sh --skip-build        # 复用已有业务/UI/引擎二进制
 #   ./scripts/build_flatpak_native.sh --install           # 出包后装进用户安装
 #   ./scripts/build_flatpak_native.sh --version=v1.0.0
 #
@@ -16,6 +16,7 @@
 #   dist/lgdm-<版本>-<架构>.flatpak        安装包(flatpak install <文件>)
 #   bin/lgo_download_manager-<架构>        业务进程
 #   bin/lgdm-ui-<架构>                     独立 UI 进程
+#   bin/lgdm-engine-<架构>                 独立下载引擎进程
 #   dist/flatpak/<架构>/{build-dir,repo,state}/   flatpak-builder 的构建目录/仓库/缓存
 #   dist/flatpak/<架构>/sysroot/           编译用的 sysroot(指向本架构的 flatpak SDK)
 #
@@ -48,6 +49,7 @@ APP_ID="org.langbiantianya.LGDM"
 BRANCH="stable"
 BIN_NAME="lgo_download_manager"
 UI_BIN_NAME="lgdm-ui"
+ENGINE_BIN_NAME="lgdm-engine"
 DIST_DIR="${REPO_ROOT}/dist"
 
 ARCH_ARG=""
@@ -68,7 +70,7 @@ log_warn() { echo -e "${YELLOW}[!!]${NC} $1"; }
 die()      { echo -e "${RED}[FAIL]${NC} $1" >&2; exit 1; }
 
 usage() {
-    sed -n '3,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '3,39p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -417,14 +419,15 @@ log_step "宿主架构 ${HOST_ARCH};构建 ${ARCH};版本 ${VERSION}"
 
 BIN_PATH="${REPO_ROOT}/bin/${BIN_NAME}-${ARCH}"
 UI_BIN_PATH="${REPO_ROOT}/bin/${UI_BIN_NAME}-${ARCH}"
+ENGINE_BIN_PATH="${REPO_ROOT}/bin/${ENGINE_BIN_NAME}-${ARCH}"
 BUILD_ROOT="${DIST_DIR}/flatpak/${ARCH}"
 OUT_PATH="${DIST_DIR}/lgdm-${VERSION}-${ARCH}.flatpak"
 
 if $SKIP_BUILD; then
-    for path in "$BIN_PATH" "$UI_BIN_PATH"; do
+    for path in "$BIN_PATH" "$UI_BIN_PATH" "$ENGINE_BIN_PATH"; do
         [[ -f "$path" ]] || die "--skip-build 指定为跳过编译,但 $path 不存在"
     done
-    log_ok "复用已有二进制 $BIN_PATH、$UI_BIN_PATH"
+    log_ok "复用已有二进制 $BIN_PATH、$UI_BIN_PATH、$ENGINE_BIN_PATH"
 else
 
     COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -435,7 +438,7 @@ else
     LDFLAGS+=" -X lgo_download_manager/internal/version.Date=${DATE}"
     UI_LDFLAGS="-s -w"
 
-    log_step "go build → bin/${BIN_NAME}-${ARCH}, bin/${UI_BIN_NAME}-${ARCH}(CGO_ENABLED=0, 纯 Go)"
+    log_step "go build → bin/${BIN_NAME}-${ARCH}, bin/${UI_BIN_NAME}-${ARCH}, bin/${ENGINE_BIN_NAME}-${ARCH}(CGO_ENABLED=0, 纯 Go)"
     mkdir -p "${REPO_ROOT}/bin"
     # 纯 Go 构建。UI 已从 Fyne 迁到 mygo:Linux 窗口通过 purego 在运行时
     # dlopen GTK4,构建期零 C 依赖;BT 的 uTP 在 cgo 关闭时自动退到纯 Go 实现
@@ -449,11 +452,12 @@ else
         export GOOS=linux GOARCH="$(goarch_of "$ARCH")" CGO_ENABLED=0
         go build -trimpath -ldflags "$LDFLAGS" -o "$BIN_PATH" .
         go build -trimpath -ldflags "$UI_LDFLAGS" -o "$UI_BIN_PATH" ./cmd/lgdm-ui
+        go build -trimpath -ldflags "$LDFLAGS" -o "$ENGINE_BIN_PATH" ./cmd/lgdm-engine
     )
-    log_ok "二进制 $BIN_PATH、$UI_BIN_PATH"
+    log_ok "二进制 $BIN_PATH、$UI_BIN_PATH、$ENGINE_BIN_PATH"
 fi
 
-for path in "$BIN_PATH" "$UI_BIN_PATH"; do
+for path in "$BIN_PATH" "$UI_BIN_PATH" "$ENGINE_BIN_PATH"; do
     actual="$(binary_arch "$path")"
     if [[ "$actual" == "unknown" ]]; then
         log_warn "识别不出 $path 的架构,跳过架构校验"
