@@ -363,5 +363,7 @@
   "settingsAboutUpdatesLabel": "Updates",
   "addTaskAddOnly": "Add only",
   "dropTorrentOnly": "Only .torrent files can be dropped",
-  "taskListLoading": "Loading…"
+  "taskListLoading": "Loading…",
+  "mainToolbarQueueStats": "Running {running} / Queued {pending} / Limit {limit}",
+  "mainStatusTaskStats": "Total {total} · Downloading {downloading} · Completed {completed}"
 }

@@ -363,5 +363,7 @@
   "settingsAboutUpdatesLabel": "Обновления",
   "addTaskAddOnly": "Только добавить",
   "dropTorrentOnly": "Можно перетаскивать только файлы .torrent",
-  "taskListLoading": "Загрузка…"
+  "taskListLoading": "Загрузка…",
+  "mainToolbarQueueStats": "Активно {running} / В очереди {pending} / Лимит {limit}",
+  "mainStatusTaskStats": "Всего {total} · Загружается {downloading} · Завершено {completed}"
 }

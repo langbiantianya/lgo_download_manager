@@ -363,5 +363,7 @@
   "settingsAboutUpdatesLabel": "更新",
   "addTaskAddOnly": "僅新增",
   "dropTorrentOnly": "僅支援拖入 .torrent 檔案",
-  "taskListLoading": "載入中…"
+  "taskListLoading": "載入中…",
+  "mainToolbarQueueStats": "執行中 {running} / 排隊中 {pending} / 上限 {limit}",
+  "mainStatusTaskStats": "共 {total} · 下載中 {downloading} · 已完成 {completed}"
 }

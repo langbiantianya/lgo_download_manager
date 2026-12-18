@@ -1,0 +1,91 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) 2026 langbiantianya
+
+package ui
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"lgo_download_manager/internal/api"
+	"lgo_download_manager/locales"
+)
+
+func TestTaskStatsAndQueueSummary(t *testing.T) {
+	setTestLocale(t, "en")
+	old := GlobalSettings
+	t.Cleanup(func() { GlobalSettings = old })
+	GlobalSettings = api.Settings{MaxConcurrent: 3}
+
+	m := &MainWindow{
+		settingsPage: ui.NewSignal(false),
+		diskLabel:    ui.NewSignal(""),
+		diskPct:      ui.NewSignal(0.0),
+		speedDown:    ui.NewSignal(""),
+		speedUp:      ui.NewSignal(""),
+		totalDown:    ui.NewSignal(""),
+		totalUp:      ui.NewSignal(""),
+		queueStats:   ui.NewSignal(""),
+		taskStats:    ui.NewSignal(""),
+		taskStatuses: map[string]api.Status{},
+		taskList:     newTaskList(nopClient{}, ui.NewSignal("all")),
+	}
+
+	m.setTaskStats([]*api.Task{
+		{ID: "d1", Status: api.StatusDownloading},
+		{ID: "d2", Status: api.StatusDownloading},
+		{ID: "p1", Status: api.StatusPending},
+		{ID: "c1", Status: api.StatusCompleted},
+		{ID: "c2", Status: api.StatusCompleted},
+		{ID: "f1", Status: api.StatusFailed},
+	})
+	if got, want := m.queueStats.Peek(), locales.MainToolbarQueueStats("2", "1", "3"); got != want {
+		t.Fatalf("queueStats = %q, want %q", got, want)
+	}
+	if got, want := m.taskStats.Peek(), locales.MainStatusTaskStats("6", "2", "2"); got != want {
+		t.Fatalf("taskStats = %q, want %q", got, want)
+	}
+
+	// 事件更新：d2 完成、f1 删除、新增排队任务。
+	m.applyTaskStatsEvent(api.Event{Why: "completed", Task: &api.Task{ID: "d2", Status: api.StatusCompleted}})
+	m.applyTaskStatsEvent(api.Event{Why: "deleted", Task: &api.Task{ID: "f1"}})
+	m.applyTaskStatsEvent(api.Event{Why: "pending", Task: &api.Task{ID: "p2", Status: api.StatusPending}})
+	if got, want := m.queueStats.Peek(), locales.MainToolbarQueueStats("1", "2", "3"); got != want {
+		t.Fatalf("事件后 queueStats = %q, want %q", got, want)
+	}
+	if got, want := m.taskStats.Peek(), locales.MainStatusTaskStats("6", "1", "3"); got != want {
+		t.Fatalf("事件后 taskStats = %q, want %q", got, want)
+	}
+
+	// 语言切换后按当前统计重写文案。
+	setTestLocale(t, "zh-Hans")
+	m.refreshStatsLabels()
+	if got, want := m.queueStats.Peek(), locales.MainToolbarQueueStats("1", "2", "3"); got != want {
+		t.Fatalf("中文 queueStats = %q, want %q", got, want)
+	}
+	if got, want := m.taskStats.Peek(), locales.MainStatusTaskStats("6", "1", "3"); got != want {
+		t.Fatalf("中文 taskStats = %q, want %q", got, want)
+	}
+}
+
+func TestMainWindowRendersQueueAndTaskStats(t *testing.T) {
+	setTestLocale(t, "en")
+	old := GlobalSettings
+	t.Cleanup(func() { GlobalSettings = old })
+	GlobalSettings = api.Settings{MaxConcurrent: 4}
+
+	m := newShellOnlyMainWindow(t)
+	m.queueStats = ui.NewSignal(locales.MainToolbarQueueStats("1", "2", "4"))
+	m.taskStats = ui.NewSignal(locales.MainStatusTaskStats("7", "1", "3"))
+	tt := ui.NewTester(func() { m.view() }, 1200, 640)
+	tt.Frame()
+	for _, text := range []string{m.queueStats.Peek(), m.taskStats.Peek()} {
+		if !tt.HasText(text) {
+			t.Errorf("主视图缺少统计文案 %q; texts = %q", text, tt.Texts())
+		}
+	}
+}

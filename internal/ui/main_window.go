@@ -82,6 +82,12 @@ type MainWindow struct {
 	totalDownBytes int64
 	totalUpBytes   int64
 
+	// 队列与任务统计：taskStatuses 跟踪所有任务的最新状态（来自初始
+	// 全量列表与事件流），queueStats 显示在工具栏，taskStats 显示在状态栏。
+	taskStatuses map[string]api.Status
+	queueStats   *ui.Signal[string]
+	taskStats    *ui.Signal[string]
+
 	// suppressPersist 用于在重建设置页期间屏蔽其内控件的写回。
 	// 重建（切语言时）会重新写入一次信号，若不挡住就会把刚切完的语言
 	// 再写回一次，业务侧 dispatch → SetLanguage → 语言控制消息 →
@@ -118,6 +124,9 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 		speedUp:       ui.NewSignal(""),
 		totalDown:     ui.NewSignal(locales.MainStatusTotalDownFormat(formatBytes(0))),
 		totalUp:       ui.NewSignal(locales.MainStatusTotalUpFormat(formatBytes(0))),
+		taskStatuses:  make(map[string]api.Status),
+		queueStats:    ui.NewSignal(""),
+		taskStats:     ui.NewSignal(""),
 		searchDebounce: &debouncer{
 			delay: searchDebounceDelay,
 		},
@@ -231,6 +240,7 @@ func (m *MainWindow) attach(win *mygo.Window) {
 	// 顺序很重要——窗口引用必须在这些 goroutine 启动之前就绪。
 	m.taskList.refresh()
 	m.subscribe()
+	m.loadTaskStats()
 	m.refreshDiskSpace()
 	m.startDiskTicker()
 	win.OnFileDrop(func(e *mygo.FileDropEvent) {
@@ -319,6 +329,10 @@ func (m *MainWindow) viewMain() {
 			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
 		ui.Text(func() string { return m.speedUp.Get() }).
 			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
+		if m.taskStats != nil {
+			ui.Text(func() string { return m.taskStats.Get() }).
+				Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
+		}
 		ui.Spacer()
 		ui.Text(func() string { return m.diskLabel.Get() }).
 			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
@@ -365,6 +379,10 @@ func (m *MainWindow) viewToolbar() {
 				ui.Icon(iconTrash).Style(s.Width(16), s.Height(16))
 			})
 		ui.Spacer()
+		if m.queueStats != nil {
+			ui.Text(func() string { return m.queueStats.Get() }).
+				Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
+		}
 		ui.TextInput(m.searchDraft).
 			Placeholder(locales.MainToolbarSearchPlaceholder()).
 			OnChange(func() {
@@ -542,7 +560,10 @@ func (m *MainWindow) viewSettings() {
 		})
 		ui.ScrollView().Style(s.Grow(1)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
-				buildSettingsContent(m.svc, func() { m.taskList.refresh() }, func() bool {
+				buildSettingsContent(m.svc, func() {
+					m.taskList.refresh()
+					m.refreshStatsLabels()
+				}, func() bool {
 					return m.suppressPersist
 				})
 			})
@@ -620,6 +641,7 @@ func (m *MainWindow) applyLanguage() {
 	m.refreshDiskSpace()
 	m.refreshSpeedLabels()
 	m.refreshTotalLabels()
+	m.refreshStatsLabels()
 	if m.settingsPage.Peek() {
 		// 设置页的表单文案是在视图里写死的，切语言时需要重建。
 		m.suppressPersist = true
@@ -641,6 +663,7 @@ func (m *MainWindow) resync() {
 	m.setTrafficTotals(0, 0)
 	m.taskList.invalidate()
 	m.taskList.refresh()
+	m.loadTaskStats()
 }
 
 // bulkQuery 是批量操作（暂停全部 / 恢复全部 / 重试失败）的作用范围快照：
@@ -895,7 +918,87 @@ func (m *MainWindow) handleEvent(ev api.Event) {
 		m.setTrafficTotals(ev.TotalDownloaded, ev.TotalUploaded)
 		return
 	}
+	m.applyTaskStatsEvent(ev)
 	m.taskList.onEvent(ev)
+}
+
+// loadTaskStats 在后台拉取全量任务列表，覆盖统计状态快照。
+func (m *MainWindow) loadTaskStats() {
+	if m.svc == nil {
+		return
+	}
+	svc := m.svc
+	go func() {
+		tasks, err := svc.List(api.FilterAll, api.SortCreatedDesc)
+		if err != nil {
+			logging.Printf("ui: load task stats: %v", err)
+			return
+		}
+		m.post(func() { m.setTaskStats(tasks) })
+	}()
+}
+
+// setTaskStats 用一次全量快照重建状态统计。
+func (m *MainWindow) setTaskStats(tasks []*api.Task) {
+	next := make(map[string]api.Status, len(tasks))
+	for _, tk := range tasks {
+		if tk != nil && tk.ID != "" {
+			next[tk.ID] = tk.Status
+		}
+	}
+	m.taskStatuses = next
+	m.refreshStatsLabels()
+}
+
+// applyTaskStatsEvent 把一条任务事件并入统计；列表整体事件缺任务快照时
+// 退回后台重拉。
+func (m *MainWindow) applyTaskStatsEvent(ev api.Event) {
+	if m.taskStatuses == nil {
+		m.taskStatuses = make(map[string]api.Status)
+	}
+	if ev.Task != nil && ev.Task.ID != "" {
+		if ev.Why == "deleted" {
+			delete(m.taskStatuses, ev.Task.ID)
+		} else {
+			m.taskStatuses[ev.Task.ID] = ev.Task.Status
+		}
+		m.refreshStatsLabels()
+		return
+	}
+	if ev.Why == "deleted" {
+		m.loadTaskStats()
+	}
+}
+
+// refreshStatsLabels 按当前语言、任务状态统计与并发上限重写两处统计文案。
+func (m *MainWindow) refreshStatsLabels() {
+	running, pending, downloading, completed := 0, 0, 0, 0
+	for _, st := range m.taskStatuses {
+		switch st {
+		case api.StatusDownloading:
+			running++
+			downloading++
+		case api.StatusPending:
+			pending++
+		case api.StatusCompleted:
+			completed++
+		}
+	}
+	total := len(m.taskStatuses)
+	if m.queueStats != nil {
+		m.queueStats.Set(locales.MainToolbarQueueStats(
+			strconv.Itoa(running),
+			strconv.Itoa(pending),
+			strconv.Itoa(effectiveMaxConcurrent(GlobalSettings)),
+		))
+	}
+	if m.taskStats != nil {
+		m.taskStats.Set(locales.MainStatusTaskStats(
+			strconv.Itoa(total),
+			strconv.Itoa(downloading),
+			strconv.Itoa(completed),
+		))
+	}
 }
 
 // setTrafficTotals 记录全局累计流量（字节）并刷新状态栏文案。

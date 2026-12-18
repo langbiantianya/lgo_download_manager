@@ -363,5 +363,7 @@
   "settingsAboutUpdatesLabel": "更新",
   "addTaskAddOnly": "追加のみ",
   "dropTorrentOnly": ".torrent ファイルのみドロップできます",
-  "taskListLoading": "読み込み中…"
+  "taskListLoading": "読み込み中…",
+  "mainToolbarQueueStats": "実行中 {running} / 待機 {pending} / 上限 {limit}",
+  "mainStatusTaskStats": "合計 {total} · ダウンロード中 {downloading} · 完了 {completed}"
 }

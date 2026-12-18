@@ -363,5 +363,7 @@
   "settingsAboutUpdatesLabel": "Updates",
   "addTaskAddOnly": "Nur hinzufügen",
   "dropTorrentOnly": "Es können nur .torrent-Dateien abgelegt werden",
-  "taskListLoading": "Wird geladen…"
+  "taskListLoading": "Wird geladen…",
+  "mainToolbarQueueStats": "Aktiv {running} / Wartend {pending} / Limit {limit}",
+  "mainStatusTaskStats": "Gesamt {total} · Laden {downloading} · Fertig {completed}"
 }

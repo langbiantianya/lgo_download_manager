@@ -740,5 +740,33 @@
   "settingsAboutUpdatesLabel": "更新",
   "addTaskAddOnly": "仅添加",
   "dropTorrentOnly": "仅支持拖入 .torrent 文件",
-  "taskListLoading": "加载中…"
+  "taskListLoading": "加载中…",
+  "mainToolbarQueueStats": "运行中 {running} / 排队中 {pending} / 上限 {limit}",
+  "mainStatusTaskStats": "共 {total} · 下载中 {downloading} · 已完成 {completed}",
+  "@mainToolbarQueueStats": {
+    "placeholders": {
+      "running": {
+        "type": "String"
+      },
+      "pending": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
+  "@mainStatusTaskStats": {
+    "placeholders": {
+      "total": {
+        "type": "String"
+      },
+      "downloading": {
+        "type": "String"
+      },
+      "completed": {
+        "type": "String"
+      }
+    }
+  }
 }

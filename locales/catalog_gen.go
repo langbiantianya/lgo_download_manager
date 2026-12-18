@@ -3774,3 +3774,27 @@ func TaskListLoading() string { return In(i18n.Locale()).TaskListLoading() }
 func (msgs Messages) TaskListLoading() string {
 	return Catalog.Format(msgs.locale, "taskListLoading", nil)
 }
+
+// MainToolbarQueueStats says "运行中 {running} / 排队中 {pending} / 上限 {limit}"
+// in the language the app shows.
+func MainToolbarQueueStats(running string, pending string, limit string) string {
+	return In(i18n.Locale()).MainToolbarQueueStats(running, pending, limit)
+}
+
+// MainToolbarQueueStats says "运行中 {running} / 排队中 {pending} / 上限 {limit}"
+// in the language of msgs.
+func (msgs Messages) MainToolbarQueueStats(running string, pending string, limit string) string {
+	return Catalog.Format(msgs.locale, "mainToolbarQueueStats", map[string]any{"running": running, "pending": pending, "limit": limit})
+}
+
+// MainStatusTaskStats says "共 {total} · 下载中 {downloading} · 已完成 {completed}"
+// in the language the app shows.
+func MainStatusTaskStats(total string, downloading string, completed string) string {
+	return In(i18n.Locale()).MainStatusTaskStats(total, downloading, completed)
+}
+
+// MainStatusTaskStats says "共 {total} · 下载中 {downloading} · 已完成 {completed}"
+// in the language of msgs.
+func (msgs Messages) MainStatusTaskStats(total string, downloading string, completed string) string {
+	return Catalog.Format(msgs.locale, "mainStatusTaskStats", map[string]any{"total": total, "downloading": downloading, "completed": completed})
+}
