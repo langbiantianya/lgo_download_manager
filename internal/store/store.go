@@ -1013,6 +1013,20 @@ func (s *Store) UpdateTaskBTUploaded(id string, uploaded int64) error {
 	return err
 }
 
+// TrafficTotals 汇总所有任务的累计下载量与累计上传量（字节）。
+//
+// 下载量是 tasks.downloaded 之和（HTTP 与 BT 任务都算），上传量是 BT
+// 任务的 bt_uploaded 之和（只有 BT 会产生上传）。任务被删除后不再计入。
+func (s *Store) TrafficTotals() (downloaded, uploaded int64, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row := s.db.QueryRow(`SELECT COALESCE(SUM(downloaded),0), COALESCE(SUM(bt_uploaded),0) FROM tasks`)
+	if err = row.Scan(&downloaded, &uploaded); err != nil {
+		return 0, 0, fmt.Errorf("store traffic totals: %w", err)
+	}
+	return downloaded, uploaded, nil
+}
+
 // UpdateTaskBTSeedingState 持久化手动做种开关与「已结束做种」标记。
 func (s *Store) UpdateTaskBTSeedingState(id string, force, stopped bool) error {
 	s.mu.Lock()

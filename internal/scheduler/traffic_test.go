@@ -114,3 +114,53 @@ func TestRunPublishesTrafficSpeed(t *testing.T) {
 		t.Fatal("Run 没有按周期推送全局速度事件")
 	}
 }
+
+// TestPublishTrafficSpeedCarriesTotals 验证 speed 事件里带上全局累计
+// 流量（所有任务已下载/已上传的总量），状态栏据此显示「下载总量/上传
+// 总量」。
+func TestPublishTrafficSpeedCarriesTotals(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "traffic.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	// 一个下载了 1000 字节的普通任务 + 一个累计上传 2000 字节的 BT 任务。
+	plain := &store.Task{
+		ID: "plain", URL: "https://example.com/a.bin", SavePath: t.TempDir(),
+		Protocol: "HTTPS", Downloaded: 1000, TotalSize: 2000,
+	}
+	if err := st.CreateTask(plain); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	bt := &store.Task{
+		ID: "bt", URL: "magnet:?xt=urn:btih:0000000000000000000000000000000000000000",
+		SavePath: t.TempDir(), Protocol: "BT", Downloaded: 500, TotalSize: 500,
+	}
+	if err := st.CreateTask(bt); err != nil {
+		t.Fatalf("CreateTask bt: %v", err)
+	}
+	if err := st.UpdateTaskBTUploaded(bt.ID, 2000); err != nil {
+		t.Fatalf("UpdateTaskBTUploaded: %v", err)
+	}
+
+	s := New(st)
+	ch, unsub := s.Subscribe()
+	defer unsub()
+
+	s.publishTrafficSpeed()
+	select {
+	case ev := <-ch:
+		if ev.Why != "speed" {
+			t.Fatalf("事件类型不对: %+v", ev)
+		}
+		if ev.TotalDownloaded != 1500 {
+			t.Errorf("TotalDownloaded = %d, want 1500", ev.TotalDownloaded)
+		}
+		if ev.TotalUploaded != 2000 {
+			t.Errorf("TotalUploaded = %d, want 2000", ev.TotalUploaded)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("没有收到全局速度事件")
+	}
+}

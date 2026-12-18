@@ -131,6 +131,13 @@ type Scheduler struct {
 	btUploadBase   map[string]int64
 	btUploadedHigh map[string]int64
 
+	// trafficMu 保护累计流量的缓存：下载总量/上传总量来自一次数据库
+	// 聚合查询，按 trafficTotalsEvery 的节拍重算，中间复用上次结果。
+	trafficMu         sync.Mutex
+	trafficTotalsAt   time.Time
+	trafficTotalsDown int64
+	trafficTotalsUp   int64
+
 	// 事件订阅者(GUI)。筛选逻辑在消费侧完成。
 	//
 	// subs 由 subMu 单独保护,不与 mu 混用:退订路径会关闭通道,
@@ -484,6 +491,10 @@ type Event struct {
 	// UploadBPS 是全局上传总速度(字节/秒);仅对 "speed" 事件有意义。
 	// "speed" 事件里 SpeedBPS 表示全局下载总速度。
 	UploadBPS float64
+	// TotalDownloaded / TotalUploaded 是所有任务的累计下载量与累计上传量
+	// (字节);仅对 "speed" 事件有意义。状态栏用它显示「下载总量/上传总量」。
+	TotalDownloaded int64
+	TotalUploaded   int64
 	// ETASeconds / ETALow / ETAHigh 是引擎三层模型给出的剩余时间与置信
 	// 区间（秒）；仅对 "progress" 事件有意义，0 表示尚无法估算。
 	ETASeconds int64
@@ -1986,13 +1997,46 @@ const trafficSpeedEvery = time.Second
 // 没有订阅者时不采样：后台无 UI 时没必要每秒遍历任务与 BT 句柄。
 // 下载总速度来自各运行任务最近一次进度快照（HTTP 与 BT 都会写入），
 // 上传总速度来自当前全部 BT 句柄（含下载中与做种中）。
+// 事件里还带上全局累计流量（下载总量/上传总量），供状态栏显示。
 func (s *Scheduler) publishTrafficSpeed() {
 	if !s.hasSubscribers() {
 		return
 	}
 	down := s.totalDownloadBPS()
 	up := s.totalUploadBPS()
-	s.publish(Event{Why: "speed", SpeedBPS: down, UploadBPS: up})
+	totalDown, totalUp := s.trafficTotals()
+	s.publish(Event{
+		Why:             "speed",
+		SpeedBPS:        down,
+		UploadBPS:       up,
+		TotalDownloaded: totalDown,
+		TotalUploaded:   totalUp,
+	})
+}
+
+// trafficTotalsEvery 是累计流量（下载总量/上传总量）的重算间隔。总量
+// 变化比速度慢得多，而它来自一次数据库聚合查询，没必要每秒都查。
+const trafficTotalsEvery = 3 * time.Second
+
+// trafficTotals 返回全局累计下载量与累计上传量（字节），并按
+// trafficTotalsEvery 的节拍缓存：两次重算之间直接复用上次的结果。
+func (s *Scheduler) trafficTotals() (downloaded, uploaded int64) {
+	s.trafficMu.Lock()
+	defer s.trafficMu.Unlock()
+	if !s.trafficTotalsAt.IsZero() && time.Since(s.trafficTotalsAt) < trafficTotalsEvery {
+		return s.trafficTotalsDown, s.trafficTotalsUp
+	}
+	if s.st == nil {
+		return 0, 0
+	}
+	down, up, err := s.st.TrafficTotals()
+	if err != nil {
+		logging.Printf("scheduler: read traffic totals: %v", err)
+		return s.trafficTotalsDown, s.trafficTotalsUp
+	}
+	s.trafficTotalsDown, s.trafficTotalsUp = down, up
+	s.trafficTotalsAt = time.Now()
+	return down, up
 }
 
 // totalDownloadBPS 汇总所有运行中任务的下载速度。

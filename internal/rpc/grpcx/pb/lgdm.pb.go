@@ -2161,9 +2161,13 @@ type Event struct {
 	EtaHigh    int64                  `protobuf:"varint,6,opt,name=eta_high,json=etaHigh,proto3" json:"eta_high,omitempty"`
 	// upload_bps 是全局上传总速度；仅 why == "speed" 的事件有意义，
 	// 此时 speed_bps 表示全局下载总速度。
-	UploadBps     float64 `protobuf:"fixed64,7,opt,name=upload_bps,json=uploadBps,proto3" json:"upload_bps,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	UploadBps float64 `protobuf:"fixed64,7,opt,name=upload_bps,json=uploadBps,proto3" json:"upload_bps,omitempty"`
+	// total_downloaded / total_uploaded 是所有任务的累计下载量与累计上传量
+	// （字节）；仅 why == "speed" 的事件有意义。
+	TotalDownloaded int64 `protobuf:"varint,8,opt,name=total_downloaded,json=totalDownloaded,proto3" json:"total_downloaded,omitempty"`
+	TotalUploaded   int64 `protobuf:"varint,9,opt,name=total_uploaded,json=totalUploaded,proto3" json:"total_uploaded,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Event) Reset() {
@@ -2241,6 +2245,20 @@ func (x *Event) GetEtaHigh() int64 {
 func (x *Event) GetUploadBps() float64 {
 	if x != nil {
 		return x.UploadBps
+	}
+	return 0
+}
+
+func (x *Event) GetTotalDownloaded() int64 {
+	if x != nil {
+		return x.TotalDownloaded
+	}
+	return 0
+}
+
+func (x *Event) GetTotalUploaded() int64 {
+	if x != nil {
+		return x.TotalUploaded
 	}
 	return 0
 }
@@ -2655,7 +2673,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\btrackers\x18\x13 \x03(\tR\btrackers\x124\n" +
 	"\x16complete_piece_buckets\x18\x14 \x03(\rR\x14completePieceBuckets\"=\n" +
 	"\x10BTDetailResponse\x12)\n" +
-	"\x06detail\x18\x01 \x01(\v2\x11.lgdm.v1.BTDetailR\x06detail\"\xcd\x01\n" +
+	"\x06detail\x18\x01 \x01(\v2\x11.lgdm.v1.BTDetailR\x06detail\"\x9f\x02\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03why\x18\x01 \x01(\tR\x03why\x12!\n" +
 	"\x04task\x18\x02 \x01(\v2\r.lgdm.v1.TaskR\x04task\x12\x1b\n" +
@@ -2665,7 +2683,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\aeta_low\x18\x05 \x01(\x03R\x06etaLow\x12\x19\n" +
 	"\beta_high\x18\x06 \x01(\x03R\aetaHigh\x12\x1d\n" +
 	"\n" +
-	"upload_bps\x18\a \x01(\x01R\tuploadBps\"c\n" +
+	"upload_bps\x18\a \x01(\x01R\tuploadBps\x12)\n" +
+	"\x10total_downloaded\x18\b \x01(\x03R\x0ftotalDownloaded\x12%\n" +
+	"\x0etotal_uploaded\x18\t \x01(\x03R\rtotalUploaded\"c\n" +
 	"\x11ShowAddTaskParams\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +

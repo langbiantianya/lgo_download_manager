@@ -522,13 +522,15 @@ func btDetailFromPB(d *pb.BTDetail) *api.BTDetail {
 // eventToPB 把事件转成 proto 消息。
 func eventToPB(e api.Event) *pb.Event {
 	return &pb.Event{
-		Why:        e.Why,
-		Task:       taskToPB(e.Task),
-		SpeedBps:   e.SpeedBPS,
-		UploadBps:  e.UploadBPS,
-		EtaSeconds: e.ETASeconds,
-		EtaLow:     e.ETALow,
-		EtaHigh:    e.ETAHigh,
+		Why:             e.Why,
+		Task:            taskToPB(e.Task),
+		SpeedBps:        e.SpeedBPS,
+		UploadBps:       e.UploadBPS,
+		TotalDownloaded: e.TotalDownloaded,
+		TotalUploaded:   e.TotalUploaded,
+		EtaSeconds:      e.ETASeconds,
+		EtaLow:          e.ETALow,
+		EtaHigh:         e.ETAHigh,
 	}
 }
 
@@ -538,13 +540,15 @@ func eventFromPB(e *pb.Event) api.Event {
 		return api.Event{}
 	}
 	return api.Event{
-		Why:        e.GetWhy(),
-		Task:       taskFromPB(e.GetTask()),
-		SpeedBPS:   e.GetSpeedBps(),
-		UploadBPS:  e.GetUploadBps(),
-		ETASeconds: e.GetEtaSeconds(),
-		ETALow:     e.GetEtaLow(),
-		ETAHigh:    e.GetEtaHigh(),
+		Why:             e.GetWhy(),
+		Task:            taskFromPB(e.GetTask()),
+		SpeedBPS:        e.GetSpeedBps(),
+		UploadBPS:       e.GetUploadBps(),
+		TotalDownloaded: e.GetTotalDownloaded(),
+		TotalUploaded:   e.GetTotalUploaded(),
+		ETASeconds:      e.GetEtaSeconds(),
+		ETALow:          e.GetEtaLow(),
+		ETAHigh:         e.GetEtaHigh(),
 	}
 }
 

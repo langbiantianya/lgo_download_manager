@@ -331,6 +331,10 @@ message Event {
   // upload_bps 是全局上传总速度；仅 why == "speed" 的事件有意义，
   // 此时 speed_bps 表示全局下载总速度。
   double upload_bps = 7;
+  // total_downloaded / total_uploaded 是所有任务的累计下载量与累计上传量
+  // （字节）；仅 why == "speed" 的事件有意义。
+  int64 total_downloaded = 8;
+  int64 total_uploaded = 9;
 }
 
 // ShowAddTaskParams 描述一次「请 UI 弹出新建下载任务对话框」的请求。

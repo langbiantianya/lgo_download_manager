@@ -1284,3 +1284,49 @@ func TestCompleteSeedingPreservesCompletionTimeAndProgress(t *testing.T) {
 		t.Fatal("CompleteSeeding should return false for missing task")
 	}
 }
+
+// TestTrafficTotalsSumsDownloadedAndUploaded 验证累计流量汇总：下载量是
+// 所有任务 downloaded 之和，上传量是 BT 任务 bt_uploaded 之和；空库
+// 返回 0 而不是报错。
+func TestTrafficTotalsSumsDownloadedAndUploaded(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	down, up, err := s.TrafficTotals()
+	if err != nil {
+		t.Fatalf("TrafficTotals on empty store: %v", err)
+	}
+	if down != 0 || up != 0 {
+		t.Fatalf("空库累计流量 = (%d, %d), want (0, 0)", down, up)
+	}
+
+	if err := s.CreateTask(&Task{
+		ID: "http", URL: "https://example.com/a.bin", SavePath: "/tmp/a.bin",
+		Protocol: "HTTPS", Status: TaskStatus.Completed, Downloaded: 1000, TotalSize: 1000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateTask(&Task{
+		ID: "bt", URL: "magnet:?xt=urn:btih:0000000000000000000000000000000000000000",
+		SavePath: "/tmp/bt", Protocol: "BT", Status: TaskStatus.Seeding, Downloaded: 500, TotalSize: 500,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateTaskBTUploaded("bt", 2000); err != nil {
+		t.Fatal(err)
+	}
+
+	down, up, err = s.TrafficTotals()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if down != 1500 {
+		t.Errorf("累计下载量 = %d, want 1500", down)
+	}
+	if up != 2000 {
+		t.Errorf("累计上传量 = %d, want 2000", up)
+	}
+}

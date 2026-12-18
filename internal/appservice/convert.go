@@ -201,13 +201,15 @@ func toAPIAuthOptions(a protocol.AuthOptions) api.AuthOptions {
 // toAPIEvent 把调度器事件转成契约层事件。
 func toAPIEvent(ev scheduler.Event) api.Event {
 	return api.Event{
-		Why:        ev.Why,
-		Task:       toAPITask(ev.Task),
-		SpeedBPS:   ev.SpeedBPS,
-		UploadBPS:  ev.UploadBPS,
-		ETASeconds: ev.ETASeconds,
-		ETALow:     ev.ETALow,
-		ETAHigh:    ev.ETAHigh,
+		Why:             ev.Why,
+		Task:            toAPITask(ev.Task),
+		SpeedBPS:        ev.SpeedBPS,
+		UploadBPS:       ev.UploadBPS,
+		TotalDownloaded: ev.TotalDownloaded,
+		TotalUploaded:   ev.TotalUploaded,
+		ETASeconds:      ev.ETASeconds,
+		ETALow:          ev.ETALow,
+		ETAHigh:         ev.ETAHigh,
 	}
 }
 
