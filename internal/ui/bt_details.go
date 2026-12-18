@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -61,12 +60,16 @@ type btDetailsPanel struct {
 	lblPiecesDone *ui.Signal[string]
 	lblState      *ui.Signal[string]
 	lblInfoHash   *ui.Signal[string]
-	lblTrackers   *ui.Signal[string]
 	lblNote       *ui.Signal[string]
 
 	// files 是种子内每个文件的一行(名称 + 进度条 + 尺寸),交给 ui.List
 	// 虚拟化显示;文件数不变时行对象复用,只改各自的信号。
 	files *ui.Signal[[]*btFileRow]
+	// peersList / trackers 是逐 peer 与逐 tracker 的列表行。
+	peersList     *ui.Signal[[]*btPeerRow]
+	peersEmpty    *ui.Signal[bool]
+	trackers      *ui.Signal[[]*btTrackerRow]
+	trackersEmpty *ui.Signal[bool]
 
 	// mosaic 是分片热力图:把分片级完成度画成马赛克,和 HTTP 面板的
 	// 字节马赛克同一套视觉语言。它只能在视图里创建(元素不能在视图外
@@ -102,8 +105,10 @@ type btDetailsPanel struct {
 
 	// mu 保护 fileRows:文件清单的行数会随元数据到达而变化。轮询的写入
 	// 统一经 post 回到主线程,这把锁只为防御性串行化。
-	mu       sync.Mutex
-	fileRows []*btFileRow
+	mu          sync.Mutex
+	fileRows    []*btFileRow
+	peerRows    []*btPeerRow
+	trackerRows []*btTrackerRow
 
 	// post 把一次刷新投递到主线程(真实窗口里是 *mygo.Window.Update);
 	// 直接构造面板的测试走同步执行。
@@ -124,6 +129,18 @@ type btFileRow struct {
 	path string
 	frac *ui.Signal[float64]
 	info *ui.Signal[string]
+}
+
+// btPeerRow 是已连接 peer 列表的一行:地址 + 速率/分片/来源。
+type btPeerRow struct {
+	addr *ui.Signal[string]
+	info *ui.Signal[string]
+}
+
+// btTrackerRow 是 tracker 列表的一行:地址 + 最近 announce 状态。
+type btTrackerRow struct {
+	url    *ui.Signal[string]
+	status *ui.Signal[string]
 }
 
 // showBTDetails 打开 BT 任务的详情窗口。
@@ -203,9 +220,12 @@ func newBTDetailsPanel(t *api.Task) *btDetailsPanel {
 		lblPiecesDone:     ui.NewSignal("-"),
 		lblState:          ui.NewSignal(locales.DetailsBtStateWaiting()),
 		lblInfoHash:       ui.NewSignal("-"),
-		lblTrackers:       ui.NewSignal("-"),
 		lblNote:           ui.NewSignal(""),
 		files:             ui.NewSignalFunc([]*btFileRow(nil), slices.Equal),
+		peersList:         ui.NewSignalFunc([]*btPeerRow(nil), slices.Equal),
+		peersEmpty:        ui.NewSignal(true),
+		trackers:          ui.NewSignalFunc([]*btTrackerRow(nil), slices.Equal),
+		trackersEmpty:     ui.NewSignal(true),
 		showStart:         ui.NewSignal(false),
 		showPause:         ui.NewSignal(false),
 		showResumeSeeding: ui.NewSignal(false),
@@ -418,9 +438,34 @@ func (p *btDetailsPanel) infoView() {
 		)
 		ui.Divider()
 
+		btSectionLabel(locales.DetailsBtSectionPeers())
+		ui.Show(p.peersEmpty.Get, func() {
+			ui.Text(locales.DetailsBtPeersEmpty()).
+				Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted)))
+		})
+		ui.Show(func() bool { return !p.peersEmpty.Get() }, func() {
+			ui.List(p.peersList, func(r *btPeerRow) *btPeerRow { return r }, func(r *btPeerRow, _ ui.ListRow) {
+				ui.Column().Style(s.Of(s.Gap(2), s.Padding(2, 0))).Children(func() {
+					ui.Text(r.addr).Style(s.Of(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true)))
+					ui.Text(r.info).Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)))
+				})
+			}).RowHeight(44).Style(s.Height(132))
+		})
+		ui.Divider()
+
 		btSectionLabel(locales.DetailsBtSectionTrackers())
-		ui.Text(func() string { return p.lblTrackers.Get() }).
-			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted)))
+		ui.Show(p.trackersEmpty.Get, func() {
+			ui.Text(locales.DetailsBtTrackersEmpty()).
+				Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted)))
+		})
+		ui.Show(func() bool { return !p.trackersEmpty.Get() }, func() {
+			ui.List(p.trackers, func(r *btTrackerRow) *btTrackerRow { return r }, func(r *btTrackerRow, _ ui.ListRow) {
+				ui.Column().Style(s.Of(s.Gap(2), s.Padding(2, 0))).Children(func() {
+					ui.Text(r.url).Style(s.Of(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true)))
+					ui.Text(r.status).Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)))
+				})
+			}).RowHeight(44).Style(s.Height(120))
+		})
 		ui.Divider()
 
 		btSectionLabel(locales.DetailsBtSectionFiles())
@@ -528,12 +573,9 @@ func (p *btDetailsPanel) update(d *api.BTDetail) {
 	if d.InfoHash != "" {
 		p.lblInfoHash.Set(d.InfoHash)
 	}
-	if len(d.Trackers) > 0 {
-		p.lblTrackers.Set(strings.Join(d.Trackers, "\n"))
-	} else {
-		p.lblTrackers.Set(locales.DetailsBtTrackersEmpty())
-	}
 	p.lblNote.Set("")
+	p.updatePeers(d.PeerList, d.Pieces)
+	p.updateTrackers(d.TrackerStatuses, d.Trackers)
 	p.updateFiles(d.Files)
 	p.updatePieces(d.PieceBuckets)
 	p.updateCompletePieces(d.CompletePieceBuckets)
@@ -599,6 +641,101 @@ func (p *btDetailsPanel) markInactive(err error) {
 	p.lblState.Set(locales.DetailsBtStateInactive())
 	if err != nil {
 		p.lblNote.Set(locales.DetailsBtNote(err.Error()))
+	}
+}
+
+// updatePeers 刷新已连接 peer 列表。行数不变时复用行对象,只更新信号。
+func (p *btDetailsPanel) updatePeers(peers []api.PeerInfo, totalPieces int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.peersEmpty.Set(len(peers) == 0)
+	if len(peers) == len(p.peerRows) {
+		for i, pi := range peers {
+			p.peerRows[i].update(pi, totalPieces)
+		}
+		return
+	}
+	rows := make([]*btPeerRow, 0, len(peers))
+	for _, pi := range peers {
+		row := newBTPeerRow()
+		row.update(pi, totalPieces)
+		rows = append(rows, row)
+	}
+	p.peerRows = rows
+	p.peersList.Set(rows)
+}
+
+func newBTPeerRow() *btPeerRow {
+	return &btPeerRow{addr: ui.NewSignal(""), info: ui.NewSignal("")}
+}
+
+func (r *btPeerRow) update(p api.PeerInfo, totalPieces int) {
+	addr := p.Addr
+	if addr == "" {
+		addr = "-"
+	}
+	source := p.Source
+	if source == "" {
+		source = "-"
+	}
+	r.addr.Set(addr)
+	r.info.Set(locales.DetailsBtPeerInfo(
+		formatBPS(p.DownBPS),
+		formatBPS(p.UpBPS),
+		strconv.Itoa(p.Pieces),
+		strconv.Itoa(totalPieces),
+		source,
+	))
+}
+
+// updateTrackers 刷新 tracker 列表；旧服务端只给 URL 时按「等待 announce」展示。
+func (p *btDetailsPanel) updateTrackers(statuses []api.TrackerStatus, urls []string) {
+	if len(statuses) == 0 && len(urls) > 0 {
+		statuses = make([]api.TrackerStatus, 0, len(urls))
+		for _, u := range urls {
+			statuses = append(statuses, api.TrackerStatus{URL: u, Status: "idle"})
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.trackersEmpty.Set(len(statuses) == 0)
+	if len(statuses) == len(p.trackerRows) {
+		for i, ts := range statuses {
+			p.trackerRows[i].update(ts)
+		}
+		return
+	}
+	rows := make([]*btTrackerRow, 0, len(statuses))
+	for _, ts := range statuses {
+		row := newBTTrackerRow()
+		row.update(ts)
+		rows = append(rows, row)
+	}
+	p.trackerRows = rows
+	p.trackers.Set(rows)
+}
+
+func newBTTrackerRow() *btTrackerRow {
+	return &btTrackerRow{url: ui.NewSignal(""), status: ui.NewSignal("")}
+}
+
+func (r *btTrackerRow) update(ts api.TrackerStatus) {
+	r.url.Set(ts.URL)
+	r.status.Set(btTrackerStatusText(ts))
+}
+
+func btTrackerStatusText(ts api.TrackerStatus) string {
+	switch ts.Status {
+	case "working":
+		return locales.DetailsBtTrackerWorking(strconv.Itoa(ts.Successes), strconv.Itoa(ts.Failures))
+	case "error":
+		msg := ts.Message
+		if msg == "" {
+			msg = "-"
+		}
+		return locales.DetailsBtTrackerError(msg, strconv.Itoa(ts.Successes), strconv.Itoa(ts.Failures))
+	default:
+		return locales.DetailsBtTrackerIdle()
 	}
 }
 
@@ -679,8 +816,23 @@ func btFormatRatio(uploaded, downloaded int64) string {
 	return fmt.Sprintf("%.2f", float64(uploaded)/float64(downloaded))
 }
 
-// btStateText 把种子的状态翻译成面板上的文字。
+// btStateText 把种子的状态翻译成面板上的文字。优先使用后端给出的细化
+// 状态；旧后端没有 State 时回退到完成/做种布尔组合。
 func btStateText(d *api.BTDetail) string {
+	switch d.State {
+	case api.BTStateMetadata:
+		return locales.DetailsBtStateMetadata()
+	case api.BTStateSearching:
+		return locales.DetailsBtStateSearching()
+	case api.BTStateStalled:
+		return locales.DetailsBtStateStalled()
+	case api.BTStateDownloading:
+		return locales.DetailsBtStateDownloading()
+	case api.BTStateCompleted:
+		return locales.DetailsBtStateComplete()
+	case api.BTStateSeeding:
+		return locales.DetailsBtStateSeeding()
+	}
 	switch {
 	case d.Complete && d.Seeding:
 		return locales.DetailsBtStateSeeding()

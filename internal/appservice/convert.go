@@ -238,6 +238,29 @@ func toAPIBTDetail(d *bittorrent.Detail) *api.BTDetail {
 			Completed: f.Completed,
 		})
 	}
+	peers := make([]api.PeerInfo, 0, len(d.PeerList))
+	for _, p := range d.PeerList {
+		peers = append(peers, api.PeerInfo{
+			Addr:       p.Addr,
+			Source:     p.Source,
+			Network:    p.Network,
+			DownBPS:    p.DownBPS,
+			UpBPS:      p.UpBPS,
+			Downloaded: p.Downloaded,
+			Uploaded:   p.Uploaded,
+			Pieces:     p.Pieces,
+		})
+	}
+	trackerStatuses := make([]api.TrackerStatus, 0, len(d.TrackerStatuses))
+	for _, ts := range d.TrackerStatuses {
+		trackerStatuses = append(trackerStatuses, api.TrackerStatus{
+			URL:       ts.URL,
+			Status:    ts.Status,
+			Message:   ts.Message,
+			Successes: ts.Successes,
+			Failures:  ts.Failures,
+		})
+	}
 	return &api.BTDetail{
 		Name:                 d.Name,
 		InfoHash:             d.InfoHash,
@@ -259,5 +282,8 @@ func toAPIBTDetail(d *bittorrent.Detail) *api.BTDetail {
 		Complete:             d.Complete,
 		Files:                files,
 		Trackers:             d.Trackers,
+		TrackerStatuses:      trackerStatuses,
+		PeerList:             peers,
+		State:                d.State,
 	}
 }

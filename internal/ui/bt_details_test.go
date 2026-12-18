@@ -95,23 +95,30 @@ func TestBTDetailsPanelFeedsCompletePieceMosaic(t *testing.T) {
 // sampleBTDetail 造一份覆盖面板各字段的详情快照。
 func sampleBTDetail() *api.BTDetail {
 	return &api.BTDetail{
-		Name:         "debian-13.7.0-amd64-netinst.iso",
-		InfoHash:     "0123456789abcdef0123456789abcdef01234567",
-		Total:        1000,
-		Downloaded:   400,
-		Uploaded:     200,
-		SpeedBPS:     1024,
-		UploadBPS:    512,
-		Peers:        7,
-		TotalPeers:   30,
-		Seeders:      2,
-		Leechers:     5,
-		PieceLength:  256,
-		Pieces:       10,
-		PiecesDone:   4,
-		Seeding:      true,
-		Complete:     true,
-		Trackers:     []string{"udp://tracker.example:6969/announce"},
+		Name:        "debian-13.7.0-amd64-netinst.iso",
+		InfoHash:    "0123456789abcdef0123456789abcdef01234567",
+		Total:       1000,
+		Downloaded:  400,
+		Uploaded:    200,
+		SpeedBPS:    1024,
+		UploadBPS:   512,
+		Peers:       7,
+		TotalPeers:  30,
+		Seeders:     2,
+		Leechers:    5,
+		PieceLength: 256,
+		Pieces:      10,
+		PiecesDone:  4,
+		Seeding:     true,
+		Complete:    true,
+		State:       api.BTStateSeeding,
+		Trackers:    []string{"udp://tracker.example:6969/announce"},
+		TrackerStatuses: []api.TrackerStatus{
+			{URL: "udp://tracker.example:6969/announce", Status: "working", Successes: 2, Failures: 1},
+		},
+		PeerList: []api.PeerInfo{
+			{Addr: "203.0.113.5:6881", Source: "tracker", Network: "tcp", DownBPS: 1024, UpBPS: 512, Downloaded: 4096, Uploaded: 1024, Pieces: 8},
+		},
 		PieceBuckets: samplePieceBuckets(),
 		// 完整分片刻意少于字节进度:前四成已校验,其余虽下满但未校验。
 		CompletePieceBuckets: sampleCompletePieceBuckets(),
@@ -175,8 +182,14 @@ func TestBTDetailsPanelShowsTorrentFacts(t *testing.T) {
 	if got, want := p.lblState.Peek(), locales.DetailsBtStateSeeding(); got != want {
 		t.Errorf("state = %q, want the seeding label", got)
 	}
-	if got := p.lblTrackers.Peek(); got != d.Trackers[0] {
-		t.Errorf("trackers = %q, want %q", got, d.Trackers[0])
+	if len(p.trackerRows) != 1 || p.trackerRows[0].url.Peek() != d.Trackers[0] {
+		t.Fatalf("tracker rows = %+v, want one row for %q", p.trackerRows, d.Trackers[0])
+	}
+	if got, want := p.trackerRows[0].status.Peek(), locales.DetailsBtTrackerWorking("2", "1"); got != want {
+		t.Errorf("tracker status = %q, want %q", got, want)
+	}
+	if len(p.peerRows) != 1 || p.peerRows[0].addr.Peek() != "203.0.113.5:6881" {
+		t.Fatalf("peer rows = %+v, want one row for 203.0.113.5:6881", p.peerRows)
 	}
 	// 文件清单:两个文件各一行,进度按已完成比例。
 	if len(p.fileRows) != 2 {
@@ -268,6 +281,12 @@ func TestBTStateText(t *testing.T) {
 		{"complete", &api.BTDetail{Complete: true}, locales.DetailsBtStateComplete()},
 		{"downloading", &api.BTDetail{}, locales.DetailsBtStateDownloading()},
 		{"downloading despite seeding bit", &api.BTDetail{Seeding: true}, locales.DetailsBtStateDownloading()},
+		{"metadata", &api.BTDetail{State: api.BTStateMetadata}, locales.DetailsBtStateMetadata()},
+		{"searching", &api.BTDetail{State: api.BTStateSearching}, locales.DetailsBtStateSearching()},
+		{"stalled", &api.BTDetail{State: api.BTStateStalled}, locales.DetailsBtStateStalled()},
+		{"state downloading", &api.BTDetail{State: api.BTStateDownloading}, locales.DetailsBtStateDownloading()},
+		{"state completed", &api.BTDetail{State: api.BTStateCompleted}, locales.DetailsBtStateComplete()},
+		{"state seeding", &api.BTDetail{State: api.BTStateSeeding}, locales.DetailsBtStateSeeding()},
 	}
 	for _, c := range cases {
 		if got, want := btStateText(c.d), c.want; got != want {
@@ -324,6 +343,15 @@ func TestBTDetailsPanelViewBuilds(t *testing.T) {
 	if !tt.HasText(d.Files[0].Path) {
 		t.Errorf("file %q is not rendered", d.Files[0].Path)
 	}
+	if !tt.HasText("203.0.113.5:6881") {
+		t.Error("connected peer is not rendered")
+	}
+	if !tt.HasText(d.Trackers[0]) {
+		t.Errorf("tracker %q is not rendered", d.Trackers[0])
+	}
+	if !tt.HasText(locales.DetailsBtTrackerWorking("2", "1")) {
+		t.Error("tracker status is not rendered")
+	}
 }
 
 // TestBTDetailsPanelPageScrolls 校验 BT 详情整页可滚动:字段、tracker、
@@ -365,5 +393,26 @@ func TestBTDetailsPanelPageScrolls(t *testing.T) {
 	}
 	if complete.Y >= 720 || complete.Y+complete.H <= 0 {
 		t.Errorf("complete pieces section at y=%v h=%v, want scrolled into the viewport", complete.Y, complete.H)
+	}
+}
+
+// TestBTTrackerStatusText 表驱动:working/error/idle 三种 tracker 状态。
+func TestBTTrackerStatusText(t *testing.T) {
+	setTestLocale(t, "zh-Hans")
+	cases := []struct {
+		name string
+		ts   api.TrackerStatus
+		want string
+	}{
+		{"working", api.TrackerStatus{Status: "working", Successes: 3, Failures: 1}, locales.DetailsBtTrackerWorking("3", "1")},
+		{"error", api.TrackerStatus{Status: "error", Message: "timeout", Successes: 1, Failures: 2}, locales.DetailsBtTrackerError("timeout", "1", "2")},
+		{"error empty message", api.TrackerStatus{Status: "error"}, locales.DetailsBtTrackerError("-", "0", "0")},
+		{"idle", api.TrackerStatus{Status: "idle"}, locales.DetailsBtTrackerIdle()},
+		{"unknown", api.TrackerStatus{Status: "weird"}, locales.DetailsBtTrackerIdle()},
+	}
+	for _, c := range cases {
+		if got, want := btTrackerStatusText(c.ts), c.want; got != want {
+			t.Errorf("%s: btTrackerStatusText = %q, want %q", c.name, got, want)
+		}
 	}
 }

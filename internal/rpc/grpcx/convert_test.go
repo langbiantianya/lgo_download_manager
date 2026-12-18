@@ -58,6 +58,12 @@ func normBTDetail(d *api.BTDetail) *api.BTDetail {
 	if len(c.Trackers) == 0 {
 		c.Trackers = nil
 	}
+	if len(c.PeerList) == 0 {
+		c.PeerList = nil
+	}
+	if len(c.TrackerStatuses) == 0 {
+		c.TrackerStatuses = nil
+	}
 	return &c
 }
 
@@ -165,8 +171,11 @@ func TestBTDetailRoundTrip(t *testing.T) {
 		Leechers: 7, PieceLength: 8, Pieces: 9, PiecesDone: 10,
 		PieceBuckets: []uint8{1, 2}, CompletePieceBuckets: []uint8{0, 2},
 		Seeding: true, Complete: true,
-		Files:    []api.FileProgress{{Path: "p", Length: 1, Completed: 2}},
-		Trackers: []string{"t"},
+		Files:           []api.FileProgress{{Path: "p", Length: 1, Completed: 2}},
+		Trackers:        []string{"t"},
+		PeerList:        []api.PeerInfo{{Addr: "a", Source: "s", Network: "tcp", DownBPS: 1, UpBPS: 2, Downloaded: 3, Uploaded: 4, Pieces: 5}},
+		TrackerStatuses: []api.TrackerStatus{{URL: "t", Status: "working", Message: "m", Successes: 2, Failures: 1}},
+		State:           "downloading",
 	}
 	got := btDetailFromPB(btDetailToPB(&in))
 	if !reflect.DeepEqual(normBTDetail(got), normBTDetail(&in)) {

@@ -389,5 +389,14 @@
   "settingsLogLevelError": "Error",
   "settingsLogViewerLabel": "Recent log",
   "settingsLogViewerRefreshBtn": "Refresh",
-  "settingsLogViewerEmpty": "No log entries yet"
+  "settingsLogViewerEmpty": "No log entries yet",
+  "detailsBtStateMetadata": "Fetching metadata",
+  "detailsBtStateSearching": "Searching for peers",
+  "detailsBtStateStalled": "Stalled",
+  "detailsBtSectionPeers": "Connected peers",
+  "detailsBtPeersEmpty": "(no connected peers)",
+  "detailsBtPeerInfo": "↓ {down} · ↑ {up} · pieces {pieces}/{total} · {source}",
+  "detailsBtTrackerIdle": "Waiting for announce",
+  "detailsBtTrackerWorking": "OK (success {successes}, failed {failures})",
+  "detailsBtTrackerError": "Error: {message} (success {successes}, failed {failures})"
 }

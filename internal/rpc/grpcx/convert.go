@@ -493,6 +493,29 @@ func btDetailToPB(d *api.BTDetail) *pb.BTDetail {
 	for _, b := range d.CompletePieceBuckets {
 		completeBuckets = append(completeBuckets, uint32(b))
 	}
+	peers := make([]*pb.PeerInfo, 0, len(d.PeerList))
+	for _, p := range d.PeerList {
+		peers = append(peers, &pb.PeerInfo{
+			Addr:       p.Addr,
+			Source:     p.Source,
+			Network:    p.Network,
+			DownBps:    p.DownBPS,
+			UpBps:      p.UpBPS,
+			Downloaded: p.Downloaded,
+			Uploaded:   p.Uploaded,
+			Pieces:     int32(p.Pieces),
+		})
+	}
+	trackerStatuses := make([]*pb.TrackerStatus, 0, len(d.TrackerStatuses))
+	for _, ts := range d.TrackerStatuses {
+		trackerStatuses = append(trackerStatuses, &pb.TrackerStatus{
+			Url:       ts.URL,
+			Status:    ts.Status,
+			Message:   ts.Message,
+			Successes: int32(ts.Successes),
+			Failures:  int32(ts.Failures),
+		})
+	}
 	return &pb.BTDetail{
 		Name:                 d.Name,
 		InfoHash:             d.InfoHash,
@@ -514,6 +537,9 @@ func btDetailToPB(d *api.BTDetail) *pb.BTDetail {
 		Complete:             d.Complete,
 		Files:                files,
 		Trackers:             slices.Clone(d.Trackers),
+		TrackerStatuses:      trackerStatuses,
+		PeerList:             peers,
+		State:                d.State,
 	}
 }
 
@@ -538,6 +564,29 @@ func btDetailFromPB(d *pb.BTDetail) *api.BTDetail {
 	for _, b := range d.GetCompletePieceBuckets() {
 		completeBuckets = append(completeBuckets, uint8(b))
 	}
+	peers := make([]api.PeerInfo, 0, len(d.GetPeerList()))
+	for _, p := range d.GetPeerList() {
+		peers = append(peers, api.PeerInfo{
+			Addr:       p.GetAddr(),
+			Source:     p.GetSource(),
+			Network:    p.GetNetwork(),
+			DownBPS:    p.GetDownBps(),
+			UpBPS:      p.GetUpBps(),
+			Downloaded: p.GetDownloaded(),
+			Uploaded:   p.GetUploaded(),
+			Pieces:     int(p.GetPieces()),
+		})
+	}
+	trackerStatuses := make([]api.TrackerStatus, 0, len(d.GetTrackerStatuses()))
+	for _, ts := range d.GetTrackerStatuses() {
+		trackerStatuses = append(trackerStatuses, api.TrackerStatus{
+			URL:       ts.GetUrl(),
+			Status:    ts.GetStatus(),
+			Message:   ts.GetMessage(),
+			Successes: int(ts.GetSuccesses()),
+			Failures:  int(ts.GetFailures()),
+		})
+	}
 	return &api.BTDetail{
 		Name:                 d.GetName(),
 		InfoHash:             d.GetInfoHash(),
@@ -559,6 +608,9 @@ func btDetailFromPB(d *pb.BTDetail) *api.BTDetail {
 		Complete:             d.GetComplete(),
 		Files:                files,
 		Trackers:             slices.Clone(d.GetTrackers()),
+		TrackerStatuses:      trackerStatuses,
+		PeerList:             peers,
+		State:                d.GetState(),
 	}
 }
 

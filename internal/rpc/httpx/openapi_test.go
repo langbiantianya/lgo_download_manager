@@ -44,6 +44,8 @@ var dtoSchemas = []struct {
 	{"ShowAddTaskParams", api.ShowAddTaskParams{}},
 	{"BTDetail", api.BTDetail{}},
 	{"FileProgress", api.FileProgress{}},
+	{"PeerInfo", api.PeerInfo{}},
+	{"TrackerStatus", api.TrackerStatus{}},
 	{"ListParams", api.ListParams{}},
 	{"ListResult", api.ListResult{}},
 	{"TaskRef", api.TaskRef{}},

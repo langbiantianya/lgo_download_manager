@@ -389,5 +389,14 @@
   "settingsLogLevelError": "Fehler",
   "settingsLogViewerLabel": "Aktuelles Protokoll",
   "settingsLogViewerRefreshBtn": "Aktualisieren",
-  "settingsLogViewerEmpty": "Noch keine Protokolleinträge"
+  "settingsLogViewerEmpty": "Noch keine Protokolleinträge",
+  "detailsBtStateMetadata": "Metadaten werden geladen",
+  "detailsBtStateSearching": "Suche nach Peers",
+  "detailsBtStateStalled": "Angehalten",
+  "detailsBtSectionPeers": "Verbundene Peers",
+  "detailsBtPeersEmpty": "(keine verbundenen Peers)",
+  "detailsBtPeerInfo": "↓ {down} · ↑ {up} · Stücke {pieces}/{total} · {source}",
+  "detailsBtTrackerIdle": "Wartet auf Announce",
+  "detailsBtTrackerWorking": "OK (Erfolg {successes}, Fehler {failures})",
+  "detailsBtTrackerError": "Fehler: {message} (Erfolg {successes}, Fehler {failures})"
 }

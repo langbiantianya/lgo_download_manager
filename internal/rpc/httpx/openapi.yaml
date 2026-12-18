@@ -640,6 +640,25 @@ components:
         path: { type: string }
         length: { type: integer, format: int64 }
         completed: { type: integer, format: int64 }
+    PeerInfo:
+      type: object
+      properties:
+        addr: { type: string }
+        source: { type: string }
+        network: { type: string }
+        down_bps: { type: number }
+        up_bps: { type: number }
+        downloaded: { type: integer, format: int64 }
+        uploaded: { type: integer, format: int64 }
+        pieces: { type: integer }
+    TrackerStatus:
+      type: object
+      properties:
+        url: { type: string }
+        status: { type: string }
+        message: { type: string }
+        successes: { type: integer }
+        failures: { type: integer }
     BTDetail:
       type: object
       properties:
@@ -667,6 +686,13 @@ components:
         trackers:
           type: array
           items: { type: string }
+        tracker_statuses:
+          type: array
+          items: { $ref: "#/components/schemas/TrackerStatus" }
+        peer_list:
+          type: array
+          items: { $ref: "#/components/schemas/PeerInfo" }
+        state: { type: string }
     Event:
       type: object
       properties:

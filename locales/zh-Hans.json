@@ -809,5 +809,56 @@
   "settingsLogLevelError": "错误",
   "settingsLogViewerLabel": "最近日志",
   "settingsLogViewerRefreshBtn": "刷新",
-  "settingsLogViewerEmpty": "暂无日志"
+  "settingsLogViewerEmpty": "暂无日志",
+  "detailsBtStateMetadata": "获取元数据中",
+  "detailsBtStateSearching": "寻找节点中",
+  "detailsBtStateStalled": "已停滞",
+  "detailsBtSectionPeers": "已连接节点",
+  "detailsBtPeersEmpty": "（无已连接节点）",
+  "detailsBtPeerInfo": "↓ {down} · ↑ {up} · 分片 {pieces}/{total} · {source}",
+  "@detailsBtPeerInfo": {
+    "placeholders": {
+      "down": {
+        "type": "String"
+      },
+      "up": {
+        "type": "String"
+      },
+      "pieces": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "detailsBtTrackerIdle": "等待 announce",
+  "detailsBtTrackerWorking": "正常（成功 {successes}，失败 {failures}）",
+  "@detailsBtTrackerWorking": {
+    "placeholders": {
+      "successes": {
+        "type": "String"
+      },
+      "failures": {
+        "type": "String"
+      }
+    }
+  },
+  "detailsBtTrackerError": "错误：{message}（成功 {successes}，失败 {failures}）",
+  "@detailsBtTrackerError": {
+    "placeholders": {
+      "message": {
+        "type": "String"
+      },
+      "successes": {
+        "type": "String"
+      },
+      "failures": {
+        "type": "String"
+      }
+    }
+  }
 }

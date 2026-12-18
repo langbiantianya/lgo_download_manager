@@ -270,18 +270,24 @@
   ETA、错误信息、线程数、校验值、续传支持、ETag/Last-Modified。数据都在 `api.Task` 里
   （`internal/api/types.go:18-48`）。
 
-- [ ] **E3 [P2] BT 无 peer 列表**
+- [x] **E3 [P2] BT 无 peer 列表**
   只有 4 个聚合计数（`bt_details.go:259-264`）；引擎 `Detail` 结构本身无逐 peer 字段
   （`internal/bittorrent/bittorrent.go:229-234`），需要先在采样层补齐。
+  - 已实现：引擎 `Detail` 新增 `PeerList`（地址/来源/网络/上下行速率/流量/分片数），
+    契约/HTTP/gRPC/proto 全链路透传，BT 详情页新增「已连接节点」列表。
 
-- [ ] **E4 [P2] BT tracker 只是纯文本，无每条状态**
+- [x] **E4 [P2] BT tracker 只是纯文本，无每条状态**
   `bt_details.go:390-394` 用 `strings.Join`；无状态/消息/下次 announce/成功失败计数。
+  - 已实现：客户端状态回调记录每个 tracker 的连接/announce 状态、错误消息与成功/失败
+    计数；`Detail` 新增 `TrackerStatuses`，BT 详情页改为逐条展示 tracker 状态列表。
 
 - [ ] **E5 [P2] BT 文件列表下载中不可切换选择性下载**
   只有新建时可勾选（`add_task_dialog.go:597-603`），详情里的文件清单是纯展示。
 
-- [ ] **E6 [P2] BT 状态文案只有 4 种**
+- [x] **E6 [P2] BT 状态文案只有 4 种**
   `btStateText`（`bt_details.go:542-551`）；缺校验中、分配磁盘、寻找节点、停滞等。
+  - 已实现：后端按元数据/节点/进度停滞情况输出细化状态（metadata/searching/stalled/
+    downloading/completed/seeding），UI 优先展示该状态并保留旧字段回退。
 
 ---
 

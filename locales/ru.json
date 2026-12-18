@@ -389,5 +389,14 @@
   "settingsLogLevelError": "Ошибка",
   "settingsLogViewerLabel": "Последние записи журнала",
   "settingsLogViewerRefreshBtn": "Обновить",
-  "settingsLogViewerEmpty": "Записей журнала пока нет"
+  "settingsLogViewerEmpty": "Записей журнала пока нет",
+  "detailsBtStateMetadata": "Загрузка метаданных",
+  "detailsBtStateSearching": "Поиск пиров",
+  "detailsBtStateStalled": "Остановлено",
+  "detailsBtSectionPeers": "Подключённые пиры",
+  "detailsBtPeersEmpty": "(нет подключённых пиров)",
+  "detailsBtPeerInfo": "↓ {down} · ↑ {up} · частей {pieces}/{total} · {source}",
+  "detailsBtTrackerIdle": "Ожидание announce",
+  "detailsBtTrackerWorking": "Норма (успешно {successes}, ошибок {failures})",
+  "detailsBtTrackerError": "Ошибка: {message} (успешно {successes}, ошибок {failures})"
 }

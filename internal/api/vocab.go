@@ -85,3 +85,13 @@ const (
 	ProxyModeDisabled ProxyMode = "disabled"
 	ProxyModeManual   ProxyMode = "manual"
 )
+
+// BT 详情状态取值，与 internal/bittorrent 采样结果对齐。
+const (
+	BTStateMetadata    = "metadata"
+	BTStateSearching   = "searching"
+	BTStateStalled     = "stalled"
+	BTStateDownloading = "downloading"
+	BTStateCompleted   = "completed"
+	BTStateSeeding     = "seeding"
+)

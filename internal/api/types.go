@@ -157,6 +157,27 @@ type FileProgress struct {
 	Completed int64  `json:"completed"`
 }
 
+// PeerInfo 是当前已连接 peer 的实时快照。
+type PeerInfo struct {
+	Addr       string  `json:"addr"`
+	Source     string  `json:"source"`
+	Network    string  `json:"network"`
+	DownBPS    float64 `json:"down_bps"`
+	UpBPS      float64 `json:"up_bps"`
+	Downloaded int64   `json:"downloaded"`
+	Uploaded   int64   `json:"uploaded"`
+	Pieces     int     `json:"pieces"`
+}
+
+// TrackerStatus 是单个 tracker 的最近 announce 状态。
+type TrackerStatus struct {
+	URL       string `json:"url"`
+	Status    string `json:"status"`
+	Message   string `json:"message,omitempty"`
+	Successes int    `json:"successes"`
+	Failures  int    `json:"failures"`
+}
+
 // BTDetail 是 BT 任务的实时详情快照。字段与 internal/bittorrent.Detail 对齐。
 type BTDetail struct {
 	Name         string  `json:"name"`
@@ -176,11 +197,14 @@ type BTDetail struct {
 	PieceBuckets []uint8 `json:"piece_buckets"`
 	// CompletePieceBuckets 与 piece_buckets 同宽，值是桶内「已通过哈希
 	// 校验的完整分片」占比，供「完整分片热力图」着色。
-	CompletePieceBuckets []uint8        `json:"complete_piece_buckets"`
-	Seeding              bool           `json:"seeding"`
-	Complete             bool           `json:"complete"`
-	Files                []FileProgress `json:"files"`
-	Trackers             []string       `json:"trackers"`
+	CompletePieceBuckets []uint8         `json:"complete_piece_buckets"`
+	Seeding              bool            `json:"seeding"`
+	Complete             bool            `json:"complete"`
+	Files                []FileProgress  `json:"files"`
+	Trackers             []string        `json:"trackers"`
+	TrackerStatuses      []TrackerStatus `json:"tracker_statuses,omitempty"`
+	PeerList             []PeerInfo      `json:"peer_list,omitempty"`
+	State                string          `json:"state,omitempty"`
 }
 
 // AddTaskInput 描述一次「添加下载任务」。

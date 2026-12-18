@@ -4044,3 +4044,99 @@ func SettingsLogViewerEmpty() string { return In(i18n.Locale()).SettingsLogViewe
 func (msgs Messages) SettingsLogViewerEmpty() string {
 	return Catalog.Format(msgs.locale, "settingsLogViewerEmpty", nil)
 }
+
+// DetailsBtStateMetadata says "获取元数据中"
+// in the language the app shows.
+func DetailsBtStateMetadata() string { return In(i18n.Locale()).DetailsBtStateMetadata() }
+
+// DetailsBtStateMetadata says "获取元数据中"
+// in the language of msgs.
+func (msgs Messages) DetailsBtStateMetadata() string {
+	return Catalog.Format(msgs.locale, "detailsBtStateMetadata", nil)
+}
+
+// DetailsBtStateSearching says "寻找节点中"
+// in the language the app shows.
+func DetailsBtStateSearching() string { return In(i18n.Locale()).DetailsBtStateSearching() }
+
+// DetailsBtStateSearching says "寻找节点中"
+// in the language of msgs.
+func (msgs Messages) DetailsBtStateSearching() string {
+	return Catalog.Format(msgs.locale, "detailsBtStateSearching", nil)
+}
+
+// DetailsBtStateStalled says "已停滞"
+// in the language the app shows.
+func DetailsBtStateStalled() string { return In(i18n.Locale()).DetailsBtStateStalled() }
+
+// DetailsBtStateStalled says "已停滞"
+// in the language of msgs.
+func (msgs Messages) DetailsBtStateStalled() string {
+	return Catalog.Format(msgs.locale, "detailsBtStateStalled", nil)
+}
+
+// DetailsBtSectionPeers says "已连接节点"
+// in the language the app shows.
+func DetailsBtSectionPeers() string { return In(i18n.Locale()).DetailsBtSectionPeers() }
+
+// DetailsBtSectionPeers says "已连接节点"
+// in the language of msgs.
+func (msgs Messages) DetailsBtSectionPeers() string {
+	return Catalog.Format(msgs.locale, "detailsBtSectionPeers", nil)
+}
+
+// DetailsBtPeersEmpty says "（无已连接节点）"
+// in the language the app shows.
+func DetailsBtPeersEmpty() string { return In(i18n.Locale()).DetailsBtPeersEmpty() }
+
+// DetailsBtPeersEmpty says "（无已连接节点）"
+// in the language of msgs.
+func (msgs Messages) DetailsBtPeersEmpty() string {
+	return Catalog.Format(msgs.locale, "detailsBtPeersEmpty", nil)
+}
+
+// DetailsBtPeerInfo says "↓ {down} · ↑ {up} · 分片 {pieces}/{total} · {source}"
+// in the language the app shows.
+func DetailsBtPeerInfo(down string, up string, pieces string, total string, source string) string {
+	return In(i18n.Locale()).DetailsBtPeerInfo(down, up, pieces, total, source)
+}
+
+// DetailsBtPeerInfo says "↓ {down} · ↑ {up} · 分片 {pieces}/{total} · {source}"
+// in the language of msgs.
+func (msgs Messages) DetailsBtPeerInfo(down string, up string, pieces string, total string, source string) string {
+	return Catalog.Format(msgs.locale, "detailsBtPeerInfo", map[string]any{"down": down, "up": up, "pieces": pieces, "total": total, "source": source})
+}
+
+// DetailsBtTrackerIdle says "等待 announce"
+// in the language the app shows.
+func DetailsBtTrackerIdle() string { return In(i18n.Locale()).DetailsBtTrackerIdle() }
+
+// DetailsBtTrackerIdle says "等待 announce"
+// in the language of msgs.
+func (msgs Messages) DetailsBtTrackerIdle() string {
+	return Catalog.Format(msgs.locale, "detailsBtTrackerIdle", nil)
+}
+
+// DetailsBtTrackerWorking says "正常（成功 {successes}，失败 {failures}）"
+// in the language the app shows.
+func DetailsBtTrackerWorking(successes string, failures string) string {
+	return In(i18n.Locale()).DetailsBtTrackerWorking(successes, failures)
+}
+
+// DetailsBtTrackerWorking says "正常（成功 {successes}，失败 {failures}）"
+// in the language of msgs.
+func (msgs Messages) DetailsBtTrackerWorking(successes string, failures string) string {
+	return Catalog.Format(msgs.locale, "detailsBtTrackerWorking", map[string]any{"successes": successes, "failures": failures})
+}
+
+// DetailsBtTrackerError says "错误：{message}（成功 {successes}，失败 {failures}）"
+// in the language the app shows.
+func DetailsBtTrackerError(message string, successes string, failures string) string {
+	return In(i18n.Locale()).DetailsBtTrackerError(message, successes, failures)
+}
+
+// DetailsBtTrackerError says "错误：{message}（成功 {successes}，失败 {failures}）"
+// in the language of msgs.
+func (msgs Messages) DetailsBtTrackerError(message string, successes string, failures string) string {
+	return Catalog.Format(msgs.locale, "detailsBtTrackerError", map[string]any{"message": message, "successes": successes, "failures": failures})
+}

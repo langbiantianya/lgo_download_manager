@@ -338,6 +338,27 @@ message FileProgress {
   int64 completed = 3;
 }
 
+// PeerInfo 是当前已连接 peer 的实时快照。
+message PeerInfo {
+  string addr = 1;
+  string source = 2;
+  string network = 3;
+  double down_bps = 4;
+  double up_bps = 5;
+  int64 downloaded = 6;
+  int64 uploaded = 7;
+  int32 pieces = 8;
+}
+
+// TrackerStatus 是单个 tracker 的最近 announce 状态。
+message TrackerStatus {
+  string url = 1;
+  string status = 2;
+  string message = 3;
+  int32 successes = 4;
+  int32 failures = 5;
+}
+
 // BTDetail 是 BT 任务的实时详情快照。
 message BTDetail {
   string name = 1;
@@ -362,6 +383,9 @@ message BTDetail {
   // complete_piece_buckets 与 piece_buckets 同宽，值是桶内已通过哈希
   // 校验的完整分片占比，供「完整分片热力图」着色。
   repeated uint32 complete_piece_buckets = 20;
+  string state = 21;
+  repeated PeerInfo peer_list = 22;
+  repeated TrackerStatus tracker_statuses = 23;
 }
 
 // BTDetailResponse 返回 BT 详情。

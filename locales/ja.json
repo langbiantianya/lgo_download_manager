@@ -389,5 +389,14 @@
   "settingsLogLevelError": "エラー",
   "settingsLogViewerLabel": "最近のログ",
   "settingsLogViewerRefreshBtn": "更新",
-  "settingsLogViewerEmpty": "ログはまだありません"
+  "settingsLogViewerEmpty": "ログはまだありません",
+  "detailsBtStateMetadata": "メタデータ取得中",
+  "detailsBtStateSearching": "ピア検索中",
+  "detailsBtStateStalled": "停滞",
+  "detailsBtSectionPeers": "接続中のピア",
+  "detailsBtPeersEmpty": "（接続中のピアなし）",
+  "detailsBtPeerInfo": "↓ {down} · ↑ {up} · ピース {pieces}/{total} · {source}",
+  "detailsBtTrackerIdle": "announce 待ち",
+  "detailsBtTrackerWorking": "正常（成功 {successes}、失敗 {failures}）",
+  "detailsBtTrackerError": "エラー：{message}（成功 {successes}、失敗 {failures}）"
 }

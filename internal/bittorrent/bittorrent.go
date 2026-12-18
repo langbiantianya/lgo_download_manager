@@ -37,6 +37,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -128,6 +129,103 @@ const maxPieceBuckets = 1024
 // 按等距抽样(桶内的完成度用样本估算)。
 const maxPieceScan = 65536
 
+// btStallThreshold 是判定「下载停滞」的无进度时长阈值。
+const btStallThreshold = 20 * time.Second
+
+// Detail.State 的取值。契约层用同名常量暴露给 UI。
+const (
+	btStateMetadata    = "metadata"
+	btStateSearching   = "searching"
+	btStateStalled     = "stalled"
+	btStateDownloading = "downloading"
+	btStateCompleted   = "completed"
+	btStateSeeding     = "seeding"
+)
+
+// trackerStateBook 记录客户端最近的 tracker announce 状态。回调可能在
+// anacrolix 持有客户端锁时触发,因此使用独立互斥锁,不在锁内调用客户端。
+type trackerStateBook struct {
+	mu      sync.Mutex
+	entries map[string]trackerEntry
+}
+
+type trackerEntry struct {
+	status    string
+	message   string
+	successes int
+	failures  int
+}
+
+func newTrackerStateBook() *trackerStateBook {
+	return &trackerStateBook{entries: make(map[string]trackerEntry)}
+}
+
+func trackerStateKey(infoHash, url string) string {
+	return strings.ToLower(infoHash) + "\x00" + url
+}
+
+func (b *trackerStateBook) handle(ev torrent.StatusUpdatedEvent) {
+	if b == nil || ev.InfoHash == "" || ev.Url == "" {
+		return
+	}
+	key := trackerStateKey(ev.InfoHash, ev.Url)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	e := b.entries[key]
+	if e.status == "" {
+		e.status = "idle"
+	}
+	switch ev.Event {
+	case torrent.TrackerConnected:
+		e.status = "working"
+		e.message = ""
+	case torrent.TrackerDisconnected:
+		if e.status != "error" {
+			e.status = "idle"
+		}
+	case torrent.TrackerAnnounceSuccessful:
+		e.status = "working"
+		e.message = ""
+		e.successes++
+	case torrent.TrackerAnnounceError:
+		e.status = "error"
+		e.failures++
+		if ev.Error != nil {
+			e.message = ev.Error.Error()
+		} else {
+			e.message = "tracker announce failed"
+		}
+	}
+	b.entries[key] = e
+}
+
+func (b *trackerStateBook) snapshot(infoHash string, urls []string) []TrackerStatus {
+	if len(urls) == 0 {
+		return nil
+	}
+	out := make([]TrackerStatus, 0, len(urls))
+	if b != nil {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+	}
+	for _, u := range urls {
+		ts := TrackerStatus{URL: u, Status: "idle"}
+		if b != nil {
+			if e, ok := b.entries[trackerStateKey(infoHash, u)]; ok {
+				ts.Status = e.status
+				if ts.Status == "" {
+					ts.Status = "idle"
+				}
+				ts.Message = e.message
+				ts.Successes = e.successes
+				ts.Failures = e.failures
+			}
+		}
+		out = append(out, ts)
+	}
+	return out
+}
+
 // Manager 拥有进程内共享的 BT 客户端。
 //
 // 并发安全:所有导出方法都可以从多个 goroutine 调用。
@@ -146,6 +244,8 @@ type Manager struct {
 	// 等 active 归零后重建客户端。
 	restartPending bool
 	closed         bool
+	// trackerState 保存当前客户端最近一次 tracker announce 状态。
+	trackerState *trackerStateBook
 }
 
 // Handle 是单个 BT 任务的下载句柄。
@@ -172,6 +272,13 @@ type Handle struct {
 	lastBytes  int64
 	lastSample time.Time
 	speed      float64
+
+	// 进度停滞检测基准：最后一次观察到已下载字节增长的时刻。
+	progressMu        sync.Mutex
+	lastProgressBytes int64
+	lastProgressAt    time.Time
+
+	trackerState *trackerStateBook
 	// 上传方向的速度采样:与下载方向同构,单独记一份基准字节数与
 	// 基准时间(两者共用一个时间基准会让后采样的一方永远算出 0)。
 	lastUpBytes  int64
@@ -194,6 +301,27 @@ type FileProgress struct {
 	// Length 是文件字节数;Completed 是已完成字节数。
 	Length    int64
 	Completed int64
+}
+
+// PeerInfo 是当前已连接 peer 的实时快照。
+type PeerInfo struct {
+	Addr       string
+	Source     string
+	Network    string
+	DownBPS    float64
+	UpBPS      float64
+	Downloaded int64
+	Uploaded   int64
+	Pieces     int
+}
+
+// TrackerStatus 是单个 tracker 的最近 announce 状态。
+type TrackerStatus struct {
+	URL       string
+	Status    string
+	Message   string
+	Successes int
+	Failures  int
 }
 
 // Snapshot 是一次进度采样:一次调用取齐 UI/调度器需要的全部易变字段。
@@ -252,6 +380,12 @@ type Detail struct {
 	Files []FileProgress
 	// Trackers 是种子声明的 tracker 地址(announce URL)。
 	Trackers []string
+	// TrackerStatuses 与 Trackers 一一对应，附带最近的 announce 状态。
+	TrackerStatuses []TrackerStatus
+	// PeerList 是当前已连接 peer 的逐条快照。
+	PeerList []PeerInfo
+	// State 是综合种子进度/peer/停滞情况得到的状态名。
+	State string
 }
 
 // New 构造 Manager 并立即创建底层客户端。cfg 中的代理函数可以为 nil。
@@ -389,6 +523,8 @@ func (m *Manager) startClientLocked() error {
 	if lg := logging.L(); lg != nil {
 		tc.Slogger = lg
 	}
+	trackerState := newTrackerStateBook()
+	tc.Callbacks.StatusUpdated = append(tc.Callbacks.StatusUpdated, trackerState.handle)
 	m.dl = newLimiter(cfg.DownloadLimit, 1<<20)
 	m.ul = newLimiter(cfg.UploadLimit, 1<<17)
 	// 限速器挂到每个种子（addSpec 中 SetRateLimiters），而不是客户端的
@@ -411,6 +547,7 @@ func (m *Manager) startClientLocked() error {
 		cl.AddDialer(&proxyDialer{resolve: cfg.PeerProxy})
 	}
 	m.cl = cl
+	m.trackerState = trackerState
 	m.restartPending = false
 	return nil
 }
@@ -805,14 +942,16 @@ func (m *Manager) addSpec(ctx context.Context, spec *torrent.TorrentSpec, dir st
 	}
 	m.active++
 	return &Handle{
-		m:            m,
-		t:            t,
-		dir:          dir,
-		st:           st,
-		done:         make(chan struct{}),
-		wake:         make(chan struct{}, 1),
-		lastSample:   time.Now(),
-		lastUpSample: time.Now(),
+		m:              m,
+		t:              t,
+		dir:            dir,
+		st:             st,
+		done:           make(chan struct{}),
+		wake:           make(chan struct{}, 1),
+		lastSample:     time.Now(),
+		lastUpSample:   time.Now(),
+		lastProgressAt: time.Now(),
+		trackerState:   m.trackerState,
 	}, nil
 }
 
@@ -1099,12 +1238,16 @@ func (h *Handle) Detail() Detail {
 	for _, tier := range mi.UpvertedAnnounceList() {
 		d.Trackers = append(d.Trackers, tier...)
 	}
+	d.TrackerStatuses = h.trackerState.snapshot(d.InfoHash, d.Trackers)
+	d.PeerList = h.peerList()
+	now := time.Now()
 
 	// 元数据未到时 anacrolix 还没有初始化文件表(见 Snapshot 的同款分支),
 	// 这时读 Files() 会解引用空指针直接崩溃。
 	if h.t.Info() == nil {
 		d.SpeedBPS = h.measureSpeed(0)
 		d.UploadBPS = h.measureUploadSpeed(d.Uploaded)
+		d.State = h.detailState(&d, false, now)
 		return d
 	}
 
@@ -1140,7 +1283,82 @@ func (h *Handle) Detail() Detail {
 	d.Seeding = d.Complete && h.t.Seeding()
 	d.SpeedBPS = h.measureSpeed(d.Downloaded)
 	d.UploadBPS = h.measureUploadSpeed(d.Uploaded)
+	d.State = h.detailState(&d, true, now)
 	return d
+}
+
+// detailState 计算综合状态，并维护下载停滞检测的进度基准。
+func (h *Handle) detailState(d *Detail, hasInfo bool, now time.Time) string {
+	if !hasInfo {
+		h.progressMu.Lock()
+		h.lastProgressBytes = 0
+		h.lastProgressAt = now
+		h.progressMu.Unlock()
+		return detailStateText(false, d.Complete, d.Seeding, d.Peers, d.SpeedBPS, 0)
+	}
+	if d.Complete {
+		return detailStateText(true, d.Complete, d.Seeding, d.Peers, d.SpeedBPS, 0)
+	}
+	h.progressMu.Lock()
+	if h.lastProgressAt.IsZero() {
+		h.lastProgressAt = now
+		h.lastProgressBytes = d.Downloaded
+	}
+	if d.Downloaded > h.lastProgressBytes {
+		h.lastProgressBytes = d.Downloaded
+		h.lastProgressAt = now
+	}
+	idle := now.Sub(h.lastProgressAt)
+	h.progressMu.Unlock()
+	return detailStateText(true, false, false, d.Peers, d.SpeedBPS, idle)
+}
+
+// detailStateText 是状态判定的纯函数部分，便于单测覆盖各分支。
+func detailStateText(hasInfo, complete, seeding bool, peers int, speed float64, idle time.Duration) string {
+	switch {
+	case complete && seeding:
+		return btStateSeeding
+	case complete:
+		return btStateCompleted
+	case !hasInfo:
+		return btStateMetadata
+	case peers == 0:
+		return btStateSearching
+	case idle >= btStallThreshold && speed <= 0:
+		return btStateStalled
+	default:
+		return btStateDownloading
+	}
+}
+
+// peerList 采样当前已连接 peer 的逐条信息。
+func (h *Handle) peerList() []PeerInfo {
+	conns := h.t.PeerConns()
+	if len(conns) == 0 {
+		return nil
+	}
+	out := make([]PeerInfo, 0, len(conns))
+	for _, pc := range conns {
+		if pc == nil {
+			continue
+		}
+		pi := PeerInfo{
+			Source:  string(pc.Discovery),
+			Network: pc.Network,
+		}
+		if pc.RemoteAddr != nil {
+			pi.Addr = pc.RemoteAddr.String()
+		}
+		stats := pc.Stats()
+		pi.DownBPS = stats.DownloadRate
+		pi.UpBPS = stats.LastWriteUploadRate
+		pi.Downloaded = stats.BytesReadUsefulData.Int64()
+		pi.Uploaded = stats.BytesWrittenData.Int64()
+		pi.Pieces = stats.RemotePieceCount
+		out = append(out, pi)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Addr < out[j].Addr })
+	return out
 }
 
 // pieceBuckets 采样分片级完成度,并按等宽桶聚合。

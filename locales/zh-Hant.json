@@ -389,5 +389,14 @@
   "settingsLogLevelError": "錯誤",
   "settingsLogViewerLabel": "最近日誌",
   "settingsLogViewerRefreshBtn": "重新整理",
-  "settingsLogViewerEmpty": "尚無日誌"
+  "settingsLogViewerEmpty": "尚無日誌",
+  "detailsBtStateMetadata": "正在取得中繼資料",
+  "detailsBtStateSearching": "正在尋找節點",
+  "detailsBtStateStalled": "已停滯",
+  "detailsBtSectionPeers": "已連接節點",
+  "detailsBtPeersEmpty": "（無已連接節點）",
+  "detailsBtPeerInfo": "↓ {down} · ↑ {up} · 分片 {pieces}/{total} · {source}",
+  "detailsBtTrackerIdle": "等待 announce",
+  "detailsBtTrackerWorking": "正常（成功 {successes}，失敗 {failures}）",
+  "detailsBtTrackerError": "錯誤：{message}（成功 {successes}，失敗 {failures}）"
 }
