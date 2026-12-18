@@ -209,7 +209,7 @@ func (m *MainWindow) viewMain() {
 
 // viewToolbar 渲染顶部工具栏:新建 / 添加 Torrent / 暂停全部 / 恢复全部 / 搜索 / 设置。
 //
-// 它只属于主视图:设置页有自己的标题栏(返回 + 标题),不叠工具栏。
+// 它只属于主视图:设置页有自己的标题栏(返回图标 + 标题),不叠工具栏。
 func (m *MainWindow) viewToolbar() {
 	ui.Toolbar(func() {
 		iconButton(iconPlus, locales.MainToolbarNew(), locales.MainToolbarNew(), func() {
@@ -327,11 +327,13 @@ func (m *MainWindow) viewSidebar() {
 	})
 }
 
-// viewSettings 渲染设置页：返回按钮 + 标题 + 表单。
+// viewSettings 渲染设置页：返回图标按钮 + 标题 + 表单。
 func (m *MainWindow) viewSettings() {
 	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8), s.Padding(s.Pad(12)))).Children(func() {
 		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.Button(locales.SettingsHeaderBack()).OnClick(func() { m.settingsPage.Set(false) })
+			iconButton(iconBack, locales.SettingsHeaderBack(), locales.SettingsHeaderBack(), func() {
+				m.settingsPage.Set(false)
+			})
 			ui.Text(locales.SettingsHeaderTitle()).Style(s.FontWeight(s.Bold))
 		})
 		ui.ScrollView().Style(s.Grow(1)).Children(func() {
