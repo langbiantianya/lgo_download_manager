@@ -113,11 +113,9 @@ func (tl *taskList) view() {
 				Style(s.Of(s.Grow(1), s.FontWeight(s.Bold))).
 				OnClick(func() { tl.toggleSort(tl.headerNameSort()) })
 			ui.Text(func() string { return tl.headerSize.Get() }).
-				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true))).
-				OnClick(func() { tl.toggleSort(tl.headerSizeSort()) })
+				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true)))
 			ui.Text(func() string { return tl.headerStatus.Get() }).
-				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true))).
-				OnClick(func() { tl.toggleSort(tl.headerStatusSort()) })
+				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true)))
 		})
 		ui.Divider()
 		// 取数失败：错误条 + 重试入口，避免把「连不上引擎」显示成「暂无任务」。
@@ -430,22 +428,6 @@ func (tl *taskList) headerNameSort() api.TaskSort {
 		return api.SortNameDesc
 	}
 	return api.SortNameAsc
-}
-
-// headerSizeSort 返回点击大小表头应切换到的排序方式。
-func (tl *taskList) headerSizeSort() api.TaskSort {
-	if GlobalSettings.TaskSort == api.SortSizeDesc {
-		return api.SortSizeAsc
-	}
-	return api.SortSizeDesc
-}
-
-// headerStatusSort 返回点击状态表头应切换到的排序方式。
-func (tl *taskList) headerStatusSort() api.TaskSort {
-	if GlobalSettings.TaskSort == api.SortStatusAsc {
-		return api.SortStatusDesc
-	}
-	return api.SortStatusAsc
 }
 
 // toggleSort 应用点击表头得到的新排序并刷新列表。

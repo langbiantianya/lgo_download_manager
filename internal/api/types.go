@@ -225,6 +225,17 @@ type SetPriorityParams struct {
 	Priority int    `json:"priority"`
 }
 
+// EditTaskParams 是编辑任务可修改参数的请求。保存路径与线程数只能在
+// 尚未产生下载进度时修改；正在运行/做种的任务需先暂停。
+type EditTaskParams struct {
+	ID         string      `json:"id"`
+	SavePath   string      `json:"save_path"`
+	ChunkCount int         `json:"chunk_count"`
+	Priority   int         `json:"priority"`
+	Mirrors    []string    `json:"mirrors,omitempty"`
+	Auth       AuthOptions `json:"auth"`
+}
+
 // ExportTorrentParams 是导出 BT 任务 .torrent 文件的请求。
 type ExportTorrentParams struct {
 	ID string `json:"id"`

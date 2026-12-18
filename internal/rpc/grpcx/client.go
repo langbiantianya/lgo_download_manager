@@ -233,6 +233,19 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 		}
 		return nil
 
+	case api.MethodEditTask:
+		p, ok := asPtr[api.EditTaskParams](in)
+		if !ok {
+			return badIn(method, in, "*api.EditTaskParams")
+		}
+		if _, ok := asPtr[api.Empty](out); !ok {
+			return badOut(method, out, "*api.Empty")
+		}
+		if _, err := c.cli.EditTask(ctx, editTaskParamsToPB(*p)); err != nil {
+			return methodErrorf(method, err)
+		}
+		return nil
+
 	case api.MethodExportTorrent:
 		p, ok := asPtr[api.ExportTorrentParams](in)
 		if !ok {

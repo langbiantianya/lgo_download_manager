@@ -81,14 +81,17 @@ type stubHandler struct {
 // 存的是拷贝过的值而不是原始指针：调用方的结构体之后可能被改写，
 // 断言时看到的必须是「当时收到的」。
 type stubCall struct {
-	Method   string
-	TaskID   string
-	URL      string
-	Priority int
-	Mirrors  []string
-	Filter   api.StatusFilter
-	Sort     api.TaskSort
-	Settings api.Settings
+	Method     string
+	TaskID     string
+	URL        string
+	Priority   int
+	SavePath   string
+	ChunkCount int
+	Mirrors    []string
+	Auth       api.AuthOptions
+	Filter     api.StatusFilter
+	Sort       api.TaskSort
+	Settings   api.Settings
 }
 
 // Call 是一次服务端调用。
@@ -107,6 +110,13 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 	case *api.SetPriorityParams:
 		call.TaskID = p.ID
 		call.Priority = p.Priority
+	case *api.EditTaskParams:
+		call.TaskID = p.ID
+		call.SavePath = p.SavePath
+		call.ChunkCount = p.ChunkCount
+		call.Priority = p.Priority
+		call.Mirrors = append([]string(nil), p.Mirrors...)
+		call.Auth = p.Auth
 	case *api.ExportTorrentParams:
 		call.TaskID = p.ID
 	case *api.ProbeParams:
@@ -158,6 +168,7 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 	case api.MethodExportTorrent:
 		out.(*api.ExportTorrentResult).Data = []byte{0x00, 0x01, 0xfe, 0xff, 't', 'o', 'r'}
 	case api.MethodStart, api.MethodPause, api.MethodDelete, api.MethodSetPriority,
+		api.MethodEditTask,
 		api.MethodResumeSeeding, api.MethodStopSeeding, api.MethodResetSourceProfiles:
 		// 无负载：调用序列本身就是断言对象。
 	}
@@ -563,6 +574,7 @@ func contractCases() []contractCase {
 		{"准备阶段", nil, caseIsPreparing},
 		{"探测", nil, caseProbe},
 		{"BT 详情", nil, caseBTInfo},
+		{"编辑任务", nil, caseEditTask},
 		{"导出种子", nil, caseExportTorrent},
 		{"重置源画像", nil, caseResetSourceProfiles},
 		{"保存设置往返", nil, caseSaveSettings},
@@ -742,6 +754,39 @@ func caseBTInfo(t *testing.T, env *contractEnv) {
 	calls := env.h.callsOf(api.MethodBTInfo)
 	if len(calls) != 1 || calls[0].TaskID != "t1" {
 		t.Fatalf("BT 查询参数没原样送到服务端: %+v", calls)
+	}
+}
+
+// caseEditTask 断言编辑任务的可修改参数能原样穿过线格式。
+func caseEditTask(t *testing.T, env *contractEnv) {
+	params := api.EditTaskParams{
+		ID:         "t1",
+		SavePath:   "/data/edited.bin",
+		ChunkCount: 6,
+		Priority:   2,
+		Mirrors:    []string{"https://mirror.example.com/edited.bin"},
+		Auth: api.AuthOptions{
+			UserAgent: "Test-UA/1.0",
+			Cookies:   "sid=abc",
+			Referer:   "https://ref.example.com",
+		},
+	}
+	if err := env.cli.EditTask(params); err != nil {
+		t.Fatal(err)
+	}
+	calls := env.h.callsOf(api.MethodEditTask)
+	if len(calls) != 1 {
+		t.Fatalf("服务端应当只收到一次 edit_task，实际 %d 次", len(calls))
+	}
+	got := calls[0]
+	if got.TaskID != "t1" || got.SavePath != "/data/edited.bin" || got.ChunkCount != 6 || got.Priority != 2 {
+		t.Fatalf("edit_task 参数没原样送到服务端: %+v", got)
+	}
+	if len(got.Mirrors) != 1 || got.Mirrors[0] != "https://mirror.example.com/edited.bin" {
+		t.Fatalf("edit_task Mirrors 不一致: %v", got.Mirrors)
+	}
+	if got.Auth != params.Auth {
+		t.Fatalf("edit_task Auth = %+v, want %+v", got.Auth, params.Auth)
 	}
 }
 

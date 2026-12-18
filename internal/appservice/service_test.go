@@ -332,6 +332,7 @@ func TestCallWithoutSchedulerReturnsError(t *testing.T) {
 		api.MethodPause,
 		api.MethodDelete,
 		api.MethodSetPriority,
+		api.MethodEditTask,
 		api.MethodExportTorrent,
 		api.MethodResumeSeeding,
 		api.MethodStopSeeding,

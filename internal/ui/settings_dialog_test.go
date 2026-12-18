@@ -327,19 +327,12 @@ func TestProxyModeLabel(t *testing.T) {
 func TestSortLabel(t *testing.T) {
 	settingsTestLocale(t, "zh-Hans")
 	bySort := map[api.TaskSort]func() string{
-		api.SortCreatedDesc:  locales.SettingsSortCreatedDesc,
-		api.SortCreatedAsc:   locales.SettingsSortCreatedAsc,
-		api.SortNameAsc:      locales.SettingsSortNameAsc,
-		api.SortNameDesc:     locales.SettingsSortNameDesc,
-		api.SortSizeDesc:     locales.SettingsSortSizeDesc,
-		api.SortSizeAsc:      locales.SettingsSortSizeAsc,
-		api.SortProgressDesc: locales.SettingsSortProgressDesc,
-		api.SortProgressAsc:  locales.SettingsSortProgressAsc,
-		api.SortSpeedDesc:    locales.SettingsSortSpeedDesc,
-		api.SortSpeedAsc:     locales.SettingsSortSpeedAsc,
-		api.SortPriorityDesc: locales.SettingsSortPriorityDesc,
-		api.SortStatusAsc:    locales.SettingsSortStatusAsc,
-		api.SortStatusDesc:   locales.SettingsSortStatusDesc,
+		api.SortCreatedDesc:   locales.SettingsSortCreatedDesc,
+		api.SortCreatedAsc:    locales.SettingsSortCreatedAsc,
+		api.SortNameAsc:       locales.SettingsSortNameAsc,
+		api.SortNameDesc:      locales.SettingsSortNameDesc,
+		api.SortCompletedDesc: locales.SettingsSortCompletedDesc,
+		api.SortCompletedAsc:  locales.SettingsSortCompletedAsc,
 	}
 	for _, s := range api.AllTaskSorts() {
 		want, ok := bySort[s]

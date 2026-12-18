@@ -59,27 +59,20 @@ const (
 type TaskSort string
 
 const (
-	SortCreatedDesc  TaskSort = "created_desc"  // 按添加时间倒序（默认，最新的在前）
-	SortCreatedAsc   TaskSort = "created_asc"   // 按添加时间正序（最老的在前）
-	SortNameAsc      TaskSort = "name_asc"      // 按文件名正序（A-Z）
-	SortNameDesc     TaskSort = "name_desc"     // 按文件名倒序（Z-A）
-	SortSizeDesc     TaskSort = "size_desc"     // 按总大小倒序（最大在前）
-	SortSizeAsc      TaskSort = "size_asc"      // 按总大小正序（最小在前）
-	SortProgressDesc TaskSort = "progress_desc" // 按进度倒序（最接近完成在前）
-	SortProgressAsc  TaskSort = "progress_asc"  // 按进度正序（刚开始在前）
-	SortSpeedDesc    TaskSort = "speed_desc"    // 按当前下载速度倒序（最快在前）
-	SortSpeedAsc     TaskSort = "speed_asc"     // 按当前下载速度正序（最慢在前）
-	SortPriorityDesc TaskSort = "priority_desc" // 按优先级倒序（紧急在前）
-	SortStatusAsc    TaskSort = "status_asc"    // 按状态顺序
-	SortStatusDesc   TaskSort = "status_desc"   // 按状态倒序
+	SortCreatedDesc   TaskSort = "created_desc"   // 按添加时间倒序（默认，最新的在前）
+	SortCreatedAsc    TaskSort = "created_asc"    // 按添加时间正序（最老的在前）
+	SortNameAsc       TaskSort = "name_asc"       // 按文件名正序（A-Z）
+	SortNameDesc      TaskSort = "name_desc"      // 按文件名倒序（Z-A）
+	SortCompletedDesc TaskSort = "completed_desc" // 按完成时间倒序（最近完成的在前）
+	SortCompletedAsc  TaskSort = "completed_asc"  // 按完成时间正序（最早完成的在前）
 )
 
 // AllTaskSorts 列出所有可选排序选项，用于 UI 渲染。
 func AllTaskSorts() []TaskSort {
 	return []TaskSort{
-		SortCreatedDesc, SortCreatedAsc, SortNameAsc, SortNameDesc,
-		SortSizeDesc, SortSizeAsc, SortProgressDesc, SortProgressAsc,
-		SortSpeedDesc, SortSpeedAsc, SortPriorityDesc, SortStatusAsc, SortStatusDesc,
+		SortCreatedDesc, SortCreatedAsc,
+		SortNameAsc, SortNameDesc,
+		SortCompletedDesc, SortCompletedAsc,
 	}
 }
 

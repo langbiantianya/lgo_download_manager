@@ -228,6 +228,14 @@ func (s *server) SetPriority(ctx context.Context, req *pb.SetPriorityRequest) (*
 	return &pb.Empty{}, nil
 }
 
+func (s *server) EditTask(ctx context.Context, req *pb.EditTaskRequest) (*pb.Empty, error) {
+	in := editTaskParamsFromPB(req)
+	if err := s.h.Call(ctx, api.MethodEditTask, in, &api.Empty{}); err != nil {
+		return nil, internalErr(err)
+	}
+	return &pb.Empty{}, nil
+}
+
 func (s *server) ExportTorrent(ctx context.Context, req *pb.ExportTorrentRequest) (*pb.ExportTorrentResponse, error) {
 	out := &api.ExportTorrentResult{}
 	if err := s.h.Call(ctx, api.MethodExportTorrent, &api.ExportTorrentParams{ID: req.GetId()}, out); err != nil {

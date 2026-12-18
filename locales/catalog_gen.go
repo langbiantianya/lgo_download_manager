@@ -841,94 +841,24 @@ func (msgs Messages) SettingsSortNameDesc() string {
 	return Catalog.Format(msgs.locale, "settingsSortNameDesc", nil)
 }
 
-// SettingsSortSizeDesc says "总大小倒序（最大在前）"
+// SettingsSortCompletedDesc says "完成时间倒序（最近完成在前）"
 // in the language the app shows.
-func SettingsSortSizeDesc() string { return In(i18n.Locale()).SettingsSortSizeDesc() }
+func SettingsSortCompletedDesc() string { return In(i18n.Locale()).SettingsSortCompletedDesc() }
 
-// SettingsSortSizeDesc says "总大小倒序（最大在前）"
+// SettingsSortCompletedDesc says "完成时间倒序（最近完成在前）"
 // in the language of msgs.
-func (msgs Messages) SettingsSortSizeDesc() string {
-	return Catalog.Format(msgs.locale, "settingsSortSizeDesc", nil)
+func (msgs Messages) SettingsSortCompletedDesc() string {
+	return Catalog.Format(msgs.locale, "settingsSortCompletedDesc", nil)
 }
 
-// SettingsSortSizeAsc says "总大小正序（最小在前）"
+// SettingsSortCompletedAsc says "完成时间正序（最早完成在前）"
 // in the language the app shows.
-func SettingsSortSizeAsc() string { return In(i18n.Locale()).SettingsSortSizeAsc() }
+func SettingsSortCompletedAsc() string { return In(i18n.Locale()).SettingsSortCompletedAsc() }
 
-// SettingsSortSizeAsc says "总大小正序（最小在前）"
+// SettingsSortCompletedAsc says "完成时间正序（最早完成在前）"
 // in the language of msgs.
-func (msgs Messages) SettingsSortSizeAsc() string {
-	return Catalog.Format(msgs.locale, "settingsSortSizeAsc", nil)
-}
-
-// SettingsSortProgressDesc says "进度倒序（最接近完成在前）"
-// in the language the app shows.
-func SettingsSortProgressDesc() string { return In(i18n.Locale()).SettingsSortProgressDesc() }
-
-// SettingsSortProgressDesc says "进度倒序（最接近完成在前）"
-// in the language of msgs.
-func (msgs Messages) SettingsSortProgressDesc() string {
-	return Catalog.Format(msgs.locale, "settingsSortProgressDesc", nil)
-}
-
-// SettingsSortProgressAsc says "进度正序（刚开始在前）"
-// in the language the app shows.
-func SettingsSortProgressAsc() string { return In(i18n.Locale()).SettingsSortProgressAsc() }
-
-// SettingsSortProgressAsc says "进度正序（刚开始在前）"
-// in the language of msgs.
-func (msgs Messages) SettingsSortProgressAsc() string {
-	return Catalog.Format(msgs.locale, "settingsSortProgressAsc", nil)
-}
-
-// SettingsSortSpeedDesc says "下载速度倒序（最快在前）"
-// in the language the app shows.
-func SettingsSortSpeedDesc() string { return In(i18n.Locale()).SettingsSortSpeedDesc() }
-
-// SettingsSortSpeedDesc says "下载速度倒序（最快在前）"
-// in the language of msgs.
-func (msgs Messages) SettingsSortSpeedDesc() string {
-	return Catalog.Format(msgs.locale, "settingsSortSpeedDesc", nil)
-}
-
-// SettingsSortSpeedAsc says "下载速度正序（最慢在前）"
-// in the language the app shows.
-func SettingsSortSpeedAsc() string { return In(i18n.Locale()).SettingsSortSpeedAsc() }
-
-// SettingsSortSpeedAsc says "下载速度正序（最慢在前）"
-// in the language of msgs.
-func (msgs Messages) SettingsSortSpeedAsc() string {
-	return Catalog.Format(msgs.locale, "settingsSortSpeedAsc", nil)
-}
-
-// SettingsSortPriorityDesc says "优先级倒序（紧急在前）"
-// in the language the app shows.
-func SettingsSortPriorityDesc() string { return In(i18n.Locale()).SettingsSortPriorityDesc() }
-
-// SettingsSortPriorityDesc says "优先级倒序（紧急在前）"
-// in the language of msgs.
-func (msgs Messages) SettingsSortPriorityDesc() string {
-	return Catalog.Format(msgs.locale, "settingsSortPriorityDesc", nil)
-}
-
-// SettingsSortStatusAsc says "状态顺序"
-// in the language the app shows.
-func SettingsSortStatusAsc() string { return In(i18n.Locale()).SettingsSortStatusAsc() }
-
-// SettingsSortStatusAsc says "状态顺序"
-// in the language of msgs.
-func (msgs Messages) SettingsSortStatusAsc() string {
-	return Catalog.Format(msgs.locale, "settingsSortStatusAsc", nil)
-}
-
-// SettingsSortStatusDesc says "状态倒序"
-// in the language the app shows.
-func SettingsSortStatusDesc() string { return In(i18n.Locale()).SettingsSortStatusDesc() }
-
-// SettingsSortStatusDesc says "状态倒序"
-// in the language of msgs.
-func (msgs Messages) SettingsSortStatusDesc() string {
-	return Catalog.Format(msgs.locale, "settingsSortStatusDesc", nil)
+func (msgs Messages) SettingsSortCompletedAsc() string {
+	return Catalog.Format(msgs.locale, "settingsSortCompletedAsc", nil)
 }
 
 // SettingsLabelLanguage says "语言"
@@ -3561,4 +3491,104 @@ func TaskRowActionSetPriority() string { return In(i18n.Locale()).TaskRowActionS
 // in the language of msgs.
 func (msgs Messages) TaskRowActionSetPriority() string {
 	return Catalog.Format(msgs.locale, "taskRowActionSetPriority", nil)
+}
+
+// TaskRowActionEdit says "编辑任务"
+// in the language the app shows.
+func TaskRowActionEdit() string { return In(i18n.Locale()).TaskRowActionEdit() }
+
+// TaskRowActionEdit says "编辑任务"
+// in the language of msgs.
+func (msgs Messages) TaskRowActionEdit() string {
+	return Catalog.Format(msgs.locale, "taskRowActionEdit", nil)
+}
+
+// EditTaskTitle says "编辑任务"
+// in the language the app shows.
+func EditTaskTitle() string { return In(i18n.Locale()).EditTaskTitle() }
+
+// EditTaskTitle says "编辑任务"
+// in the language of msgs.
+func (msgs Messages) EditTaskTitle() string {
+	return Catalog.Format(msgs.locale, "editTaskTitle", nil)
+}
+
+// EditTaskSave says "保存"
+// in the language the app shows.
+func EditTaskSave() string { return In(i18n.Locale()).EditTaskSave() }
+
+// EditTaskSave says "保存"
+// in the language of msgs.
+func (msgs Messages) EditTaskSave() string {
+	return Catalog.Format(msgs.locale, "editTaskSave", nil)
+}
+
+// EditTaskThreadsLabel says "线程数"
+// in the language the app shows.
+func EditTaskThreadsLabel() string { return In(i18n.Locale()).EditTaskThreadsLabel() }
+
+// EditTaskThreadsLabel says "线程数"
+// in the language of msgs.
+func (msgs Messages) EditTaskThreadsLabel() string {
+	return Catalog.Format(msgs.locale, "editTaskThreadsLabel", nil)
+}
+
+// EditTaskThreadsInvalid says "线程数必须为正整数"
+// in the language the app shows.
+func EditTaskThreadsInvalid() string { return In(i18n.Locale()).EditTaskThreadsInvalid() }
+
+// EditTaskThreadsInvalid says "线程数必须为正整数"
+// in the language of msgs.
+func (msgs Messages) EditTaskThreadsInvalid() string {
+	return Catalog.Format(msgs.locale, "editTaskThreadsInvalid", nil)
+}
+
+// EditTaskUserAgentLabel says "User-Agent"
+// in the language the app shows.
+func EditTaskUserAgentLabel() string { return In(i18n.Locale()).EditTaskUserAgentLabel() }
+
+// EditTaskUserAgentLabel says "User-Agent"
+// in the language of msgs.
+func (msgs Messages) EditTaskUserAgentLabel() string {
+	return Catalog.Format(msgs.locale, "editTaskUserAgentLabel", nil)
+}
+
+// EditTaskCookiesLabel says "Cookies"
+// in the language the app shows.
+func EditTaskCookiesLabel() string { return In(i18n.Locale()).EditTaskCookiesLabel() }
+
+// EditTaskCookiesLabel says "Cookies"
+// in the language of msgs.
+func (msgs Messages) EditTaskCookiesLabel() string {
+	return Catalog.Format(msgs.locale, "editTaskCookiesLabel", nil)
+}
+
+// EditTaskLockedHint says "已有下载进度，保存路径与线程数不可修改"
+// in the language the app shows.
+func EditTaskLockedHint() string { return In(i18n.Locale()).EditTaskLockedHint() }
+
+// EditTaskLockedHint says "已有下载进度，保存路径与线程数不可修改"
+// in the language of msgs.
+func (msgs Messages) EditTaskLockedHint() string {
+	return Catalog.Format(msgs.locale, "editTaskLockedHint", nil)
+}
+
+// EditTaskEmptyPath says "保存路径不能为空"
+// in the language the app shows.
+func EditTaskEmptyPath() string { return In(i18n.Locale()).EditTaskEmptyPath() }
+
+// EditTaskEmptyPath says "保存路径不能为空"
+// in the language of msgs.
+func (msgs Messages) EditTaskEmptyPath() string {
+	return Catalog.Format(msgs.locale, "editTaskEmptyPath", nil)
+}
+
+// EditTaskRunningError says "请先暂停任务再编辑"
+// in the language the app shows.
+func EditTaskRunningError() string { return In(i18n.Locale()).EditTaskRunningError() }
+
+// EditTaskRunningError says "请先暂停任务再编辑"
+// in the language of msgs.
+func (msgs Messages) EditTaskRunningError() string {
+	return Catalog.Format(msgs.locale, "editTaskRunningError", nil)
 }

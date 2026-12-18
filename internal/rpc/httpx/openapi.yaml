@@ -144,6 +144,25 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /lgdm.v1.DownloadService/edit_task:
+    post:
+      summary: 编辑任务可修改参数
+      operationId: editTask
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EditTaskParams" }
+      responses:
+        "200":
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/InternalError" }
   /lgdm.v1.DownloadService/export_torrent:
     post:
       summary: 导出 BT 任务的 .torrent 文件
@@ -386,6 +405,18 @@ components:
       properties:
         id: { type: string }
         priority: { type: integer }
+    EditTaskParams:
+      type: object
+      required: [id, save_path]
+      properties:
+        id: { type: string }
+        save_path: { type: string }
+        chunk_count: { type: integer }
+        priority: { type: integer }
+        mirrors:
+          type: array
+          items: { type: string }
+        auth: { $ref: "#/components/schemas/AuthOptions" }
     ExportTorrentParams:
       type: object
       required: [id]

@@ -134,67 +134,42 @@ func (f StatusFilter) String() string { return string(f) }
 type TaskSort string
 
 const (
-	SortCreatedDesc  TaskSort = "created_desc"  // 按添加时间倒序（默认，最新的在前）
-	SortCreatedAsc   TaskSort = "created_asc"   // 按添加时间正序（最老的在前）
-	SortNameAsc      TaskSort = "name_asc"      // 按文件名正序（A-Z）
-	SortNameDesc     TaskSort = "name_desc"     // 按文件名倒序（Z-A）
-	SortSizeDesc     TaskSort = "size_desc"     // 按总大小倒序（最大在前）
-	SortSizeAsc      TaskSort = "size_asc"      // 按总大小正序（最小在前）
-	SortProgressDesc TaskSort = "progress_desc" // 按进度倒序（最接近完成在前）
-	SortProgressAsc  TaskSort = "progress_asc"  // 按进度正序（刚开始在前）
-	SortSpeedDesc    TaskSort = "speed_desc"    // 按当前下载速度倒序（最快在前）
-	SortSpeedAsc     TaskSort = "speed_asc"     // 按当前下载速度正序（最慢在前）
-	SortPriorityDesc TaskSort = "priority_desc" // 按优先级倒序（紧急在前）
-	SortStatusAsc    TaskSort = "status_asc"    // 按状态顺序
-	SortStatusDesc   TaskSort = "status_desc"   // 按状态倒序
+	SortCreatedDesc   TaskSort = "created_desc"   // 按添加时间倒序（默认，最新的在前）
+	SortCreatedAsc    TaskSort = "created_asc"    // 按添加时间正序（最老的在前）
+	SortNameAsc       TaskSort = "name_asc"       // 按文件名正序（A-Z）
+	SortNameDesc      TaskSort = "name_desc"      // 按文件名倒序（Z-A）
+	SortCompletedDesc TaskSort = "completed_desc" // 按完成时间倒序（最近完成的在前）
+	SortCompletedAsc  TaskSort = "completed_asc"  // 按完成时间正序（最早完成的在前）
 )
 
 // AllTaskSorts 列出所有可选排序选项，用于 UI 渲染。
 func AllTaskSorts() []TaskSort {
 	return []TaskSort{
-		SortCreatedDesc, SortCreatedAsc, SortNameAsc, SortNameDesc,
-		SortSizeDesc, SortSizeAsc, SortProgressDesc, SortProgressAsc,
-		SortSpeedDesc, SortSpeedAsc, SortPriorityDesc, SortStatusAsc, SortStatusDesc,
+		SortCreatedDesc, SortCreatedAsc,
+		SortNameAsc, SortNameDesc,
+		SortCompletedDesc, SortCompletedAsc,
 	}
 }
-
-// statusSortRank 是状态排序的语义顺序：活跃任务在前、终态在后。
-const statusSortRank = `CASE status WHEN 'Downloading' THEN 0 WHEN 'Pending' THEN 1 ` +
-	`WHEN 'Seeding' THEN 2 WHEN 'Paused' THEN 3 WHEN 'Completed' THEN 4 ` +
-	`WHEN 'Failed' THEN 5 WHEN 'FileLost' THEN 6 ELSE 7 END`
 
 // orderByClause 把 TaskSort 翻译成 SQL ORDER BY 子句。
 func (s TaskSort) orderByClause() string {
 	switch s {
 	case SortCreatedAsc:
 		return "ORDER BY created_at ASC, id ASC"
+	case SortNameAsc:
+		return "ORDER BY save_path ASC, id ASC"
+	case SortNameDesc:
+		return "ORDER BY save_path DESC, id ASC"
+	case SortCompletedAsc:
+		// 未完成任务（completed_at 为 NULL）始终排在后面。
+		return "ORDER BY (completed_at IS NULL) ASC, completed_at ASC, id ASC"
+	case SortCompletedDesc:
+		return "ORDER BY (completed_at IS NULL) ASC, completed_at DESC, id ASC"
 	case SortCreatedDesc:
 		// 必须按 created_at 排序：曾经这里用的是 updated_at，导致
 		// 默认视图会随着每 2 秒的进度刷盘不断重新排序（行跳动），
 		// 也与「按添加时间倒序」的语义不符。
 		return "ORDER BY created_at DESC, id ASC"
-	case SortNameAsc:
-		return "ORDER BY save_path ASC, id ASC"
-	case SortNameDesc:
-		return "ORDER BY save_path DESC, id ASC"
-	case SortSizeDesc:
-		return "ORDER BY total_size DESC, id ASC"
-	case SortSizeAsc:
-		return "ORDER BY total_size ASC, id ASC"
-	case SortProgressDesc:
-		return "ORDER BY CASE WHEN total_size > 0 THEN CAST(downloaded AS REAL)/total_size ELSE 0 END DESC, created_at DESC, id ASC"
-	case SortProgressAsc:
-		return "ORDER BY CASE WHEN total_size > 0 THEN CAST(downloaded AS REAL)/total_size ELSE 0 END ASC, created_at DESC, id ASC"
-	case SortSpeedDesc, SortSpeedAsc:
-		// 速度是运行期指标，不落库；调度器在内存中完成实际排序，
-		// 这里保留稳定的创建时间倒序作为基线（直接调用存储层时使用）。
-		return "ORDER BY created_at DESC, id ASC"
-	case SortPriorityDesc:
-		return "ORDER BY priority DESC, created_at DESC, id ASC"
-	case SortStatusAsc:
-		return "ORDER BY " + statusSortRank + " ASC, created_at DESC, id ASC"
-	case SortStatusDesc:
-		return "ORDER BY " + statusSortRank + " DESC, created_at DESC, id ASC"
 	default:
 		return "ORDER BY created_at DESC, id ASC"
 	}
@@ -1246,6 +1221,45 @@ func (s *Store) UpdateTaskPriority(id string, priority int) error {
 	_, err := s.db.Exec(`UPDATE tasks SET priority=?, updated_at=? WHERE id=?`,
 		priority, time.Now().UTC(), id)
 	return err
+}
+
+// TaskEditable 是一次任务参数编辑要写入的列。
+type TaskEditable struct {
+	SavePath   string
+	ChunkCount int
+	Priority   int
+	Mirrors    []string
+	AuthData   string
+}
+
+// UpdateTaskEditable 持久化任务可编辑参数。调用方负责校验运行状态与
+// 结构字段是否允许修改。
+func (s *Store) UpdateTaskEditable(id string, e TaskEditable) error {
+	if e.Priority < 0 {
+		e.Priority = 0
+	}
+	if e.Priority > 2 {
+		e.Priority = 2
+	}
+	mirrors := e.Mirrors
+	if mirrors == nil {
+		mirrors = []string{}
+	}
+	mirrorsJSON, err := json.Marshal(mirrors)
+	if err != nil {
+		return fmt.Errorf("store marshal mirrors: %w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`UPDATE tasks SET save_path=?, chunk_count=?, priority=?, mirrors=?, auth_data=?, updated_at=? WHERE id=?`,
+		e.SavePath, e.ChunkCount, e.Priority, string(mirrorsJSON), e.AuthData, time.Now().UTC(), id)
+	if err != nil {
+		return fmt.Errorf("store update editable: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 type scanner interface {

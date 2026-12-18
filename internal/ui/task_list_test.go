@@ -528,8 +528,8 @@ func TestTaskListLoadErrorIsNotShownAsEmpty(t *testing.T) {
 	}
 }
 
-// TestTaskListHeaderSortToggles 校验点击表头切换排序：名称/大小/状态在
-// 正倒序间切换，排序写入设置、触发持久化回调并重新取数。
+// TestTaskListHeaderSortToggles 校验点击名称表头在正倒序间切换排序：
+// 排序写入设置、触发持久化回调并重新取数。
 func TestTaskListHeaderSortToggles(t *testing.T) {
 	old := GlobalSettings
 	t.Cleanup(func() { GlobalSettings = old })
@@ -552,21 +552,4 @@ func TestTaskListHeaderSortToggles(t *testing.T) {
 		t.Fatalf("名称表头再次点击 = %q, want name_desc", GlobalSettings.TaskSort)
 	}
 
-	tl.toggleSort(tl.headerSizeSort())
-	if GlobalSettings.TaskSort != api.SortSizeDesc {
-		t.Fatalf("大小表头首次点击 = %q, want size_desc", GlobalSettings.TaskSort)
-	}
-	tl.toggleSort(tl.headerSizeSort())
-	if GlobalSettings.TaskSort != api.SortSizeAsc {
-		t.Fatalf("大小表头再次点击 = %q, want size_asc", GlobalSettings.TaskSort)
-	}
-
-	tl.toggleSort(tl.headerStatusSort())
-	if GlobalSettings.TaskSort != api.SortStatusAsc {
-		t.Fatalf("状态表头首次点击 = %q, want status_asc", GlobalSettings.TaskSort)
-	}
-	tl.toggleSort(tl.headerStatusSort())
-	if GlobalSettings.TaskSort != api.SortStatusDesc {
-		t.Fatalf("状态表头再次点击 = %q, want status_desc", GlobalSettings.TaskSort)
-	}
 }

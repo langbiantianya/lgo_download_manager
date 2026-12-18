@@ -485,6 +485,16 @@ func (m *Manager) Call(ctx context.Context, method string, in, out any) error {
 			}
 			return c.SetPriority(p.ID, p.Priority)
 
+		case api.MethodEditTask:
+			p, ok := in.(*api.EditTaskParams)
+			if !ok {
+				return fmt.Errorf("enginemgr: edit_task 参数类型不对")
+			}
+			if _, ok := out.(*api.Empty); !ok {
+				return fmt.Errorf("enginemgr: edit_task 结果类型不对")
+			}
+			return c.EditTask(*p)
+
 		case api.MethodExportTorrent:
 			p, ok := in.(*api.ExportTorrentParams)
 			if !ok {

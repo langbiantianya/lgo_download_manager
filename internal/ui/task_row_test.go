@@ -689,7 +689,7 @@ func TestTaskRowContextMenu_CopyLinkAndInfoHash(t *testing.T) {
 		t.Fatalf("right click row: %v", err)
 	}
 	labels := tt.Menu()
-	hasLink, hasHash, hasExport := false, false, false
+	hasLink, hasHash, hasExport, hasEdit := false, false, false, false
 	for _, l := range labels {
 		if l == locales.TaskRowActionCopyLink() {
 			hasLink = true
@@ -700,9 +700,12 @@ func TestTaskRowContextMenu_CopyLinkAndInfoHash(t *testing.T) {
 		if l == locales.TaskRowActionExportTorrent() {
 			hasExport = true
 		}
+		if l == locales.TaskRowActionEdit() {
+			hasEdit = true
+		}
 	}
-	if !hasLink || !hasHash || !hasExport {
-		t.Fatalf("右键菜单缺少复制/导出项: %v", labels)
+	if !hasLink || !hasHash || !hasExport || !hasEdit {
+		t.Fatalf("右键菜单缺少复制/导出/编辑项: %v", labels)
 	}
 	if err := tt.ChooseMenuItem(locales.TaskRowActionCopyLink()); err != nil {
 		t.Fatalf("choose copy link: %v", err)

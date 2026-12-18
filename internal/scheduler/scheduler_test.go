@@ -20,7 +20,6 @@ import (
 	"github.com/anacrolix/torrent/metainfo"
 
 	"lgo_download_manager/internal/bittorrent"
-	"lgo_download_manager/internal/engine"
 	"lgo_download_manager/internal/prealloc"
 	"lgo_download_manager/internal/protocol"
 	"lgo_download_manager/internal/store"
@@ -2062,6 +2061,136 @@ func TestSetPriority(t *testing.T) {
 	}
 }
 
+// TestEditTask 校验编辑任务：可修改路径/线程数/优先级/镜像/认证，
+// 已有进度或运行中/做种中时按约束拒绝，BT 任务保持线程数不变。
+func TestEditTask(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "lgdm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	mk := func(id, protocolName string, chunks int) *store.Task {
+		tk := &store.Task{
+			ID: id, URL: "https://example.com/" + id + ".bin",
+			SavePath: filepath.Join(dir, id+".bin"), Protocol: protocolName,
+			ChunkCount: chunks, ChunkProgress: make([]int64, chunks),
+			Status: store.TaskStatus.Pending,
+		}
+		if err := st.CreateTask(tk); err != nil {
+			t.Fatal(err)
+		}
+		return tk
+	}
+	mk("e1", string(protocol.ProtoHTTPS), 2)
+	mk("bt", string(protocol.ProtoBT), 7)
+	sc := New(st)
+	ch, unsub := sc.Subscribe()
+	defer unsub()
+
+	auth := protocol.AuthOptions{UserAgent: "UA/2", Cookies: "sid=1"}
+	if err := sc.EditTask("e1", EditTaskInput{
+		SavePath:   filepath.Join(dir, "edited.bin"),
+		ChunkCount: 4,
+		Priority:   9,
+		Mirrors:    []string{"https://mirror.example.com/e1.bin"},
+		Auth:       auth,
+	}); err != nil {
+		t.Fatalf("EditTask: %v", err)
+	}
+	got, err := st.GetTask("e1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SavePath != filepath.Join(dir, "edited.bin") || got.ChunkCount != 4 || got.Priority != 2 {
+		t.Fatalf("编辑后的字段 = %+v", got)
+	}
+	if len(got.Mirrors) != 1 || got.Mirrors[0] != "https://mirror.example.com/e1.bin" {
+		t.Fatalf("Mirrors = %v", got.Mirrors)
+	}
+	if decodeAuth(got.AuthData) != auth {
+		t.Fatalf("AuthData = %q", got.AuthData)
+	}
+	select {
+	case ev := <-ch:
+		if ev.Why != "updated" || ev.Task == nil || ev.Task.ID != "e1" {
+			t.Fatalf("updated event = %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("编辑后没有发布 updated 事件")
+	}
+
+	// 已有下载进度后不能再改路径/线程数，但优先级/认证仍可改。
+	if err := st.UpdateTaskProgress("e1", 10, []int64{10, 0, 0, 0}, store.TaskStatus.Paused, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := sc.EditTask("e1", EditTaskInput{
+		SavePath: filepath.Join(dir, "other.bin"), ChunkCount: 4,
+		Auth: auth,
+	}); err == nil {
+		t.Fatal("已有进度时修改保存路径应失败")
+	}
+	if err := sc.EditTask("e1", EditTaskInput{
+		SavePath: filepath.Join(dir, "edited.bin"), ChunkCount: 8,
+		Auth: auth,
+	}); err == nil {
+		t.Fatal("已有进度时修改线程数应失败")
+	}
+	if err := sc.EditTask("e1", EditTaskInput{
+		SavePath: filepath.Join(dir, "edited.bin"), ChunkCount: 4,
+		Priority: 1, Auth: auth,
+	}); err != nil {
+		t.Fatalf("已有进度时改优先级应成功: %v", err)
+	}
+
+	// BT 任务保持原线程数，路径可改（尚无进度）。
+	if err := sc.EditTask("bt", EditTaskInput{
+		SavePath: filepath.Join(dir, "bt-dir"), ChunkCount: 99,
+		Auth: auth,
+	}); err != nil {
+		t.Fatalf("BT EditTask: %v", err)
+	}
+	gotBT, err := st.GetTask("bt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotBT.ChunkCount != 7 || gotBT.SavePath != filepath.Join(dir, "bt-dir") {
+		t.Fatalf("BT 编辑结果 = %+v", gotBT)
+	}
+
+	// 运行中与做种中的任务必须先暂停。
+	sc.mu.Lock()
+	sc.jobs["bt"] = &runningJob{task: gotBT}
+	sc.mu.Unlock()
+	if err := sc.EditTask("bt", EditTaskInput{SavePath: filepath.Join(dir, "x"), ChunkCount: 1}); err == nil {
+		t.Fatal("运行中的任务编辑应失败")
+	}
+	sc.mu.Lock()
+	delete(sc.jobs, "bt")
+	sc.mu.Unlock()
+	if err := st.UpdateTaskProgress("bt", 0, []int64{0}, store.TaskStatus.Seeding, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := sc.EditTask("bt", EditTaskInput{SavePath: filepath.Join(dir, "y"), ChunkCount: 7}); err == nil {
+		t.Fatal("做种中的任务编辑应失败")
+	}
+
+	// 参数校验。
+	if err := sc.EditTask("e1", EditTaskInput{SavePath: "  ", ChunkCount: 4}); err == nil {
+		t.Fatal("空保存路径应失败")
+	}
+	if err := sc.EditTask("e1", EditTaskInput{SavePath: "/x", ChunkCount: 0}); err == nil {
+		t.Fatal("非法线程数应失败")
+	}
+	if err := sc.EditTask("e1", EditTaskInput{SavePath: "/x", ChunkCount: 4, Mirrors: []string{"http://mirror.example.com/x"}}); err == nil {
+		t.Fatal("跨协议镜像应失败")
+	}
+	if err := sc.EditTask("missing", EditTaskInput{SavePath: "/x", ChunkCount: 1}); err == nil {
+		t.Fatal("不存在的任务应失败")
+	}
+}
+
 // TestExportTorrent 校验导出 .torrent：优先落库完整元数据（保留 tracker /
 // webseed），只有 info 字典时合成最小种子，未缓存的本机 .torrent 来源
 // 可回退原文件；非 BT 任务与尚无元数据的磁力任务返回错误。
@@ -2146,67 +2275,5 @@ func TestExportTorrent(t *testing.T) {
 	}
 	if _, err := sc.ExportTorrent(context.Background(), "missing"); err == nil {
 		t.Fatal("不存在的任务应返回错误")
-	}
-}
-
-// TestListSortsByLiveSpeed 校验速度排序按运行中任务的实时下载速度排序，
-// 无速度/未运行任务视为 0；正倒序与状态筛选都保留。
-func TestListSortsByLiveSpeed(t *testing.T) {
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "lgdm.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-
-	base := time.Now().UTC()
-	for i, id := range []string{"slow", "fast", "mid", "idle"} {
-		status := store.TaskStatus.Downloading
-		if id == "idle" {
-			status = store.TaskStatus.Paused
-		}
-		tk := &store.Task{
-			ID: id, URL: "http://example/" + id, SavePath: filepath.Join(dir, id+".bin"),
-			Protocol: string(protocol.ProtoHTTP), ChunkCount: 1, ChunkProgress: []int64{0},
-			Status: status, CreatedAt: base.Add(time.Duration(i) * time.Second),
-		}
-		if err := st.CreateTask(tk); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sc := New(st)
-	for id, speed := range map[string]float64{"slow": 100, "fast": 900, "mid": 400} {
-		rj := &runningJob{task: &store.Task{ID: id}}
-		rj.lastSnapshot = engine.Progress{SpeedBPS: speed}
-		sc.jobs[id] = rj
-	}
-
-	ids := func(tasks []*store.Task) string {
-		out := make([]string, 0, len(tasks))
-		for _, tk := range tasks {
-			out = append(out, tk.ID)
-		}
-		return strings.Join(out, ",")
-	}
-	desc, err := sc.List(store.FilterAll, store.SortSpeedDesc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := ids(desc), "fast,mid,slow,idle"; got != want {
-		t.Fatalf("速度倒序 = %q, want %q", got, want)
-	}
-	asc, err := sc.List(store.FilterAll, store.SortSpeedAsc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := ids(asc), "idle,slow,mid,fast"; got != want {
-		t.Fatalf("速度正序 = %q, want %q", got, want)
-	}
-	filtered, err := sc.List(store.FilterDownloading, store.SortSpeedDesc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := ids(filtered), "fast,mid,slow"; got != want {
-		t.Fatalf("筛选+速度倒序 = %q, want %q", got, want)
 	}
 }

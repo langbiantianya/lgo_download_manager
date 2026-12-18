@@ -1331,7 +1331,7 @@ func TestTrafficTotalsSumsDownloadedAndUploaded(t *testing.T) {
 	}
 }
 
-func TestListTasksSortExtended(t *testing.T) {
+func TestListTasksSortByCompletedAt(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(filepath.Join(dir, "state.db"))
 	if err != nil {
@@ -1339,21 +1339,25 @@ func TestListTasksSortExtended(t *testing.T) {
 	}
 	defer s.Close()
 
-	mk := func(id string, size, downloaded int64, priority int, status Status) {
+	base := time.Now().UTC()
+	for i, id := range []string{"old", "new", "unfinished"} {
 		if err := s.CreateTask(&Task{
 			ID: id, URL: "u-" + id, SavePath: "/tmp/" + id + ".bin", Protocol: "HTTP",
-			ChunkProgress: []int64{}, Status: TaskStatus.Pending,
+			ChunkProgress: []int64{}, Status: TaskStatus.Completed,
+			CreatedAt: base.Add(time.Duration(i) * time.Second),
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.db.Exec(`UPDATE tasks SET total_size=?, downloaded=?, priority=?, status=? WHERE id=?`,
-			size, downloaded, priority, string(status), id); err != nil {
-			t.Fatal(err)
-		}
 	}
-	mk("a", 300, 150, 0, TaskStatus.Completed)
-	mk("b", 100, 100, 2, TaskStatus.Downloading)
-	mk("c", 200, 20, 1, TaskStatus.Failed)
+	if _, err := s.db.Exec(`UPDATE tasks SET completed_at=? WHERE id='old'`, base.Add(1*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE tasks SET completed_at=? WHERE id='new'`, base.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE tasks SET status=?, completed_at=NULL WHERE id='unfinished'`, string(TaskStatus.Downloading)); err != nil {
+		t.Fatal(err)
+	}
 
 	check := func(sort TaskSort, want string) {
 		t.Helper()
@@ -1365,13 +1369,47 @@ func TestListTasksSortExtended(t *testing.T) {
 			t.Fatalf("%s order = %v, want %s", sort, ids, want)
 		}
 	}
-	check(SortSizeDesc, "acb")
-	check(SortSizeAsc, "bca")
-	check(SortProgressDesc, "bac")
-	check(SortProgressAsc, "cab")
-	check(SortPriorityDesc, "bca")
-	check(SortStatusAsc, "bac")
-	check(SortStatusDesc, "cab")
+	check(SortCompletedDesc, "newoldunfinished")
+	check(SortCompletedAsc, "oldnewunfinished")
+}
+
+func TestUpdateTaskEditable(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	tk := &Task{
+		ID: "e1", URL: "https://example.com/a.bin", SavePath: "/tmp/a.bin",
+		Protocol: "HTTPS", ChunkCount: 2, ChunkProgress: []int64{0, 0},
+		Status: TaskStatus.Pending, AuthData: `{"UserAgent":"old"}`,
+	}
+	if err := s.CreateTask(tk); err != nil {
+		t.Fatal(err)
+	}
+	err = s.UpdateTaskEditable("e1", TaskEditable{
+		SavePath: "/tmp/b.bin", ChunkCount: 4, Priority: 2,
+		Mirrors: []string{"https://mirror.example.com/b.bin"}, AuthData: `{"UserAgent":"new"}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetTask("e1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SavePath != "/tmp/b.bin" || got.ChunkCount != 4 || got.Priority != 2 {
+		t.Fatalf("editable fields = %+v", got)
+	}
+	if len(got.Mirrors) != 1 || got.Mirrors[0] != "https://mirror.example.com/b.bin" {
+		t.Fatalf("Mirrors = %v", got.Mirrors)
+	}
+	if got.AuthData != `{"UserAgent":"new"}` {
+		t.Fatalf("AuthData = %q", got.AuthData)
+	}
+	if err := s.UpdateTaskEditable("missing", TaskEditable{SavePath: "/x", ChunkCount: 1}); err == nil {
+		t.Fatal("missing task should fail")
+	}
 }
 
 // TestSettingsStartupFlagsRoundTrip 校验启动恢复与退出确认开关的默认值与持久化。

@@ -23,6 +23,7 @@ service DownloadService {
   rpc PauseTask(TaskRef) returns (Empty);
   rpc DeleteTask(DeleteRequest) returns (Empty);
   rpc SetPriority(SetPriorityRequest) returns (Empty);
+  rpc EditTask(EditTaskRequest) returns (Empty);
   rpc ExportTorrent(ExportTorrentRequest) returns (ExportTorrentResponse);
   rpc ResumeSeeding(TaskRef) returns (Empty);
   rpc StopSeeding(TaskRef) returns (Empty);
@@ -67,15 +68,8 @@ enum TaskSort {
   TASK_SORT_CREATED_ASC = 2;
   TASK_SORT_NAME_ASC = 3;
   TASK_SORT_NAME_DESC = 4;
-  TASK_SORT_SIZE_DESC = 5;
-  TASK_SORT_SIZE_ASC = 6;
-  TASK_SORT_PROGRESS_DESC = 7;
-  TASK_SORT_PROGRESS_ASC = 8;
-  TASK_SORT_PRIORITY_DESC = 9;
-  TASK_SORT_STATUS_ASC = 10;
-  TASK_SORT_STATUS_DESC = 11;
-  TASK_SORT_SPEED_DESC = 12;
-  TASK_SORT_SPEED_ASC = 13;
+  TASK_SORT_COMPLETED_DESC = 5;
+  TASK_SORT_COMPLETED_ASC = 6;
 }
 
 // ProxyMode 是代理模式。
@@ -114,6 +108,16 @@ message DeleteRequest {
 message SetPriorityRequest {
   string id = 1;
   int32 priority = 2;
+}
+
+// EditTaskRequest 是编辑任务可修改参数的请求。
+message EditTaskRequest {
+  string id = 1;
+  string save_path = 2;
+  int32 chunk_count = 3;
+  int32 priority = 4;
+  repeated string mirrors = 5;
+  AuthOptions auth = 6;
 }
 
 // ExportTorrentRequest 是导出 BT 任务 .torrent 的请求。

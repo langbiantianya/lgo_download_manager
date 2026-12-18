@@ -79,15 +79,8 @@
   "settingsSortCreatedAsc": "添加时间正序（最老在前）",
   "settingsSortNameAsc": "文件名正序（A-Z）",
   "settingsSortNameDesc": "文件名倒序（Z-A）",
-  "settingsSortSizeDesc": "总大小倒序（最大在前）",
-  "settingsSortSizeAsc": "总大小正序（最小在前）",
-  "settingsSortProgressDesc": "进度倒序（最接近完成在前）",
-  "settingsSortProgressAsc": "进度正序（刚开始在前）",
-  "settingsSortSpeedDesc": "下载速度倒序（最快在前）",
-  "settingsSortSpeedAsc": "下载速度正序（最慢在前）",
-  "settingsSortPriorityDesc": "优先级倒序（紧急在前）",
-  "settingsSortStatusAsc": "状态顺序",
-  "settingsSortStatusDesc": "状态倒序",
+  "settingsSortCompletedDesc": "完成时间倒序（最近完成在前）",
+  "settingsSortCompletedAsc": "完成时间正序（最早完成在前）",
   "settingsLabelLanguage": "语言",
   "settingsLabelRpcTransport": "连接协议",
   "settingsRpcGrpc": "gRPC（推荐）",
@@ -503,7 +496,6 @@
   "addTaskBtPreviewUnavailable": "无法解析种子文件列表，可在下方手动输入要下载的文件路径。",
   "addTaskBtFilesRequired": "请至少勾选一个要下载的文件",
   "detailsBtSectionPiecesComplete": "完整分片（已校验）",
-
   "detailsStatus": "状态: {status}",
   "detailsProgress": "进度: {progress} ({downloaded} / {total})",
   "detailsSpeed": "速度: {speed}",
@@ -713,5 +705,15 @@
       }
     }
   },
-  "taskRowActionSetPriority": "设置优先级"
+  "taskRowActionSetPriority": "设置优先级",
+  "taskRowActionEdit": "编辑任务",
+  "editTaskTitle": "编辑任务",
+  "editTaskSave": "保存",
+  "editTaskThreadsLabel": "线程数",
+  "editTaskThreadsInvalid": "线程数必须为正整数",
+  "editTaskUserAgentLabel": "User-Agent",
+  "editTaskCookiesLabel": "Cookies",
+  "editTaskLockedHint": "已有下载进度，保存路径与线程数不可修改",
+  "editTaskEmptyPath": "保存路径不能为空",
+  "editTaskRunningError": "请先暂停任务再编辑"
 }

@@ -635,6 +635,7 @@ func (s *taskRowSignals) buildContextMenu(m *ui.Menu) {
 			sub.Item(opt.label).Checked(cur == opt.value).OnClick(func() { s.setPriority(opt.value) })
 		}
 	})
+	m.Item(locales.TaskRowActionEdit()).OnClick(func() { showEditTaskDialog(t, s.svc, globalWin) })
 	m.Item(locales.TaskRowActionDetails()).OnClick(func() { s.showDetails() })
 	m.Separator()
 	m.Item(locales.TaskRowActionDelete()).Danger().OnClick(func() { s.deleteSelf() })

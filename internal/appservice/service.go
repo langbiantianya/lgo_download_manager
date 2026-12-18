@@ -183,7 +183,8 @@ func (s *Service) Events() (<-chan api.Event, func()) {
 func needsScheduler(method string) bool {
 	switch method {
 	case api.MethodList, api.MethodAdd, api.MethodStart, api.MethodPause,
-		api.MethodDelete, api.MethodSetPriority, api.MethodExportTorrent, api.MethodResumeSeeding, api.MethodStopSeeding,
+		api.MethodDelete, api.MethodSetPriority, api.MethodEditTask,
+		api.MethodExportTorrent, api.MethodResumeSeeding, api.MethodStopSeeding,
 		api.MethodIsPreparing, api.MethodBTInfo,
 		api.MethodResetSourceProfiles:
 		return true
@@ -284,6 +285,22 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			return fmt.Errorf("appservice: set_priority 参数类型不对")
 		}
 		return s.sc.SetPriority(p.ID, p.Priority)
+
+	case api.MethodEditTask:
+		p, ok := in.(*api.EditTaskParams)
+		if !ok {
+			return fmt.Errorf("appservice: edit_task 参数类型不对")
+		}
+		if _, ok := out.(*api.Empty); !ok {
+			return fmt.Errorf("appservice: edit_task 结果类型不对")
+		}
+		return s.sc.EditTask(p.ID, scheduler.EditTaskInput{
+			SavePath:   p.SavePath,
+			ChunkCount: p.ChunkCount,
+			Priority:   p.Priority,
+			Mirrors:    p.Mirrors,
+			Auth:       toProtocolAuthOptions(p.Auth),
+		})
 
 	case api.MethodExportTorrent:
 		p, ok := in.(*api.ExportTorrentParams)

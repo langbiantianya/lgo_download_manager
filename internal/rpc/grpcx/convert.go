@@ -94,37 +94,23 @@ var filterFromPB = map[pb.StatusFilter]api.StatusFilter{
 
 // 契约层的零值（空串）表示「默认排序」，与 HTTP 传输传空字符串的语义一致。
 var sortToPB = map[api.TaskSort]pb.TaskSort{
-	"":                   pb.TaskSort_TASK_SORT_UNSPECIFIED,
-	api.SortCreatedDesc:  pb.TaskSort_TASK_SORT_CREATED_DESC,
-	api.SortCreatedAsc:   pb.TaskSort_TASK_SORT_CREATED_ASC,
-	api.SortNameAsc:      pb.TaskSort_TASK_SORT_NAME_ASC,
-	api.SortNameDesc:     pb.TaskSort_TASK_SORT_NAME_DESC,
-	api.SortSizeDesc:     pb.TaskSort_TASK_SORT_SIZE_DESC,
-	api.SortSizeAsc:      pb.TaskSort_TASK_SORT_SIZE_ASC,
-	api.SortProgressDesc: pb.TaskSort_TASK_SORT_PROGRESS_DESC,
-	api.SortProgressAsc:  pb.TaskSort_TASK_SORT_PROGRESS_ASC,
-	api.SortSpeedDesc:    pb.TaskSort_TASK_SORT_SPEED_DESC,
-	api.SortSpeedAsc:     pb.TaskSort_TASK_SORT_SPEED_ASC,
-	api.SortPriorityDesc: pb.TaskSort_TASK_SORT_PRIORITY_DESC,
-	api.SortStatusAsc:    pb.TaskSort_TASK_SORT_STATUS_ASC,
-	api.SortStatusDesc:   pb.TaskSort_TASK_SORT_STATUS_DESC,
+	"":                    pb.TaskSort_TASK_SORT_UNSPECIFIED,
+	api.SortCreatedDesc:   pb.TaskSort_TASK_SORT_CREATED_DESC,
+	api.SortCreatedAsc:    pb.TaskSort_TASK_SORT_CREATED_ASC,
+	api.SortNameAsc:       pb.TaskSort_TASK_SORT_NAME_ASC,
+	api.SortNameDesc:      pb.TaskSort_TASK_SORT_NAME_DESC,
+	api.SortCompletedDesc: pb.TaskSort_TASK_SORT_COMPLETED_DESC,
+	api.SortCompletedAsc:  pb.TaskSort_TASK_SORT_COMPLETED_ASC,
 }
 
 var sortFromPB = map[pb.TaskSort]api.TaskSort{
-	pb.TaskSort_TASK_SORT_UNSPECIFIED:   "",
-	pb.TaskSort_TASK_SORT_CREATED_DESC:  api.SortCreatedDesc,
-	pb.TaskSort_TASK_SORT_CREATED_ASC:   api.SortCreatedAsc,
-	pb.TaskSort_TASK_SORT_NAME_ASC:      api.SortNameAsc,
-	pb.TaskSort_TASK_SORT_NAME_DESC:     api.SortNameDesc,
-	pb.TaskSort_TASK_SORT_SIZE_DESC:     api.SortSizeDesc,
-	pb.TaskSort_TASK_SORT_SIZE_ASC:      api.SortSizeAsc,
-	pb.TaskSort_TASK_SORT_PROGRESS_DESC: api.SortProgressDesc,
-	pb.TaskSort_TASK_SORT_PROGRESS_ASC:  api.SortProgressAsc,
-	pb.TaskSort_TASK_SORT_SPEED_DESC:    api.SortSpeedDesc,
-	pb.TaskSort_TASK_SORT_SPEED_ASC:     api.SortSpeedAsc,
-	pb.TaskSort_TASK_SORT_PRIORITY_DESC: api.SortPriorityDesc,
-	pb.TaskSort_TASK_SORT_STATUS_ASC:    api.SortStatusAsc,
-	pb.TaskSort_TASK_SORT_STATUS_DESC:   api.SortStatusDesc,
+	pb.TaskSort_TASK_SORT_UNSPECIFIED:    "",
+	pb.TaskSort_TASK_SORT_CREATED_DESC:   api.SortCreatedDesc,
+	pb.TaskSort_TASK_SORT_CREATED_ASC:    api.SortCreatedAsc,
+	pb.TaskSort_TASK_SORT_NAME_ASC:       api.SortNameAsc,
+	pb.TaskSort_TASK_SORT_NAME_DESC:      api.SortNameDesc,
+	pb.TaskSort_TASK_SORT_COMPLETED_DESC: api.SortCompletedDesc,
+	pb.TaskSort_TASK_SORT_COMPLETED_ASC:  api.SortCompletedAsc,
 }
 
 // ---- 代理模式映射 ----
@@ -184,6 +170,33 @@ func listParamsFromPB(r *pb.ListRequest) *api.ListParams {
 	return &api.ListParams{
 		Filter: filterFromPB[r.GetFilter()],
 		Sort:   sortFromPB[r.GetSort()],
+	}
+}
+
+// editTaskParamsToPB 把编辑任务参数转成 proto 请求。
+func editTaskParamsToPB(p api.EditTaskParams) *pb.EditTaskRequest {
+	return &pb.EditTaskRequest{
+		Id:         p.ID,
+		SavePath:   p.SavePath,
+		ChunkCount: int32(p.ChunkCount),
+		Priority:   int32(p.Priority),
+		Mirrors:    slices.Clone(p.Mirrors),
+		Auth:       authToPB(p.Auth),
+	}
+}
+
+// editTaskParamsFromPB 把 proto 请求转回编辑任务参数。
+func editTaskParamsFromPB(r *pb.EditTaskRequest) *api.EditTaskParams {
+	if r == nil {
+		return &api.EditTaskParams{}
+	}
+	return &api.EditTaskParams{
+		ID:         r.GetId(),
+		SavePath:   r.GetSavePath(),
+		ChunkCount: int(r.GetChunkCount()),
+		Priority:   int(r.GetPriority()),
+		Mirrors:    slices.Clone(r.GetMirrors()),
+		Auth:       authFromPB(r.GetAuth()),
 	}
 }
 

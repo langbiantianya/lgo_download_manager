@@ -518,6 +518,15 @@ type AddTaskInput struct {
 	BTFiles []string
 }
 
+// EditTaskInput 是编辑已有任务可修改参数的输入。
+type EditTaskInput struct {
+	SavePath   string
+	ChunkCount int
+	Priority   int
+	Mirrors    []string
+	Auth       protocol.AuthOptions
+}
+
 // Add 在 store 中记录一个新任务并返回其自动生成的 ID。
 // 它并不会启动下载——如需启动请调用 Start。
 func (s *Scheduler) Add(in AddTaskInput) (*store.Task, error) {
@@ -1470,6 +1479,64 @@ func (s *Scheduler) SetPriority(taskID string, priority int) error {
 	return nil
 }
 
+// EditTask 修改非运行中任务的可编辑参数并发布 updated 事件。
+//
+// 运行中/做种中的任务必须先暂停；保存路径与线程数只允许在没有下载
+// 进度时修改，否则已有分片与 .part 文件会失去关联。BT 任务的线程数
+// 保持原值（不走分片调度），镜像源仍按 Add 的规则校验。
+func (s *Scheduler) EditTask(taskID string, in EditTaskInput) error {
+	tk, err := s.st.GetTask(taskID)
+	if err != nil {
+		return err
+	}
+	if s.running(taskID) || tk.Status == store.TaskStatus.Seeding {
+		return errors.New("scheduler: pause the task before editing it")
+	}
+	savePath := strings.TrimSpace(in.SavePath)
+	if savePath == "" {
+		return errors.New("scheduler: empty save path")
+	}
+	chunkCount := in.ChunkCount
+	if chunkCount <= 0 {
+		return errors.New("scheduler: invalid chunk count")
+	}
+	if IsBittorrentTask(tk) {
+		chunkCount = tk.ChunkCount
+	}
+	if (savePath != tk.SavePath || chunkCount != tk.ChunkCount) &&
+		(tk.Downloaded > 0 || sumInts(tk.ChunkProgress) > 0) {
+		return errors.New("scheduler: cannot change save path or thread count after download has started")
+	}
+	priority := in.Priority
+	if priority < 0 {
+		priority = 0
+	}
+	if priority > 2 {
+		priority = 2
+	}
+	mirrors, err := normalizeMirrors(tk.URL, protocol.ProtocolKind(tk.Protocol), in.Mirrors)
+	if err != nil {
+		return err
+	}
+	authBlob, err := json.Marshal(in.Auth)
+	if err != nil {
+		return fmt.Errorf("scheduler: encode auth: %w", err)
+	}
+	if err := s.st.UpdateTaskEditable(taskID, store.TaskEditable{
+		SavePath:   savePath,
+		ChunkCount: chunkCount,
+		Priority:   priority,
+		Mirrors:    mirrors,
+		AuthData:   string(authBlob),
+	}); err != nil {
+		return err
+	}
+	if tk2, gerr := s.st.GetTask(taskID); gerr == nil && tk2 != nil {
+		s.publish(Event{Why: "updated", Task: tk2})
+	}
+	return nil
+}
+
 // PauseAll 优雅取消所有正在运行的 job, 并阻塞至每个 job 都已落盘 Paused
 //
 // ctx 用于控制最大阻塞时间——若 ctx 被取消(典型用法是 5s 超时),函数立即
@@ -1627,49 +1694,7 @@ func (s *Scheduler) Delete(taskID string, deleteFiles bool) error {
 // UI 侧边栏应当传 FilterAll 或其它 StatusFilter 来获取子集。
 // 做种中已是持久化状态，直接由 store 在 SQL 层按状态过滤。
 func (s *Scheduler) List(filter store.StatusFilter, order store.TaskSort) ([]*store.Task, error) {
-	if order == store.SortSpeedDesc || order == store.SortSpeedAsc {
-		tasks, err := s.st.ListTasks(filter, store.SortCreatedDesc)
-		if err != nil {
-			return nil, err
-		}
-		speeds := s.currentTaskSpeeds()
-		desc := order == store.SortSpeedDesc
-		sort.SliceStable(tasks, func(i, j int) bool {
-			si, sj := speeds[tasks[i].ID], speeds[tasks[j].ID]
-			if si == sj {
-				return false
-			}
-			if desc {
-				return si > sj
-			}
-			return si < sj
-		})
-		return tasks, nil
-	}
 	return s.st.ListTasks(filter, order)
-}
-
-// currentTaskSpeeds 采样各运行中任务的当前下载速度（字节/秒）。没有进度
-// 上报或已不在运行的任务视为 0。
-func (s *Scheduler) currentTaskSpeeds() map[string]float64 {
-	s.mu.Lock()
-	jobs := make(map[string]*runningJob, len(s.jobs))
-	for id, rj := range s.jobs {
-		if rj != nil {
-			jobs[id] = rj
-		}
-	}
-	s.mu.Unlock()
-	speeds := make(map[string]float64, len(jobs))
-	for id, rj := range jobs {
-		rj.dirtyMu.Lock()
-		sp := rj.lastSnapshot.SpeedBPS
-		rj.dirtyMu.Unlock()
-		if sp > 0 {
-			speeds[id] = sp
-		}
-	}
-	return speeds
 }
 
 // running 报告任务当前是否占着 slot（含准备阶段）。

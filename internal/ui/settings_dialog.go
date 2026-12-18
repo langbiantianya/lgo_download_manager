@@ -827,24 +827,10 @@ func sortLabel(s api.TaskSort) string {
 		return locales.SettingsSortNameAsc()
 	case api.SortNameDesc:
 		return locales.SettingsSortNameDesc()
-	case api.SortSizeDesc:
-		return locales.SettingsSortSizeDesc()
-	case api.SortSizeAsc:
-		return locales.SettingsSortSizeAsc()
-	case api.SortProgressDesc:
-		return locales.SettingsSortProgressDesc()
-	case api.SortProgressAsc:
-		return locales.SettingsSortProgressAsc()
-	case api.SortSpeedDesc:
-		return locales.SettingsSortSpeedDesc()
-	case api.SortSpeedAsc:
-		return locales.SettingsSortSpeedAsc()
-	case api.SortPriorityDesc:
-		return locales.SettingsSortPriorityDesc()
-	case api.SortStatusAsc:
-		return locales.SettingsSortStatusAsc()
-	case api.SortStatusDesc:
-		return locales.SettingsSortStatusDesc()
+	case api.SortCompletedDesc:
+		return locales.SettingsSortCompletedDesc()
+	case api.SortCompletedAsc:
+		return locales.SettingsSortCompletedAsc()
 	}
 	return locales.SettingsSortCreatedDesc()
 }
