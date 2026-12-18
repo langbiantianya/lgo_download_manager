@@ -222,6 +222,44 @@ func TestAddTaskDialog_SubmitAddsAndStarts(t *testing.T) {
 	}
 }
 
+// TestAddTaskDialog_AddWithoutStart 关闭「立即开始下载」时只创建任务，
+// 不调用 Start，任务留在等待队列里。
+func TestAddTaskDialog_AddWithoutStart(t *testing.T) {
+	saveDir := t.TempDir()
+	withAddTaskTestSettings(t, api.Settings{
+		DefaultSaveDir: saveDir,
+		DefaultThreads: 2,
+		MinChunkSize:   1 << 20,
+	})
+
+	const rawURL = "https://example.com/queued.bin"
+	svc := &addTaskTestSvc{}
+	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: rawURL})
+	tt := ui.NewTester(f.view, 640, 560)
+	tt.Frame()
+	if !tt.HasText(locales.AddTaskStartNowCheck()) {
+		t.Fatalf("新建任务表单缺少立即开始复选框; texts = %q", tt.Texts())
+	}
+	f.startNow.Set(false)
+	tt.Frame()
+	if !tt.HasText(locales.AddTaskAddOnly()) {
+		t.Fatalf("关闭立即开始后主按钮应改为仅添加; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(locales.AddTaskAddOnly()); err != nil {
+		t.Fatalf("click add only: %v", err)
+	}
+	adds, starts := svc.recorded()
+	if len(adds) != 1 {
+		t.Fatalf("AddTask 调用 %d 次, want 1", len(adds))
+	}
+	if adds[0].URL != rawURL {
+		t.Fatalf("AddTask URL = %q, want %q", adds[0].URL, rawURL)
+	}
+	if len(starts) != 0 {
+		t.Fatalf("关闭立即开始后不应调用 Start: %v", starts)
+	}
+}
+
 // TestAddTaskDialog_EmptyURLShowsErrorAndDoesNotSubmit 回归：URL 为空时点
 // 「开始下载」不能再静默返回——要标红提示、不创建任务、并放开提交闩。
 func TestAddTaskDialog_EmptyURLShowsErrorAndDoesNotSubmit(t *testing.T) {

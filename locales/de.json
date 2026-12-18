@@ -347,5 +347,19 @@
   "editTaskEmptyPath": "Speicherpfad ist erforderlich",
   "editTaskRunningError": "Bitte pausieren Sie die Aufgabe, bevor Sie sie bearbeiten",
   "mainToolbarClearSearch": "Suche löschen",
-  "mainToolbarSearchResults": "{count} Ergebnisse"
+  "mainToolbarSearchResults": "{count} Ergebnisse",
+  "addTaskStartNowLabel": "Nach dem Hinzufügen",
+  "addTaskStartNowCheck": "Sofort herunterladen",
+  "settingsTabAbout": "Über",
+  "settingsAboutVersionLabel": "Version",
+  "settingsAboutCommitLabel": "Commit",
+  "settingsAboutBuildDateLabel": "Build-Zeitpunkt",
+  "settingsAboutCopyVersionBtn": "Versionsinfo kopieren",
+  "settingsAboutCheckUpdatesBtn": "Nach Updates suchen",
+  "settingsAboutLogDirLabel": "Log-Ordner",
+  "settingsAboutOpenLogDirBtn": "Log-Ordner öffnen",
+  "settingsAboutOpenLogFileBtn": "Aktuelles Protokoll öffnen",
+  "settingsAboutLogUnavailable": "Kein Log-Ordner konfiguriert (Protokolle nur auf stderr)",
+  "settingsAboutUpdatesLabel": "Updates",
+  "addTaskAddOnly": "Nur hinzufügen"
 }

@@ -347,5 +347,19 @@
   "editTaskEmptyPath": "儲存路徑不能為空",
   "editTaskRunningError": "請先暫停任務再編輯",
   "mainToolbarClearSearch": "清除搜尋",
-  "mainToolbarSearchResults": "{count} 個結果"
+  "mainToolbarSearchResults": "{count} 個結果",
+  "addTaskStartNowLabel": "新增後",
+  "addTaskStartNowCheck": "立即開始下載",
+  "settingsTabAbout": "關於",
+  "settingsAboutVersionLabel": "版本",
+  "settingsAboutCommitLabel": "提交",
+  "settingsAboutBuildDateLabel": "建置時間",
+  "settingsAboutCopyVersionBtn": "複製版本資訊",
+  "settingsAboutCheckUpdatesBtn": "檢查更新",
+  "settingsAboutLogDirLabel": "日誌目錄",
+  "settingsAboutOpenLogDirBtn": "開啟日誌目錄",
+  "settingsAboutOpenLogFileBtn": "開啟目前日誌",
+  "settingsAboutLogUnavailable": "未設定日誌目錄（日誌僅輸出至標準錯誤）",
+  "settingsAboutUpdatesLabel": "更新",
+  "addTaskAddOnly": "僅新增"
 }

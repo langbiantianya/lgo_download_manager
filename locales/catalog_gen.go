@@ -3614,3 +3614,143 @@ func MainToolbarSearchResults(count string) string {
 func (msgs Messages) MainToolbarSearchResults(count string) string {
 	return Catalog.Format(msgs.locale, "mainToolbarSearchResults", map[string]any{"count": count})
 }
+
+// AddTaskStartNowLabel says "添加后"
+// in the language the app shows.
+func AddTaskStartNowLabel() string { return In(i18n.Locale()).AddTaskStartNowLabel() }
+
+// AddTaskStartNowLabel says "添加后"
+// in the language of msgs.
+func (msgs Messages) AddTaskStartNowLabel() string {
+	return Catalog.Format(msgs.locale, "addTaskStartNowLabel", nil)
+}
+
+// AddTaskStartNowCheck says "立即开始下载"
+// in the language the app shows.
+func AddTaskStartNowCheck() string { return In(i18n.Locale()).AddTaskStartNowCheck() }
+
+// AddTaskStartNowCheck says "立即开始下载"
+// in the language of msgs.
+func (msgs Messages) AddTaskStartNowCheck() string {
+	return Catalog.Format(msgs.locale, "addTaskStartNowCheck", nil)
+}
+
+// SettingsTabAbout says "关于"
+// in the language the app shows.
+func SettingsTabAbout() string { return In(i18n.Locale()).SettingsTabAbout() }
+
+// SettingsTabAbout says "关于"
+// in the language of msgs.
+func (msgs Messages) SettingsTabAbout() string {
+	return Catalog.Format(msgs.locale, "settingsTabAbout", nil)
+}
+
+// SettingsAboutVersionLabel says "版本"
+// in the language the app shows.
+func SettingsAboutVersionLabel() string { return In(i18n.Locale()).SettingsAboutVersionLabel() }
+
+// SettingsAboutVersionLabel says "版本"
+// in the language of msgs.
+func (msgs Messages) SettingsAboutVersionLabel() string {
+	return Catalog.Format(msgs.locale, "settingsAboutVersionLabel", nil)
+}
+
+// SettingsAboutCommitLabel says "提交"
+// in the language the app shows.
+func SettingsAboutCommitLabel() string { return In(i18n.Locale()).SettingsAboutCommitLabel() }
+
+// SettingsAboutCommitLabel says "提交"
+// in the language of msgs.
+func (msgs Messages) SettingsAboutCommitLabel() string {
+	return Catalog.Format(msgs.locale, "settingsAboutCommitLabel", nil)
+}
+
+// SettingsAboutBuildDateLabel says "构建时间"
+// in the language the app shows.
+func SettingsAboutBuildDateLabel() string { return In(i18n.Locale()).SettingsAboutBuildDateLabel() }
+
+// SettingsAboutBuildDateLabel says "构建时间"
+// in the language of msgs.
+func (msgs Messages) SettingsAboutBuildDateLabel() string {
+	return Catalog.Format(msgs.locale, "settingsAboutBuildDateLabel", nil)
+}
+
+// SettingsAboutCopyVersionBtn says "复制版本信息"
+// in the language the app shows.
+func SettingsAboutCopyVersionBtn() string { return In(i18n.Locale()).SettingsAboutCopyVersionBtn() }
+
+// SettingsAboutCopyVersionBtn says "复制版本信息"
+// in the language of msgs.
+func (msgs Messages) SettingsAboutCopyVersionBtn() string {
+	return Catalog.Format(msgs.locale, "settingsAboutCopyVersionBtn", nil)
+}
+
+// SettingsAboutCheckUpdatesBtn says "检查更新"
+// in the language the app shows.
+func SettingsAboutCheckUpdatesBtn() string { return In(i18n.Locale()).SettingsAboutCheckUpdatesBtn() }
+
+// SettingsAboutCheckUpdatesBtn says "检查更新"
+// in the language of msgs.
+func (msgs Messages) SettingsAboutCheckUpdatesBtn() string {
+	return Catalog.Format(msgs.locale, "settingsAboutCheckUpdatesBtn", nil)
+}
+
+// SettingsAboutLogDirLabel says "日志目录"
+// in the language the app shows.
+func SettingsAboutLogDirLabel() string { return In(i18n.Locale()).SettingsAboutLogDirLabel() }
+
+// SettingsAboutLogDirLabel says "日志目录"
+// in the language of msgs.
+func (msgs Messages) SettingsAboutLogDirLabel() string {
+	return Catalog.Format(msgs.locale, "settingsAboutLogDirLabel", nil)
+}
+
+// SettingsAboutOpenLogDirBtn says "打开日志目录"
+// in the language the app shows.
+func SettingsAboutOpenLogDirBtn() string { return In(i18n.Locale()).SettingsAboutOpenLogDirBtn() }
+
+// SettingsAboutOpenLogDirBtn says "打开日志目录"
+// in the language of msgs.
+func (msgs Messages) SettingsAboutOpenLogDirBtn() string {
+	return Catalog.Format(msgs.locale, "settingsAboutOpenLogDirBtn", nil)
+}
+
+// SettingsAboutOpenLogFileBtn says "打开当前日志"
+// in the language the app shows.
+func SettingsAboutOpenLogFileBtn() string { return In(i18n.Locale()).SettingsAboutOpenLogFileBtn() }
+
+// SettingsAboutOpenLogFileBtn says "打开当前日志"
+// in the language of msgs.
+func (msgs Messages) SettingsAboutOpenLogFileBtn() string {
+	return Catalog.Format(msgs.locale, "settingsAboutOpenLogFileBtn", nil)
+}
+
+// SettingsAboutLogUnavailable says "未配置日志目录（日志仅输出到标准错误）"
+// in the language the app shows.
+func SettingsAboutLogUnavailable() string { return In(i18n.Locale()).SettingsAboutLogUnavailable() }
+
+// SettingsAboutLogUnavailable says "未配置日志目录（日志仅输出到标准错误）"
+// in the language of msgs.
+func (msgs Messages) SettingsAboutLogUnavailable() string {
+	return Catalog.Format(msgs.locale, "settingsAboutLogUnavailable", nil)
+}
+
+// SettingsAboutUpdatesLabel says "更新"
+// in the language the app shows.
+func SettingsAboutUpdatesLabel() string { return In(i18n.Locale()).SettingsAboutUpdatesLabel() }
+
+// SettingsAboutUpdatesLabel says "更新"
+// in the language of msgs.
+func (msgs Messages) SettingsAboutUpdatesLabel() string {
+	return Catalog.Format(msgs.locale, "settingsAboutUpdatesLabel", nil)
+}
+
+// AddTaskAddOnly says "仅添加"
+// in the language the app shows.
+func AddTaskAddOnly() string { return In(i18n.Locale()).AddTaskAddOnly() }
+
+// AddTaskAddOnly says "仅添加"
+// in the language of msgs.
+func (msgs Messages) AddTaskAddOnly() string {
+	return Catalog.Format(msgs.locale, "addTaskAddOnly", nil)
+}

@@ -8,6 +8,7 @@ package ui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -23,10 +24,17 @@ import (
 	"lgo_download_manager/internal/diskstat"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/rpc"
+	"lgo_download_manager/internal/version"
 	"lgo_download_manager/locales"
 )
 
 const mib = int64(1 << 20)
+
+// aboutReleasesURL 是「检查更新」打开的项目发布页；抽成变量便于测试替换。
+var aboutReleasesURL = "https://github.com/langbiantianya/lgo_download_manager/releases"
+
+// openAboutURL 打开外部链接的入口，测试可替换。
+var openAboutURL = openURL
 
 // 设置项的取值上限。超出上限的输入一律不采纳(保留上一个有效值):
 // 手滑填进来的数字(线程数 100000、分块 100000 MiB)没有实际意义,
@@ -735,6 +743,51 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		})
 	}
 
+	aboutPane := func() {
+		logDir := strings.TrimSpace(os.Getenv(logging.EnvLogDir))
+		ui.Form(func() {
+			ui.Field(locales.SettingsAboutVersionLabel(), func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Text(version.Version).Style(s.FontWeight(s.Bold))
+					ui.Spacer()
+					ui.Button(locales.SettingsAboutCopyVersionBtn()).OnClick(func() {
+						copyText(version.String())
+					})
+				})
+			})
+			ui.Field(locales.SettingsAboutCommitLabel(), func() {
+				ui.Text(version.Commit).Style(s.TextColor(s.Palette.TextMuted))
+			})
+			ui.Field(locales.SettingsAboutBuildDateLabel(), func() {
+				ui.Text(version.Date).Style(s.TextColor(s.Palette.TextMuted))
+			})
+			ui.Field(locales.SettingsAboutUpdatesLabel(), func() {
+				ui.Button(locales.SettingsAboutCheckUpdatesBtn()).OnClick(func() {
+					openAboutURL(aboutReleasesURL)
+				})
+			})
+			ui.Field(locales.SettingsAboutLogDirLabel(), func() {
+				ui.Column().Style(s.Gap(6)).Children(func() {
+					if logDir == "" {
+						ui.Text(locales.SettingsAboutLogUnavailable()).
+							Style(s.TextColor(s.Palette.TextMuted))
+						return
+					}
+					ui.Text(logDir).
+						Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						ui.Button(locales.SettingsAboutOpenLogDirBtn()).OnClick(func() {
+							openFolder(logDir)
+						})
+						ui.Button(locales.SettingsAboutOpenLogFileBtn()).OnClick(func() {
+							openFile(filepath.Join(logDir, "lgdm.log"))
+						})
+					})
+				})
+			})
+		})
+	}
+
 	adaptivePane := func() {
 		ui.Form(func() {
 			ui.Field(locales.SettingsLabelAdaptiveEnabled(), func() {
@@ -783,9 +836,10 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			locales.SettingsTabNetwork(),
 			locales.SettingsTabBittorrent(),
 			locales.SettingsTabAdaptive(),
+			locales.SettingsTabAbout(),
 		)
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(360)).Children(func() {
-			ui.TabPanels(tab, generalPane, downloadPane, limitPane, networkPane, bittorrentPane, adaptivePane)
+			ui.TabPanels(tab, generalPane, downloadPane, limitPane, networkPane, bittorrentPane, adaptivePane, aboutPane)
 		})
 	})
 }

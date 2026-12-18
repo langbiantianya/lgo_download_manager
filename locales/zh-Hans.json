@@ -724,5 +724,19 @@
         "type": "String"
       }
     }
-  }
+  },
+  "addTaskStartNowLabel": "添加后",
+  "addTaskStartNowCheck": "立即开始下载",
+  "settingsTabAbout": "关于",
+  "settingsAboutVersionLabel": "版本",
+  "settingsAboutCommitLabel": "提交",
+  "settingsAboutBuildDateLabel": "构建时间",
+  "settingsAboutCopyVersionBtn": "复制版本信息",
+  "settingsAboutCheckUpdatesBtn": "检查更新",
+  "settingsAboutLogDirLabel": "日志目录",
+  "settingsAboutOpenLogDirBtn": "打开日志目录",
+  "settingsAboutOpenLogFileBtn": "打开当前日志",
+  "settingsAboutLogUnavailable": "未配置日志目录（日志仅输出到标准错误）",
+  "settingsAboutUpdatesLabel": "更新",
+  "addTaskAddOnly": "仅添加"
 }

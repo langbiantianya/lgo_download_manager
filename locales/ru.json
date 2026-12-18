@@ -347,5 +347,19 @@
   "editTaskEmptyPath": "Укажите путь сохранения",
   "editTaskRunningError": "Приостановите задачу перед редактированием",
   "mainToolbarClearSearch": "Очистить поиск",
-  "mainToolbarSearchResults": "Результатов: {count}"
+  "mainToolbarSearchResults": "Результатов: {count}",
+  "addTaskStartNowLabel": "После добавления",
+  "addTaskStartNowCheck": "Начать загрузку сразу",
+  "settingsTabAbout": "О программе",
+  "settingsAboutVersionLabel": "Версия",
+  "settingsAboutCommitLabel": "Коммит",
+  "settingsAboutBuildDateLabel": "Дата сборки",
+  "settingsAboutCopyVersionBtn": "Копировать сведения о версии",
+  "settingsAboutCheckUpdatesBtn": "Проверить обновления",
+  "settingsAboutLogDirLabel": "Папка журналов",
+  "settingsAboutOpenLogDirBtn": "Открыть папку журналов",
+  "settingsAboutOpenLogFileBtn": "Открыть текущий журнал",
+  "settingsAboutLogUnavailable": "Папка журналов не задана (журналы выводятся только в stderr)",
+  "settingsAboutUpdatesLabel": "Обновления",
+  "addTaskAddOnly": "Только добавить"
 }

@@ -347,5 +347,19 @@
   "editTaskEmptyPath": "Save path is required",
   "editTaskRunningError": "Pause the task before editing it",
   "mainToolbarClearSearch": "Clear search",
-  "mainToolbarSearchResults": "{count} results"
+  "mainToolbarSearchResults": "{count} results",
+  "addTaskStartNowLabel": "After adding",
+  "addTaskStartNowCheck": "Start downloading immediately",
+  "settingsTabAbout": "About",
+  "settingsAboutVersionLabel": "Version",
+  "settingsAboutCommitLabel": "Commit",
+  "settingsAboutBuildDateLabel": "Build date",
+  "settingsAboutCopyVersionBtn": "Copy version info",
+  "settingsAboutCheckUpdatesBtn": "Check for updates",
+  "settingsAboutLogDirLabel": "Log folder",
+  "settingsAboutOpenLogDirBtn": "Open log folder",
+  "settingsAboutOpenLogFileBtn": "Open current log",
+  "settingsAboutLogUnavailable": "No log folder configured (logs go to stderr only)",
+  "settingsAboutUpdatesLabel": "Updates",
+  "addTaskAddOnly": "Add only"
 }

@@ -18,3 +18,6 @@ package ui
 // 否则每次点一个不存在的路径都跳错窗,体验差。
 func openFolder(dir string) { platformOpenFolder(dir) }
 func openFile(file string)  { platformOpenFile(file) }
+
+// openURL 让操作系统用默认浏览器打开链接。
+func openURL(url string) { platformOpenURL(url) }

@@ -347,5 +347,19 @@
   "editTaskEmptyPath": "保存先は必須です",
   "editTaskRunningError": "編集する前にタスクを一時停止してください",
   "mainToolbarClearSearch": "検索をクリア",
-  "mainToolbarSearchResults": "{count} 件の結果"
+  "mainToolbarSearchResults": "{count} 件の結果",
+  "addTaskStartNowLabel": "追加後",
+  "addTaskStartNowCheck": "すぐにダウンロードを開始",
+  "settingsTabAbout": "情報",
+  "settingsAboutVersionLabel": "バージョン",
+  "settingsAboutCommitLabel": "コミット",
+  "settingsAboutBuildDateLabel": "ビルド日時",
+  "settingsAboutCopyVersionBtn": "バージョン情報をコピー",
+  "settingsAboutCheckUpdatesBtn": "更新を確認",
+  "settingsAboutLogDirLabel": "ログフォルダ",
+  "settingsAboutOpenLogDirBtn": "ログフォルダを開く",
+  "settingsAboutOpenLogFileBtn": "現在のログを開く",
+  "settingsAboutLogUnavailable": "ログフォルダが未設定です（ログは標準エラーにのみ出力されます）",
+  "settingsAboutUpdatesLabel": "更新",
+  "addTaskAddOnly": "追加のみ"
 }

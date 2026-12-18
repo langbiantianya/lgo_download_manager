@@ -210,6 +210,9 @@ type addTaskForm struct {
 	// priority 是调度优先级下拉框的显示文案（本地化标签）。
 	priority *ui.Signal[string]
 
+	// startNow 控制提交后是否立即 Start；关闭时仅 AddTask 进入等待队列。
+	startNow *ui.Signal[bool]
+
 	// mirrors 是用户手动填写的镜像源（每行/逗号分隔）。BT 任务与批量
 	// 任务不显示该字段；showMirrors 控制可见性。
 	mirrors     *ui.Signal[string]
@@ -286,6 +289,7 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 		touched:      ui.NewSignal(false),
 		probe:        &debouncer{delay: probeDebounce},
 		priority:     ui.NewSignal(locales.AddTaskPriorityNormal()),
+		startNow:     ui.NewSignal(true),
 		mirrors:      ui.NewSignal(""),
 		showMirrors:  ui.NewSignal(true),
 		btSequential: ui.NewSignal(false),
@@ -364,6 +368,10 @@ func (f *addTaskForm) view() {
 					})
 				})
 
+				ui.Field(locales.AddTaskStartNowLabel(), func() {
+					ui.Checkbox(f.startNow, locales.AddTaskStartNowCheck())
+				})
+
 				ui.DynamicOn(f.showMirrors.Get, func(show bool) {
 					if !show {
 						return
@@ -420,7 +428,12 @@ func (f *addTaskForm) view() {
 				ui.Button(locales.AddTaskCancel()).
 					OnClick(f.close).
 					Disabled(func() bool { return f.submitting.Get() })
-				ui.PrimaryButton(locales.AddTaskStart()).
+				ui.PrimaryButton(func() string {
+					if f.startNow.Get() {
+						return locales.AddTaskStart()
+					}
+					return locales.AddTaskAddOnly()
+				}).
 					OnClick(f.startDownload).
 					Disabled(func() bool { return f.submitting.Get() })
 			})
@@ -898,6 +911,7 @@ func (f *addTaskForm) startDownload() {
 	// 优先级信号也必须在主线程快照：submit 在后台协程执行时直接读
 	// ui.Signal 会与主线程重绘产生数据竞争。
 	priority := addTaskPriorityValue(f.priority.Get())
+	startNow := f.startNow.Peek()
 	svc := f.svc
 
 	// 每条链接都要 AddTask + Start 两次阻塞往返。批量粘贴几十条时
@@ -994,7 +1008,7 @@ func (f *addTaskForm) startDownload() {
 				BTFiles:      btFiles,
 				Auth:         taskAuth,
 			})
-			if err == nil && tk != nil {
+			if err == nil && tk != nil && startNow {
 				err = svc.Start(tk.ID)
 			}
 			if err != nil {

@@ -38,3 +38,6 @@ func platformOpenFile(file string) {
 		_ = exec.Command("open", file).Run()
 	}()
 }
+
+// platformOpenURL 在 POSIX 平台上以默认浏览器打开链接。
+func platformOpenURL(url string) { platformOpenFile(url) }

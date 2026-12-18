@@ -59,3 +59,4 @@ func shellOpen(target string) error {
 
 func platformOpenFolder(dir string) { _ = shellOpen(dir) }
 func platformOpenFile(file string)  { _ = shellOpen(file) }
+func platformOpenURL(url string)    { _ = shellOpen(url) }

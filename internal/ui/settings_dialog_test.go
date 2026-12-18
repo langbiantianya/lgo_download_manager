@@ -123,6 +123,7 @@ func TestBuildSettingsContent_CategorizedTabs(t *testing.T) {
 		locales.SettingsTabNetwork,
 		locales.SettingsTabBittorrent,
 		locales.SettingsTabAdaptive,
+		locales.SettingsTabAbout,
 	} {
 		if !tt.HasText(label()) {
 			t.Errorf("tab %q is not shown", label())
