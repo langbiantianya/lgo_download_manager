@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -215,4 +216,76 @@ func TestAttachParentConsoleExists(t *testing.T) {
 	// 在 Windows 上,没有父 console 时 attach 会失败返回 false;在
 	// 其它平台上 stub 始终返回 true。这两种结果都说明函数可达。
 	AttachParentConsole()
+}
+
+// TestSetLevelRuntimeSwitchesHandler 验证 SetLevel 能在不重建 Logger 的
+// 情况下切换过滤级别：Info 下 Debug 被过滤，运行期切到 Debug 后立刻放行，
+// 再切到 Error 时 Info 也被过滤。
+func TestSetLevelRuntimeSwitchesHandler(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	origStderr := os.Stderr
+	os.Stderr = w
+	defer func() { os.Stderr = origStderr }()
+
+	if err := InitLevel(slog.LevelInfo, ""); err != nil {
+		t.Fatalf("InitLevel: %v", err)
+	}
+	defer func() {
+		SetLevel(slog.LevelInfo)
+		Close()
+	}()
+
+	L().Debug("debug-before-switch")
+	SetLevel(slog.LevelDebug)
+	L().Debug("debug-after-switch")
+	SetLevel(slog.LevelError)
+	L().Info("info-after-error")
+	L().Error("error-after-error")
+	_ = w.Close()
+
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, r); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	out := buf.String()
+	if strings.Contains(out, "debug-before-switch") {
+		t.Fatalf("Info 级别不应输出 Debug: %q", out)
+	}
+	if !strings.Contains(out, "debug-after-switch") {
+		t.Fatalf("切到 Debug 后应输出 Debug: %q", out)
+	}
+	if strings.Contains(out, "info-after-error") {
+		t.Fatalf("Error 级别不应输出 Info: %q", out)
+	}
+	if !strings.Contains(out, "error-after-error") {
+		t.Fatalf("Error 级别应输出 Error: %q", out)
+	}
+}
+
+// TestParseLevelAndNormalize 表驱动：级别名大小写/空白/别名统一归一。
+func TestParseLevelAndNormalize(t *testing.T) {
+	cases := []struct {
+		in    string
+		name  string
+		level slog.Level
+	}{
+		{"", "info", slog.LevelInfo},
+		{"DEBUG", "debug", slog.LevelDebug},
+		{" info ", "info", slog.LevelInfo},
+		{"warning", "warn", slog.LevelWarn},
+		{"Warn", "warn", slog.LevelWarn},
+		{"error", "error", slog.LevelError},
+		{"verbose", "info", slog.LevelInfo},
+	}
+	for _, c := range cases {
+		if got := NormalizeLevel(c.in); got != c.name {
+			t.Errorf("NormalizeLevel(%q) = %q, want %q", c.in, got, c.name)
+		}
+		if got := ParseLevel(c.in); got != c.level {
+			t.Errorf("ParseLevel(%q) = %v, want %v", c.in, got, c.level)
+		}
+	}
 }

@@ -381,5 +381,13 @@
   "settingsHandoffRunning": "Прослушивание 127.0.0.1:{port} (PID {pid})",
   "settingsHandoffStopped": "Не запущено (процесс в трее не прослушивает локальный порт)",
   "settingsHandoffStale": "Последний записанный порт {port} не отвечает (процесс мог завершиться)",
-  "settingsHandoffHint": "Расширение сначала использует локальный порт, а при недоступности — lgom://; правила перехвата управляются расширением."
+  "settingsHandoffHint": "Расширение сначала использует локальный порт, а при недоступности — lgom://; правила перехвата управляются расширением.",
+  "settingsLogLevelLabel": "Уровень журнала",
+  "settingsLogLevelDebug": "Отладка",
+  "settingsLogLevelInfo": "Информация",
+  "settingsLogLevelWarn": "Предупреждение",
+  "settingsLogLevelError": "Ошибка",
+  "settingsLogViewerLabel": "Последние записи журнала",
+  "settingsLogViewerRefreshBtn": "Обновить",
+  "settingsLogViewerEmpty": "Записей журнала пока нет"
 }

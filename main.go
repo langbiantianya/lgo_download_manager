@@ -232,6 +232,7 @@ func main() {
 		logging.Fatalf("engine: %v", err)
 	}
 	cur := eng.Settings()
+	logging.SetLevel(logging.ParseLevel(cur.LogLevel))
 	trayTracker := tray.NewTracker()
 	limitState := &trayLimitState{}
 
@@ -252,6 +253,7 @@ func main() {
 	// 引擎握手/保存设置后同步给 uimgr：下次启动 UI 会话时按新协议启动
 	// 服务，语言变更同时触发托盘与 UI 的本地化刷新。
 	eng.SetOnSettings(func(s api.Settings) {
+		logging.SetLevel(logging.ParseLevel(s.LogLevel))
 		uim.SetSettings(s)
 		uim.SetLanguage(s.Language)
 	})

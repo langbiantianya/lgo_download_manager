@@ -350,7 +350,8 @@ CREATE TABLE IF NOT EXISTS settings (
 	cookies             TEXT NOT NULL DEFAULT '',
 	ftp_passive         INTEGER NOT NULL DEFAULT 1,
 	prealloc            INTEGER NOT NULL DEFAULT 1,
-	max_concurrent      INTEGER NOT NULL DEFAULT 0
+	max_concurrent      INTEGER NOT NULL DEFAULT 0,
+	log_level           TEXT NOT NULL DEFAULT 'info'
 );
 -- bt_metainfo 缓存每个 BT 任务种子的 info 字典(原始 bencode 字节)。
 -- 与 tasks 分表存放:变长且可能很大(每 piece 20 字节),而 tasks 行
@@ -469,6 +470,9 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 		return err
 	}
 	if err := s.addColumnIfMissing("settings", "desktop_notifications", `INTEGER NOT NULL DEFAULT 1`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "log_level", `TEXT NOT NULL DEFAULT 'info'`); err != nil {
 		return err
 	}
 	if err := s.addColumnIfMissing("settings", "language", `TEXT NOT NULL DEFAULT ''`); err != nil {
@@ -1369,6 +1373,9 @@ type Settings struct {
 	// DesktopNotifications 控制任务完成/失败时是否发系统桌面通知。默认开启。
 	DesktopNotifications bool
 
+	// LogLevel 是运行期日志级别（debug/info/warn/error），默认 info。
+	LogLevel string
+
 	// Language 是当前 UI 界面语言(BCP-47 标签,如 zh-Hans/zh-Hant/ru/de/ja/en)。
 	// 空值表示「未设置」——settings.Load 会在首启时通过系统语言兜底;
 	// settings.Load 也会校验持久化的值,不再受支持的标签会被替换为默认。
@@ -1666,6 +1673,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		resumeOnStartup     int
 		confirmBeforeExit   int
 		desktopNotify       int
+		logLevel            string
 		language            string
 		btPort              int
 		btMaxPeers          int
@@ -1704,6 +1712,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(resume_on_startup, 1),
 		COALESCE(confirm_before_exit, 1),
 		COALESCE(desktop_notifications, 1),
+		COALESCE(log_level, 'info'),
 		COALESCE(language, ''),
 		COALESCE(rpc_transport, 'grpc'),
 		COALESCE(bt_port, 0),
@@ -1733,7 +1742,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		FROM settings WHERE id=1`,
 	).Scan(&saveDir, &threads, &minChunk, &ua, &cookies, &passive, &prealloc, &taskSort,
 		&proxyMode, &proxyURL, &proxyBypass, &proxyPACURL, &downloadLimit, &uploadLimit,
-		&lightMode, &maxConc, &autoStart, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &language, &rpcTransport,
+		&lightMode, &maxConc, &autoStart, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &logLevel, &language, &rpcTransport,
 		&btPort, &btMaxPeers, &btDlLimit, &btUlLimit, &btDHT, &btPEX, &btSeedRatio, &btMaxSeeding, &btMaxConcurrent, &btTrackers,
 		&btMaxUnverified, &btMaxPeerReq, &btPeersHigh,
 		&adaptiveEnabled, &adaptiveConc, &adaptiveRetry, &multiSource, &bandwidthBroker,
@@ -1809,6 +1818,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		ResumeOnStartup:      resumeOnStartup != 0,
 		ConfirmBeforeExit:    confirmBeforeExit != 0,
 		DesktopNotifications: desktopNotify != 0,
+		LogLevel:             logLevel,
 		// language 列缺省值为空:settings.Load 把空值视为「未设置」,
 		// 走系统语言兜底;校验/兜底都在 settings 层,这里只透传原始值。
 		Language: language,
@@ -1860,9 +1870,9 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		adaptive_enabled, adaptive_concurrency, adaptive_retry, multi_source, bandwidth_broker,
 		adaptive_min_concurrency, adaptive_max_concurrency,
 		bandwidth_bt_download_weight, bandwidth_bt_upload_weight, bandwidth_schedule,
-		resume_on_startup, confirm_before_exit, desktop_notifications,
+		resume_on_startup, confirm_before_exit, desktop_notifications, log_level,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -1910,6 +1920,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			resume_on_startup=excluded.resume_on_startup,
 			confirm_before_exit=excluded.confirm_before_exit,
 			desktop_notifications=excluded.desktop_notifications,
+			log_level=excluded.log_level,
 			initialized=excluded.initialized`,
 		s2.DefaultSaveDir, s2.DefaultThreads, s2.MinChunkSize,
 		s2.UserAgent, s2.Cookies, boolToInt(s2.FTPPassive), boolToInt(s2.Prealloc),
@@ -1948,6 +1959,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		boolToInt(s2.ResumeOnStartup),
 		boolToInt(s2.ConfirmBeforeExit),
 		boolToInt(s2.DesktopNotifications),
+		s2.LogLevel,
 	)
 	if err != nil {
 		return fmt.Errorf("settings save: %w", err)

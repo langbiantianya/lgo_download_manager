@@ -7,12 +7,15 @@
 package settings
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"path/filepath"
 	"testing"
 
 	"lgo_download_manager/internal/downloaddir"
+	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/store"
 )
 
@@ -45,6 +48,9 @@ func TestLoad_FirstRunDefaults(t *testing.T) {
 	}
 	if !got.DesktopNotifications {
 		t.Error("DesktopNotifications default = false, want true")
+	}
+	if got.LogLevel != "info" {
+		t.Errorf("LogLevel default = %q, want info", got.LogLevel)
 	}
 }
 
@@ -516,5 +522,51 @@ func TestResetDefaultsRestoresDefaultsAndPersists(t *testing.T) {
 		persisted.UserAgent != got.UserAgent ||
 		persisted.Language != "" || persisted.AutoStart || !persisted.LightMode {
 		t.Fatalf("persisted settings = %+v, want reset defaults %+v", persisted, got)
+	}
+}
+
+// TestLogLevelNormalizeAndApply 验证日志级别落库前归一，并立即作用于当前
+// 进程日志门面（运行期切换无需重启）。
+func TestLogLevelNormalizeAndApply(t *testing.T) {
+	oldAuto := applyAutoStart
+	applyAutoStart = func(bool) error { return nil }
+	defer func() { applyAutoStart = oldAuto }()
+	if err := logging.InitLevel(slog.LevelInfo, ""); err != nil {
+		t.Fatalf("InitLevel: %v", err)
+	}
+	defer func() {
+		logging.SetLevel(slog.LevelInfo)
+		_ = logging.Close()
+	}()
+
+	dbPath := filepath.Join(t.TempDir(), "state.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer st.Close()
+
+	got := Normalize(store.Settings{LogLevel: "WARNING"})
+	if got.LogLevel != "warn" {
+		t.Fatalf("Normalize(WARNING).LogLevel = %q, want warn", got.LogLevel)
+	}
+	if err := Save(st, store.Settings{DefaultSaveDir: t.TempDir(), LogLevel: "debug"}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if !logging.L().Enabled(context.Background(), slog.LevelDebug) {
+		t.Fatal("Save debug 后当前进程日志级别没有切到 Debug")
+	}
+	if err := Save(st, store.Settings{DefaultSaveDir: t.TempDir(), LogLevel: "bogus"}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	persisted, _, err := st.LoadSettingsEx()
+	if err != nil {
+		t.Fatalf("LoadSettingsEx: %v", err)
+	}
+	if persisted.LogLevel != "info" {
+		t.Fatalf("非法日志级别归一后 = %q, want info", persisted.LogLevel)
+	}
+	if logging.L().Enabled(context.Background(), slog.LevelDebug) {
+		t.Fatal("回落到 info 后不应再放行 Debug")
 	}
 }

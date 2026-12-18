@@ -381,5 +381,13 @@
   "settingsHandoffRunning": "Listening on 127.0.0.1:{port} (PID {pid})",
   "settingsHandoffStopped": "Not running (tray process is not listening on a local port)",
   "settingsHandoffStale": "Last recorded port {port} is not responding (the process may have exited)",
-  "settingsHandoffHint": "The extension prefers the local port and falls back to lgom:// when unavailable; takeover rules are managed by the extension."
+  "settingsHandoffHint": "The extension prefers the local port and falls back to lgom:// when unavailable; takeover rules are managed by the extension.",
+  "settingsLogLevelLabel": "Log level",
+  "settingsLogLevelDebug": "Debug",
+  "settingsLogLevelInfo": "Info",
+  "settingsLogLevelWarn": "Warning",
+  "settingsLogLevelError": "Error",
+  "settingsLogViewerLabel": "Recent log",
+  "settingsLogViewerRefreshBtn": "Refresh",
+  "settingsLogViewerEmpty": "No log entries yet"
 }

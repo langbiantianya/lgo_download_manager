@@ -764,9 +764,49 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		})
 	}
 
+	logLevelOpts := []string{
+		locales.SettingsLogLevelDebug(),
+		locales.SettingsLogLevelInfo(),
+		locales.SettingsLogLevelWarn(),
+		locales.SettingsLogLevelError(),
+	}
+	logLevelValues := []string{"debug", "info", "warn", "error"}
+	labelToLogLevel := make(map[string]string, len(logLevelOpts))
+	for i, lbl := range logLevelOpts {
+		labelToLogLevel[lbl] = logLevelValues[i]
+	}
+	logLevelLabel := func(v string) string {
+		v = logging.NormalizeLevel(v)
+		for i, val := range logLevelValues {
+			if val == v {
+				return logLevelOpts[i]
+			}
+		}
+		return logLevelOpts[1]
+	}
+	logLevelSig := ui.NewSignal(logLevelLabel(GlobalSettings.LogLevel))
+	watchChange(logLevelSig, func(lbl string) {
+		if v, ok := labelToLogLevel[lbl]; ok {
+			GlobalSettings.LogLevel = v
+			persist()
+		}
+	})
+
 	aboutPane := func() {
 		logDir := strings.TrimSpace(os.Getenv(logging.EnvLogDir))
+		logTail := ui.NewSignal("")
+		refreshLog := func() {
+			if logDir == "" {
+				logTail.Set("")
+				return
+			}
+			logTail.Set(readLogTail(filepath.Join(logDir, "lgdm.log"), 200))
+		}
+		refreshLog()
 		ui.Form(func() {
+			ui.Field(locales.SettingsLogLevelLabel(), func() {
+				ui.Select(logLevelSig, logLevelOpts)
+			})
 			ui.Field(locales.SettingsAboutVersionLabel(), func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Text(version.Version).Style(s.FontWeight(s.Bold))
@@ -803,6 +843,26 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 						ui.Button(locales.SettingsAboutOpenLogFileBtn()).OnClick(func() {
 							openFile(filepath.Join(logDir, "lgdm.log"))
 						})
+					})
+				})
+			})
+			ui.Field(locales.SettingsLogViewerLabel(), func() {
+				ui.Column().Style(s.Gap(6)).Children(func() {
+					if logDir == "" {
+						ui.Text(locales.SettingsAboutLogUnavailable()).
+							Style(s.TextColor(s.Palette.TextMuted))
+						return
+					}
+					ui.DynamicOn(logTail.Get, func(text string) {
+						if text == "" {
+							ui.Text(locales.SettingsLogViewerEmpty()).
+								Style(s.TextColor(s.Palette.TextMuted))
+							return
+						}
+						ui.TextArea(logTail).ReadOnly(true).Lines(10, 18)
+					})
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						ui.Button(locales.SettingsLogViewerRefreshBtn()).OnClick(refreshLog)
 					})
 				})
 			})

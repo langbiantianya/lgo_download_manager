@@ -381,5 +381,13 @@
   "settingsHandoffRunning": "Lauscht auf 127.0.0.1:{port} (PID {pid})",
   "settingsHandoffStopped": "Nicht aktiv (Tray-Prozess lauscht nicht auf einem lokalen Port)",
   "settingsHandoffStale": "Zuletzt gemeldeter Port {port} antwortet nicht (der Prozess wurde möglicherweise beendet)",
-  "settingsHandoffHint": "Die Erweiterung bevorzugt den lokalen Port und fällt auf lgom:// zurück; Übernahmeregeln werden in der Erweiterung verwaltet."
+  "settingsHandoffHint": "Die Erweiterung bevorzugt den lokalen Port und fällt auf lgom:// zurück; Übernahmeregeln werden in der Erweiterung verwaltet.",
+  "settingsLogLevelLabel": "Protokollierungsstufe",
+  "settingsLogLevelDebug": "Debug",
+  "settingsLogLevelInfo": "Info",
+  "settingsLogLevelWarn": "Warnung",
+  "settingsLogLevelError": "Fehler",
+  "settingsLogViewerLabel": "Aktuelles Protokoll",
+  "settingsLogViewerRefreshBtn": "Aktualisieren",
+  "settingsLogViewerEmpty": "Noch keine Protokolleinträge"
 }

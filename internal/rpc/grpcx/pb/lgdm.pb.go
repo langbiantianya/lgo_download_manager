@@ -1698,8 +1698,10 @@ type Settings struct {
 	ResumeOnStartup      bool `protobuf:"varint,42,opt,name=resume_on_startup,json=resumeOnStartup,proto3" json:"resume_on_startup,omitempty"`
 	ConfirmBeforeExit    bool `protobuf:"varint,43,opt,name=confirm_before_exit,json=confirmBeforeExit,proto3" json:"confirm_before_exit,omitempty"`
 	DesktopNotifications bool `protobuf:"varint,44,opt,name=desktop_notifications,json=desktopNotifications,proto3" json:"desktop_notifications,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// 运行期日志级别：debug / info / warn / error。
+	LogLevel      string `protobuf:"bytes,45,opt,name=log_level,json=logLevel,proto3" json:"log_level,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -2038,6 +2040,13 @@ func (x *Settings) GetDesktopNotifications() bool {
 		return x.DesktopNotifications
 	}
 	return false
+}
+
+func (x *Settings) GetLogLevel() string {
+	if x != nil {
+		return x.LogLevel
+	}
+	return ""
 }
 
 // GetSettingsResponse 返回设置快照。
@@ -2958,7 +2967,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\vbt_uploaded\x18\" \x01(\x03R\n" +
 	"btUploaded\x12(\n" +
 	"\x10bt_force_seeding\x18# \x01(\bR\x0ebtForceSeeding\x12&\n" +
-	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\"\x9f\x0e\n" +
+	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\"\xbc\x0e\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -3011,7 +3020,8 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x10upload_limit_kib\x18) \x01(\x05R\x0euploadLimitKib\x12*\n" +
 	"\x11resume_on_startup\x18* \x01(\bR\x0fresumeOnStartup\x12.\n" +
 	"\x13confirm_before_exit\x18+ \x01(\bR\x11confirmBeforeExit\x123\n" +
-	"\x15desktop_notifications\x18, \x01(\bR\x14desktopNotifications\"D\n" +
+	"\x15desktop_notifications\x18, \x01(\bR\x14desktopNotifications\x12\x1b\n" +
+	"\tlog_level\x18- \x01(\tR\blogLevel\"D\n" +
 	"\x13GetSettingsResponse\x12-\n" +
 	"\bsettings\x18\x01 \x01(\v2\x11.lgdm.v1.SettingsR\bsettings\"D\n" +
 	"\x13SaveSettingsRequest\x12-\n" +

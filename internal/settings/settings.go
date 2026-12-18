@@ -94,6 +94,7 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 	// 的默认行为。放在这里而不是 store 层:UI 与库里的值都可能不合规,
 	// 归一逻辑只该有一处。
 	persisted.RpcTransport = NormalizeRPCTransport(persisted.RpcTransport)
+	persisted.LogLevel = logging.NormalizeLevel(persisted.LogLevel)
 	// 非首次运行、但下载目录为空时的兜底:只补这一个字段,其余设置是
 	// 用户自己配的,一个字都不能动。旧版本把「目录为空」当成首次运行,
 	// 一旦目录被清空就会把整套设置重置——这里只做最小修复。
@@ -104,6 +105,7 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 		logging.Printf("settings: save dir was empty, fallback to %q", persisted.DefaultSaveDir)
 	}
 	ApplyProxy(persisted)
+	ApplyLogLevel(persisted)
 	if firstRun {
 		if err := Save(st, persisted); err != nil {
 			logging.Printf("settings: save first-run defaults: %v", err)
@@ -136,6 +138,7 @@ func applyDefaults(s *store.Settings) {
 	s.ResumeOnStartup = true
 	s.ConfirmBeforeExit = true
 	s.DesktopNotifications = true
+	s.LogLevel = "info"
 	// 首次运行:同时下载任务数默认 3,与主流下载器轻量场景对齐。
 	s.MaxConcurrent = store.DefaultMaxConcurrent
 	// BitTorrent 默认值:首次启动选一个当前可用的监听端口并持久化,
@@ -214,6 +217,7 @@ func pickAvailableBTPort() int {
 // Save 与调用方（appservice 的权威快照）共用同一份结果。
 func Normalize(s store.Settings) store.Settings {
 	s.RpcTransport = NormalizeRPCTransport(s.RpcTransport)
+	s.LogLevel = logging.NormalizeLevel(s.LogLevel)
 	// 内存相关参数夹到 [Min, Max]:UI 之外的调用方(RPC 直连、旧版本
 	// 客户端)可能提交越界值,不能让它们原样落库。
 	s.BTMaxUnverifiedMiB = s.EffectiveBTMaxUnverifiedMiB()
@@ -238,6 +242,7 @@ func Save(st *store.Store, s store.Settings) error {
 	// 落库前归一,库里就不会出现第三个值。
 	s = Normalize(s)
 	ApplyProxy(s)
+	ApplyLogLevel(s)
 	if s.ProxyMode == protocol.ProxyModeSystem {
 		protocol.InvalidateProxyCache()
 	}
@@ -274,6 +279,11 @@ func NormalizeRPCTransport(v string) string {
 		return rpc.TransportHTTP
 	}
 	return rpc.TransportGRPC
+}
+
+// ApplyLogLevel 把持久化日志级别同步到当前进程的日志门面，不访问磁盘。
+func ApplyLogLevel(s store.Settings) {
+	logging.SetLevel(logging.ParseLevel(s.LogLevel))
 }
 
 // ApplyProxy 把设置写入 protocol 包级代理配置，使新创建/恢复的下载任务

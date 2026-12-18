@@ -801,5 +801,13 @@
       }
     }
   },
-  "settingsHandoffHint": "扩展优先通过本地端口投递下载任务，未运行时回退到 lgom:// 协议；站点接管规则由扩展侧管理。"
+  "settingsHandoffHint": "扩展优先通过本地端口投递下载任务，未运行时回退到 lgom:// 协议；站点接管规则由扩展侧管理。",
+  "settingsLogLevelLabel": "日志级别",
+  "settingsLogLevelDebug": "调试",
+  "settingsLogLevelInfo": "信息",
+  "settingsLogLevelWarn": "警告",
+  "settingsLogLevelError": "错误",
+  "settingsLogViewerLabel": "最近日志",
+  "settingsLogViewerRefreshBtn": "刷新",
+  "settingsLogViewerEmpty": "暂无日志"
 }

@@ -288,6 +288,7 @@ func (m *Manager) Start() error {
 	// 每次 UI 会话只启动一种协议服务：设置里选的协议在这里确定，服务端
 	// 与下发给子进程的协议保持同一个值，避免子进程去连一个没启动的服务。
 	transport := m.sessionTransportLocked()
+	logLevel := logging.NormalizeLevel(m.settings.LogLevel)
 	uiExecutable, err := resolveUIExecutable()
 	if err != nil {
 		m.mu.Unlock()
@@ -326,6 +327,7 @@ func (m *Manager) Start() error {
 		rpc.EnvUIListen+"="+addr,
 		rpc.EnvUIToken+"="+token,
 		rpc.EnvUITransport+"="+transport,
+		logging.EnvLogLevel+"="+logLevel,
 	)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

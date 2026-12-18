@@ -381,5 +381,13 @@
   "settingsHandoffRunning": "正在監聽 127.0.0.1:{port}（PID {pid}）",
   "settingsHandoffStopped": "未執行（托盤主程序未監聽本機連接埠）",
   "settingsHandoffStale": "上次記錄的連接埠 {port} 沒有回應（程序可能已結束）",
-  "settingsHandoffHint": "擴充功能優先透過本機連接埠投遞下載任務，未執行時退回 lgom:// 協定；網站接管規則由擴充功能端管理。"
+  "settingsHandoffHint": "擴充功能優先透過本機連接埠投遞下載任務，未執行時退回 lgom:// 協定；網站接管規則由擴充功能端管理。",
+  "settingsLogLevelLabel": "日誌級別",
+  "settingsLogLevelDebug": "除錯",
+  "settingsLogLevelInfo": "資訊",
+  "settingsLogLevelWarn": "警告",
+  "settingsLogLevelError": "錯誤",
+  "settingsLogViewerLabel": "最近日誌",
+  "settingsLogViewerRefreshBtn": "重新整理",
+  "settingsLogViewerEmpty": "尚無日誌"
 }

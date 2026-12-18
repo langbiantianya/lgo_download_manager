@@ -3964,3 +3964,83 @@ func SettingsHandoffHint() string { return In(i18n.Locale()).SettingsHandoffHint
 func (msgs Messages) SettingsHandoffHint() string {
 	return Catalog.Format(msgs.locale, "settingsHandoffHint", nil)
 }
+
+// SettingsLogLevelLabel says "日志级别"
+// in the language the app shows.
+func SettingsLogLevelLabel() string { return In(i18n.Locale()).SettingsLogLevelLabel() }
+
+// SettingsLogLevelLabel says "日志级别"
+// in the language of msgs.
+func (msgs Messages) SettingsLogLevelLabel() string {
+	return Catalog.Format(msgs.locale, "settingsLogLevelLabel", nil)
+}
+
+// SettingsLogLevelDebug says "调试"
+// in the language the app shows.
+func SettingsLogLevelDebug() string { return In(i18n.Locale()).SettingsLogLevelDebug() }
+
+// SettingsLogLevelDebug says "调试"
+// in the language of msgs.
+func (msgs Messages) SettingsLogLevelDebug() string {
+	return Catalog.Format(msgs.locale, "settingsLogLevelDebug", nil)
+}
+
+// SettingsLogLevelInfo says "信息"
+// in the language the app shows.
+func SettingsLogLevelInfo() string { return In(i18n.Locale()).SettingsLogLevelInfo() }
+
+// SettingsLogLevelInfo says "信息"
+// in the language of msgs.
+func (msgs Messages) SettingsLogLevelInfo() string {
+	return Catalog.Format(msgs.locale, "settingsLogLevelInfo", nil)
+}
+
+// SettingsLogLevelWarn says "警告"
+// in the language the app shows.
+func SettingsLogLevelWarn() string { return In(i18n.Locale()).SettingsLogLevelWarn() }
+
+// SettingsLogLevelWarn says "警告"
+// in the language of msgs.
+func (msgs Messages) SettingsLogLevelWarn() string {
+	return Catalog.Format(msgs.locale, "settingsLogLevelWarn", nil)
+}
+
+// SettingsLogLevelError says "错误"
+// in the language the app shows.
+func SettingsLogLevelError() string { return In(i18n.Locale()).SettingsLogLevelError() }
+
+// SettingsLogLevelError says "错误"
+// in the language of msgs.
+func (msgs Messages) SettingsLogLevelError() string {
+	return Catalog.Format(msgs.locale, "settingsLogLevelError", nil)
+}
+
+// SettingsLogViewerLabel says "最近日志"
+// in the language the app shows.
+func SettingsLogViewerLabel() string { return In(i18n.Locale()).SettingsLogViewerLabel() }
+
+// SettingsLogViewerLabel says "最近日志"
+// in the language of msgs.
+func (msgs Messages) SettingsLogViewerLabel() string {
+	return Catalog.Format(msgs.locale, "settingsLogViewerLabel", nil)
+}
+
+// SettingsLogViewerRefreshBtn says "刷新"
+// in the language the app shows.
+func SettingsLogViewerRefreshBtn() string { return In(i18n.Locale()).SettingsLogViewerRefreshBtn() }
+
+// SettingsLogViewerRefreshBtn says "刷新"
+// in the language of msgs.
+func (msgs Messages) SettingsLogViewerRefreshBtn() string {
+	return Catalog.Format(msgs.locale, "settingsLogViewerRefreshBtn", nil)
+}
+
+// SettingsLogViewerEmpty says "暂无日志"
+// in the language the app shows.
+func SettingsLogViewerEmpty() string { return In(i18n.Locale()).SettingsLogViewerEmpty() }
+
+// SettingsLogViewerEmpty says "暂无日志"
+// in the language of msgs.
+func (msgs Messages) SettingsLogViewerEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsLogViewerEmpty", nil)
+}

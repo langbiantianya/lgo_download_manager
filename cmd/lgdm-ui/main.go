@@ -23,6 +23,8 @@ func main() {
 	level := slog.LevelInfo
 	if os.Getenv(logging.EnvDebug) == "1" {
 		level = slog.LevelDebug
+	} else if lv := os.Getenv(logging.EnvLogLevel); lv != "" {
+		level = logging.ParseLevel(lv)
 	}
 
 	logDir := os.Getenv(logging.EnvLogDir)

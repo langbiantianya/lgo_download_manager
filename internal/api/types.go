@@ -76,8 +76,10 @@ type Settings struct {
 	// ConfirmBeforeExit 控制仍有活动下载时退出前是否弹确认。
 	ConfirmBeforeExit bool `json:"confirm_before_exit"`
 	// DesktopNotifications 控制任务完成/失败时是否显示系统桌面通知。
-	DesktopNotifications bool   `json:"desktop_notifications"`
-	Language             string `json:"language"`
+	DesktopNotifications bool `json:"desktop_notifications"`
+	// LogLevel 是运行期日志级别（debug/info/warn/error）。
+	LogLevel string `json:"log_level"`
+	Language string `json:"language"`
 	// RpcTransport 是 UI 与业务进程之间使用的连接协议（grpc / http）。
 	// 业务进程每次只启动这一种协议服务；修改后下次打开界面生效。
 	RpcTransport string `json:"rpc_transport"`

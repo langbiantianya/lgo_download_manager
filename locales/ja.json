@@ -381,5 +381,13 @@
   "settingsHandoffRunning": "127.0.0.1:{port} で待機中（PID {pid}）",
   "settingsHandoffStopped": "停止中（トレイプロセスがローカルポートを待機していません）",
   "settingsHandoffStale": "前回記録されたポート {port} が応答しません（プロセスが終了した可能性があります）",
-  "settingsHandoffHint": "拡張機能はローカルポートを優先し、利用できない場合は lgom:// にフォールバックします。引き継ぎルールは拡張機能側で管理されます。"
+  "settingsHandoffHint": "拡張機能はローカルポートを優先し、利用できない場合は lgom:// にフォールバックします。引き継ぎルールは拡張機能側で管理されます。",
+  "settingsLogLevelLabel": "ログレベル",
+  "settingsLogLevelDebug": "デバッグ",
+  "settingsLogLevelInfo": "情報",
+  "settingsLogLevelWarn": "警告",
+  "settingsLogLevelError": "エラー",
+  "settingsLogViewerLabel": "最近のログ",
+  "settingsLogViewerRefreshBtn": "更新",
+  "settingsLogViewerEmpty": "ログはまだありません"
 }

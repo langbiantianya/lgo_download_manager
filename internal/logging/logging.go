@@ -45,7 +45,13 @@ const (
 	EnvDebug = "LGDM_DEBUG"
 	// EnvLogDir 让独立 lgdm-ui 与业务进程写同一套轮转日志。
 	EnvLogDir = "LGDM_LOG_DIR"
+	// EnvLogLevel 把用户持久化的日志级别传给子进程，让 UI/引擎写同一级别。
+	EnvLogLevel = "LGDM_LOG_LEVEL"
 )
+
+// levelVar 是全局动态日志级别：InitLevel 安装 Handler 时引用同一个变量，
+// 因此运行期 SetLevel 无需重建 Logger 即可立即生效。
+var levelVar = new(slog.LevelVar)
 
 var logFilePattern = regexp.MustCompile(`^lgdm\.log\.(\d{8})$`)
 
@@ -96,13 +102,15 @@ func InitLevel(level slog.Level, dir string) error {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 
+	levelVar.Set(level)
+
 	if state.sink != nil {
 		_ = state.sink.closeLocked()
 		state.sink = nil
 	}
 
 	if dir == "" {
-		h := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})
+		h := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: levelVar})
 		state.logger = slog.New(h)
 		slog.SetDefault(state.logger)
 		return nil
@@ -121,11 +129,44 @@ func InitLevel(level slog.Level, dir string) error {
 	}
 	pruneOld(dir, time.Now(), retentionDays)
 
-	h := slog.NewTextHandler(sink, &slog.HandlerOptions{Level: level})
+	h := slog.NewTextHandler(sink, &slog.HandlerOptions{Level: levelVar})
 	state.sink = sink
 	state.logger = slog.New(h)
 	slog.SetDefault(state.logger)
 	return nil
+}
+
+// ParseLevel 把设置中保存的日志级别名转为 slog.Level；未知/空值落到 Info。
+func ParseLevel(name string) slog.Level {
+	switch NormalizeLevel(name) {
+	case "debug":
+		return slog.LevelDebug
+	case "warn":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
+}
+
+// NormalizeLevel 把任意大小写/空白的级别名归一到 debug/info/warn/error。
+func NormalizeLevel(name string) string {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "debug":
+		return "debug"
+	case "warn", "warning":
+		return "warn"
+	case "error":
+		return "error"
+	default:
+		return "info"
+	}
+}
+
+// SetLevel 在运行期切换全局日志级别，对已安装的 stderr/文件 Handler 立即生效。
+func SetLevel(level slog.Level) {
+	levelVar.Set(level)
 }
 
 // L 返回当前默认 *slog.Logger,供需要结构化日志的代码使用。

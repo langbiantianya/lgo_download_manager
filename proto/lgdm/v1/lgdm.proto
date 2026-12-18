@@ -312,6 +312,8 @@ message Settings {
   bool resume_on_startup = 42;
   bool confirm_before_exit = 43;
   bool desktop_notifications = 44;
+  // 运行期日志级别：debug / info / warn / error。
+  string log_level = 45;
 }
 
 // GetSettingsResponse 返回设置快照。

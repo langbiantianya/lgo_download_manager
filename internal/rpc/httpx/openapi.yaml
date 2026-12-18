@@ -554,6 +554,7 @@ components:
         resume_on_startup: { type: boolean }
         confirm_before_exit: { type: boolean }
         desktop_notifications: { type: boolean }
+        log_level: { type: string }
         language: { type: string }
         # UI 首选的连接协议（grpc / http）。业务进程两种都讲，它只决定
         # 子进程先试哪种，失败会自动兜底到另一种。
