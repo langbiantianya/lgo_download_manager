@@ -384,6 +384,32 @@ func TestTaskListFilteredDoesNotBlockOnRPC(t *testing.T) {
 	waitIdle(t, tl)
 }
 
+// TestTaskListLoadingStateWhileFetching 校验切换筛选/搜索后取数未返回时
+// 显示加载态（而不是空白或误显示空状态），结果回来/失败后隐藏。
+func TestTaskListLoadingStateWhileFetching(t *testing.T) {
+	enableAsyncFetch(t)
+	setTestLocale(t, "en")
+
+	svc := &blockingListService{release: make(chan struct{})}
+	tl := newTaskList(svc, ui.NewSignal(""))
+	tl.refresh()
+	if !tl.showLoading.Peek() {
+		t.Fatal("取数未返回时应显示加载态")
+	}
+	if tl.showEmpty.Peek() {
+		t.Fatal("取数未返回时不应显示空状态")
+	}
+	tt := ui.NewTester(func() { tl.view() }, 800, 500)
+	tt.Frame()
+	if !tt.HasText(locales.TaskListLoading()) {
+		t.Fatalf("加载态没有渲染加载文案; texts = %q", tt.Texts())
+	}
+
+	close(svc.release)
+	waitIdle(t, tl)
+	waitFor(t, "加载态隐藏", func() bool { return !tl.showLoading.Peek() })
+}
+
 // TestTaskListEmptyStateReflectsFilter 回归测试：搜索/筛选无结果时，
 // 空状态必须说明「没有匹配的任务」，而不是「暂无任务」。
 func TestTaskListEmptyStateReflectsFilter(t *testing.T) {

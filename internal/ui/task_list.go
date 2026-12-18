@@ -48,6 +48,10 @@ type taskList struct {
 	searchCount     *ui.Signal[string]
 	showSearchCount *ui.Signal[bool]
 
+	// 正在为当前过滤条件取数、且还没有可用快照时显示加载态，
+	// 避免切换筛选/搜索时列表整块空白。
+	showLoading *ui.Signal[bool]
+
 	// 取数失败时显示错误条与重试按钮，而不是把它伪装成空列表。
 	showLoadError *ui.Signal[bool]
 	loadErrorText *ui.Signal[string]
@@ -103,6 +107,7 @@ func newTaskList(svc rpc.Client, filter *ui.Signal[string]) *taskList {
 		showEmpty:       ui.NewSignal(false),
 		searchCount:     ui.NewSignal(""),
 		showSearchCount: ui.NewSignal(false),
+		showLoading:     ui.NewSignal(false),
 		showLoadError:   ui.NewSignal(false),
 		loadErrorText:   ui.NewSignal(""),
 		post:            postMain,
@@ -133,29 +138,39 @@ func (tl *taskList) view() {
 				ui.Button(locales.CommonRetry()).OnClick(func() { tl.retry() })
 			})
 		})
-		// 列表与空状态二选一：取数还没回来时不显示空状态，避免闪一下
-		// 「暂无任务」。
-		ui.Show(func() bool { return tl.showEmpty.Get() }, func() {
+		// 加载态 / 空状态 / 列表三选一：取数还没回来时显示加载中，
+		// 不显示「暂无任务」，也不让列表整块空白。
+		ui.Show(func() bool { return tl.showLoading.Get() }, func() {
 			ui.Row().Style(s.Of(s.Grow(1), s.Justify(s.Center), s.Align(s.Center))).Children(func() {
-				ui.Text(func() string { return tl.emptyText.Get() }).
-					Style(s.TextColor(s.Palette.TextMuted))
+				ui.Column().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Spinner().Label(locales.TaskListLoading())
+					ui.Text(locales.TaskListLoading()).
+						Style(s.TextColor(s.Palette.TextMuted))
+				})
 			})
 		}, func() {
-			ui.List(tl.items, func(t *api.Task) string { return t.ID }, func(t *api.Task, _ ui.ListRow) {
-				buildTaskRow(tl.rowFor(t))
-			}).SelectMany(tl.selected).
-				MenuKeepsSelection().
-				RowLabel(func(t *api.Task) string {
-					if t == nil {
-						return ""
-					}
-					return displayName(t)
-				}).
-				OnActivate(func(t *api.Task) {
-					if t != nil {
-						showChunkDetails(t, tl.svc, globalWin)
-					}
-				}).Style(s.Grow(1))
+			ui.Show(func() bool { return tl.showEmpty.Get() }, func() {
+				ui.Row().Style(s.Of(s.Grow(1), s.Justify(s.Center), s.Align(s.Center))).Children(func() {
+					ui.Text(func() string { return tl.emptyText.Get() }).
+						Style(s.TextColor(s.Palette.TextMuted))
+				})
+			}, func() {
+				ui.List(tl.items, func(t *api.Task) string { return t.ID }, func(t *api.Task, _ ui.ListRow) {
+					buildTaskRow(tl.rowFor(t))
+				}).SelectMany(tl.selected).
+					MenuKeepsSelection().
+					RowLabel(func(t *api.Task) string {
+						if t == nil {
+							return ""
+						}
+						return displayName(t)
+					}).
+					OnActivate(func(t *api.Task) {
+						if t != nil {
+							showChunkDetails(t, tl.svc, globalWin)
+						}
+					}).Style(s.Grow(1))
+			})
 		})
 	})
 }
@@ -332,6 +347,7 @@ func (tl *taskList) publish() {
 	tasks := tl.filtered()
 	tl.items.Set(tasks)
 	tl.updateSearchCount(len(tasks))
+	tl.refreshLoading()
 	tl.refreshEmptyState()
 }
 
@@ -519,6 +535,20 @@ func (tl *taskList) selectAllVisible() {
 // refresh 在过滤条件或集合变化后重新发布条目。
 func (tl *taskList) refresh() {
 	tl.publish()
+}
+
+// refreshLoading 在当前过滤键还没有可用缓存且后台正在取数时显示加载态。
+func (tl *taskList) refreshLoading() {
+	if syncListFetch {
+		tl.showLoading.Set(false)
+		return
+	}
+	key := tl.filterKey()
+	tl.cacheMu.Lock()
+	ready := tl.cacheValid && tl.cacheKey == key
+	pending := tl.fetching && tl.fetchWant == key
+	tl.cacheMu.Unlock()
+	tl.showLoading.Set(!ready && pending)
 }
 
 // refreshEmptyState 只在「当前过滤条件确实已加载完成且结果为空」时

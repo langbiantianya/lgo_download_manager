@@ -362,5 +362,6 @@
   "settingsAboutLogUnavailable": "Kein Log-Ordner konfiguriert (Protokolle nur auf stderr)",
   "settingsAboutUpdatesLabel": "Updates",
   "addTaskAddOnly": "Nur hinzufügen",
-  "dropTorrentOnly": "Es können nur .torrent-Dateien abgelegt werden"
+  "dropTorrentOnly": "Es können nur .torrent-Dateien abgelegt werden",
+  "taskListLoading": "Wird geladen…"
 }

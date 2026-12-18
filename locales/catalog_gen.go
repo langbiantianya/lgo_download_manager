@@ -3764,3 +3764,13 @@ func DropTorrentOnly() string { return In(i18n.Locale()).DropTorrentOnly() }
 func (msgs Messages) DropTorrentOnly() string {
 	return Catalog.Format(msgs.locale, "dropTorrentOnly", nil)
 }
+
+// TaskListLoading says "加载中…"
+// in the language the app shows.
+func TaskListLoading() string { return In(i18n.Locale()).TaskListLoading() }
+
+// TaskListLoading says "加载中…"
+// in the language of msgs.
+func (msgs Messages) TaskListLoading() string {
+	return Catalog.Format(msgs.locale, "taskListLoading", nil)
+}

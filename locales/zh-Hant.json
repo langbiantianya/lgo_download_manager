@@ -362,5 +362,6 @@
   "settingsAboutLogUnavailable": "未設定日誌目錄（日誌僅輸出至標準錯誤）",
   "settingsAboutUpdatesLabel": "更新",
   "addTaskAddOnly": "僅新增",
-  "dropTorrentOnly": "僅支援拖入 .torrent 檔案"
+  "dropTorrentOnly": "僅支援拖入 .torrent 檔案",
+  "taskListLoading": "載入中…"
 }
