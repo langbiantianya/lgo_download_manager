@@ -64,6 +64,7 @@ func BittorrentConfigFrom(s store.Settings) bittorrent.Config {
 		EnableDHT:          s.BTDHT,
 		EnablePEX:          s.BTPEX,
 		SeedRatio:          s.BTSeedRatio,
+		SeedTimeLimit:      time.Duration(s.BTSeedTimeLimitMin) * time.Minute,
 		MaxSeeding:         s.EffectiveBTMaxSeeding(),
 		MaxConcurrentTasks: s.EffectiveBTMaxConcurrent(),
 		ExtraTrackers:      SplitTrackers(s.BTTrackers),
@@ -573,15 +574,25 @@ func (s *Scheduler) keepSeedingFrom(taskID string, h *bittorrent.Handle, total, 
 // keepSeedingMode 登记做种句柄。force 为 true 时表示用户手动恢复做种,
 // 跳过分享率与做种开关检查,一直上传到用户手动停止。
 func (s *Scheduler) keepSeedingMode(taskID string, h *bittorrent.Handle, total, baseUploaded int64, force bool) bool {
+	return s.keepSeedingAt(taskID, h, total, baseUploaded, force, s.btSeedStartedAt(taskID))
+}
+
+// keepSeedingAt 与 keepSeedingMode 相同，但显式指定做种起始时间，便于
+// 测试覆盖时间上限与跨重启计时。
+func (s *Scheduler) keepSeedingAt(taskID string, h *bittorrent.Handle, total, baseUploaded int64, force bool, startedAt time.Time) bool {
 	s.btMu.Lock()
 	ratio := s.btCfg.SeedRatio
 	limit := s.btCfg.MaxSeeding
+	timeLimit := s.btCfg.SeedTimeLimit
 	s.btMu.Unlock()
 	if total <= 0 {
 		return false
 	}
 	if !force {
 		if ratio <= 0 || seedRatioReached(baseUploaded+h.UploadedData(), total, ratio) {
+			return false
+		}
+		if seedTimeLimitReached(startedAt, timeLimit) {
 			return false
 		}
 	}
@@ -597,7 +608,7 @@ func (s *Scheduler) keepSeedingMode(taskID string, h *bittorrent.Handle, total, 
 		s.btSeeds = map[string]*seedEntry{}
 	}
 	old := s.removeSeedLocked(taskID)
-	entry := &seedEntry{handle: h, total: total, baseUploaded: baseUploaded, force: force}
+	entry := &seedEntry{handle: h, total: total, baseUploaded: baseUploaded, startedAt: startedAt, force: force}
 	s.btSeeds[taskID] = entry
 	queued := len(s.btSeedOrder) >= limit
 	if queued {
@@ -694,11 +705,14 @@ func (s *Scheduler) monitorSeedRatio(taskID string, h *bittorrent.Handle, total 
 			}
 			s.btMu.Lock()
 			ratio := s.btCfg.SeedRatio
+			timeLimit := s.btCfg.SeedTimeLimit
 			s.btMu.Unlock()
 			s.seedsMu.Lock()
 			force := false
+			var startedAt time.Time
 			if e := s.btSeeds[taskID]; e != nil && e.handle == h {
 				force = e.force
+				startedAt = e.startedAt
 			}
 			s.seedsMu.Unlock()
 			uploaded := s.seedUploadedBytes(taskID, h)
@@ -720,6 +734,13 @@ func (s *Scheduler) monitorSeedRatio(taskID string, h *bittorrent.Handle, total 
 				}
 				return
 			}
+			if seedTimeLimitReached(startedAt, timeLimit) {
+				if s.dropSeedIf(taskID, h) {
+					logging.Printf("scheduler: bt task %s reached seed time limit %s; stopping seed", taskID, timeLimit)
+					s.finishSeeding(taskID)
+				}
+				return
+			}
 		}
 	}
 }
@@ -727,6 +748,23 @@ func (s *Scheduler) monitorSeedRatio(taskID string, h *bittorrent.Handle, total 
 // seedRatioReached 判断上传量是否达到 total*ratio。ratio<=0 时不做种。
 func seedRatioReached(uploaded, total int64, ratio float64) bool {
 	return ratio > 0 && total > 0 && float64(uploaded) >= float64(total)*ratio
+}
+
+// seedTimeLimitReached 判断做种时长是否达到上限。limit<=0 或缺少起始
+// 时间时视为不限制。
+func seedTimeLimitReached(startedAt time.Time, limit time.Duration) bool {
+	return limit > 0 && !startedAt.IsZero() && time.Since(startedAt) >= limit
+}
+
+// btSeedStartedAt 返回任务的做种起始时间：优先沿用落库的首次完成时间，
+// 使做种时长上限跨重启仍然有效；缺失时以当前时刻起算。
+func (s *Scheduler) btSeedStartedAt(taskID string) time.Time {
+	if s != nil && s.st != nil && taskID != "" {
+		if tk, err := s.st.GetTask(taskID); err == nil && tk != nil && !tk.CompletedAt.IsZero() {
+			return tk.CompletedAt
+		}
+	}
+	return time.Now()
 }
 
 // seedUploadedBytes 返回任务本次做种周期内的累计上传量(含重启前持久化
@@ -909,6 +947,7 @@ func (s *Scheduler) promoteSeedQueue() bool {
 	s.btMu.Lock()
 	ratio := s.btCfg.SeedRatio
 	limit := s.btCfg.MaxSeeding
+	timeLimit := s.btCfg.SeedTimeLimit
 	s.btMu.Unlock()
 	if limit <= 0 {
 		limit = store.DefaultBTMaxSeeding
@@ -932,7 +971,7 @@ func (s *Scheduler) promoteSeedQueue() bool {
 		if e == nil || e.handle == nil {
 			continue
 		}
-		if ratio <= 0 && !e.force {
+		if !e.force && (ratio <= 0 || seedTimeLimitReached(e.startedAt, timeLimit)) {
 			s.removeSeedLocked(taskID)
 			droppedAuto = append(droppedAuto, dropped{taskID: taskID, entry: e})
 			continue
@@ -1404,6 +1443,7 @@ func (s *Scheduler) ResumeCompletedSeeds() {
 	}
 	s.btMu.Lock()
 	ratio := s.btCfg.SeedRatio
+	timeLimit := s.btCfg.SeedTimeLimit
 	s.btMu.Unlock()
 	seeding, err := s.st.ListTasks(store.FilterSeeding, store.SortCreatedAsc)
 	if err != nil {
@@ -1460,6 +1500,10 @@ func (s *Scheduler) ResumeCompletedSeeds() {
 			continue
 		}
 		if !forced && seedRatioReached(tk.BTUploaded, tk.TotalSize, ratio) {
+			skipTask(tk)
+			continue
+		}
+		if !forced && seedTimeLimitReached(tk.CompletedAt, timeLimit) {
 			skipTask(tk)
 			continue
 		}

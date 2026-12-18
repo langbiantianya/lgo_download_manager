@@ -52,6 +52,9 @@ func TestLoad_FirstRunDefaults(t *testing.T) {
 	if got.LogLevel != "info" {
 		t.Errorf("LogLevel default = %q, want info", got.LogLevel)
 	}
+	if got.StartMinimized {
+		t.Error("StartMinimized default = true, want false")
+	}
 }
 
 // TestLoad_BittorrentDefaults 锁定 BT 的首次运行默认值:自动选一个可用
@@ -96,6 +99,9 @@ func TestLoad_BittorrentDefaults(t *testing.T) {
 	}
 	if got.BTMaxConcurrent != store.DefaultBTMaxConcurrent {
 		t.Errorf("BTMaxConcurrent = %d, want %d", got.BTMaxConcurrent, store.DefaultBTMaxConcurrent)
+	}
+	if got.BTSeedTimeLimitMin != 0 {
+		t.Errorf("BTSeedTimeLimitMin = %d, want 0 (unlimited)", got.BTSeedTimeLimitMin)
 	}
 	if got.BTMaxUnverifiedMiB != store.DefaultBTMaxUnverifiedMiB ||
 		got.BTMaxPeerReqKiB != store.DefaultBTMaxPeerReqKiB ||
@@ -143,6 +149,8 @@ func TestLoad_BittorrentPersistedWins(t *testing.T) {
 	cur.BTDHT = false
 	cur.BTPEX = false
 	cur.BTSeedRatio = 1.5
+	cur.BTSeedTimeLimitMin = 120
+	cur.StartMinimized = true
 	cur.BTMaxSeeding = 3
 	cur.BTMaxConcurrent = 4
 	cur.BTTrackers = "udp://tracker.example.com:6969/announce"
@@ -160,12 +168,26 @@ func TestLoad_BittorrentPersistedWins(t *testing.T) {
 	if got.BTDownloadLimitKiB != 4096 || got.BTUploadLimitKiB != 256 {
 		t.Errorf("limits = %d/%d, want 4096/256", got.BTDownloadLimitKiB, got.BTUploadLimitKiB)
 	}
-	if got.BTDHT || got.BTPEX || got.BTSeedRatio != 1.5 || got.BTMaxSeeding != 3 || got.BTMaxConcurrent != 4 {
-		t.Errorf("BT flags = %v/%v/%v/%d/%d, want false/false/1.5/3/4",
-			got.BTDHT, got.BTPEX, got.BTSeedRatio, got.BTMaxSeeding, got.BTMaxConcurrent)
+	if got.BTDHT || got.BTPEX || got.BTSeedRatio != 1.5 || got.BTSeedTimeLimitMin != 120 ||
+		got.BTMaxSeeding != 3 || got.BTMaxConcurrent != 4 {
+		t.Errorf("BT flags = %v/%v/%v/%d/%d/%d, want false/false/1.5/120/3/4",
+			got.BTDHT, got.BTPEX, got.BTSeedRatio, got.BTSeedTimeLimitMin, got.BTMaxSeeding, got.BTMaxConcurrent)
+	}
+	if !got.StartMinimized {
+		t.Error("StartMinimized did not persist")
 	}
 	if got.BTTrackers != "udp://tracker.example.com:6969/announce" {
 		t.Errorf("BTTrackers = %q", got.BTTrackers)
+	}
+}
+
+// TestNormalizeClampsNegativeSeedTimeLimit 校验负数做种时长被归一为不限制。
+func TestNormalizeClampsNegativeSeedTimeLimit(t *testing.T) {
+	if got := Normalize(store.Settings{BTSeedTimeLimitMin: -5}).BTSeedTimeLimitMin; got != 0 {
+		t.Fatalf("Normalize(-5).BTSeedTimeLimitMin = %d, want 0", got)
+	}
+	if got := Normalize(store.Settings{BTSeedTimeLimitMin: 30}).BTSeedTimeLimitMin; got != 30 {
+		t.Fatalf("Normalize(30).BTSeedTimeLimitMin = %d, want 30", got)
 	}
 }
 

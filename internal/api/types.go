@@ -71,6 +71,8 @@ type Settings struct {
 	LightMode      bool `json:"light_mode"`
 	MaxConcurrent  int  `json:"max_concurrent"`
 	AutoStart      bool `json:"auto_start"`
+	// StartMinimized 控制启动时是否只保留托盘与后台任务、不拉起主窗口。
+	StartMinimized bool `json:"start_minimized"`
 	// ResumeOnStartup 控制引擎启动时是否自动恢复上次未完成的下载。
 	ResumeOnStartup bool `json:"resume_on_startup"`
 	// ConfirmBeforeExit 控制仍有活动下载时退出前是否弹确认。
@@ -92,6 +94,7 @@ type Settings struct {
 	BTDHT              bool    `json:"bt_dht"`
 	BTPEX              bool    `json:"bt_pex"`
 	BTSeedRatio        float64 `json:"bt_seed_ratio"`
+	BTSeedTimeLimitMin int     `json:"bt_seed_time_limit_min"`
 	BTMaxSeeding       int     `json:"bt_max_seeding"`
 	BTMaxConcurrent    int     `json:"bt_max_concurrent"`
 	BTTrackers         string  `json:"bt_trackers"`

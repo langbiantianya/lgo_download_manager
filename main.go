@@ -87,17 +87,18 @@ const pprofAddr = "127.0.0.1:6060"
 // 扩展是探测 handoff.PortCandidates 那几个固定端口来发现业务进程的。
 const handoffInfoFile = "handoff.json"
 
-// startupMode 描述托盘进程的启动参数。autostart 决定登录启动时是否立即
-// 展示窗口，不能参与后续 URL 请求的交互决策；只有显式 noGUI 才改变请求
-// 的落地方式。
+// startupMode 描述托盘进程的启动参数。autostart 只标记本次由系统登录
+// 自启拉起，初始是否展示窗口由持久化的 StartMinimized 设置独立决定；
+// 只有显式 noGUI 才改变后续 URL 请求的落地方式。
 type startupMode struct {
 	noGUI     bool
 	autostart bool
 }
 
-// startUIOnLaunch 报告启动时是否应立即拉起 UI。
-func (m startupMode) startUIOnLaunch() bool {
-	return !m.noGUI && !m.autostart
+// startUIOnLaunch 报告启动时是否应立即拉起 UI。初始窗口可见性只由
+// StartMinimized 决定，不再与 --autostart 绑定。
+func (m startupMode) startUIOnLaunch(startMinimized bool) bool {
+	return !m.noGUI && !startMinimized
 }
 
 // addURLDirectly 报告 URL 请求是否应跳过确认对话框直接 Add+Start。
@@ -117,7 +118,7 @@ func main() {
 	openURL := flag.String("open-url", "", "download URL or local .torrent path (lgom://... or file path)")
 	light := flag.Bool("light", false, "force lightweight mode (destroy UI on close)")
 	debugFlag := flag.Bool("debug", false, "log to stderr instead of rotating file (also enables pprof on 127.0.0.1:6060)")
-	autostartSilent := flag.Bool("autostart", false, "invoked by OS login autostart: start hidden in tray and open the UI on demand")
+	autostartSilent := flag.Bool("autostart", false, "invoked by OS login autostart (initial visibility follows the start-minimized setting)")
 	rpcListen := flag.String("rpc-listen", "", "UI channel listen address (unix:<path> or tcp:<host:port>)")
 	flag.Parse()
 	startup := startupMode{noGUI: *noGUI, autostart: *autostartSilent}
@@ -233,6 +234,9 @@ func main() {
 	}
 	cur := eng.Settings()
 	logging.SetLevel(logging.ParseLevel(cur.LogLevel))
+	if startup.autostart {
+		logging.Println("started by OS login autostart")
+	}
 	trayTracker := tray.NewTracker()
 	limitState := &trayLimitState{}
 
@@ -444,13 +448,14 @@ func main() {
 		go syncTrayStatus(eng, trayTracker)
 	})
 
-	// 默认拉起 UI(除非 -no-gui 或 --autostart)。本进程的本地 --open-url / 位置参数
-	// URL 在 uim 起来之前就已经被上面循环处理——SendShowAddTask 会把消息放进
-	// 控制通道的缓冲里，UI 连上来之后照常收到（不再靠等待握手）。
+	// 默认拉起 UI(除非 -no-gui 或设置里开启了启动时最小化)。本进程的本地
+	// --open-url / 位置参数 URL 在 uim 起来之前就已经被上面循环处理——
+	// SendShowAddTask 会把消息放进控制通道的缓冲里，UI 连上来之后照常收到。
 	//
-	// --autostart 是 OS 登录启动项触发的静默拉起:初始只保留引擎监督与
-	// 系统托盘,等用户点托盘「显示窗口」或由扩展/URL 请求按需打开 UI。
-	if startup.startUIOnLaunch() {
+	// --autostart 只标记本次由 OS 登录自启拉起，初始窗口可见性跟随
+	// StartMinimized；隐藏时保留引擎监督与系统托盘，等用户点托盘「显示窗口」
+	// 或由扩展/URL 请求按需打开 UI。
+	if startup.startUIOnLaunch(cur.StartMinimized) {
 		if err := uim.Start(); err != nil {
 			logging.Printf("uimgr: cannot start UI child: %v", err)
 		}

@@ -1752,9 +1752,13 @@ type Settings struct {
 	ConfirmBeforeExit    bool `protobuf:"varint,43,opt,name=confirm_before_exit,json=confirmBeforeExit,proto3" json:"confirm_before_exit,omitempty"`
 	DesktopNotifications bool `protobuf:"varint,44,opt,name=desktop_notifications,json=desktopNotifications,proto3" json:"desktop_notifications,omitempty"`
 	// 运行期日志级别：debug / info / warn / error。
-	LogLevel      string `protobuf:"bytes,45,opt,name=log_level,json=logLevel,proto3" json:"log_level,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	LogLevel string `protobuf:"bytes,45,opt,name=log_level,json=logLevel,proto3" json:"log_level,omitempty"`
+	// 单个任务自下载完成起的最长做种时长（分钟，0=不限制）。
+	BtSeedTimeLimitMin int32 `protobuf:"varint,46,opt,name=bt_seed_time_limit_min,json=btSeedTimeLimitMin,proto3" json:"bt_seed_time_limit_min,omitempty"`
+	// 启动时只保留托盘与后台任务，不拉起主窗口。
+	StartMinimized bool `protobuf:"varint,47,opt,name=start_minimized,json=startMinimized,proto3" json:"start_minimized,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -2100,6 +2104,20 @@ func (x *Settings) GetLogLevel() string {
 		return x.LogLevel
 	}
 	return ""
+}
+
+func (x *Settings) GetBtSeedTimeLimitMin() int32 {
+	if x != nil {
+		return x.BtSeedTimeLimitMin
+	}
+	return 0
+}
+
+func (x *Settings) GetStartMinimized() bool {
+	if x != nil {
+		return x.StartMinimized
+	}
+	return false
 }
 
 // GetSettingsResponse 返回设置快照。
@@ -3233,7 +3251,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\vbt_uploaded\x18\" \x01(\x03R\n" +
 	"btUploaded\x12(\n" +
 	"\x10bt_force_seeding\x18# \x01(\bR\x0ebtForceSeeding\x12&\n" +
-	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\"\xbc\x0e\n" +
+	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\"\x99\x0f\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -3287,7 +3305,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x11resume_on_startup\x18* \x01(\bR\x0fresumeOnStartup\x12.\n" +
 	"\x13confirm_before_exit\x18+ \x01(\bR\x11confirmBeforeExit\x123\n" +
 	"\x15desktop_notifications\x18, \x01(\bR\x14desktopNotifications\x12\x1b\n" +
-	"\tlog_level\x18- \x01(\tR\blogLevel\"D\n" +
+	"\tlog_level\x18- \x01(\tR\blogLevel\x122\n" +
+	"\x16bt_seed_time_limit_min\x18. \x01(\x05R\x12btSeedTimeLimitMin\x12'\n" +
+	"\x0fstart_minimized\x18/ \x01(\bR\x0estartMinimized\"D\n" +
 	"\x13GetSettingsResponse\x12-\n" +
 	"\bsettings\x18\x01 \x01(\v2\x11.lgdm.v1.SettingsR\bsettings\"D\n" +
 	"\x13SaveSettingsRequest\x12-\n" +

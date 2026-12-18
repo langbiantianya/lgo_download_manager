@@ -35,9 +35,8 @@ const launchAgentFileName = "org.langbiantianya.LGDM.plist"
 //   - ProcessType=Background:把进程标记为后台进程,降低调度优先级,
 //     不进入前台应用的内存压力管理名单。
 //
-// 静默自启的实现见业务进程:读到 --autostart 后跳过 UI 子进程拉起,
-// 只保留调度器 + 系统托盘(系统托盘在 macOS 上是 menu bar extra,
-// 无 Dock 图标,不打扰用户)。
+// 启动时窗口可见性由持久化的 StartMinimized 设置独立控制;
+// --autostart 仅标记本次由登录自启拉起。
 const plistTemplate = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">

@@ -6,11 +6,12 @@
 
 // Package autostart 把「开机自启」抽象为三个跨平台原语:
 //
-//	Enable()    — 在操作系统的登录启动项里注册本程序,带上静默参数
+//	Enable()    — 在操作系统的登录启动项里注册本程序,带上自启标记参数
 //	Disable()   — 撤销注册;若本程序从未注册过,返回 nil
 //	IsEnabled() — 报告本程序当前是否已注册(允许外部工具直接修改后回读)
 //
-// 静默自启要求被拉起的进程不主动显示主窗口。各平台的具体注册方式:
+// 初始是否显示主窗口由持久化的 StartMinimized 设置决定,与登录自启
+// 标记解耦。各平台的具体注册方式:
 //
 //   - Windows:HKCU\Software\Microsoft\Windows\CurrentVersion\Run,
 //     ValueName=LGDM,ValueData="<exe> --autostart"。注册到 HKCU 不需
@@ -33,8 +34,8 @@
 package autostart
 
 // FlagName 是业务进程识别「这次是被自启拉起的」命令行参数。
-// 各平台在注册时把 FlagName 追加到可执行文件路径后;main.go 读到它
-// 就跳过 UI 子进程的拉起,只保留调度器 + 系统托盘。
+// 各平台在注册时把 FlagName 追加到可执行文件路径后;初始窗口是否显示
+// 由 StartMinimized 设置独立控制,不受该标记单独决定。
 const FlagName = "--autostart"
 
 // AppID 是跨平台共用的应用标识。

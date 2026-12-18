@@ -41,8 +41,8 @@ const nonFlatpakIcon = "org.langbiantianya.LGDM"
 // 占位符依次是:Exec 命令(可执行文件路径或 flatpak run 前缀)、静默参数、
 // 图标名、仅 Flatpak 需要的附加字段行。
 //
-// 静默自启由业务进程读 --autostart 后跳过 UI 拉起来实现,
-// 见 internal/settings.ApplyAutoStart + main.go 启动路径。
+// 登录自启由业务进程通过 --autostart 标记识别，初始是否显示窗口由
+// StartMinimized 设置独立控制，见 internal/settings.ApplyAutoStart + main.go。
 const desktopEntry = `[Desktop Entry]
 Type=Application
 Name=LGo Download Manager

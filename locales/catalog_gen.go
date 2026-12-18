@@ -781,6 +781,16 @@ func (msgs Messages) SettingsLabelAutoStart() string {
 	return Catalog.Format(msgs.locale, "settingsLabelAutoStart", nil)
 }
 
+// SettingsLabelStartMinimized says "启动时最小化到托盘"
+// in the language the app shows.
+func SettingsLabelStartMinimized() string { return In(i18n.Locale()).SettingsLabelStartMinimized() }
+
+// SettingsLabelStartMinimized says "启动时最小化到托盘"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelStartMinimized() string {
+	return Catalog.Format(msgs.locale, "settingsLabelStartMinimized", nil)
+}
+
 // SettingsAutoStartDesc says "开机自启（静默拉起,不显示主窗口）"
 // in the language the app shows.
 func SettingsAutoStartDesc() string { return In(i18n.Locale()).SettingsAutoStartDesc() }
@@ -2083,6 +2093,28 @@ func SettingsBtSeedingPlaceholder() string { return In(i18n.Locale()).SettingsBt
 // in the language of msgs.
 func (msgs Messages) SettingsBtSeedingPlaceholder() string {
 	return Catalog.Format(msgs.locale, "settingsBtSeedingPlaceholder", nil)
+}
+
+// SettingsLabelBtSeedTimeLimit says "做种时间上限（分钟）"
+// in the language the app shows.
+func SettingsLabelBtSeedTimeLimit() string { return In(i18n.Locale()).SettingsLabelBtSeedTimeLimit() }
+
+// SettingsLabelBtSeedTimeLimit says "做种时间上限（分钟）"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtSeedTimeLimit() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtSeedTimeLimit", nil)
+}
+
+// SettingsBtSeedTimeLimitPlaceholder says "0 = 不限制，默认 0"
+// in the language the app shows.
+func SettingsBtSeedTimeLimitPlaceholder() string {
+	return In(i18n.Locale()).SettingsBtSeedTimeLimitPlaceholder()
+}
+
+// SettingsBtSeedTimeLimitPlaceholder says "0 = 不限制，默认 0"
+// in the language of msgs.
+func (msgs Messages) SettingsBtSeedTimeLimitPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsBtSeedTimeLimitPlaceholder", nil)
 }
 
 // SettingsLabelBtMaxSeeding says "同时做种任务数"

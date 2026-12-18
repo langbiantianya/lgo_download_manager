@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"lgo_download_manager/internal/bittorrent"
 	"lgo_download_manager/internal/protocol"
@@ -30,6 +31,7 @@ func TestBittorrentConfigFromSettings(t *testing.T) {
 		BTDHT:              true,
 		BTPEX:              false,
 		BTSeedRatio:        2.5,
+		BTSeedTimeLimitMin: 90,
 		BTMaxSeeding:       4,
 		BTMaxConcurrent:    2,
 		BTTrackers:         "udp://a.example:6969/announce, http://b.example/announce\nudp://c.example:1337/announce",
@@ -53,6 +55,9 @@ func TestBittorrentConfigFromSettings(t *testing.T) {
 	if !cfg.EnableDHT || cfg.EnablePEX || cfg.SeedRatio != 2.5 || cfg.MaxSeeding != 4 || cfg.MaxConcurrentTasks != 2 {
 		t.Errorf("flags = dht:%v pex:%v seedRatio:%v maxSeeding:%d maxConcurrent:%d, want true/false/2.5/4/2",
 			cfg.EnableDHT, cfg.EnablePEX, cfg.SeedRatio, cfg.MaxSeeding, cfg.MaxConcurrentTasks)
+	}
+	if cfg.SeedTimeLimit != 90*time.Minute {
+		t.Errorf("SeedTimeLimit = %s, want 90m", cfg.SeedTimeLimit)
 	}
 	want := []string{
 		"udp://a.example:6969/announce",
@@ -99,6 +104,43 @@ func TestSeedRatioReached(t *testing.T) {
 	}
 	if seedRatioReached(999, 100, 0) {
 		t.Error("ratio 0 means no seeding, not a reached ratio")
+	}
+}
+
+// TestSeedTimeLimitReached 校验做种时长上限判定与 keepSeedingAt：到期的
+// 自动做种被拒绝，手动恢复做种（force）不受上限约束。
+func TestSeedTimeLimitReached(t *testing.T) {
+	now := time.Now()
+	if seedTimeLimitReached(now.Add(-2*time.Hour), 0) {
+		t.Error("limit 0 should mean unlimited")
+	}
+	if seedTimeLimitReached(time.Time{}, time.Hour) {
+		t.Error("missing start time should mean unlimited")
+	}
+	if seedTimeLimitReached(now.Add(-30*time.Minute), time.Hour) {
+		t.Error("30m elapsed should not reach 1h limit")
+	}
+	if !seedTimeLimitReached(now.Add(-90*time.Minute), time.Hour) {
+		t.Error("90m elapsed should reach 1h limit")
+	}
+
+	oldStart := startSeedMonitor
+	startSeedMonitor = func(*Scheduler, string, *bittorrent.Handle, int64) {}
+	defer func() { startSeedMonitor = oldStart }()
+
+	s := &Scheduler{
+		btCfg:   bittorrent.Config{SeedRatio: 2, SeedTimeLimit: time.Hour, MaxSeeding: 2},
+		btSeeds: map[string]*seedEntry{},
+	}
+	expired := now.Add(-2 * time.Hour)
+	if s.keepSeedingAt("expired", &bittorrent.Handle{}, 100, 0, false, expired) {
+		t.Error("expired auto seed should be rejected")
+	}
+	if !s.keepSeedingAt("forced", &bittorrent.Handle{}, 100, 0, true, expired) {
+		t.Error("manual forced seed should ignore the time limit")
+	}
+	if !s.keepSeedingAt("fresh", &bittorrent.Handle{}, 100, 0, false, now) {
+		t.Error("fresh seed should be accepted")
 	}
 }
 

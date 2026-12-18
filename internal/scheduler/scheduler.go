@@ -154,8 +154,9 @@ type Scheduler struct {
 type seedEntry struct {
 	handle       *bittorrent.Handle
 	total        int64
-	baseUploaded int64 // 本次进程启动前已持久化的累计上传字节数
-	force        bool  // 用户手动恢复做种：忽略分享率与做种开关
+	baseUploaded int64     // 本次进程启动前已持久化的累计上传字节数
+	startedAt    time.Time // 做种起始时间；有落库完成时间时沿用，跨重启有效
+	force        bool      // 用户手动恢复做种：忽略分享率、做种开关与时长上限
 }
 
 type runningJob struct {

@@ -119,9 +119,9 @@ func TestSettingsRoundTrip(t *testing.T) {
 		TaskSort: api.SortNameAsc, ProxyMode: api.ProxyModeManual,
 		ProxyURL: "http://p", ProxyBypass: "b", ProxyAutoConfigURL: "u",
 		DownloadLimitKiB: 512, LightMode: true, MaxConcurrent: 3,
-		AutoStart: true, ResumeOnStartup: true, ConfirmBeforeExit: true, DesktopNotifications: true, LogLevel: "warn", Language: "en", BTPort: 6881, BTMaxPeers: 50,
+		AutoStart: true, StartMinimized: true, ResumeOnStartup: true, ConfirmBeforeExit: true, DesktopNotifications: true, LogLevel: "warn", Language: "en", BTPort: 6881, BTMaxPeers: 50,
 		BTDownloadLimitKiB: 100, BTUploadLimitKiB: 50, BTDHT: true, BTPEX: true,
-		BTSeedRatio: 1.5, BTMaxSeeding: 10, BTMaxConcurrent: 2,
+		BTSeedRatio: 1.5, BTSeedTimeLimitMin: 90, BTMaxSeeding: 10, BTMaxConcurrent: 2,
 		BTTrackers:         "udp://tracker.example:1337",
 		BTMaxUnverifiedMiB: 48, BTMaxPeerReqKiB: 128, BTPeersHighWater: 300,
 	}

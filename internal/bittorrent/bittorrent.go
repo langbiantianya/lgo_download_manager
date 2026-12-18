@@ -73,6 +73,9 @@ type Config struct {
 	// SeedRatio 是做种分享率:上传量达到下载量的该倍数后由 scheduler
 	// 停止做种。0 表示任务完成即断开。
 	SeedRatio float64
+	// SeedTimeLimit 是单个任务自下载完成起的最长做种时长;<=0 不限制。
+	// 手动恢复做种不受该上限约束。
+	SeedTimeLimit time.Duration
 	// MaxSeeding 是 scheduler 允许同时上传的做种任务数。
 	MaxSeeding int
 	// MaxConcurrentTasks 是 scheduler 允许同时运行的 BT 任务数;

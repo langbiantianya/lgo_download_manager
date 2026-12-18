@@ -321,6 +321,10 @@ message Settings {
   bool desktop_notifications = 44;
   // 运行期日志级别：debug / info / warn / error。
   string log_level = 45;
+  // 单个任务自下载完成起的最长做种时长（分钟，0=不限制）。
+  int32 bt_seed_time_limit_min = 46;
+  // 启动时只保留托盘与后台任务，不拉起主窗口。
+  bool start_minimized = 47;
 }
 
 // GetSettingsResponse 返回设置快照。

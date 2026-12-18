@@ -463,6 +463,9 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if err := s.addColumnIfMissing("settings", "auto_start", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
+	if err := s.addColumnIfMissing("settings", "start_minimized", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
 	if err := s.addColumnIfMissing("settings", "resume_on_startup", `INTEGER NOT NULL DEFAULT 1`); err != nil {
 		return err
 	}
@@ -510,6 +513,10 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	// bt_seed_ratio 是新版的「分享率」设置。-1 是迁移哨兵:老库新增
 	// 该列后读到 -1,由 LoadSettings 统一套用新版默认值 2。
 	if err := s.addColumnIfMissing("settings", "bt_seed_ratio", `REAL NOT NULL DEFAULT -1`); err != nil {
+		return err
+	}
+	// 0 表示不限制做种时间。
+	if err := s.addColumnIfMissing("settings", "bt_seed_time_limit_min", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
 	// bt_max_seeding 是同时做种任务数上限。-1 同样是迁移哨兵,
@@ -1378,11 +1385,13 @@ type Settings struct {
 	MaxConcurrent int
 
 	// AutoStart 控制操作系统登录后是否自动启动托盘主进程。
-	// 启用时托盘以 --autostart 静默启动、不显示 UI 窗口；用户可从托盘菜单
-	// 打开 UI。
 	// 持久化与实际注册表/.desktop/LaunchAgent 是否一致由
 	// settings.ApplyAutoStart 在 Save/启动时调和。
 	AutoStart bool
+
+	// StartMinimized 控制启动时是否只保留托盘与后台任务、不拉起主窗口。
+	// 与 AutoStart 独立配置，普通启动与开机自启都按此开关决定初始可见性。
+	StartMinimized bool
 
 	// ResumeOnStartup 控制引擎启动时是否自动恢复上次未完成的下载
 	// （残留 Downloading 与 Pending 任务）。默认开启。
@@ -1437,6 +1446,10 @@ type Settings struct {
 	// BTSeedRatio 是做种分享率:上传量达到下载量的该倍数后停止做种。
 	// 0 表示下载完成后不再做种。
 	BTSeedRatio float64
+
+	// BTSeedTimeLimitMin 是单个任务自下载完成起的最长做种时长（分钟）。
+	// 0 表示不限制；手动恢复做种不受该上限约束。
+	BTSeedTimeLimitMin int
 
 	// BTMaxSeeding 是同时保持上传的做种任务数上限。<=0 表示使用默认值,
 	// 分享率为 0 时仍完全不做种。
@@ -1692,6 +1705,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		lightMode           int
 		maxConc             int
 		autoStart           int
+		startMinimized      int
 		resumeOnStartup     int
 		confirmBeforeExit   int
 		desktopNotify       int
@@ -1704,6 +1718,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		btDHT               int
 		btPEX               int
 		btSeedRatio         float64
+		btSeedTimeLimit     int
 		btMaxSeeding        int
 		btMaxConcurrent     int
 		btTrackers          string
@@ -1731,6 +1746,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(light_mode, 1),
 		COALESCE(max_concurrent, 0),
 		COALESCE(auto_start, 0),
+		COALESCE(start_minimized, 0),
 		COALESCE(resume_on_startup, 1),
 		COALESCE(confirm_before_exit, 1),
 		COALESCE(desktop_notifications, 1),
@@ -1744,6 +1760,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(bt_dht, 1),
 		COALESCE(bt_pex, 1),
 		COALESCE(bt_seed_ratio, -1),
+		COALESCE(bt_seed_time_limit_min, 0),
 		COALESCE(bt_max_seeding, -1),
 		COALESCE(bt_max_concurrent, -1),
 		COALESCE(bt_trackers, ''),
@@ -1764,8 +1781,8 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		FROM settings WHERE id=1`,
 	).Scan(&saveDir, &threads, &minChunk, &ua, &cookies, &passive, &prealloc, &taskSort,
 		&proxyMode, &proxyURL, &proxyBypass, &proxyPACURL, &downloadLimit, &uploadLimit,
-		&lightMode, &maxConc, &autoStart, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &logLevel, &language, &rpcTransport,
-		&btPort, &btMaxPeers, &btDlLimit, &btUlLimit, &btDHT, &btPEX, &btSeedRatio, &btMaxSeeding, &btMaxConcurrent, &btTrackers,
+		&lightMode, &maxConc, &autoStart, &startMinimized, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &logLevel, &language, &rpcTransport,
+		&btPort, &btMaxPeers, &btDlLimit, &btUlLimit, &btDHT, &btPEX, &btSeedRatio, &btSeedTimeLimit, &btMaxSeeding, &btMaxConcurrent, &btTrackers,
 		&btMaxUnverified, &btMaxPeerReq, &btPeersHigh,
 		&adaptiveEnabled, &adaptiveConc, &adaptiveRetry, &multiSource, &bandwidthBroker,
 		&adaptiveMinConc, &adaptiveMaxConc,
@@ -1796,6 +1813,9 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 	}
 	if btMaxSeeding < 0 {
 		btMaxSeeding = DefaultBTMaxSeeding
+	}
+	if btSeedTimeLimit < 0 {
+		btSeedTimeLimit = 0
 	}
 	// 内存相关参数夹到 [Min, Max]:库里可能存着旧版本写入的越界值
 	// (或被其它客户端直接改过),不能让它们原样流到 BT 客户端。
@@ -1834,7 +1854,8 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		MaxConcurrent: maxConc,
 		// auto_start 列缺省值为 0:首次运行不自动开机自启,符合
 		// 「默认不打扰用户」原则;用户在「设置」里显式开启才会注册。
-		AutoStart: autoStart != 0,
+		AutoStart:      autoStart != 0,
+		StartMinimized: startMinimized != 0,
 		// resume_on_startup / confirm_before_exit 缺省为 1：默认自动恢复
 		// 未完成任务，并在仍有活动任务时退出前确认。
 		ResumeOnStartup:      resumeOnStartup != 0,
@@ -1856,6 +1877,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		BTDHT:                     btDHT != 0,
 		BTPEX:                     btPEX != 0,
 		BTSeedRatio:               btSeedRatio,
+		BTSeedTimeLimitMin:        btSeedTimeLimit,
 		BTMaxSeeding:              btMaxSeeding,
 		BTMaxConcurrent:           btMaxConcurrent,
 		BTTrackers:                btTrackers,
@@ -1885,16 +1907,16 @@ func (s *Store) SaveSettings(s2 Settings) error {
 	_, err := s.db.Exec(`INSERT INTO settings (id, default_save_dir, default_threads,
 		min_chunk_size, user_agent, cookies, ftp_passive, prealloc, task_sort,
 		proxy_mode, proxy_url, proxy_bypass, proxy_pac_url, download_limit, upload_limit,
-		light_mode, max_concurrent, auto_start,
+		light_mode, max_concurrent, auto_start, start_minimized,
 		language, rpc_transport, bt_port, bt_max_peers, bt_download_limit, bt_upload_limit,
-		bt_dht, bt_pex, bt_seeding, bt_seed_ratio, bt_max_seeding, bt_max_concurrent, bt_trackers,
+		bt_dht, bt_pex, bt_seeding, bt_seed_ratio, bt_seed_time_limit_min, bt_max_seeding, bt_max_concurrent, bt_trackers,
 		bt_max_unverified_mib, bt_max_peer_req_kib, bt_peers_high_water,
 		adaptive_enabled, adaptive_concurrency, adaptive_retry, multi_source, bandwidth_broker,
 		adaptive_min_concurrency, adaptive_max_concurrency,
 		bandwidth_bt_download_weight, bandwidth_bt_upload_weight, bandwidth_schedule,
 		resume_on_startup, confirm_before_exit, desktop_notifications, log_level,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -1913,6 +1935,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			light_mode=excluded.light_mode,
 			max_concurrent=excluded.max_concurrent,
 			auto_start=excluded.auto_start,
+			start_minimized=excluded.start_minimized,
 			language=excluded.language,
 			rpc_transport=excluded.rpc_transport,
 			bt_port=excluded.bt_port,
@@ -1923,6 +1946,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			bt_pex=excluded.bt_pex,
 			bt_seeding=excluded.bt_seeding,
 			bt_seed_ratio=excluded.bt_seed_ratio,
+			bt_seed_time_limit_min=excluded.bt_seed_time_limit_min,
 			bt_max_seeding=excluded.bt_max_seeding,
 			bt_max_concurrent=excluded.bt_max_concurrent,
 			bt_trackers=excluded.bt_trackers,
@@ -1952,6 +1976,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		boolToInt(s2.LightMode),
 		s2.MaxConcurrent,
 		boolToInt(s2.AutoStart),
+		boolToInt(s2.StartMinimized),
 		s2.Language,
 		s2.RpcTransport,
 		s2.BTPort,
@@ -1962,6 +1987,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		boolToInt(s2.BTPEX),
 		boolToInt(s2.BTSeedRatio > 0),
 		s2.BTSeedRatio,
+		s2.BTSeedTimeLimitMin,
 		s2.BTMaxSeeding,
 		s2.BTMaxConcurrent,
 		s2.BTTrackers,

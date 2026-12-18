@@ -82,9 +82,9 @@ func TestSettingsRoundTrip(t *testing.T) {
 		TaskSort: store.SortNameAsc, ProxyMode: protocol.ProxyModeManual,
 		ProxyURL: "http://p", ProxyBypass: "b", ProxyAutoConfigURL: "u",
 		DownloadLimitKiB: 512, LightMode: true, MaxConcurrent: 3,
-		AutoStart: true, LogLevel: "warn", Language: "en", BTPort: 6881, BTMaxPeers: 50,
+		AutoStart: true, StartMinimized: true, LogLevel: "warn", Language: "en", BTPort: 6881, BTMaxPeers: 50,
 		BTDownloadLimitKiB: 100, BTUploadLimitKiB: 50, BTDHT: true, BTPEX: true,
-		BTSeedRatio: 1.5, BTMaxSeeding: 10, BTMaxConcurrent: 2,
+		BTSeedRatio: 1.5, BTSeedTimeLimitMin: 90, BTMaxSeeding: 10, BTMaxConcurrent: 2,
 		BTTrackers:         "udp://tracker.example:1337",
 		BTMaxUnverifiedMiB: 48, BTMaxPeerReqKiB: 128, BTPeersHighWater: 300,
 	}
@@ -95,7 +95,8 @@ func TestSettingsRoundTrip(t *testing.T) {
 		got.BTMaxUnverifiedMiB != src.BTMaxUnverifiedMiB ||
 		got.BTMaxPeerReqKiB != src.BTMaxPeerReqKiB ||
 		got.BTPeersHighWater != src.BTPeersHighWater ||
-		got.LogLevel != "warn" {
+		got.LogLevel != "warn" ||
+		!got.StartMinimized || got.BTSeedTimeLimitMin != 90 {
 		t.Fatalf("设置转换不对: %+v", got)
 	}
 	back := toStoreSettings(got)
@@ -105,7 +106,8 @@ func TestSettingsRoundTrip(t *testing.T) {
 		back.BTMaxUnverifiedMiB != src.BTMaxUnverifiedMiB ||
 		back.BTMaxPeerReqKiB != src.BTMaxPeerReqKiB ||
 		back.BTPeersHighWater != src.BTPeersHighWater ||
-		back.LogLevel != "warn" {
+		back.LogLevel != "warn" ||
+		!back.StartMinimized || back.BTSeedTimeLimitMin != 90 {
 		t.Fatalf("设置往返失败: %+v", back)
 	}
 }

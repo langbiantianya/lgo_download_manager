@@ -46,6 +46,8 @@ const (
 	maxBTSeeding   = 64
 	maxBTPeers     = 1000
 	maxDownloadKiB = 10 * 1024 * 1024
+	// maxBTSeedTimeLimitMin 是 UI 输入框允许的最大做种时长（约一年）。
+	maxBTSeedTimeLimitMin = 365 * 24 * 60
 )
 
 // GlobalSettings 是 UI 侧持有的设置镜像，供“新建任务”预填、状态栏
@@ -432,6 +434,12 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		persist()
 	})
 
+	// 做种时间上限:自下载完成起算的分钟数;0 表示不限制。
+	btSeedTimeLimit := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.BTSeedTimeLimitMin))
+	bindIntSetting(btSeedTimeLimit, 0, maxBTSeedTimeLimitMin, func(n int) {
+		GlobalSettings.BTSeedTimeLimitMin = n
+	}, persist)
+
 	// 分享率:上传量达到下载量的该倍数后停止做种;0 表示不做种。
 	btSeeding := ui.NewSignal(formatSeedRatio(GlobalSettings.BTSeedRatio))
 	watchChange(btSeeding, func(v string) {
@@ -532,8 +540,8 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		persist()
 	})
 
-	// 开机自启:启用后业务进程会在操作系统登录时以静默方式自启——
-	// 不显示主窗口,只保留调度器 + 系统托盘;用户在托盘菜单恢复 UI。
+	// 开机自启:启用后业务进程会在操作系统登录时自动启动。
+	// 初始是否显示主窗口由独立的「启动时最小化到托盘」开关决定。
 	// UI 提交后由 settings.Save → ApplyAutoStart 在业务侧把
 	// 注册表/.desktop/LaunchAgent 调到与开关一致,失败只记日志。
 	//
@@ -555,6 +563,11 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	autoStart := ui.NewSignal(GlobalSettings.AutoStart)
 	watchChange(autoStart, func(on bool) {
 		GlobalSettings.AutoStart = on
+		persist()
+	})
+	startMinimized := ui.NewSignal(GlobalSettings.StartMinimized)
+	watchChange(startMinimized, func(on bool) {
+		GlobalSettings.StartMinimized = on
 		persist()
 	})
 
@@ -591,6 +604,9 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			})
 			ui.Field(locales.SettingsLabelAutoStart(), func() {
 				ui.Switch(autoStart, "")
+			})
+			ui.Field(locales.SettingsLabelStartMinimized(), func() {
+				ui.Switch(startMinimized, "")
 			})
 			ui.Field(locales.SettingsLabelLightMode(), func() {
 				ui.Switch(lightMode, "")
@@ -755,6 +771,9 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			})
 			ui.Field(locales.SettingsLabelBtSeeding(), func() {
 				ui.TextInput(btSeeding).Placeholder(locales.SettingsBtSeedingPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelBtSeedTimeLimit(), func() {
+				ui.TextInput(btSeedTimeLimit).Placeholder(locales.SettingsBtSeedTimeLimitPlaceholder())
 			})
 			ui.Field(locales.SettingsLabelBtTrackers(), func() {
 				ui.TextArea(btTrackers).

@@ -228,6 +228,9 @@ func Normalize(s store.Settings) store.Settings {
 	s.BandwidthBTDownloadWeight = s.EffectiveBandwidthBTDownloadWeight()
 	s.BandwidthBTUploadWeight = s.EffectiveBandwidthBTUploadWeight()
 	s.BandwidthSchedule = normalizeBandwidthSchedule(s.BandwidthSchedule)
+	if s.BTSeedTimeLimitMin < 0 {
+		s.BTSeedTimeLimitMin = 0
+	}
 	return s
 }
 

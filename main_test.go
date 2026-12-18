@@ -51,10 +51,18 @@ func TestBusinessProcessStillLinksTray(t *testing.T) {
 	t.Fatalf("业务进程必须保留托盘依赖 %s", trayPkg)
 }
 
-func TestStartupModeAutostartOnlyHidesInitialWindow(t *testing.T) {
+func TestStartupModeMinimizedIsIndependentFromAutostart(t *testing.T) {
+	// --autostart 只标记登录自启，不再单独决定初始窗口是否隐藏。
 	mode := startupMode{autostart: true}
-	if mode.startUIOnLaunch() {
-		t.Fatal("autostart should keep the UI hidden at launch")
+	if !mode.startUIOnLaunch(false) {
+		t.Fatal("autostart without StartMinimized should still show the UI")
+	}
+	if mode.startUIOnLaunch(true) {
+		t.Fatal("StartMinimized should keep the UI hidden at launch")
+	}
+	plain := startupMode{}
+	if plain.startUIOnLaunch(true) {
+		t.Fatal("StartMinimized should hide the initial window for normal launches too")
 	}
 	if mode.addURLDirectly() {
 		t.Fatal("autostart must not turn later URL hand-offs into direct downloads")
@@ -63,8 +71,11 @@ func TestStartupModeAutostartOnlyHidesInitialWindow(t *testing.T) {
 
 func TestStartupModeNoGUIDirectlyAddsURL(t *testing.T) {
 	mode := startupMode{noGUI: true}
-	if mode.startUIOnLaunch() {
+	if mode.startUIOnLaunch(false) {
 		t.Fatal("no-gui should not start the UI")
+	}
+	if mode.startUIOnLaunch(true) {
+		t.Fatal("no-gui should not start the UI even with StartMinimized")
 	}
 	if !mode.addURLDirectly() {
 		t.Fatal("no-gui should add URL hand-offs without a dialog")

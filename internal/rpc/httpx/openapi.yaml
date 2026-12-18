@@ -578,6 +578,7 @@ components:
         light_mode: { type: boolean }
         max_concurrent: { type: integer }
         auto_start: { type: boolean }
+        start_minimized: { type: boolean }
         resume_on_startup: { type: boolean }
         confirm_before_exit: { type: boolean }
         desktop_notifications: { type: boolean }
@@ -593,6 +594,7 @@ components:
         bt_dht: { type: boolean }
         bt_pex: { type: boolean }
         bt_seed_ratio: { type: number }
+        bt_seed_time_limit_min: { type: integer }
         bt_max_seeding: { type: integer }
         bt_max_concurrent: { type: integer }
         bt_trackers: { type: string }

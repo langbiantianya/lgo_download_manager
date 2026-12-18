@@ -11,7 +11,8 @@
 | --- | --- | --- |
 | Language | 跟随系统 | 界面语言；保存后同步托盘与 UI 进程 |
 | RPC transport | `grpc` | 托盘 ↔ UI 会话协议（`grpc` / `http`），下次打开 UI 生效 |
-| Auto start | `false` | 系统登录后静默启动托盘，详见 [autostart](../autostart/README.md) |
+| Auto start | `false` | 系统登录后自动启动托盘，详见 [autostart](../autostart/README.md) |
+| Start minimized | `false` | 启动时只保留托盘与后台任务，不拉起主窗口 |
 | Light mode | `true` | 关闭主窗口时退出 UI 子进程并释放内存；关闭后改为隐藏窗口到托盘 |
 | Task sort | 创建时间降序 | 任务列表默认排序 |
 | Default save dir | 系统默认下载目录 | Windows Known Folder / Linux XDG / macOS 下载目录 |
