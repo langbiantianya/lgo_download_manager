@@ -310,5 +310,9 @@
   "exitConfirmWindowMessage": "{count} Aufgabe(n) werden noch heruntergeladen. Nach dem Schließen des Fensters läuft der Download im Hintergrund weiter.",
   "exitConfirmQuitBtn": "Trotzdem beenden",
   "exitConfirmCloseBtn": "Trotzdem schließen",
-  "exitConfirmDontAsk": "Nicht mehr fragen"
+  "exitConfirmDontAsk": "Nicht mehr fragen",
+  "mainSelectionCount": "{count} ausgewählt",
+  "mainSelectionResume": "Fortsetzen",
+  "mainSelectionClear": "Auswahl aufheben",
+  "mainBatchDeleteConfirm": "Die {count} ausgewählten Aufgaben löschen? Wählen Sie, ob die heruntergeladenen Dateien ebenfalls gelöscht werden sollen."
 }

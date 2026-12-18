@@ -612,5 +612,23 @@
         "type": "String"
       }
     }
+  },
+  "mainSelectionCount": "已选择 {count} 项",
+  "mainSelectionResume": "恢复",
+  "mainSelectionClear": "取消选择",
+  "mainBatchDeleteConfirm": "确定删除选中的 {count} 个任务吗？请选择是否同时删除已下载的文件。",
+  "@mainSelectionCount": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@mainBatchDeleteConfirm": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
   }
 }

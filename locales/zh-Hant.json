@@ -310,5 +310,9 @@
   "exitConfirmWindowMessage": "仍有 {count} 個任務正在下載，關閉視窗後下載將在背景繼續。",
   "exitConfirmQuitBtn": "仍要結束",
   "exitConfirmCloseBtn": "仍要關閉",
-  "exitConfirmDontAsk": "不再提示"
+  "exitConfirmDontAsk": "不再提示",
+  "mainSelectionCount": "已選擇 {count} 項",
+  "mainSelectionResume": "恢復",
+  "mainSelectionClear": "取消選擇",
+  "mainBatchDeleteConfirm": "確定刪除選中的 {count} 個任務嗎？請選擇是否同時刪除已下載的檔案。"
 }

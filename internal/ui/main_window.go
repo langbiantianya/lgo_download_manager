@@ -56,6 +56,7 @@ type MainWindow struct {
 	// 生效的搜索词（列表只跟随后者）。
 	searchDraft   *ui.Signal[string]
 	searchApplied *ui.Signal[string]
+	searchInput   ui.Element
 	// settingsPage 为 true 时显示设置页而不是主视图。
 	settingsPage *ui.Signal[bool]
 
@@ -278,7 +279,26 @@ func (m *MainWindow) viewMain() {
 	ui.Shortcut(ui.Cmd, ui.KeyV, func() {
 		m.pasteClipboardToAddTask()
 	})
+	ui.Shortcut(ui.Cmd, ui.KeyC, func() {
+		m.copySelectedLinks()
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyA, func() {
+		m.taskList.selectAllVisible()
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
+		m.searchInput.Focus()
+	})
+	ui.Shortcut(0, ui.KeyDelete, func() {
+		m.confirmDeleteSelected()
+	})
+	ui.Shortcut(0, ui.KeySpace, func() {
+		go m.toggleSelectedTasks()
+	})
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		m.handleEscape()
+	})
 	m.viewToolbar()
+	m.viewSelectionBar()
 	ui.Row().Style(s.Of(s.Grow(1), s.Width(s.Fill))).Children(func() {
 		m.viewSidebar()
 		ui.Column().Style(s.Of(s.Grow(1), s.Height(s.Fill))).Children(func() {
@@ -346,6 +366,7 @@ func (m *MainWindow) viewToolbar() {
 		ui.TextInput(m.searchDraft).
 			Placeholder(locales.MainToolbarSearchPlaceholder()).
 			Style(s.Width(260)).
+			Ref(&m.searchInput).
 			OnChange(func() {
 				// OnChange 不带参数：草稿已经在 m.searchDraft 里了。
 				// 防抖回调跑在 time.AfterFunc 的 goroutine 上，写信号前
@@ -362,6 +383,35 @@ func (m *MainWindow) viewToolbar() {
 			m.settingsPage.Set(true)
 		})
 	}).Label(locales.MainWindowTitle()).Style(s.Width(s.Fill))
+}
+
+// viewSelectionBar 在存在选中任务时显示批量操作条。
+func (m *MainWindow) viewSelectionBar() {
+	ui.Show(func() bool {
+		return m.taskList != nil && m.taskList.selected != nil && m.taskList.selected.Len() > 0
+	}, func() {
+		ui.Row().Style(s.Of(s.Gap(8), s.Padding(s.Pad(6, 12)), s.Align(s.Center))).Children(func() {
+			ui.Text(func() string {
+				return locales.MainSelectionCount(strconv.Itoa(m.taskList.selected.Len()))
+			}).Style(s.FontWeight(s.Bold))
+			ui.Button(locales.TaskRowActionPause()).OnClick(func() {
+				go m.pauseSelectedTasks()
+			})
+			ui.Button(locales.MainSelectionResume()).OnClick(func() {
+				go m.resumeSelectedTasks()
+			})
+			ui.Button(locales.CommonRetry()).OnClick(func() {
+				go m.retrySelectedTasks()
+			})
+			ui.Button(locales.TaskRowActionDelete()).OnClick(func() {
+				m.confirmDeleteSelected()
+			})
+			ui.Spacer()
+			ui.Button(locales.MainSelectionClear()).OnClick(func() {
+				m.taskList.clearSelection()
+			})
+		})
+	})
 }
 
 // readClipboardText 是读剪贴板的入口，抽成变量便于测试替换。
@@ -453,6 +503,7 @@ func (m *MainWindow) viewSidebar() {
 	// 用 Watch 而不是 Effect：apply 里才允许写信号（refresh 会写 items）。
 	ui.Watch(func() string { return m.filter.Get() }, func(cur, prev string) {
 		if cur != prev {
+			m.taskList.clearSelection()
 			m.taskList.refresh()
 		}
 	})
@@ -885,4 +936,232 @@ func (m *MainWindow) refreshDiskSpace() {
 			m.diskLabel.Set(locales.MainStatusDiskFormat(formatBytes(free), formatBytes(total)))
 		})
 	}()
+}
+
+// selectedIDsSnapshot 返回当前选中任务 ID 的快照。
+func (m *MainWindow) selectedIDsSnapshot() []string {
+	if m.taskList == nil || m.taskList.selected == nil {
+		return nil
+	}
+	return m.taskList.selected.PeekKeys()
+}
+
+// loadSelectedTasks 取回当前选中任务的最新快照（按服务端顺序）。
+func (m *MainWindow) loadSelectedTasks() ([]*api.Task, error) {
+	ids := m.selectedIDsSnapshot()
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	want := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		want[id] = struct{}{}
+	}
+	tasks, err := m.svc.List(api.FilterAll, GlobalSettings.TaskSort)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*api.Task, 0, len(ids))
+	for _, tk := range tasks {
+		if tk == nil {
+			continue
+		}
+		if _, ok := want[tk.ID]; ok {
+			out = append(out, tk)
+		}
+	}
+	return out, nil
+}
+
+func (m *MainWindow) clearSelection() {
+	if m.taskList != nil {
+		m.taskList.clearSelection()
+	}
+}
+
+// pauseSelectedTasks 批量暂停选中的下载中/等待中任务。
+func (m *MainWindow) pauseSelectedTasks() {
+	tasks, err := m.loadSelectedTasks()
+	if err != nil {
+		m.reportBulkFailures([]string{err.Error()})
+		return
+	}
+	var failures []string
+	changed := false
+	for _, tk := range tasks {
+		if tk.Status != api.StatusDownloading && tk.Status != api.StatusPending {
+			continue
+		}
+		changed = true
+		id := tk.ID
+		m.post(func() { m.taskList.setOptimistic(id, api.StatusPaused) })
+		if err := m.svc.Pause(id); err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", displayName(tk), err))
+		}
+	}
+	m.reportBulkFailures(failures)
+	if len(failures) == 0 && changed {
+		m.post(m.clearSelection)
+	}
+}
+
+// resumeSelectedTasks 批量恢复选中的已暂停任务。
+func (m *MainWindow) resumeSelectedTasks() {
+	tasks, err := m.loadSelectedTasks()
+	if err != nil {
+		m.reportBulkFailures([]string{err.Error()})
+		return
+	}
+	var failures []string
+	changed := false
+	for _, tk := range tasks {
+		if tk.Status != api.StatusPaused {
+			continue
+		}
+		changed = true
+		id := tk.ID
+		m.post(func() { m.taskList.setOptimistic(id, api.StatusDownloading) })
+		if err := m.svc.Start(id); err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", displayName(tk), err))
+		}
+	}
+	m.reportBulkFailures(failures)
+	if len(failures) == 0 && changed {
+		m.post(m.clearSelection)
+	}
+}
+
+// retrySelectedTasks 批量重试选中的失败任务。
+func (m *MainWindow) retrySelectedTasks() {
+	tasks, err := m.loadSelectedTasks()
+	if err != nil {
+		m.reportBulkFailures([]string{err.Error()})
+		return
+	}
+	var failures []string
+	changed := false
+	for _, tk := range tasks {
+		if tk.Status != api.StatusFailed {
+			continue
+		}
+		changed = true
+		id := tk.ID
+		m.post(func() { m.taskList.setOptimistic(id, api.StatusDownloading) })
+		if err := m.svc.Start(id); err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", displayName(tk), err))
+		}
+	}
+	m.reportBulkFailures(failures)
+	if len(failures) == 0 && changed {
+		m.post(m.clearSelection)
+	}
+}
+
+// toggleSelectedTasks 是空格快捷键：有下载中/等待中任务时暂停，否则启动
+// 可启动任务（已暂停/失败/文件丢失）。
+func (m *MainWindow) toggleSelectedTasks() {
+	tasks, err := m.loadSelectedTasks()
+	if err != nil {
+		m.reportBulkFailures([]string{err.Error()})
+		return
+	}
+	active := false
+	for _, tk := range tasks {
+		if tk.Status == api.StatusDownloading || tk.Status == api.StatusPending {
+			active = true
+			break
+		}
+	}
+	if active {
+		m.pauseSelectedTasks()
+		return
+	}
+	var failures []string
+	changed := false
+	for _, tk := range tasks {
+		switch tk.Status {
+		case api.StatusPaused, api.StatusFailed, api.StatusFileLost:
+		default:
+			continue
+		}
+		changed = true
+		id := tk.ID
+		m.post(func() { m.taskList.setOptimistic(id, api.StatusDownloading) })
+		if err := m.svc.Start(id); err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", displayName(tk), err))
+		}
+	}
+	m.reportBulkFailures(failures)
+	if len(failures) == 0 && changed {
+		m.post(m.clearSelection)
+	}
+}
+
+// confirmDeleteSelected 批量删除前确认是否同时删除文件。
+func (m *MainWindow) confirmDeleteSelected() {
+	ids := m.selectedIDsSnapshot()
+	if len(ids) == 0 {
+		return
+	}
+	message := locales.MainBatchDeleteConfirm(strconv.Itoa(len(ids)))
+	showDeleteChoiceDialog(m.win, locales.TaskRowDeleteTitle(), message,
+		locales.TaskRowDeleteKeepFilesBtn(), locales.TaskRowDeleteWithFilesBtn(),
+		func(deleteFiles bool) {
+			go m.deleteSelectedTasks(deleteFiles)
+		})
+}
+
+// deleteSelectedTasks 批量删除选中的任务。
+func (m *MainWindow) deleteSelectedTasks(deleteFiles bool) {
+	tasks, err := m.loadSelectedTasks()
+	if err != nil {
+		m.reportBulkFailures([]string{err.Error()})
+		return
+	}
+	var failures []string
+	for _, tk := range tasks {
+		if err := m.svc.Delete(tk.ID, deleteFiles); err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", displayName(tk), err))
+		}
+	}
+	m.reportBulkFailures(failures)
+	if len(failures) == 0 {
+		m.post(m.clearSelection)
+	}
+}
+
+// copySelectedLinks 把选中任务的下载链接按行复制到剪贴板。
+func (m *MainWindow) copySelectedLinks() {
+	if m.taskList == nil || m.taskList.selected == nil || m.taskList.items == nil {
+		return
+	}
+	var urls []string
+	for _, tk := range m.taskList.items.Peek() {
+		if tk != nil && m.taskList.selected.PeekHas(tk.ID) && tk.URL != "" {
+			urls = append(urls, tk.URL)
+		}
+	}
+	if len(urls) > 0 {
+		copyText(strings.Join(urls, "\n"))
+	}
+}
+
+// handleEscape 处理 Esc：先退出设置页，其次清空选择，最后清空搜索。
+func (m *MainWindow) handleEscape() {
+	if m.settingsPage != nil && m.settingsPage.Peek() {
+		m.settingsPage.Set(false)
+		return
+	}
+	if m.taskList != nil && m.taskList.selected != nil && m.taskList.selected.PeekLen() > 0 {
+		m.taskList.clearSelection()
+		return
+	}
+	if m.searchDraft != nil && m.searchDraft.Peek() != "" {
+		m.searchDraft.Set("")
+		if m.searchApplied != nil {
+			m.searchApplied.Set("")
+		}
+		if m.taskList != nil {
+			m.taskList.setSearch("")
+		}
+	}
 }

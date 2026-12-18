@@ -310,5 +310,9 @@
   "exitConfirmWindowMessage": "まだ {count} 個のタスクをダウンロード中です。ウィンドウを閉じてもバックグラウンドで続行します。",
   "exitConfirmQuitBtn": "終了する",
   "exitConfirmCloseBtn": "閉じる",
-  "exitConfirmDontAsk": "次回から表示しない"
+  "exitConfirmDontAsk": "次回から表示しない",
+  "mainSelectionCount": "{count} 件選択中",
+  "mainSelectionResume": "再開",
+  "mainSelectionClear": "選択を解除",
+  "mainBatchDeleteConfirm": "選択した {count} 件のタスクを削除しますか？ダウンロード済みのファイルも削除するか選択してください。"
 }

@@ -310,5 +310,9 @@
   "exitConfirmWindowMessage": "Ещё {count} задач(и) загружаются. После закрытия окна загрузка продолжится в фоне.",
   "exitConfirmQuitBtn": "Всё равно выйти",
   "exitConfirmCloseBtn": "Всё равно закрыть",
-  "exitConfirmDontAsk": "Больше не спрашивать"
+  "exitConfirmDontAsk": "Больше не спрашивать",
+  "mainSelectionCount": "Выбрано: {count}",
+  "mainSelectionResume": "Возобновить",
+  "mainSelectionClear": "Снять выделение",
+  "mainBatchDeleteConfirm": "Удалить выбранные задачи ({count})? Выберите, удалить ли также загруженные файлы."
 }

@@ -33,6 +33,9 @@ type taskList struct {
 	// 进度事件只改对应行的信号，不碰它，避免整表重建。
 	items *ui.Signal[[]*api.Task]
 
+	// selected 是多选模式下当前选中的任务 ID 集合。
+	selected *ui.Set[string]
+
 	// 表头与空状态的文案放在信号里，切换语言时只写信号。
 	headerName   *ui.Signal[string]
 	headerSize   *ui.Signal[string]
@@ -87,6 +90,7 @@ func newTaskList(svc rpc.Client, filter *ui.Signal[string]) *taskList {
 		filter:        filter,
 		searchQ:       ui.NewSignal(""),
 		items:         ui.NewSignalFunc([]*api.Task(nil), nil),
+		selected:      ui.NewSet[string](),
 		headerName:    ui.NewSignal(""),
 		headerSize:    ui.NewSignal(""),
 		headerStatus:  ui.NewSignal(""),
@@ -131,7 +135,19 @@ func (tl *taskList) view() {
 		}, func() {
 			ui.List(tl.items, func(t *api.Task) string { return t.ID }, func(t *api.Task, _ ui.ListRow) {
 				buildTaskRow(tl.rowFor(t))
-			}).Style(s.Grow(1))
+			}).SelectMany(tl.selected).
+				MenuKeepsSelection().
+				RowLabel(func(t *api.Task) string {
+					if t == nil {
+						return ""
+					}
+					return displayName(t)
+				}).
+				OnActivate(func(t *api.Task) {
+					if t != nil {
+						showChunkDetails(t, tl.svc, globalWin)
+					}
+				}).Style(s.Grow(1))
 		})
 	})
 }
@@ -449,8 +465,33 @@ func (tl *taskList) retry() {
 }
 
 func (tl *taskList) setSearch(v string) {
+	if tl.searchQ.Peek() != v {
+		tl.clearSelection()
+	}
 	tl.searchQ.Set(v)
 	tl.refresh()
+}
+
+// clearSelection 清空当前多选集合。
+func (tl *taskList) clearSelection() {
+	if tl.selected != nil {
+		tl.selected.Clear()
+	}
+}
+
+// selectAllVisible 把当前列表里可见的任务全部加入多选集合。
+func (tl *taskList) selectAllVisible() {
+	if tl.selected == nil {
+		return
+	}
+	tasks := tl.items.Peek()
+	ids := make([]string, 0, len(tasks))
+	for _, tk := range tasks {
+		if tk != nil {
+			ids = append(ids, tk.ID)
+		}
+	}
+	tl.selected.Replace(ids...)
 }
 
 // refresh 在过滤条件或集合变化后重新发布条目。
