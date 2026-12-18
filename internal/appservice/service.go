@@ -183,7 +183,7 @@ func (s *Service) Events() (<-chan api.Event, func()) {
 func needsScheduler(method string) bool {
 	switch method {
 	case api.MethodList, api.MethodAdd, api.MethodStart, api.MethodPause,
-		api.MethodDelete, api.MethodSetPriority, api.MethodResumeSeeding, api.MethodStopSeeding,
+		api.MethodDelete, api.MethodSetPriority, api.MethodExportTorrent, api.MethodResumeSeeding, api.MethodStopSeeding,
 		api.MethodIsPreparing, api.MethodBTInfo,
 		api.MethodResetSourceProfiles:
 		return true
@@ -284,6 +284,22 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			return fmt.Errorf("appservice: set_priority 参数类型不对")
 		}
 		return s.sc.SetPriority(p.ID, p.Priority)
+
+	case api.MethodExportTorrent:
+		p, ok := in.(*api.ExportTorrentParams)
+		if !ok {
+			return fmt.Errorf("appservice: export_torrent 参数类型不对")
+		}
+		res, ok := out.(*api.ExportTorrentResult)
+		if !ok {
+			return fmt.Errorf("appservice: export_torrent 结果类型不对")
+		}
+		data, err := s.sc.ExportTorrent(ctx, p.ID)
+		if err != nil {
+			return err
+		}
+		res.Data = data
+		return nil
 
 	case api.MethodResumeSeeding:
 		p, ok := in.(*api.TaskRef)

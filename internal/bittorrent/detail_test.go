@@ -7,6 +7,7 @@
 package bittorrent
 
 import (
+	"bytes"
 	"context"
 	"math"
 	"os"
@@ -351,5 +352,56 @@ func TestMeasureSpeedKeepsBaselineWhenSampledTooOften(t *testing.T) {
 	// 紧接着再采一次:间隔太短,应沿用上次的结果而不是把增量分掉。
 	if got := h.measureSpeed(2500); math.Abs(got-1000) > 1 {
 		t.Errorf("second sample = %v, want the previous speed of approximately 1000", got)
+	}
+}
+
+// TestMetainfoBytesFromStored 校验从落库元数据还原可导出的 .torrent：
+// 完整元数据保留 tracker 与 webseed，仅 info 时合成最小种子，损坏数据报错。
+func TestMetainfoBytesFromStored(t *testing.T) {
+	infoBytes, err := bencode.Marshal(metainfo.Info{
+		Name:        "demo",
+		Length:      4,
+		PieceLength: 4,
+		Pieces:      make([]byte, 20),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mi := &metainfo.MetaInfo{
+		InfoBytes:    infoBytes,
+		UrlList:      metainfo.UrlList{"https://webseed.example/demo"},
+		AnnounceList: metainfo.AnnounceList{{"udp://tracker.example:6969/announce"}},
+	}
+	full, err := bencode.Marshal(mi)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := MetainfoBytesFromStored(full, nil)
+	if err != nil {
+		t.Fatalf("MetainfoBytesFromStored(full): %v", err)
+	}
+	loaded, err := metainfo.Load(bytes.NewReader(out))
+	if err != nil {
+		t.Fatalf("parse exported full torrent: %v", err)
+	}
+	if !bytes.Equal(loaded.InfoBytes, mi.InfoBytes) || len(loaded.UrlList) != 1 || len(loaded.UpvertedAnnounceList()) == 0 {
+		t.Fatalf("exported full torrent lost metadata: %+v", loaded)
+	}
+	out, err = MetainfoBytesFromStored(nil, mi.InfoBytes)
+	if err != nil {
+		t.Fatalf("MetainfoBytesFromStored(info): %v", err)
+	}
+	loaded, err = metainfo.Load(bytes.NewReader(out))
+	if err != nil {
+		t.Fatalf("parse exported info-only torrent: %v", err)
+	}
+	if !bytes.Equal(loaded.InfoBytes, mi.InfoBytes) {
+		t.Fatal("exported info-only torrent changed info bytes")
+	}
+	if _, err := MetainfoBytesFromStored(nil, nil); err == nil {
+		t.Fatal("空元数据应当报错")
+	}
+	if _, err := MetainfoBytesFromStored([]byte("not-bencode"), nil); err == nil {
+		t.Fatal("损坏的完整元数据应当报错")
 	}
 }

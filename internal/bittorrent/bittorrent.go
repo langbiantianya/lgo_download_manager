@@ -631,6 +631,36 @@ type MetaInfoSummary struct {
 
 // ParseStoredMeta 解析持久化的种子元数据(完整 .torrent 字节或仅 info
 // 字典)。fullMeta 优先;两者都为空时返回错误。用于详情面板的离线回退。
+// MetainfoBytesFromStored 把缓存的种子元数据还原成可导出的 .torrent 字节：
+// 优先完整 metainfo（保留 announce-list / url-list / piece layers），只有
+// info 字典时合成最小种子。缓存损坏或为空时返回错误。
+func MetainfoBytesFromStored(fullMeta, infoBytes []byte) ([]byte, error) {
+	var mi *metainfo.MetaInfo
+	switch {
+	case len(fullMeta) > 0:
+		loaded, err := metainfo.Load(bytes.NewReader(fullMeta))
+		if err != nil {
+			return nil, fmt.Errorf("bittorrent: parse stored torrent: %w", err)
+		}
+		if _, err := loaded.UnmarshalInfo(); err != nil {
+			return nil, fmt.Errorf("bittorrent: decode stored torrent info: %w", err)
+		}
+		mi = loaded
+	case len(infoBytes) > 0:
+		mi = &metainfo.MetaInfo{InfoBytes: append([]byte(nil), infoBytes...)}
+		if _, err := mi.UnmarshalInfo(); err != nil {
+			return nil, fmt.Errorf("bittorrent: decode stored torrent info: %w", err)
+		}
+	default:
+		return nil, errors.New("bittorrent: no stored torrent metadata")
+	}
+	var buf bytes.Buffer
+	if err := mi.Write(&buf); err != nil {
+		return nil, fmt.Errorf("bittorrent: encode torrent: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
 func ParseStoredMeta(fullMeta, infoBytes []byte) (MetaInfoSummary, error) {
 	var mi *metainfo.MetaInfo
 	switch {

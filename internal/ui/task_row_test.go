@@ -16,6 +16,8 @@ package ui
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -118,6 +120,19 @@ func (s *rowActionSvc) stopSeedingCalls() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.stoppedSeeding...)
+}
+
+// exportSvc 记录 ExportTorrent 的入参并返回预设字节或错误。
+type exportSvc struct {
+	nopClient
+	id   string
+	data []byte
+	err  error
+}
+
+func (s *exportSvc) ExportTorrent(id string) ([]byte, error) {
+	s.id = id
+	return s.data, s.err
 }
 
 // errStartBoom 是 Start/Pause 失败路径里注入的错误，与 nopClient 的默认
@@ -664,7 +679,7 @@ func TestTaskRowContextMenu_CopyLinkAndInfoHash(t *testing.T) {
 	const magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=demo"
 	task := &api.Task{
 		ID: "t1", URL: magnet, SavePath: "/tmp/demo",
-		Status: api.StatusPaused, Protocol: "bt",
+		Status: api.StatusPaused, Protocol: "BT",
 	}
 	row := newTaskRowSignals(task, nopClient{})
 
@@ -674,7 +689,7 @@ func TestTaskRowContextMenu_CopyLinkAndInfoHash(t *testing.T) {
 		t.Fatalf("right click row: %v", err)
 	}
 	labels := tt.Menu()
-	hasLink, hasHash := false, false
+	hasLink, hasHash, hasExport := false, false, false
 	for _, l := range labels {
 		if l == locales.TaskRowActionCopyLink() {
 			hasLink = true
@@ -682,9 +697,12 @@ func TestTaskRowContextMenu_CopyLinkAndInfoHash(t *testing.T) {
 		if l == locales.TaskRowActionCopyInfoHash() {
 			hasHash = true
 		}
+		if l == locales.TaskRowActionExportTorrent() {
+			hasExport = true
+		}
 	}
-	if !hasLink || !hasHash {
-		t.Fatalf("右键菜单缺少复制项: %v", labels)
+	if !hasLink || !hasHash || !hasExport {
+		t.Fatalf("右键菜单缺少复制/导出项: %v", labels)
 	}
 	if err := tt.ChooseMenuItem(locales.TaskRowActionCopyLink()); err != nil {
 		t.Fatalf("choose copy link: %v", err)
@@ -763,5 +781,98 @@ func TestTaskRowSetPriorityRollsBackOnFailure(t *testing.T) {
 	}
 	if got := row.priority.Get(); got != "" {
 		t.Fatalf("失败后优先级标记 = %q, want 空", got)
+	}
+}
+
+// TestTaskRowContextMenu_ExportTorrentOnlyForBT 验证只有 BT 任务右键菜单
+// 提供导出 .torrent。
+func TestTaskRowContextMenu_ExportTorrentOnlyForBT(t *testing.T) {
+	setTestLocale(t, "en")
+	task := &api.Task{
+		ID: "http1", URL: "https://example.com/demo.bin", SavePath: "/tmp/demo",
+		Status: api.StatusPaused, Protocol: "https",
+	}
+	row := newTaskRowSignals(task, nopClient{})
+	tt := ui.NewTester(func() { buildTaskRow(row) }, 900, 220)
+	tt.Frame()
+	if err := tt.RightClick("demo"); err != nil {
+		t.Fatalf("right click row: %v", err)
+	}
+	for _, l := range tt.Menu() {
+		if l == locales.TaskRowActionExportTorrent() {
+			t.Fatalf("HTTP 任务菜单不应出现导出 .torrent: %v", tt.Menu())
+		}
+	}
+}
+
+// TestExportTorrentWritesFile 验证导出会取回种子字节、按默认路径弹出保存
+// 对话框、自动补 .torrent 后缀并写入内容。
+func TestExportTorrentWritesFile(t *testing.T) {
+	setTestLocale(t, "en")
+	dir := t.TempDir()
+	seedDir := filepath.Join(dir, "seed-dir")
+	if err := os.MkdirAll(seedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "exported")
+	var gotOpts mygo.SaveDialogOptions
+	oldSave := saveFileDialog
+	saveFileDialog = func(opts mygo.SaveDialogOptions) (string, error) {
+		gotOpts = opts
+		return target, nil
+	}
+	t.Cleanup(func() { saveFileDialog = oldSave })
+
+	want := []byte{0x00, 0x01, 0xfe, 0xff, 't', 'o', 'r'}
+	svc := &exportSvc{data: want}
+	task := &api.Task{
+		ID: "bt1", URL: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+		SavePath: seedDir, Status: api.StatusCompleted, Protocol: "bt",
+	}
+	if err := exportTorrent(task, svc, nil); err != nil {
+		t.Fatalf("exportTorrent: %v", err)
+	}
+	if svc.id != "bt1" {
+		t.Fatalf("ExportTorrent 任务 id = %q, want bt1", svc.id)
+	}
+	if gotOpts.DefaultPath != filepath.Join(seedDir, "seed-dir.torrent") {
+		t.Fatalf("保存对话框默认路径 = %q, want %q", gotOpts.DefaultPath, filepath.Join(seedDir, "seed-dir.torrent"))
+	}
+	if gotOpts.Title != locales.TaskRowActionExportTorrent() || len(gotOpts.Filters) == 0 {
+		t.Fatalf("保存对话框选项不对: %+v", gotOpts)
+	}
+	got, err := os.ReadFile(target + ".torrent")
+	if err != nil {
+		t.Fatalf("读取导出的 .torrent: %v", err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("导出内容 = %v, want %v", got, want)
+	}
+}
+
+// TestExportTorrentCancelAndErrors 验证取消保存不写文件，RPC 错误原样返回。
+func TestExportTorrentCancelAndErrors(t *testing.T) {
+	oldSave := saveFileDialog
+	t.Cleanup(func() { saveFileDialog = oldSave })
+	saved := false
+	saveFileDialog = func(mygo.SaveDialogOptions) (string, error) {
+		saved = true
+		return "", nil
+	}
+	task := &api.Task{ID: "bt1", SavePath: "/tmp/seed", Protocol: "bt"}
+	if err := exportTorrent(task, &exportSvc{data: []byte("x")}, nil); err != nil {
+		t.Fatalf("取消保存不应报错: %v", err)
+	}
+	if !saved {
+		t.Fatal("取消保存前应先弹出保存对话框")
+	}
+
+	saveFileDialog = func(mygo.SaveDialogOptions) (string, error) {
+		t.Fatal("RPC 失败时不应弹出保存对话框")
+		return "", nil
+	}
+	boom := errors.New("export failed: boom")
+	if err := exportTorrent(task, &exportSvc{err: boom}, nil); !errors.Is(err, boom) {
+		t.Fatalf("exportTorrent error = %v, want %v", err, boom)
 	}
 }

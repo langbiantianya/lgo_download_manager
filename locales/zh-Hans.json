@@ -153,6 +153,7 @@
   "taskRowActionDelete": "删除",
   "taskRowActionCopyLink": "复制链接",
   "taskRowActionCopyInfoHash": "复制 infohash",
+  "taskRowActionExportTorrent": "导出 .torrent",
   "taskRowActionOpenFolder": "打开文件夹",
   "taskRowActionOpenFile": "打开文件",
   "detailsTitle": "任务详情: {name}",

@@ -153,6 +153,7 @@
   "taskRowActionDelete": "Delete",
   "taskRowActionCopyLink": "Copy link",
   "taskRowActionCopyInfoHash": "Copy info hash",
+  "taskRowActionExportTorrent": "Export .torrent",
   "taskRowActionOpenFolder": "Open folder",
   "taskRowActionOpenFile": "Open file",
   "detailsTitle": "Task Details: {name}",

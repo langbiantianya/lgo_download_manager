@@ -169,6 +169,7 @@ func (nopClient) Start(string) error                           { return nil }
 func (nopClient) Pause(string) error                           { return nil }
 func (nopClient) Delete(string, bool) error                    { return nil }
 func (nopClient) SetPriority(string, int) error                { return nil }
+func (nopClient) ExportTorrent(string) ([]byte, error)         { return nil, nil }
 func (nopClient) ResumeSeeding(string) error                   { return nil }
 func (nopClient) StopSeeding(string) error                     { return nil }
 func (nopClient) IsPreparing(string) bool                      { return false }

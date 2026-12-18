@@ -485,6 +485,22 @@ func (m *Manager) Call(ctx context.Context, method string, in, out any) error {
 			}
 			return c.SetPriority(p.ID, p.Priority)
 
+		case api.MethodExportTorrent:
+			p, ok := in.(*api.ExportTorrentParams)
+			if !ok {
+				return fmt.Errorf("enginemgr: export_torrent 参数类型不对")
+			}
+			res, ok := out.(*api.ExportTorrentResult)
+			if !ok {
+				return fmt.Errorf("enginemgr: export_torrent 结果类型不对")
+			}
+			data, err := c.ExportTorrent(p.ID)
+			if err != nil {
+				return err
+			}
+			res.Data = data
+			return nil
+
 		case api.MethodResumeSeeding:
 			p, ok := in.(*api.TaskRef)
 			if !ok {

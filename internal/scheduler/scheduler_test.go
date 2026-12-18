@@ -17,6 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anacrolix/torrent/metainfo"
+
+	"lgo_download_manager/internal/bittorrent"
 	"lgo_download_manager/internal/prealloc"
 	"lgo_download_manager/internal/protocol"
 	"lgo_download_manager/internal/store"
@@ -2054,6 +2057,93 @@ func TestSetPriority(t *testing.T) {
 	waitUpdated(0)
 
 	if err := sc.SetPriority("missing", 1); err == nil {
+		t.Fatal("不存在的任务应返回错误")
+	}
+}
+
+// TestExportTorrent 校验导出 .torrent：优先落库完整元数据（保留 tracker /
+// webseed），只有 info 字典时合成最小种子，未缓存的本机 .torrent 来源
+// 可回退原文件；非 BT 任务与尚无元数据的磁力任务返回错误。
+func TestExportTorrent(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "lgdm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	payload := []byte("export torrent payload bytes")
+	torrentPath := makeTestTorrentFile(t, "export.bin", payload, 8<<10, []string{"https://webseed.example/export.bin"})
+	full, err := os.ReadFile(torrentPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := bittorrent.InfoBytesFromTorrentFile(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSum, err := bittorrent.ParseStoredMeta(full, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mk := func(id, url, protocol string, status store.Status) *store.Task {
+		tk := &store.Task{
+			ID: id, URL: url, SavePath: filepath.Join(dir, id),
+			Protocol: protocol, Status: status,
+		}
+		if err := st.CreateTask(tk); err != nil {
+			t.Fatal(err)
+		}
+		return tk
+	}
+	stored := mk("bt-stored", "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", "BT", store.TaskStatus.Completed)
+	if err := st.SaveTorrentMeta(stored.ID, info, full); err != nil {
+		t.Fatal(err)
+	}
+	infoOnly := mk("bt-info", "magnet:?xt=urn:btih:89abcdef0123456789abcdef0123456789abcdef", "BT", store.TaskStatus.Paused)
+	if err := st.SaveTorrentMeta(infoOnly.ID, info, nil); err != nil {
+		t.Fatal(err)
+	}
+	fromFile := mk("bt-file", torrentPath, "BT", store.TaskStatus.Pending)
+	httpTask := mk("http", "https://example.com/a.bin", "HTTPS", store.TaskStatus.Pending)
+	noMeta := mk("bt-nometa", "magnet:?xt=urn:btih:fedcba9876543210fedcba9876543210fedcba98", "BT", store.TaskStatus.Pending)
+
+	sc := New(st)
+	check := func(id string, wantTrackers bool) {
+		t.Helper()
+		data, err := sc.ExportTorrent(context.Background(), id)
+		if err != nil {
+			t.Fatalf("ExportTorrent(%s): %v", id, err)
+		}
+		sum, err := bittorrent.ParseStoredMeta(data, nil)
+		if err != nil {
+			t.Fatalf("ParseStoredMeta(%s export): %v", id, err)
+		}
+		if sum.Name != "export.bin" || sum.InfoHash != wantSum.InfoHash || sum.Total != int64(len(payload)) {
+			t.Fatalf("%s exported summary = %+v, want name/hash/total from original", id, sum)
+		}
+		if wantTrackers {
+			mi, err := metainfo.Load(bytes.NewReader(data))
+			if err != nil {
+				t.Fatalf("parse %s exported torrent: %v", id, err)
+			}
+			if len(mi.UrlList) == 0 || mi.UrlList[0] != "https://webseed.example/export.bin" {
+				t.Fatalf("%s exported webseeds = %v, want original webseed", id, mi.UrlList)
+			}
+		}
+	}
+	check(stored.ID, true)
+	check(infoOnly.ID, false)
+	check(fromFile.ID, true)
+
+	if _, err := sc.ExportTorrent(context.Background(), httpTask.ID); err == nil {
+		t.Fatal("非 BT 任务不应导出 .torrent")
+	}
+	if _, err := sc.ExportTorrent(context.Background(), noMeta.ID); err == nil {
+		t.Fatal("尚无元数据的磁力任务不应导出成功")
+	}
+	if _, err := sc.ExportTorrent(context.Background(), "missing"); err == nil {
 		t.Fatal("不存在的任务应返回错误")
 	}
 }

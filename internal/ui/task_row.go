@@ -7,7 +7,9 @@
 package ui
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -489,6 +491,82 @@ func (s *taskRowSignals) deleteSelf() {
 	}
 }
 
+// saveFileDialog 是「导出 .torrent」使用的原生保存对话框，测试可替换。
+var saveFileDialog = mygo.Dialog.Save
+
+// torrentExportName 由任务目录名推导默认导出文件名。
+func torrentExportName(t *api.Task) string {
+	base := "download"
+	if t != nil && t.SavePath != "" {
+		if b := filepath.Base(filepath.Clean(t.SavePath)); b != "." && b != string(filepath.Separator) && b != "" {
+			base = b
+		}
+	}
+	if strings.HasSuffix(strings.ToLower(base), ".torrent") {
+		return base
+	}
+	return base + ".torrent"
+}
+
+// defaultTorrentExportPath 给出保存对话框的默认路径：优先任务目录，
+// 其次全局默认保存目录，都没有时只给文件名。
+func defaultTorrentExportPath(t *api.Task) string {
+	name := torrentExportName(t)
+	if t != nil && t.SavePath != "" {
+		if st, err := os.Stat(t.SavePath); err == nil && st.IsDir() {
+			return filepath.Join(t.SavePath, name)
+		}
+	}
+	if dir := strings.TrimSpace(GlobalSettings.DefaultSaveDir); dir != "" {
+		return filepath.Join(dir, name)
+	}
+	return name
+}
+
+// exportTorrent 取回种子字节并通过保存对话框落盘；用户取消时返回 nil。
+func exportTorrent(t *api.Task, svc rpc.Client, parent *mygo.Window) error {
+	if t == nil || svc == nil {
+		return nil
+	}
+	data, err := svc.ExportTorrent(t.ID)
+	if err != nil {
+		return err
+	}
+	path, err := saveFileDialog(mygo.SaveDialogOptions{
+		Parent:      errorParent(parent),
+		Title:       locales.TaskRowActionExportTorrent(),
+		DefaultPath: defaultTorrentExportPath(t),
+		Filters: []mygo.FileFilter{{
+			Name:       locales.AddTaskTorrentFilter(),
+			Extensions: []string{"torrent"},
+			MIMETypes:  []string{"application/x-bittorrent"},
+		}},
+	})
+	if err != nil {
+		return err
+	}
+	if path == "" {
+		return nil
+	}
+	if !strings.EqualFold(filepath.Ext(path), ".torrent") {
+		path += ".torrent"
+	}
+	return os.WriteFile(path, data, 0o644)
+}
+
+// exportTorrentTask 在后台执行导出，避免阻塞 UI 线程或事件循环。
+func exportTorrentTask(t *api.Task, svc rpc.Client, parent *mygo.Window) {
+	if t == nil || svc == nil {
+		return
+	}
+	cp := *t
+	go func() {
+		if err := exportTorrent(&cp, svc, parent); err != nil {
+			showError(parent, err)
+		}
+	}()
+}
+
 // writeClipboardText 是写剪贴板的入口，抽成变量便于测试替换。
 var writeClipboardText = func(text string) { mygo.Clipboard.WriteText(text) }
 
@@ -513,6 +591,9 @@ func (s *taskRowSignals) buildContextMenu(m *ui.Menu) {
 	}
 	if ih := urlkind.MagnetInfoHash(t.URL); ih != "" {
 		m.Item(locales.TaskRowActionCopyInfoHash()).OnClick(func() { copyText(ih) })
+	}
+	if isBittorrentTask(t) {
+		m.Item(locales.TaskRowActionExportTorrent()).OnClick(func() { exportTorrentTask(t, s.svc, globalWin) })
 	}
 	if t.URL != "" || t.SavePath != "" {
 		m.Separator()

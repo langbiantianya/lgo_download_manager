@@ -16,6 +16,7 @@
 package rpc_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -106,6 +107,8 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 	case *api.SetPriorityParams:
 		call.TaskID = p.ID
 		call.Priority = p.Priority
+	case *api.ExportTorrentParams:
+		call.TaskID = p.ID
 	case *api.ProbeParams:
 		call.URL = p.URL
 	case *api.AddTaskInput:
@@ -152,6 +155,8 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		s.mu.Lock()
 		*out.(*api.BTDetail) = s.btDetail
 		s.mu.Unlock()
+	case api.MethodExportTorrent:
+		out.(*api.ExportTorrentResult).Data = []byte{0x00, 0x01, 0xfe, 0xff, 't', 'o', 'r'}
 	case api.MethodStart, api.MethodPause, api.MethodDelete, api.MethodSetPriority,
 		api.MethodResumeSeeding, api.MethodStopSeeding, api.MethodResetSourceProfiles:
 		// 无负载：调用序列本身就是断言对象。
@@ -558,6 +563,7 @@ func contractCases() []contractCase {
 		{"准备阶段", nil, caseIsPreparing},
 		{"探测", nil, caseProbe},
 		{"BT 详情", nil, caseBTInfo},
+		{"导出种子", nil, caseExportTorrent},
 		{"重置源画像", nil, caseResetSourceProfiles},
 		{"保存设置往返", nil, caseSaveSettings},
 		{"事件流", nil, caseEventStream},
@@ -734,6 +740,22 @@ func caseBTInfo(t *testing.T, env *contractEnv) {
 	calls := env.h.callsOf(api.MethodBTInfo)
 	if len(calls) != 1 || calls[0].TaskID != "t1" {
 		t.Fatalf("BT 查询参数没原样送到服务端: %+v", calls)
+	}
+}
+
+// caseExportTorrent 断言导出 .torrent 的二进制内容能原样穿过线格式。
+func caseExportTorrent(t *testing.T, env *contractEnv) {
+	data, err := env.cli.ExportTorrent("t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []byte{0x00, 0x01, 0xfe, 0xff, 't', 'o', 'r'}
+	if !bytes.Equal(data, want) {
+		t.Fatalf("导出的种子字节 = %v, want %v", data, want)
+	}
+	calls := env.h.callsOf(api.MethodExportTorrent)
+	if len(calls) != 1 || calls[0].TaskID != "t1" {
+		t.Fatalf("导出种子参数没原样送到服务端: %+v", calls)
 	}
 }
 

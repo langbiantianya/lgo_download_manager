@@ -458,6 +458,14 @@ func (s *ResilientClient) SetPriority(taskID string, priority int) error {
 	return c.SetPriority(taskID, priority)
 }
 
+func (s *ResilientClient) ExportTorrent(taskID string) ([]byte, error) {
+	c := s.current()
+	if c == nil {
+		return nil, errResilientClosed
+	}
+	return c.ExportTorrent(taskID)
+}
+
 func (s *ResilientClient) ResumeSeeding(taskID string) error {
 	c := s.current()
 	if c == nil {

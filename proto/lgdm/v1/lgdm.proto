@@ -23,6 +23,7 @@ service DownloadService {
   rpc PauseTask(TaskRef) returns (Empty);
   rpc DeleteTask(DeleteRequest) returns (Empty);
   rpc SetPriority(SetPriorityRequest) returns (Empty);
+  rpc ExportTorrent(ExportTorrentRequest) returns (ExportTorrentResponse);
   rpc ResumeSeeding(TaskRef) returns (Empty);
   rpc StopSeeding(TaskRef) returns (Empty);
   rpc IsPreparing(TaskRef) returns (BoolResponse);
@@ -111,6 +112,16 @@ message DeleteRequest {
 message SetPriorityRequest {
   string id = 1;
   int32 priority = 2;
+}
+
+// ExportTorrentRequest 是导出 BT 任务 .torrent 的请求。
+message ExportTorrentRequest {
+  string id = 1;
+}
+
+// ExportTorrentResponse 携带完整 .torrent 的 bencode 字节。
+message ExportTorrentResponse {
+  bytes data = 1;
 }
 
 // BoolResponse 是布尔结果。

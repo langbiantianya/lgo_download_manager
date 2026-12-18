@@ -104,10 +104,14 @@
   `internal/scheduler/scheduler.go:523-582`）。期望：提示「任务已存在」并提供跳过/覆盖/续传。
   - 已实现：提交前按同 URL / 同 infohash 查找已有任务，弹框选择「续传已有 / 覆盖 / 跳过」。
 
-- [ ] **B6 [P1]（部分完成：右键菜单已支持复制链接/磁力链/infohash；仍缺导出 .torrent） 不能复制链接 / 磁力链 / infohash，不能导出 `.torrent`**
+- [x] **B6 [P1] 不能复制链接 / 磁力链 / infohash，不能导出 `.torrent`**
   UI 无剪贴板调用（框架有 `mygo.Clipboard` 但未用）；infohash 只是文本
   （`internal/ui/bt_details.go:238-242`）；引擎有 `Handle.MetainfoBytes()`
   （`internal/bittorrent/bittorrent.go:876-880`）但未暴露 RPC。
+  - 已实现：右键菜单复制链接/infohash；新增 `export_torrent` RPC
+    （HTTP/gRPC/proto/openapi 全链路），任务行右键与 BT 详情面板可导出
+    `.torrent`（优先活动句柄完整元数据，其次落库缓存/原种子文件，原生
+    保存对话框，取消不写文件）。
 
 - [ ] **B7 [P1]（部分完成：优先级已可编辑，仍缺任务编辑与排序） 任务创建后不可编辑，也无法调整优先级/顺序**
   线程数、保存路径、优先级、镜像源、UA/Cookie 都只能新建时定；优先级仅新建时三选一

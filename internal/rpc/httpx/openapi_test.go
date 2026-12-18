@@ -49,6 +49,8 @@ var dtoSchemas = []struct {
 	{"TaskRef", api.TaskRef{}},
 	{"DeleteParams", api.DeleteParams{}},
 	{"SetPriorityParams", api.SetPriorityParams{}},
+	{"ExportTorrentParams", api.ExportTorrentParams{}},
+	{"ExportTorrentResult", api.ExportTorrentResult{}},
 	{"BoolResult", api.BoolResult{}},
 	{"BTFileEntry", api.BTFileEntry{}},
 	{"ProbeParams", api.ProbeParams{}},
@@ -1096,6 +1098,10 @@ func expectShape(t reflect.Type) schemaShape {
 	case reflect.Float32, reflect.Float64:
 		return schemaShape{kind: "number"}
 	case reflect.Slice, reflect.Array:
+		if t.Elem().Kind() == reflect.Uint8 {
+			// JSON 把 []byte 编码成 base64 字符串。
+			return schemaShape{kind: "string", format: "byte"}
+		}
 		item := expectShape(t.Elem())
 		return schemaShape{kind: "array", items: &item}
 	case reflect.Struct:
@@ -1142,6 +1148,13 @@ func checkShape(t *testing.T, field string, want, got schemaShape) {
 		}
 	} else if got.format == "date-time" {
 		t.Fatalf("字段 %s 不是时间戳，不该声明 format: date-time", field)
+	}
+	if want.format == "byte" {
+		if got.format != "byte" {
+			t.Fatalf("字段 %s 应当声明 format: byte，规范里是 %q", field, got.format)
+		}
+	} else if got.format == "byte" {
+		t.Fatalf("字段 %s 不是字节数组，不该声明 format: byte", field)
 	}
 	if want.kind == "integer" {
 		switch {

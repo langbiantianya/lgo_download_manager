@@ -363,6 +363,9 @@ func (p *btDetailsPanel) infoView() {
 			ui.Show(func() bool { return p.showStopSeeding.Get() }, func() {
 				ui.Button(locales.TaskRowActionStopSeeding()).OnClick(func() { p.stopSeeding() })
 			})
+			ui.Button(locales.TaskRowActionExportTorrent()).OnClick(func() {
+				exportTorrentTask(p.task, p.svc, p.win)
+			})
 			ui.Button(locales.TaskRowActionDelete()).OnClick(func() { p.deleteSelf() })
 		})
 		ui.Divider()

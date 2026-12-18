@@ -14,6 +14,7 @@ const (
 	MethodPause               = "pause"
 	MethodDelete              = "delete"
 	MethodSetPriority         = "set_priority"
+	MethodExportTorrent       = "export_torrent"
 	MethodResumeSeeding       = "resume_seeding"
 	MethodStopSeeding         = "stop_seeding"
 	MethodIsPreparing         = "is_preparing"
@@ -31,7 +32,7 @@ const (
 // 只想遍历「能走 Transport.Call 的方法」时用 CallMethods。
 var AllMethods = []string{
 	MethodList, MethodAdd, MethodStart, MethodPause, MethodDelete, MethodSetPriority,
-	MethodResumeSeeding, MethodStopSeeding,
+	MethodExportTorrent, MethodResumeSeeding, MethodStopSeeding,
 	MethodIsPreparing, MethodProbe, MethodGetSettings, MethodSaveSettings,
 	MethodBTInfo, MethodResetSourceProfiles, MethodStreamMessages,
 }
@@ -81,6 +82,10 @@ var specs = map[string]*MethodSpec{
 	MethodSetPriority: {
 		NewIn:  func() any { return &SetPriorityParams{} },
 		NewOut: func() any { return &Empty{} },
+	},
+	MethodExportTorrent: {
+		NewIn:  func() any { return &ExportTorrentParams{} },
+		NewOut: func() any { return &ExportTorrentResult{} },
 	},
 	MethodResumeSeeding: {
 		NewIn:  func() any { return &TaskRef{} },
@@ -143,7 +148,7 @@ var StreamMethods = []string{
 // 列表，而不是 AllMethods。
 var CallMethods = []string{
 	MethodList, MethodAdd, MethodStart, MethodPause, MethodDelete, MethodSetPriority,
-	MethodResumeSeeding, MethodStopSeeding,
+	MethodExportTorrent, MethodResumeSeeding, MethodStopSeeding,
 	MethodIsPreparing, MethodProbe, MethodGetSettings, MethodSaveSettings,
 	MethodBTInfo, MethodResetSourceProfiles,
 }

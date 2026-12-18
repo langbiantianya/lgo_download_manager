@@ -153,6 +153,7 @@
   "taskRowActionDelete": "Удалить",
   "taskRowActionCopyLink": "Копировать ссылку",
   "taskRowActionCopyInfoHash": "Копировать info hash",
+  "taskRowActionExportTorrent": "Экспортировать .torrent",
   "taskRowActionOpenFolder": "Открыть папку",
   "taskRowActionOpenFile": "Открыть файл",
   "detailsTitle": "Сведения о задаче: {name}",

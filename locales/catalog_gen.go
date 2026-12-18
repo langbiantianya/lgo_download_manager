@@ -1587,6 +1587,16 @@ func (msgs Messages) TaskRowActionCopyInfoHash() string {
 	return Catalog.Format(msgs.locale, "taskRowActionCopyInfoHash", nil)
 }
 
+// TaskRowActionExportTorrent says "导出 .torrent"
+// in the language the app shows.
+func TaskRowActionExportTorrent() string { return In(i18n.Locale()).TaskRowActionExportTorrent() }
+
+// TaskRowActionExportTorrent says "导出 .torrent"
+// in the language of msgs.
+func (msgs Messages) TaskRowActionExportTorrent() string {
+	return Catalog.Format(msgs.locale, "taskRowActionExportTorrent", nil)
+}
+
 // TaskRowActionOpenFolder says "打开文件夹"
 // in the language the app shows.
 func TaskRowActionOpenFolder() string { return In(i18n.Locale()).TaskRowActionOpenFolder() }

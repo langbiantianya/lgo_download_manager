@@ -144,6 +144,25 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /lgdm.v1.DownloadService/export_torrent:
+    post:
+      summary: 导出 BT 任务的 .torrent 文件
+      operationId: exportTorrent
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExportTorrentParams" }
+      responses:
+        "200":
+          description: .torrent 内容（base64 编码）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExportTorrentResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/InternalError" }
   /lgdm.v1.DownloadService/resume_seeding:
     post:
       summary: 手动恢复 BT 任务做种（忽略分享率限制）
@@ -367,6 +386,15 @@ components:
       properties:
         id: { type: string }
         priority: { type: integer }
+    ExportTorrentParams:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+    ExportTorrentResult:
+      type: object
+      properties:
+        data: { type: string, format: byte }
     BoolResult:
       type: object
       properties:
@@ -558,12 +586,8 @@ components:
         piece_length: { type: integer, format: int64 }
         pieces: { type: integer }
         pieces_done: { type: integer }
-        piece_buckets:
-          type: array
-          items: { type: integer }
-        complete_piece_buckets:
-          type: array
-          items: { type: integer }
+        piece_buckets: { type: string, format: byte }
+        complete_piece_buckets: { type: string, format: byte }
         seeding: { type: boolean }
         complete: { type: boolean }
         files:

@@ -233,6 +233,22 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 		}
 		return nil
 
+	case api.MethodExportTorrent:
+		p, ok := asPtr[api.ExportTorrentParams](in)
+		if !ok {
+			return badIn(method, in, "*api.ExportTorrentParams")
+		}
+		r, ok := asPtr[api.ExportTorrentResult](out)
+		if !ok {
+			return badOut(method, out, "*api.ExportTorrentResult")
+		}
+		res, err := c.cli.ExportTorrent(ctx, &pb.ExportTorrentRequest{Id: p.ID})
+		if err != nil {
+			return methodErrorf(method, err)
+		}
+		r.Data = res.GetData()
+		return nil
+
 	case api.MethodResumeSeeding:
 		p, ok := asPtr[api.TaskRef](in)
 		if !ok {

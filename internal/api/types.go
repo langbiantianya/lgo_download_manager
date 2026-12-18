@@ -225,6 +225,17 @@ type SetPriorityParams struct {
 	Priority int    `json:"priority"`
 }
 
+// ExportTorrentParams 是导出 BT 任务 .torrent 文件的请求。
+type ExportTorrentParams struct {
+	ID string `json:"id"`
+}
+
+// ExportTorrentResult 是导出的 .torrent 内容（bencode 字节；JSON 传输
+// 按 base64 编码）。
+type ExportTorrentResult struct {
+	Data []byte `json:"data"`
+}
+
 // ProbeParams 是体积探测的请求。
 type ProbeParams struct {
 	URL string `json:"url"`

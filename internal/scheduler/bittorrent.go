@@ -243,6 +243,60 @@ func (s *Scheduler) btCumulativeUploaded(taskID string, h *bittorrent.Handle) in
 	return base + h.UploadedData()
 }
 
+// ExportTorrent 返回 BT 任务可导出的 .torrent 字节。优先用活动句柄的
+// 完整元数据，其次用落库缓存；本地/远程 .torrent 来源的任务尚未启动或
+// 尚未缓存时再尝试读取原种子文件。磁力链接在元数据到达前返回错误。
+func (s *Scheduler) ExportTorrent(ctx context.Context, taskID string) ([]byte, error) {
+	if s.st == nil {
+		return nil, fmt.Errorf("scheduler: store is not configured")
+	}
+	tk, err := s.st.GetTask(taskID)
+	if err != nil {
+		return nil, fmt.Errorf("scheduler: load task %s: %w", taskID, err)
+	}
+	if !IsBittorrentTask(tk) {
+		return nil, fmt.Errorf("scheduler: task %s is not a bittorrent task", taskID)
+	}
+	s.btTasksMu.Lock()
+	h := s.btTasks[taskID]
+	s.btTasksMu.Unlock()
+	if h != nil {
+		if data := h.MetainfoBytes(); len(data) > 0 {
+			return data, nil
+		}
+	}
+	info, fullMeta, err := s.st.LoadTorrentMeta(taskID)
+	if err != nil {
+		return nil, fmt.Errorf("scheduler: load torrent meta: %w", err)
+	}
+	if len(info) > 0 || len(fullMeta) > 0 {
+		if data, merr := bittorrent.MetainfoBytesFromStored(fullMeta, info); merr == nil {
+			return data, nil
+		} else {
+			logging.Printf("scheduler: stored torrent meta unusable: %v", merr)
+		}
+	}
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(tk.URL)), "magnet:") {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		octx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		data, ok, ferr := torrentFileBytes(octx, tk.URL)
+		if ferr != nil {
+			return nil, ferr
+		}
+		if ok && len(data) > 0 {
+			norm, nerr := bittorrent.MetainfoBytesFromStored(data, nil)
+			if nerr != nil {
+				return nil, nerr
+			}
+			return norm, nil
+		}
+	}
+	return nil, fmt.Errorf("scheduler: torrent metadata for task %s is not available yet", taskID)
+}
+
 // BTTaskDetail 返回 BT 任务的实时详情快照(种子哈希、分片、上下行速度、
 // peer 构成、tracker 与文件清单)。
 //

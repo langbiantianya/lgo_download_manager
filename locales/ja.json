@@ -153,6 +153,7 @@
   "taskRowActionDelete": "削除",
   "taskRowActionCopyLink": "リンクをコピー",
   "taskRowActionCopyInfoHash": "info hash をコピー",
+  "taskRowActionExportTorrent": ".torrent をエクスポート",
   "taskRowActionOpenFolder": "フォルダーを開く",
   "taskRowActionOpenFile": "ファイルを開く",
   "detailsTitle": "タスク詳細: {name}",
