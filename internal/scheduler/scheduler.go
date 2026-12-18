@@ -117,6 +117,20 @@ type Scheduler struct {
 	btDetailsMu sync.Mutex
 	btDetails   map[string]*bittorrent.Detail
 
+	// btUploadMu 保护 btUploadBase 与 btUploadedHigh:BT 任务的累计上传量
+	// 记账。
+	//
+	// btUploadBase 是「本次客户端会话开始前」任务已累计的上传字节数,
+	// 来自落库的 bt_uploaded。会话内的上传量要加上它才是任务的累计
+	// 上传量——客户端的统计只算本次会话,重启/恢复做种后单看它会像
+	// 是从零重新统计(分享率因此归零)。
+	//
+	// btUploadedHigh 是最近一次写库的累计值,用来保证上传量只增不减:
+	// 读到旧任务快照时写回更小的值会把计数拉低。
+	btUploadMu     sync.Mutex
+	btUploadBase   map[string]int64
+	btUploadedHigh map[string]int64
+
 	// 事件订阅者(GUI)。筛选逻辑在消费侧完成。
 	//
 	// subs 由 subMu 单独保护,不与 mu 混用:退订路径会关闭通道,
@@ -1636,6 +1650,9 @@ func (s *Scheduler) ResetTask(taskID string) error {
 	_ = s.st.UpdateTaskErrorKind(tk.ID, "")
 	_ = s.st.UpdateTaskBTUploaded(tk.ID, 0)
 	_ = s.st.UpdateTaskBTSeedingState(tk.ID, false, false)
+	// 重置把上传量清零,会话基数与高水位也要一起丢掉,否则下一次写库
+	// 会被「只增不减」的高水位挡住,计数永远停在旧值。
+	s.clearBTUploadState(tk.ID)
 	// 重新获取最新状态的任务用于发布事件
 	tk, _ = s.st.GetTask(taskID)
 	s.publish(Event{Why: "updated", Task: tk})

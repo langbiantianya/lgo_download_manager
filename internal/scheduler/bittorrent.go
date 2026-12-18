@@ -33,6 +33,11 @@ const btProgressEvery = time.Second
 // peer 时周期性记一条,便于区分「网络不通」与「卡死」。
 const btMetadataLogEvery = 30 * time.Second
 
+// btUploadPersistEvery 是下载期间累计上传量的落库间隔。BT 下载时也会
+// 向 peer 上传已有的分片,这段上传量属于任务的历史,中途崩溃不能丢;
+// 间隔太长会丢太多,太短则写库太频繁。
+const btUploadPersistEvery = 15 * time.Second
+
 // startSeedMonitor 可在测试中替换,避免用零值句柄启动真实分享率轮询。
 // 在 init 中赋值以避开 monitor→dropSeedIf→promoteSeedQueue→本变量的
 // 包级初始化环。
@@ -183,6 +188,61 @@ func (s *Scheduler) unregisterBTHandle(taskID string, h *bittorrent.Handle) {
 	delete(s.btTasks, taskID)
 }
 
+// ---- BT 上传量记账 ----
+//
+// BT 客户端只统计「本次会话」上传的字节数,重启或重新做种后这个数字会
+// 从零开始。任务的累计上传量(= 分享率的分子)必须跨会话延续,否则:
+//   - 分享率达标判定会在恢复做种后重新从 0 算,已经上传过的量作废;
+//   - 详情面板的「已上传 / 分享率」在重启后归零,用户看到的是重置后的
+//     计数而不是任务真实的累计值。
+//
+// 因此调度器为每个 BT 任务记一份「会话基数」:会话开始前任务已累计的
+// 上传字节数(来自落库的 bt_uploaded)。累计上传量 = 基数 + 本次会话的
+// 上传量,落库与展示都用这个口径。
+
+// setBTUploadBase 记录任务本次会话开始前已累计的上传字节数。
+//
+// 基数只增不减:恢复做种时读到的持久化值可能比内存里的旧基数小
+// (例如刚被别的路径写过库),用较大的那个更安全。
+func (s *Scheduler) setBTUploadBase(taskID string, base int64) {
+	if taskID == "" || base < 0 {
+		return
+	}
+	s.btUploadMu.Lock()
+	if s.btUploadBase == nil {
+		s.btUploadBase = map[string]int64{}
+	}
+	if cur, ok := s.btUploadBase[taskID]; !ok || base > cur {
+		s.btUploadBase[taskID] = base
+	}
+	s.btUploadMu.Unlock()
+}
+
+// btUploadBaseOf 返回任务本次会话开始前已累计的上传字节数。
+func (s *Scheduler) btUploadBaseOf(taskID string) int64 {
+	s.btUploadMu.Lock()
+	defer s.btUploadMu.Unlock()
+	return s.btUploadBase[taskID]
+}
+
+// clearBTUploadState 丢弃任务的上传量记账(重置或删除任务时调用)。
+func (s *Scheduler) clearBTUploadState(taskID string) {
+	s.btUploadMu.Lock()
+	delete(s.btUploadBase, taskID)
+	delete(s.btUploadedHigh, taskID)
+	s.btUploadMu.Unlock()
+}
+
+// btCumulativeUploaded 返回任务的累计上传字节数:会话基数 + 本次客户端
+// 会话已上传的字节。h 为 nil 时只返回基数。
+func (s *Scheduler) btCumulativeUploaded(taskID string, h *bittorrent.Handle) int64 {
+	base := s.btUploadBaseOf(taskID)
+	if h == nil {
+		return base
+	}
+	return base + h.UploadedData()
+}
+
 // BTTaskDetail 返回 BT 任务的实时详情快照(种子哈希、分片、上下行速度、
 // peer 构成、tracker 与文件清单)。
 //
@@ -197,6 +257,9 @@ func (s *Scheduler) BTTaskDetail(taskID string) (*bittorrent.Detail, error) {
 	s.btTasksMu.Unlock()
 	if h != nil {
 		d := h.Detail()
+		// 客户端统计只算本次会话:换成任务累计上传量(含会话基数),
+		// 分享率才是「任务累计上传 / 已下载」而不是「本次会话上传」。
+		d.Uploaded = s.btCumulativeUploaded(taskID, h)
 		if detailHasInfo(&d) {
 			s.rememberBTDetail(taskID, &d)
 			return &d, nil
@@ -257,6 +320,8 @@ func (s *Scheduler) rememberLiveBTDetail(taskID string, h *bittorrent.Handle) {
 		return
 	}
 	d := h.Detail()
+	// 客户端统计只算本次会话:补上会话基数才是任务真正的累计上传量。
+	d.Uploaded = s.btCumulativeUploaded(taskID, h)
 	s.rememberBTDetail(taskID, &d)
 }
 
@@ -268,10 +333,13 @@ func (s *Scheduler) cachedBTDetail(taskID string) *bittorrent.Detail {
 }
 
 // forgetBTDetail 丢弃某任务的详情缓存(删除/取消任务时调用)。
+// 顺带清掉上传量记账:任务都没了,会话基数与高水位留着只会挡住下一次
+// 同 ID 任务的写库。
 func (s *Scheduler) forgetBTDetail(taskID string) {
 	s.btDetailsMu.Lock()
 	delete(s.btDetails, taskID)
 	s.btDetailsMu.Unlock()
+	s.clearBTUploadState(taskID)
 }
 
 // completedBTDetail 为已完成但已无活动句柄的任务构造静态详情:优先用
@@ -284,6 +352,11 @@ func (s *Scheduler) completedBTDetail(taskID string, tk *store.Task) *bittorrent
 		d.UploadBPS = 0
 		d.Seeding = false
 		d.Complete = true
+		// 缓存里的上传量是缓存那一刻的累计值,库里记的是最新的累计值
+		// (做种停止时才落库),取较大的那个。
+		if tk != nil && tk.BTUploaded > d.Uploaded {
+			d.Uploaded = tk.BTUploaded
+		}
 		return d
 	}
 	d := s.btDetailFromStore(tk)
@@ -358,6 +431,9 @@ func (s *Scheduler) btDetailFromStore(tk *store.Task) *bittorrent.Detail {
 	if tk.TotalSize > 0 {
 		d.Total = tk.TotalSize
 	}
+	// 累计上传量来自落库的 bt_uploaded:没有活动句柄时(分享率达标、
+	// 手动停止做种、程序重启)客户端统计不可用,分享率要靠它延续。
+	d.Uploaded = tk.BTUploaded
 	if tk.Status == store.TaskStatus.Completed || tk.Status == store.TaskStatus.Seeding {
 		d.Complete = true
 		if tk.TotalSize > 0 {
@@ -412,6 +488,9 @@ func (s *Scheduler) keepSeedingMode(taskID string, h *bittorrent.Handle, total, 
 	if limit <= 0 {
 		limit = store.DefaultBTMaxSeeding
 	}
+	// 会话基数同步给上传量记账:详情面板与分享率都用它做基数,恢复做种
+	// 时带上库里已持久化的累计上传量,不会从零重新统计。
+	s.setBTUploadBase(taskID, baseUploaded)
 
 	s.seedsMu.Lock()
 	if s.btSeeds == nil {
@@ -566,10 +645,23 @@ func (s *Scheduler) seedUploadedBytes(taskID string, h *bittorrent.Handle) int64
 }
 
 // persistBTUploaded 把累计上传量写入任务表,重启后据此延续分享率判断。
+//
+// 只增不减:同一任务上更小的值一定是过期快照(例如恢复做种时读到的旧
+// 任务行),写回去会把计数拉低——那正是「重置后再统计」。
 func (s *Scheduler) persistBTUploaded(taskID string, uploaded int64) {
 	if s.st == nil || taskID == "" || uploaded < 0 {
 		return
 	}
+	s.btUploadMu.Lock()
+	if prev, ok := s.btUploadedHigh[taskID]; ok && uploaded <= prev {
+		s.btUploadMu.Unlock()
+		return
+	}
+	if s.btUploadedHigh == nil {
+		s.btUploadedHigh = map[string]int64{}
+	}
+	s.btUploadedHigh[taskID] = uploaded
+	s.btUploadMu.Unlock()
 	if err := s.st.UpdateTaskBTUploaded(taskID, uploaded); err != nil {
 		logging.Printf("scheduler: persist bt uploaded bytes: %v", err)
 	}
@@ -837,6 +929,9 @@ func (s *Scheduler) startBittorrent(taskID string, tk *store.Task, rj *runningJo
 		// BT 下载期间也会向其他 peer 上传已有分片，关闭句柄前要把这段
 		// 上传量累加持久化，避免暂停/失败/完成时丢失。
 		uploadBase := tk.BTUploaded
+		// 会话基数:本次会话开始前任务已累计的上传量(可能是续传时
+		// 之前几次会话留下的)。展示与分享率都要用它做基数。
+		s.setBTUploadBase(taskID, uploadBase)
 		defer func() {
 			s.mu.Lock()
 			delete(s.jobs, taskID)
@@ -955,6 +1050,9 @@ func (s *Scheduler) runBittorrent(
 	// 磁力链接在找不到持有元数据的 peer 时会长时间停在「等待元数据」,
 	// 周期性记一条日志便于排障(说明这是网络/DHT 问题,不是卡死)。
 	nextMetaLog := time.Now().Add(btMetadataLogEvery)
+	// 下载期间的上传量定期落库:进程被杀/崩溃时这段上传量不会丢,
+	// 之后恢复做种的分享率能从这里继续(而不是从头算)。
+	lastUploadPersist := time.Now()
 
 	for {
 		select {
@@ -1027,6 +1125,10 @@ func (s *Scheduler) runBittorrent(
 		if snap.Total > 0 && snap.Complete {
 			s.completeBittorrent(taskID, tk, rj, handle, snap, seedingKept, uploadBase)
 			return
+		}
+		if time.Since(lastUploadPersist) >= btUploadPersistEvery {
+			lastUploadPersist = time.Now()
+			s.persistBTUploaded(taskID, uploadBase+handle.UploadedData())
 		}
 		s.markBittorrentProgress(taskID, rj, snap)
 	}
@@ -1376,6 +1478,11 @@ func (s *Scheduler) ResumeSeeding(taskID string) error {
 		return fmt.Errorf("scheduler: bt task %s data files missing or incomplete", taskID)
 	}
 	s.dropSeed(taskID)
+	// dropSeed 会把旧句柄最后的上传量落库,重新读一次任务拿到最新的累计
+	// 上传量:沿用旧快照会把计数拉低,恢复做种后的分享率就从头算了。
+	if fresh, ferr := s.st.GetTask(taskID); ferr == nil && fresh != nil {
+		tk = fresh
+	}
 	client, err := s.bittorrentClient()
 	if err != nil {
 		return err
@@ -1396,10 +1503,9 @@ func (s *Scheduler) ResumeSeeding(taskID string) error {
 		h.Close()
 		return fmt.Errorf("scheduler: bt task %s data not complete on disk", taskID)
 	}
+	// 会话基数 = 库里已持久化的累计上传量。新句柄自己的上传量会在
+	// 基数之上累加,不能混进来,否则恢复做种后上传量会翻倍。
 	uploaded := tk.BTUploaded
-	if uploaded <= 0 && h.UploadedData() > 0 {
-		uploaded = h.UploadedData()
-	}
 	s.registerBTHandle(taskID, h)
 	if !s.keepSeedingMode(taskID, h, snap.Total, uploaded, true) {
 		s.unregisterBTHandle(taskID, h)
