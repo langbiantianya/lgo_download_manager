@@ -324,5 +324,7 @@
   "addTaskFileExistsMessage": "保存先のファイルが既に存在します：{path}",
   "addTaskFileConflictRenameBtn": "自動で名前を変更",
   "addTaskFileConflictOverwriteBtn": "上書き",
-  "addTaskFileConflictSkipBtn": "スキップ"
+  "addTaskFileConflictSkipBtn": "スキップ",
+  "trayTooltipDownloading": "ダウンロードマネージャー — {count} 件ダウンロード中（{speed}）",
+  "trayTooltipFailed": "ダウンロードマネージャー — {count} 件失敗"
 }

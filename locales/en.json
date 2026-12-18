@@ -324,5 +324,7 @@
   "addTaskFileExistsMessage": "The destination file already exists: {path}",
   "addTaskFileConflictRenameBtn": "Rename automatically",
   "addTaskFileConflictOverwriteBtn": "Overwrite",
-  "addTaskFileConflictSkipBtn": "Skip"
+  "addTaskFileConflictSkipBtn": "Skip",
+  "trayTooltipDownloading": "Download Manager — {count} downloading ({speed})",
+  "trayTooltipFailed": "Download Manager — {count} failed"
 }

@@ -232,11 +232,16 @@ func main() {
 		logging.Fatalf("engine: %v", err)
 	}
 	cur := eng.Settings()
+	trayTracker := tray.NewTracker()
 
 	ensureEngine := func() error {
 		ensureCtx, ensureCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer ensureCancel()
-		return eng.Ensure(ensureCtx)
+		if err := eng.Ensure(ensureCtx); err != nil {
+			return err
+		}
+		go syncTrayStatus(eng, trayTracker)
+		return nil
 	}
 
 	// UI 管理器：在托盘进程内起 UI 通道服务并拉起独立 lgdm-ui；业务调用
@@ -248,6 +253,10 @@ func main() {
 	eng.SetOnSettings(func(s api.Settings) {
 		uim.SetSettings(s)
 		uim.SetLanguage(s.Language)
+	})
+	eng.SetOnExit(func() {
+		trayTracker.Reset()
+		tray.UpdateStatus(tray.Status{})
 	})
 	// 语言切到 mygo 官方 i18n:权威 Language 交给 mygo.App.SetLocale,本进程
 	// 所有 locales.* 文案与原生控件都跟着 App.Locale() 走。UI 在「设置」里
@@ -389,6 +398,8 @@ func main() {
 				go requestQuitWithConfirm(eng, requestQuit)
 			},
 		})
+		go watchTrayStatus(ctx, eng, trayTracker)
+		go syncTrayStatus(eng, trayTracker)
 	})
 
 	// 默认拉起 UI(除非 -no-gui 或 --autostart)。本进程的本地 --open-url / 位置参数
@@ -446,6 +457,45 @@ func main() {
 	// 事件循环已经结束：等收尾真正跑完再返回。
 	requestQuit()
 	<-done
+}
+
+// syncTrayStatus 用全量任务列表刷新托盘状态（初始启动、删除事件或引擎重启后）。
+func syncTrayStatus(eng *enginemgr.Manager, tr *tray.Tracker) {
+	if eng == nil || tr == nil || !eng.Running() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var res api.ListResult
+	if err := eng.Call(ctx, api.MethodList, &api.ListParams{Filter: api.FilterAll}, &res); err != nil {
+		logging.Printf("tray: refresh status: %v", err)
+		return
+	}
+	tray.UpdateStatus(tr.SetTasks(res.Tasks))
+}
+
+// watchTrayStatus 订阅引擎事件流并实时更新托盘工具提示与状态图标。
+func watchTrayStatus(ctx context.Context, eng *enginemgr.Manager, tr *tray.Tracker) {
+	if eng == nil || tr == nil {
+		return
+	}
+	evCh, unsub := eng.Events()
+	defer unsub()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-evCh:
+			if !ok {
+				return
+			}
+			if tray.NeedsSync(ev) {
+				go syncTrayStatus(eng, tr)
+				continue
+			}
+			tray.UpdateStatus(tr.Apply(ev))
+		}
+	}
 }
 
 // activeTaskCountFromManager 统计托盘视角下的活动下载任务数。

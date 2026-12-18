@@ -3374,3 +3374,25 @@ func AddTaskFileConflictSkipBtn() string { return In(i18n.Locale()).AddTaskFileC
 func (msgs Messages) AddTaskFileConflictSkipBtn() string {
 	return Catalog.Format(msgs.locale, "addTaskFileConflictSkipBtn", nil)
 }
+
+// TrayTooltipDownloading says "下载管理器 — {count} 个任务下载中（{speed}）"
+// in the language the app shows.
+func TrayTooltipDownloading(count string, speed string) string {
+	return In(i18n.Locale()).TrayTooltipDownloading(count, speed)
+}
+
+// TrayTooltipDownloading says "下载管理器 — {count} 个任务下载中（{speed}）"
+// in the language of msgs.
+func (msgs Messages) TrayTooltipDownloading(count string, speed string) string {
+	return Catalog.Format(msgs.locale, "trayTooltipDownloading", map[string]any{"count": count, "speed": speed})
+}
+
+// TrayTooltipFailed says "下载管理器 — {count} 个任务失败"
+// in the language the app shows.
+func TrayTooltipFailed(count string) string { return In(i18n.Locale()).TrayTooltipFailed(count) }
+
+// TrayTooltipFailed says "下载管理器 — {count} 个任务失败"
+// in the language of msgs.
+func (msgs Messages) TrayTooltipFailed(count string) string {
+	return Catalog.Format(msgs.locale, "trayTooltipFailed", map[string]any{"count": count})
+}

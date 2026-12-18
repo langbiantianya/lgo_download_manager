@@ -324,5 +324,7 @@
   "addTaskFileExistsMessage": "Die Zieldatei existiert bereits: {path}",
   "addTaskFileConflictRenameBtn": "Automatisch umbenennen",
   "addTaskFileConflictOverwriteBtn": "Überschreiben",
-  "addTaskFileConflictSkipBtn": "Überspringen"
+  "addTaskFileConflictSkipBtn": "Überspringen",
+  "trayTooltipDownloading": "Download-Manager — {count} werden heruntergeladen ({speed})",
+  "trayTooltipFailed": "Download-Manager — {count} fehlgeschlagen"
 }

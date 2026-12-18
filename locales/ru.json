@@ -324,5 +324,7 @@
   "addTaskFileExistsMessage": "Целевой файл уже существует: {path}",
   "addTaskFileConflictRenameBtn": "Переименовать автоматически",
   "addTaskFileConflictOverwriteBtn": "Перезаписать",
-  "addTaskFileConflictSkipBtn": "Пропустить"
+  "addTaskFileConflictSkipBtn": "Пропустить",
+  "trayTooltipDownloading": "Менеджер загрузок — загружается: {count} ({speed})",
+  "trayTooltipFailed": "Менеджер загрузок — ошибок: {count}"
 }

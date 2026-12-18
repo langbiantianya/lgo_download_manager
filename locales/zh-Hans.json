@@ -654,5 +654,24 @@
         "type": "String"
       }
     }
+  },
+  "trayTooltipDownloading": "下载管理器 — {count} 个任务下载中（{speed}）",
+  "trayTooltipFailed": "下载管理器 — {count} 个任务失败",
+  "@trayTooltipDownloading": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "@trayTooltipFailed": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
   }
 }

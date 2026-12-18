@@ -64,9 +64,12 @@ type Callbacks struct {
 // 相比就地改字段，重建能同时刷新 label 与 tooltip，且不涉及任何
 // 关闭通道语义（旧实现在 MenuItem.Remove() 关闭 ClickedCh 时误触发过 Quit）。
 var (
-	trayMu  sync.Mutex
-	current *mygo.Tray
-	cbRef   Callbacks
+	trayMu           sync.Mutex
+	current          *mygo.Tray
+	cbRef            Callbacks
+	currentStatus    Status
+	appliedTooltip   string
+	appliedIconState trayState
 )
 
 // Start 创建托盘图标。
@@ -76,13 +79,18 @@ var (
 func Start(cb Callbacks) {
 	menu := newMenu(cb)
 
+	trayMu.Lock()
+	st := currentStatus
+	trayMu.Unlock()
+	tooltip := statusTooltip(st)
+
 	t, err := mygo.NewTray(mygo.TrayOptions{
 		// ID 是面板记住图标的键（KDE Plasma 记"显示/隐藏"），
 		// 固定成应用名，重装/重启后位置不变。
 		ID:             "lgo_download_manager",
-		Icon:           trayIconForPlatform(),
+		Icon:           trayIconForStatus(st),
 		IconIsTemplate: tintedByDesktop(),
-		ToolTip:        locales.MainWindowTitle(),
+		ToolTip:        tooltip,
 		Menu:           menu,
 	})
 	if err != nil {
@@ -92,6 +100,8 @@ func Start(cb Callbacks) {
 
 	trayMu.Lock()
 	current, cbRef = t, cb
+	appliedTooltip = tooltip
+	appliedIconState = st.state()
 	trayMu.Unlock()
 	logging.Println("tray: ready")
 }
@@ -155,12 +165,34 @@ func newMenu(cb Callbacks) *mygo.Menu {
 func Reload() {
 	trayMu.Lock()
 	t, cb := current, cbRef
-	trayMu.Unlock()
 	if t == nil {
+		trayMu.Unlock()
 		return
 	}
-	t.SetToolTip(locales.MainWindowTitle())
+	tooltip := statusTooltip(currentStatus)
+	t.SetToolTip(tooltip)
+	appliedTooltip = tooltip
 	t.SetMenu(newMenu(cb))
+	trayMu.Unlock()
+}
+
+// UpdateStatus 更新托盘工具提示与状态图标，仅在文案或状态变化时下发更新。
+func UpdateStatus(st Status) {
+	trayMu.Lock()
+	defer trayMu.Unlock()
+	currentStatus = st
+	if current == nil {
+		return
+	}
+	tooltip := statusTooltip(st)
+	if tooltip != appliedTooltip {
+		current.SetToolTip(tooltip)
+		appliedTooltip = tooltip
+	}
+	if st.state() != appliedIconState {
+		_ = current.SetIcon(trayIconForStatus(st), tintedByDesktop())
+		appliedIconState = st.state()
+	}
 }
 
 // Stop 销毁托盘图标并释放其会话总线连接。可重复调用。
@@ -168,6 +200,8 @@ func Stop() {
 	trayMu.Lock()
 	t := current
 	current, cbRef = nil, Callbacks{}
+	appliedTooltip = ""
+	appliedIconState = stateIdle
 	trayMu.Unlock()
 	if t != nil {
 		t.Destroy()
