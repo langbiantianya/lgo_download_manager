@@ -97,10 +97,11 @@
   工具栏只有新建/添加 Torrent/暂停全部/恢复全部/搜索/设置
   （`internal/ui/main_window.go:228-262`）。历史任务堆积后只能逐个点删除并逐个确认。
 
-- [ ] **B5 [P1] 无跨任务重复检测**
+- [x] **B5 [P1] 无跨任务重复检测**
   仅在同一批输入内去重（`internal/ui/add_task_dialog.go:1018-1035` 的 `parseDownloadURLs`）；
   库里已有同 URL / 同 infohash 时仍可重复添加（`scheduler.Add` 无查重，
   `internal/scheduler/scheduler.go:523-582`）。期望：提示「任务已存在」并提供跳过/覆盖/续传。
+  - 已实现：提交前按同 URL / 同 infohash 查找已有任务，弹框选择「续传已有 / 覆盖 / 跳过」。
 
 - [ ] **B6 [P1]（部分完成：右键菜单已支持复制链接/磁力链/infohash；仍缺导出 .torrent） 不能复制链接 / 磁力链 / infohash，不能导出 `.torrent`**
   UI 无剪贴板调用（框架有 `mygo.Clipboard` 但未用）；infohash 只是文本
@@ -112,9 +113,11 @@
   （`add_task_dialog.go:357-363`），store 有 `UpdateTaskPriority`
   （`internal/store/store.go:1190-1192`）但无 RPC 暴露。无置顶/上移/下移（`Reorder` 未用）。
 
-- [ ] **B8 [P1] 文件已存在时静默改名，无覆盖/跳过/询问**
+- [x] **B8 [P1] 文件已存在时静默改名，无覆盖/跳过/询问**
   `uniqueSavePath` 自动插 `(N)`（`internal/ui/add_task_dialog.go:74-98,1085-1107`），
   界面不提示；用户事后才发现文件叫 `xxx(1).zip`。
+  - 已实现：自动推导路径不再静默加序号；提交时若目标已存在，弹框选择「自动改名 / 覆盖
+    （普通文件时删除旧文件与 .part）/ 跳过」，批量任务逐条询问。
 
 - [ ] **B9 [P2] 不能「仅添加不开始」**
   新建任务总是 `AddTask` + `Start`（`internal/ui/add_task_dialog.go:935-943`），

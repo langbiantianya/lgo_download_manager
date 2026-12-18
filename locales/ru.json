@@ -314,5 +314,15 @@
   "mainSelectionCount": "Выбрано: {count}",
   "mainSelectionResume": "Возобновить",
   "mainSelectionClear": "Снять выделение",
-  "mainBatchDeleteConfirm": "Удалить выбранные задачи ({count})? Выберите, удалить ли также загруженные файлы."
+  "mainBatchDeleteConfirm": "Удалить выбранные задачи ({count})? Выберите, удалить ли также загруженные файлы.",
+  "addTaskDuplicateTitle": "Задача уже существует",
+  "addTaskDuplicateMessage": "Эта загрузка уже существует: {name}",
+  "addTaskDuplicateResumeBtn": "Продолжить существующую",
+  "addTaskDuplicateOverwriteBtn": "Перезаписать",
+  "addTaskDuplicateSkipBtn": "Пропустить",
+  "addTaskFileExistsTitle": "Файл уже существует",
+  "addTaskFileExistsMessage": "Целевой файл уже существует: {path}",
+  "addTaskFileConflictRenameBtn": "Переименовать автоматически",
+  "addTaskFileConflictOverwriteBtn": "Перезаписать",
+  "addTaskFileConflictSkipBtn": "Пропустить"
 }

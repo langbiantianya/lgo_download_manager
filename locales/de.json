@@ -314,5 +314,15 @@
   "mainSelectionCount": "{count} ausgewählt",
   "mainSelectionResume": "Fortsetzen",
   "mainSelectionClear": "Auswahl aufheben",
-  "mainBatchDeleteConfirm": "Die {count} ausgewählten Aufgaben löschen? Wählen Sie, ob die heruntergeladenen Dateien ebenfalls gelöscht werden sollen."
+  "mainBatchDeleteConfirm": "Die {count} ausgewählten Aufgaben löschen? Wählen Sie, ob die heruntergeladenen Dateien ebenfalls gelöscht werden sollen.",
+  "addTaskDuplicateTitle": "Aufgabe existiert bereits",
+  "addTaskDuplicateMessage": "Dieser Download existiert bereits: {name}",
+  "addTaskDuplicateResumeBtn": "Vorhandene fortsetzen",
+  "addTaskDuplicateOverwriteBtn": "Überschreiben",
+  "addTaskDuplicateSkipBtn": "Überspringen",
+  "addTaskFileExistsTitle": "Datei existiert bereits",
+  "addTaskFileExistsMessage": "Die Zieldatei existiert bereits: {path}",
+  "addTaskFileConflictRenameBtn": "Automatisch umbenennen",
+  "addTaskFileConflictOverwriteBtn": "Überschreiben",
+  "addTaskFileConflictSkipBtn": "Überspringen"
 }

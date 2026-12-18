@@ -268,7 +268,7 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 	if name := urlkind.SanitizeFilename(preset.Name); name != "" {
 		defaultName = name
 	}
-	initialSavePath := uniqueSavePath(filepath.Join(GlobalSettings.DefaultSaveDir, defaultName))
+	initialSavePath := filepath.Join(GlobalSettings.DefaultSaveDir, defaultName)
 
 	f := &addTaskForm{
 		parent:       parent,
@@ -458,7 +458,7 @@ func (f *addTaskForm) browse() {
 			return
 		}
 		f.post(func() {
-			f.savePath.Set(uniqueSavePath(filepath.Join(paths[0], base)))
+			f.savePath.Set(filepath.Join(paths[0], base))
 		})
 		// 不更新 autoPath:手动选过的目录必须被视为用户输入,后续
 		// URL 变化不再覆盖它。
@@ -753,7 +753,6 @@ func (f *addTaskForm) updateFromURL(rawURL string) {
 	// 只在「用户没改过推导值」时刷新保存路径:否则手动选择会被 URL
 	// 的每次键入覆盖掉。
 	if cur := f.savePath.Peek(); cur == "" || cur == f.autoPath.Peek() {
-		nextDefault = uniqueSavePath(nextDefault)
 		f.savePath.Set(nextDefault)
 	}
 	f.autoPath.Set(nextDefault)
@@ -792,7 +791,6 @@ func (f *addTaskForm) probeMetadata(rawURL string, seq uint64) {
 			if name := urlkind.SanitizeFilename(info.Filename); name != "" && !isBT {
 				nextDefault := filepath.Join(GlobalSettings.DefaultSaveDir, name)
 				if cur := f.savePath.Peek(); cur == "" || cur == f.autoPath.Peek() {
-					nextDefault = uniqueSavePath(nextDefault)
 					f.savePath.Set(nextDefault)
 				}
 				f.autoPath.Set(nextDefault)
@@ -850,7 +848,7 @@ func (f *addTaskForm) startDownload() {
 		showError(f.parent, errEmpty)
 		return
 	}
-	savePath = uniqueSavePath(savePath)
+	directory := len(urls) > 1 || savePath == GlobalSettings.DefaultSaveDir
 
 	// 用 GlobalSettings 预填默认 UA/Cookie:用户改设置后再开对话框,
 	// 立即生效;留空也照样透传(业务进程据此把 UA 字段保留为空)。
@@ -876,7 +874,6 @@ func (f *addTaskForm) startDownload() {
 		Cookies:   cookies,
 		Headers:   f.preset.Headers,
 	}
-	directory := len(urls) > 1 || savePath == GlobalSettings.DefaultSaveDir
 	threads := GlobalSettings.DefaultThreads
 	minChunk := GlobalSettings.MinChunkSize
 	total := len(urls)
@@ -919,6 +916,10 @@ func (f *addTaskForm) startDownload() {
 		usedPaths := make(map[string]struct{}, len(urls))
 		var failures []string
 		var failedURLs []string
+		existing, listErr := svc.List(api.FilterAll, api.SortCreatedDesc)
+		if listErr != nil {
+			existing = nil
+		}
 		for i, rawURL := range urls {
 			rawURL = normalizeTorrentSource(rawURL)
 			done := i + 1
@@ -926,12 +927,61 @@ func (f *addTaskForm) startDownload() {
 				f.submitText.Set(locales.AddTaskSubmitting(strconv.Itoa(done), strconv.Itoa(total)))
 				f.submitShown.Set(true)
 			})
+			if dup := findDuplicateTask(existing, rawURL); dup != nil {
+				switch promptDuplicateAction(f.parent, rawURL, displayName(dup)) {
+				case duplicateSkip:
+					continue
+				case duplicateResume:
+					switch dup.Status {
+					case api.StatusPaused, api.StatusFailed, api.StatusFileLost:
+						if err := svc.Start(dup.ID); err != nil {
+							failures = append(failures, fmt.Sprintf("%s: %v", rawURL, err))
+							failedURLs = append(failedURLs, rawURL)
+						}
+					}
+					continue
+				case duplicateOverwrite:
+					if err := svc.Delete(dup.ID, true); err != nil {
+						failures = append(failures, fmt.Sprintf("%s: %v", rawURL, err))
+						failedURLs = append(failedURLs, rawURL)
+						continue
+					}
+					// 从现有列表移除，避免同批后续再次命中已删除任务。
+					filtered := existing[:0]
+					for _, tk := range existing {
+						if tk != nil && tk.ID != dup.ID {
+							filtered = append(filtered, tk)
+						}
+					}
+					existing = filtered
+				}
+			}
 			kind, _ := urlkind.DetectKind(rawURL, "")
 			taskPath := savePath
 			if directory {
-				taskPath = batchTaskPath(rawURL, savePath, usedPaths)
-				usedPaths[taskPath] = struct{}{}
+				taskPath = batchTaskBasePath(rawURL, savePath)
+				if _, used := usedPaths[taskPath]; used {
+					taskPath = uniquePathNotIn(taskPath, usedPaths)
+				}
 			}
+			if downloadPathExists(taskPath) {
+				isDir := downloadPathIsDir(taskPath)
+				switch promptFileConflictAction(f.parent, taskPath, isDir) {
+				case fileConflictSkip:
+					continue
+				case fileConflictOverwrite:
+					if isDir {
+						taskPath = uniquePathNotIn(taskPath, usedPaths)
+					} else if rerr := removeDownloadTarget(taskPath); rerr != nil {
+						failures = append(failures, fmt.Sprintf("%s: %v", rawURL, rerr))
+						failedURLs = append(failedURLs, rawURL)
+						continue
+					}
+				default:
+					taskPath = uniquePathNotIn(taskPath, usedPaths)
+				}
+			}
+			usedPaths[taskPath] = struct{}{}
 			tk, err := svc.AddTask(api.AddTaskInput{
 				URL:          rawURL,
 				SavePath:     taskPath,
@@ -950,6 +1000,10 @@ func (f *addTaskForm) startDownload() {
 			if err != nil {
 				failures = append(failures, fmt.Sprintf("%s: %v", rawURL, err))
 				failedURLs = append(failedURLs, rawURL)
+				continue
+			}
+			if tk != nil {
+				existing = append(existing, tk)
 			}
 		}
 		if len(failures) > 0 {
@@ -1110,6 +1164,157 @@ func batchTaskPath(rawURL, directory string, used map[string]struct{}) string {
 		}
 	}
 	return filepath.Join(directory, name)
+}
+
+// duplicateAction 是发现已有相同任务时用户选择的处理方式。
+type duplicateAction int
+
+const (
+	duplicateSkip duplicateAction = iota
+	duplicateResume
+	duplicateOverwrite
+)
+
+// fileConflictAction 是保存路径已存在时用户选择的处理方式。
+type fileConflictAction int
+
+const (
+	fileConflictRename fileConflictAction = iota
+	fileConflictOverwrite
+	fileConflictSkip
+)
+
+// 抽成变量便于测试替换原生对话框。
+var promptDuplicateAction = defaultPromptDuplicateAction
+var promptFileConflictAction = defaultPromptFileConflictAction
+
+func defaultPromptDuplicateAction(parent *mygo.Window, _ string, existingName string) duplicateAction {
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Parent:             parent,
+		Type:               mygo.MessageQuestion,
+		Title:              locales.AddTaskDuplicateTitle(),
+		Message:            locales.AddTaskDuplicateMessage(existingName),
+		Buttons:            []string{locales.AddTaskDuplicateResumeBtn(), locales.AddTaskDuplicateOverwriteBtn(), locales.AddTaskDuplicateSkipBtn()},
+		DefaultButton:      0,
+		CancelButton:       2,
+		DestructiveButtons: []int{1},
+	})
+	if err != nil {
+		return duplicateSkip
+	}
+	switch res.Button {
+	case 0:
+		return duplicateResume
+	case 1:
+		return duplicateOverwrite
+	default:
+		return duplicateSkip
+	}
+}
+
+func defaultPromptFileConflictAction(parent *mygo.Window, path string, isDir bool) fileConflictAction {
+	buttons := []string{locales.AddTaskFileConflictRenameBtn(), locales.AddTaskFileConflictSkipBtn()}
+	actions := []fileConflictAction{fileConflictRename, fileConflictSkip}
+	destructive := []int(nil)
+	if !isDir {
+		buttons = []string{locales.AddTaskFileConflictRenameBtn(), locales.AddTaskFileConflictOverwriteBtn(), locales.AddTaskFileConflictSkipBtn()}
+		actions = []fileConflictAction{fileConflictRename, fileConflictOverwrite, fileConflictSkip}
+		destructive = []int{1}
+	}
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Parent:             parent,
+		Type:               mygo.MessageWarning,
+		Title:              locales.AddTaskFileExistsTitle(),
+		Message:            locales.AddTaskFileExistsMessage(path),
+		Buttons:            buttons,
+		DefaultButton:      0,
+		CancelButton:       len(buttons) - 1,
+		DestructiveButtons: destructive,
+	})
+	if err != nil {
+		return fileConflictRename
+	}
+	if res.Button < 0 || res.Button >= len(actions) {
+		return fileConflictSkip
+	}
+	return actions[res.Button]
+}
+
+// findDuplicateTask 在已有任务里查找同 URL 或同 infohash 的任务。
+func findDuplicateTask(tasks []*api.Task, rawURL string) *api.Task {
+	raw := strings.TrimSpace(rawURL)
+	if raw == "" {
+		return nil
+	}
+	ih := strings.ToLower(urlkind.MagnetInfoHash(raw))
+	for _, tk := range tasks {
+		if tk == nil {
+			continue
+		}
+		if strings.TrimSpace(tk.URL) == raw {
+			return tk
+		}
+		if ih != "" {
+			if other := strings.ToLower(urlkind.MagnetInfoHash(tk.URL)); other == ih {
+				return tk
+			}
+		}
+	}
+	return nil
+}
+
+func downloadPathIsDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// removeDownloadTarget 删除已存在的目标文件与残留 .part，供覆盖选项使用。
+func removeDownloadTarget(path string) error {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.Remove(path + ".part"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// batchTaskBasePath 返回批量任务的基础保存路径（不自动改名）。
+func batchTaskBasePath(rawURL, directory string) string {
+	var name string
+	if urlkind.IsBitTorrent(rawURL) {
+		name = urlkind.BittorrentDefaultDir(rawURL)
+	} else {
+		name = urlkind.Filename(rawURL)
+	}
+	if name == "" || name == "." || name == "/" {
+		name = "download.bin"
+	}
+	return filepath.Join(directory, name)
+}
+
+// uniquePathNotIn 返回既不存在于 used 中也不存在于磁盘上的唯一路径。
+func uniquePathNotIn(path string, used map[string]struct{}) string {
+	if _, exists := used[path]; !exists && !downloadPathExists(path) {
+		return path
+	}
+	dir := filepath.Dir(path)
+	base := filepath.Base(path)
+	stem, ext := splitExt(base)
+	start := 1
+	if m := uniqueSuffixRegex.FindStringSubmatch(stem); m != nil {
+		if n, err := strconv.Atoi(m[3]); err == nil {
+			start = n + 1
+			stem = m[1]
+		}
+	}
+	for n := start; n < 10000; n++ {
+		candidate := filepath.Join(dir, stem+"("+strconv.Itoa(n)+")"+ext)
+		if _, exists := used[candidate]; !exists && !downloadPathExists(candidate) {
+			return candidate
+		}
+	}
+	return path
 }
 
 // asyncTaskSubmit 控制「开始下载」是否在后台协程里逐条提交。

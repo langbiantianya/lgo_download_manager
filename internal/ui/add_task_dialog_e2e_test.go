@@ -62,8 +62,36 @@ type addTaskTestSvc struct {
 	adds     []api.AddTaskInput
 	starts   []string
 	startErr error
+	// tasks 是 rpc.List 返回的已有任务，用于重复检测测试。
+	tasks []*api.Task
+	// deletes 记录 Delete 调用（任务 ID 与是否删文件）。
+	deletes         []string
+	deleteWithFiles []bool
 	// probeResult 是注入给 Probe 的返回值;nil 表示「空探测结果」。
 	probeResult *api.ProbeResult
+}
+
+func (s *addTaskTestSvc) List(filter api.StatusFilter, _ api.TaskSort) ([]*api.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if filter == "" || filter == api.FilterAll {
+		return append([]*api.Task(nil), s.tasks...), nil
+	}
+	var out []*api.Task
+	for _, tk := range s.tasks {
+		if tk != nil && string(tk.Status) == string(filter) {
+			out = append(out, tk)
+		}
+	}
+	return out, nil
+}
+
+func (s *addTaskTestSvc) Delete(id string, deleteFiles bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.deletes = append(s.deletes, id)
+	s.deleteWithFiles = append(s.deleteWithFiles, deleteFiles)
+	return nil
 }
 
 func (s *addTaskTestSvc) AddTask(in api.AddTaskInput) (*api.Task, error) {

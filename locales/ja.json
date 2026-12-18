@@ -314,5 +314,15 @@
   "mainSelectionCount": "{count} 件選択中",
   "mainSelectionResume": "再開",
   "mainSelectionClear": "選択を解除",
-  "mainBatchDeleteConfirm": "選択した {count} 件のタスクを削除しますか？ダウンロード済みのファイルも削除するか選択してください。"
+  "mainBatchDeleteConfirm": "選択した {count} 件のタスクを削除しますか？ダウンロード済みのファイルも削除するか選択してください。",
+  "addTaskDuplicateTitle": "タスクは既に存在します",
+  "addTaskDuplicateMessage": "このダウンロードは既に存在します：{name}",
+  "addTaskDuplicateResumeBtn": "既存を再開",
+  "addTaskDuplicateOverwriteBtn": "上書き",
+  "addTaskDuplicateSkipBtn": "スキップ",
+  "addTaskFileExistsTitle": "ファイルが存在します",
+  "addTaskFileExistsMessage": "保存先のファイルが既に存在します：{path}",
+  "addTaskFileConflictRenameBtn": "自動で名前を変更",
+  "addTaskFileConflictOverwriteBtn": "上書き",
+  "addTaskFileConflictSkipBtn": "スキップ"
 }

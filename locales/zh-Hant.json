@@ -314,5 +314,15 @@
   "mainSelectionCount": "已選擇 {count} 項",
   "mainSelectionResume": "恢復",
   "mainSelectionClear": "取消選擇",
-  "mainBatchDeleteConfirm": "確定刪除選中的 {count} 個任務嗎？請選擇是否同時刪除已下載的檔案。"
+  "mainBatchDeleteConfirm": "確定刪除選中的 {count} 個任務嗎？請選擇是否同時刪除已下載的檔案。",
+  "addTaskDuplicateTitle": "任務已存在",
+  "addTaskDuplicateMessage": "該下載任務已存在：{name}",
+  "addTaskDuplicateResumeBtn": "續傳既有",
+  "addTaskDuplicateOverwriteBtn": "覆寫",
+  "addTaskDuplicateSkipBtn": "略過",
+  "addTaskFileExistsTitle": "檔案已存在",
+  "addTaskFileExistsMessage": "目標檔案已存在：{path}",
+  "addTaskFileConflictRenameBtn": "自動改名",
+  "addTaskFileConflictOverwriteBtn": "覆寫",
+  "addTaskFileConflictSkipBtn": "略過"
 }

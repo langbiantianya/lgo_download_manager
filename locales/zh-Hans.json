@@ -630,5 +630,29 @@
         "type": "String"
       }
     }
+  },
+  "addTaskDuplicateTitle": "任务已存在",
+  "addTaskDuplicateMessage": "该下载任务已存在：{name}",
+  "addTaskDuplicateResumeBtn": "续传已有",
+  "addTaskDuplicateOverwriteBtn": "覆盖",
+  "addTaskDuplicateSkipBtn": "跳过",
+  "addTaskFileExistsTitle": "文件已存在",
+  "addTaskFileExistsMessage": "目标文件已存在：{path}",
+  "addTaskFileConflictRenameBtn": "自动改名",
+  "addTaskFileConflictOverwriteBtn": "覆盖",
+  "addTaskFileConflictSkipBtn": "跳过",
+  "@addTaskDuplicateMessage": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@addTaskFileExistsMessage": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
   }
 }

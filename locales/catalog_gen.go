@@ -3268,3 +3268,109 @@ func MainBatchDeleteConfirm(count string) string {
 func (msgs Messages) MainBatchDeleteConfirm(count string) string {
 	return Catalog.Format(msgs.locale, "mainBatchDeleteConfirm", map[string]any{"count": count})
 }
+
+// AddTaskDuplicateTitle says "任务已存在"
+// in the language the app shows.
+func AddTaskDuplicateTitle() string { return In(i18n.Locale()).AddTaskDuplicateTitle() }
+
+// AddTaskDuplicateTitle says "任务已存在"
+// in the language of msgs.
+func (msgs Messages) AddTaskDuplicateTitle() string {
+	return Catalog.Format(msgs.locale, "addTaskDuplicateTitle", nil)
+}
+
+// AddTaskDuplicateMessage says "该下载任务已存在：{name}"
+// in the language the app shows.
+func AddTaskDuplicateMessage(name string) string {
+	return In(i18n.Locale()).AddTaskDuplicateMessage(name)
+}
+
+// AddTaskDuplicateMessage says "该下载任务已存在：{name}"
+// in the language of msgs.
+func (msgs Messages) AddTaskDuplicateMessage(name string) string {
+	return Catalog.Format(msgs.locale, "addTaskDuplicateMessage", map[string]any{"name": name})
+}
+
+// AddTaskDuplicateResumeBtn says "续传已有"
+// in the language the app shows.
+func AddTaskDuplicateResumeBtn() string { return In(i18n.Locale()).AddTaskDuplicateResumeBtn() }
+
+// AddTaskDuplicateResumeBtn says "续传已有"
+// in the language of msgs.
+func (msgs Messages) AddTaskDuplicateResumeBtn() string {
+	return Catalog.Format(msgs.locale, "addTaskDuplicateResumeBtn", nil)
+}
+
+// AddTaskDuplicateOverwriteBtn says "覆盖"
+// in the language the app shows.
+func AddTaskDuplicateOverwriteBtn() string { return In(i18n.Locale()).AddTaskDuplicateOverwriteBtn() }
+
+// AddTaskDuplicateOverwriteBtn says "覆盖"
+// in the language of msgs.
+func (msgs Messages) AddTaskDuplicateOverwriteBtn() string {
+	return Catalog.Format(msgs.locale, "addTaskDuplicateOverwriteBtn", nil)
+}
+
+// AddTaskDuplicateSkipBtn says "跳过"
+// in the language the app shows.
+func AddTaskDuplicateSkipBtn() string { return In(i18n.Locale()).AddTaskDuplicateSkipBtn() }
+
+// AddTaskDuplicateSkipBtn says "跳过"
+// in the language of msgs.
+func (msgs Messages) AddTaskDuplicateSkipBtn() string {
+	return Catalog.Format(msgs.locale, "addTaskDuplicateSkipBtn", nil)
+}
+
+// AddTaskFileExistsTitle says "文件已存在"
+// in the language the app shows.
+func AddTaskFileExistsTitle() string { return In(i18n.Locale()).AddTaskFileExistsTitle() }
+
+// AddTaskFileExistsTitle says "文件已存在"
+// in the language of msgs.
+func (msgs Messages) AddTaskFileExistsTitle() string {
+	return Catalog.Format(msgs.locale, "addTaskFileExistsTitle", nil)
+}
+
+// AddTaskFileExistsMessage says "目标文件已存在：{path}"
+// in the language the app shows.
+func AddTaskFileExistsMessage(path string) string {
+	return In(i18n.Locale()).AddTaskFileExistsMessage(path)
+}
+
+// AddTaskFileExistsMessage says "目标文件已存在：{path}"
+// in the language of msgs.
+func (msgs Messages) AddTaskFileExistsMessage(path string) string {
+	return Catalog.Format(msgs.locale, "addTaskFileExistsMessage", map[string]any{"path": path})
+}
+
+// AddTaskFileConflictRenameBtn says "自动改名"
+// in the language the app shows.
+func AddTaskFileConflictRenameBtn() string { return In(i18n.Locale()).AddTaskFileConflictRenameBtn() }
+
+// AddTaskFileConflictRenameBtn says "自动改名"
+// in the language of msgs.
+func (msgs Messages) AddTaskFileConflictRenameBtn() string {
+	return Catalog.Format(msgs.locale, "addTaskFileConflictRenameBtn", nil)
+}
+
+// AddTaskFileConflictOverwriteBtn says "覆盖"
+// in the language the app shows.
+func AddTaskFileConflictOverwriteBtn() string {
+	return In(i18n.Locale()).AddTaskFileConflictOverwriteBtn()
+}
+
+// AddTaskFileConflictOverwriteBtn says "覆盖"
+// in the language of msgs.
+func (msgs Messages) AddTaskFileConflictOverwriteBtn() string {
+	return Catalog.Format(msgs.locale, "addTaskFileConflictOverwriteBtn", nil)
+}
+
+// AddTaskFileConflictSkipBtn says "跳过"
+// in the language the app shows.
+func AddTaskFileConflictSkipBtn() string { return In(i18n.Locale()).AddTaskFileConflictSkipBtn() }
+
+// AddTaskFileConflictSkipBtn says "跳过"
+// in the language of msgs.
+func (msgs Messages) AddTaskFileConflictSkipBtn() string {
+	return Catalog.Format(msgs.locale, "addTaskFileConflictSkipBtn", nil)
+}

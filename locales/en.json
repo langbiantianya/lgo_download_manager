@@ -314,5 +314,15 @@
   "mainSelectionCount": "{count} selected",
   "mainSelectionResume": "Resume",
   "mainSelectionClear": "Clear selection",
-  "mainBatchDeleteConfirm": "Delete the {count} selected tasks? Choose whether to also remove the downloaded files."
+  "mainBatchDeleteConfirm": "Delete the {count} selected tasks? Choose whether to also remove the downloaded files.",
+  "addTaskDuplicateTitle": "Task already exists",
+  "addTaskDuplicateMessage": "This download already exists: {name}",
+  "addTaskDuplicateResumeBtn": "Resume existing",
+  "addTaskDuplicateOverwriteBtn": "Overwrite",
+  "addTaskDuplicateSkipBtn": "Skip",
+  "addTaskFileExistsTitle": "File already exists",
+  "addTaskFileExistsMessage": "The destination file already exists: {path}",
+  "addTaskFileConflictRenameBtn": "Rename automatically",
+  "addTaskFileConflictOverwriteBtn": "Overwrite",
+  "addTaskFileConflictSkipBtn": "Skip"
 }
