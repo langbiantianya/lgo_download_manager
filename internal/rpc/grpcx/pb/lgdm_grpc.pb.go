@@ -29,6 +29,7 @@ const (
 	DownloadService_AddTask_FullMethodName             = "/lgdm.v1.DownloadService/AddTask"
 	DownloadService_StartTask_FullMethodName           = "/lgdm.v1.DownloadService/StartTask"
 	DownloadService_PauseTask_FullMethodName           = "/lgdm.v1.DownloadService/PauseTask"
+	DownloadService_ResetTask_FullMethodName           = "/lgdm.v1.DownloadService/ResetTask"
 	DownloadService_DeleteTask_FullMethodName          = "/lgdm.v1.DownloadService/DeleteTask"
 	DownloadService_SetPriority_FullMethodName         = "/lgdm.v1.DownloadService/SetPriority"
 	DownloadService_EditTask_FullMethodName            = "/lgdm.v1.DownloadService/EditTask"
@@ -60,6 +61,7 @@ type DownloadServiceClient interface {
 	AddTask(ctx context.Context, in *AddTaskRequest, opts ...grpc.CallOption) (*AddTaskResponse, error)
 	StartTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	PauseTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
+	ResetTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	DeleteTask(ctx context.Context, in *DeleteRequest, opts ...grpc.CallOption) (*Empty, error)
 	SetPriority(ctx context.Context, in *SetPriorityRequest, opts ...grpc.CallOption) (*Empty, error)
 	EditTask(ctx context.Context, in *EditTaskRequest, opts ...grpc.CallOption) (*Empty, error)
@@ -118,6 +120,16 @@ func (c *downloadServiceClient) PauseTask(ctx context.Context, in *TaskRef, opts
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Empty)
 	err := c.cc.Invoke(ctx, DownloadService_PauseTask_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *downloadServiceClient) ResetTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, DownloadService_ResetTask_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -288,6 +300,7 @@ type DownloadServiceServer interface {
 	AddTask(context.Context, *AddTaskRequest) (*AddTaskResponse, error)
 	StartTask(context.Context, *TaskRef) (*Empty, error)
 	PauseTask(context.Context, *TaskRef) (*Empty, error)
+	ResetTask(context.Context, *TaskRef) (*Empty, error)
 	DeleteTask(context.Context, *DeleteRequest) (*Empty, error)
 	SetPriority(context.Context, *SetPriorityRequest) (*Empty, error)
 	EditTask(context.Context, *EditTaskRequest) (*Empty, error)
@@ -323,6 +336,9 @@ func (UnimplementedDownloadServiceServer) StartTask(context.Context, *TaskRef) (
 }
 func (UnimplementedDownloadServiceServer) PauseTask(context.Context, *TaskRef) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method PauseTask not implemented")
+}
+func (UnimplementedDownloadServiceServer) ResetTask(context.Context, *TaskRef) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResetTask not implemented")
 }
 func (UnimplementedDownloadServiceServer) DeleteTask(context.Context, *DeleteRequest) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteTask not implemented")
@@ -455,6 +471,24 @@ func _DownloadService_PauseTask_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DownloadServiceServer).PauseTask(ctx, req.(*TaskRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DownloadService_ResetTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TaskRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DownloadServiceServer).ResetTask(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DownloadService_ResetTask_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DownloadServiceServer).ResetTask(ctx, req.(*TaskRef))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -726,6 +760,10 @@ var DownloadService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PauseTask",
 			Handler:    _DownloadService_PauseTask_Handler,
+		},
+		{
+			MethodName: "ResetTask",
+			Handler:    _DownloadService_ResetTask_Handler,
 		},
 		{
 			MethodName: "DeleteTask",

@@ -1467,6 +1467,16 @@ func (msgs Messages) TaskRowActionStart() string {
 	return Catalog.Format(msgs.locale, "taskRowActionStart", nil)
 }
 
+// TaskRowActionRedownload says "重新下载"
+// in the language the app shows.
+func TaskRowActionRedownload() string { return In(i18n.Locale()).TaskRowActionRedownload() }
+
+// TaskRowActionRedownload says "重新下载"
+// in the language of msgs.
+func (msgs Messages) TaskRowActionRedownload() string {
+	return Catalog.Format(msgs.locale, "taskRowActionRedownload", nil)
+}
+
 // TaskRowActionPause says "暂停"
 // in the language the app shows.
 func TaskRowActionPause() string { return In(i18n.Locale()).TaskRowActionPause() }
@@ -3901,4 +3911,56 @@ func MainStatusTaskStats(total string, downloading string, completed string) str
 // in the language of msgs.
 func (msgs Messages) MainStatusTaskStats(total string, downloading string, completed string) string {
 	return Catalog.Format(msgs.locale, "mainStatusTaskStats", map[string]any{"total": total, "downloading": downloading, "completed": completed})
+}
+
+// SettingsLabelHandoff says "浏览器扩展本地通道"
+// in the language the app shows.
+func SettingsLabelHandoff() string { return In(i18n.Locale()).SettingsLabelHandoff() }
+
+// SettingsLabelHandoff says "浏览器扩展本地通道"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelHandoff() string {
+	return Catalog.Format(msgs.locale, "settingsLabelHandoff", nil)
+}
+
+// SettingsHandoffRunning says "正在监听 127.0.0.1:{port}（PID {pid}）"
+// in the language the app shows.
+func SettingsHandoffRunning(port string, pid string) string {
+	return In(i18n.Locale()).SettingsHandoffRunning(port, pid)
+}
+
+// SettingsHandoffRunning says "正在监听 127.0.0.1:{port}（PID {pid}）"
+// in the language of msgs.
+func (msgs Messages) SettingsHandoffRunning(port string, pid string) string {
+	return Catalog.Format(msgs.locale, "settingsHandoffRunning", map[string]any{"port": port, "pid": pid})
+}
+
+// SettingsHandoffStopped says "未运行（托盘主进程未监听本地端口）"
+// in the language the app shows.
+func SettingsHandoffStopped() string { return In(i18n.Locale()).SettingsHandoffStopped() }
+
+// SettingsHandoffStopped says "未运行（托盘主进程未监听本地端口）"
+// in the language of msgs.
+func (msgs Messages) SettingsHandoffStopped() string {
+	return Catalog.Format(msgs.locale, "settingsHandoffStopped", nil)
+}
+
+// SettingsHandoffStale says "上次记录的端口 {port} 未响应（进程可能已退出）"
+// in the language the app shows.
+func SettingsHandoffStale(port string) string { return In(i18n.Locale()).SettingsHandoffStale(port) }
+
+// SettingsHandoffStale says "上次记录的端口 {port} 未响应（进程可能已退出）"
+// in the language of msgs.
+func (msgs Messages) SettingsHandoffStale(port string) string {
+	return Catalog.Format(msgs.locale, "settingsHandoffStale", map[string]any{"port": port})
+}
+
+// SettingsHandoffHint says "扩展优先通过本地端口投递下载任务，未运行时回退到 lgom:// …"
+// in the language the app shows.
+func SettingsHandoffHint() string { return In(i18n.Locale()).SettingsHandoffHint() }
+
+// SettingsHandoffHint says "扩展优先通过本地端口投递下载任务，未运行时回退到 lgom:// …"
+// in the language of msgs.
+func (msgs Messages) SettingsHandoffHint() string {
+	return Catalog.Format(msgs.locale, "settingsHandoffHint", nil)
 }

@@ -141,6 +141,7 @@
   "taskRowEtaDone": "ETA 0 秒",
   "taskRowEtaFormat": "剩余 {time}",
   "taskRowActionStart": "开始",
+  "taskRowActionRedownload": "重新下载",
   "taskRowActionPause": "暂停",
   "taskRowActionResumeSeeding": "恢复做种",
   "taskRowActionStopSeeding": "停止做种",
@@ -778,5 +779,27 @@
         "type": "String"
       }
     }
-  }
+  },
+  "settingsLabelHandoff": "浏览器扩展本地通道",
+  "settingsHandoffRunning": "正在监听 127.0.0.1:{port}（PID {pid}）",
+  "@settingsHandoffRunning": {
+    "placeholders": {
+      "port": {
+        "type": "String"
+      },
+      "pid": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsHandoffStopped": "未运行（托盘主进程未监听本地端口）",
+  "settingsHandoffStale": "上次记录的端口 {port} 未响应（进程可能已退出）",
+  "@settingsHandoffStale": {
+    "placeholders": {
+      "port": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsHandoffHint": "扩展优先通过本地端口投递下载任务，未运行时回退到 lgom:// 协议；站点接管规则由扩展侧管理。"
 }

@@ -115,6 +115,13 @@ func (h *helperEngine) Call(ctx context.Context, method string, in, out any) err
 			t.Status = api.StatusPaused
 		}
 		return nil
+	case api.MethodResetTask:
+		id := in.(*api.TaskRef).ID
+		if t := h.find(id); t != nil {
+			t.Status = api.StatusPending
+			t.Downloaded = 0
+		}
+		return nil
 	case api.MethodSetPriority:
 		return nil
 	case api.MethodEditTask:

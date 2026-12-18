@@ -141,6 +141,7 @@
   "taskRowEtaDone": "ETA 0秒",
   "taskRowEtaFormat": "残り {time}",
   "taskRowActionStart": "開始",
+  "taskRowActionRedownload": "再ダウンロード",
   "taskRowActionPause": "一時停止",
   "taskRowActionResumeSeeding": "シードを再開",
   "taskRowActionStopSeeding": "シードを停止",
@@ -375,5 +376,10 @@
   "dropTorrentOnly": ".torrent ファイルのみドロップできます",
   "taskListLoading": "読み込み中…",
   "mainToolbarQueueStats": "実行中 {running} / 待機 {pending} / 上限 {limit}",
-  "mainStatusTaskStats": "合計 {total} · ダウンロード中 {downloading} · 完了 {completed}"
+  "mainStatusTaskStats": "合計 {total} · ダウンロード中 {downloading} · 完了 {completed}",
+  "settingsLabelHandoff": "ブラウザー拡張のローカルチャネル",
+  "settingsHandoffRunning": "127.0.0.1:{port} で待機中（PID {pid}）",
+  "settingsHandoffStopped": "停止中（トレイプロセスがローカルポートを待機していません）",
+  "settingsHandoffStale": "前回記録されたポート {port} が応答しません（プロセスが終了した可能性があります）",
+  "settingsHandoffHint": "拡張機能はローカルポートを優先し、利用できない場合は lgom:// にフォールバックします。引き継ぎルールは拡張機能側で管理されます。"
 }

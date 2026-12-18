@@ -533,6 +533,14 @@ func (s *ResilientClient) Probe(url string) (*api.ProbeResult, error) {
 	return c.Probe(url)
 }
 
+func (s *ResilientClient) ResetTask(taskID string) error {
+	c := s.current()
+	if c == nil {
+		return errResilientClosed
+	}
+	return c.ResetTask(taskID)
+}
+
 func (s *ResilientClient) BTTaskDetail(taskID string) (*api.BTDetail, error) {
 	c := s.current()
 	if c == nil {

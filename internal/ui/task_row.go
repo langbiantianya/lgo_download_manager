@@ -79,6 +79,7 @@ type taskRowSignals struct {
 	showPause         *ui.Signal[bool]
 	showResumeSeeding *ui.Signal[bool]
 	showStopSeeding   *ui.Signal[bool]
+	showRedownload    *ui.Signal[bool]
 	showFolder        *ui.Signal[bool]
 	showFile          *ui.Signal[bool]
 	showSpeed         *ui.Signal[bool]
@@ -108,6 +109,7 @@ func newTaskRowSignals(t *api.Task, svc rpc.Client) *taskRowSignals {
 		showPause:         ui.NewSignal(v.showPause),
 		showResumeSeeding: ui.NewSignal(v.showResumeSeeding),
 		showStopSeeding:   ui.NewSignal(v.showStopSeeding),
+		showRedownload:    ui.NewSignal(v.showRedownload),
 		showFolder:        ui.NewSignal(v.showFolder),
 		showFile:          ui.NewSignal(v.showFile),
 		showSpeed:         ui.NewSignal(v.showSpeed),
@@ -195,7 +197,7 @@ type rowValues struct {
 	pct                                                      float64
 	startKind                                                startKind
 	showStart, showPause, showResumeSeeding, showStopSeeding bool
-	showFolder, showFile, showSpeed                          bool
+	showRedownload, showFolder, showFile, showSpeed          bool
 }
 
 // computeValues 纯计算，不碰任何信号。
@@ -265,6 +267,7 @@ func (s *taskRowSignals) computeValues() rowValues {
 		v.status = locales.TaskRowStatusCompleted()
 		v.showFolder = true
 		v.showFile = true
+		v.showRedownload = true
 		v.showResumeSeeding = isBittorrentTask(t)
 	case api.StatusFileLost:
 		v.status = locales.TaskRowStatusFilelost()
@@ -298,6 +301,7 @@ func (s *taskRowSignals) apply(v rowValues) {
 	s.showPause.Set(v.showPause)
 	s.showResumeSeeding.Set(v.showResumeSeeding)
 	s.showStopSeeding.Set(v.showStopSeeding)
+	s.showRedownload.Set(v.showRedownload)
 	s.showFolder.Set(v.showFolder)
 	s.showFile.Set(v.showFile)
 	s.showSpeed.Set(v.showSpeed)
@@ -308,8 +312,14 @@ func (s *taskRowSignals) apply(v rowValues) {
 // 只在该行显示期间构建一次；之后的数据变化全部由信号驱动。
 func buildTaskRow(s *taskRowSignals) {
 	var muted = st.Of(st.FontSize(12), st.TextColor(st.Palette.TextMuted))
+	actions := st.Of(
+		st.Opacity(0),
+		st.GroupHover(st.Opacity(1)),
+		st.GroupFocusWithin(st.Opacity(1)),
+	)
 	ui.Column().Style(st.Of(st.Gap(6), st.Padding(st.Pad(10, 12)))).
 		ContextMenu(func(m *ui.Menu) { s.buildContextMenu(m) }).
+		Group().
 		Children(func() {
 			// 第一行：名称（占据剩余宽度）+ 大小 + 状态
 			ui.Row().Style(st.Of(st.Gap(8), st.Align(st.Center))).Children(func() {
@@ -333,16 +343,19 @@ func buildTaskRow(s *taskRowSignals) {
 			ui.ProgressBar(func() float64 { return s.pct.Get() }).Style(st.Height(6))
 			// 第三行：左侧操作按钮，右侧速度 + 剩余时间 + 添加时间
 			ui.Row().Style(st.Of(st.Gap(6), st.Align(st.Center))).Children(func() {
-				s.startButton()
-				s.pauseButton()
-				s.resumeSeedingButton()
-				s.stopSeedingButton()
-				s.folderButton()
-				s.fileButton()
-				iconButton(iconInfo, locales.TaskRowActionDetails(),
-					locales.TaskRowActionDetails(), func() { s.showDetails() })
-				iconButton(iconTrash, locales.TaskRowActionDelete(),
-					locales.TaskRowActionDelete(), func() { s.deleteSelf() })
+				ui.Row().Style(st.Of(actions, st.Gap(6), st.Align(st.Center))).Children(func() {
+					s.startButton()
+					s.pauseButton()
+					s.resumeSeedingButton()
+					s.stopSeedingButton()
+					s.redownloadButton()
+					s.folderButton()
+					s.fileButton()
+					iconButton(iconInfo, locales.TaskRowActionDetails(),
+						locales.TaskRowActionDetails(), func() { s.showDetails() })
+					iconButton(iconTrash, locales.TaskRowActionDelete(),
+						locales.TaskRowActionDelete(), func() { s.deleteSelf() })
+				})
 				ui.Spacer()
 				ui.Show(func() bool { return s.showSpeed.Get() }, func() {
 					ui.Text(func() string { return s.speed.Get() }).Style(muted)
@@ -388,6 +401,13 @@ func (s *taskRowSignals) stopSeedingButton() {
 	ui.Show(func() bool { return s.showStopSeeding.Get() }, func() {
 		iconButton(iconPause, locales.TaskRowActionStopSeeding(),
 			locales.TaskRowActionStopSeeding(), func() { s.stopSeeding() })
+	})
+}
+
+func (s *taskRowSignals) redownloadButton() {
+	ui.Show(func() bool { return s.showRedownload.Get() }, func() {
+		iconButton(iconReplay, locales.TaskRowActionRedownload(),
+			locales.TaskRowActionRedownload(), func() { s.redownload() })
 	})
 }
 
@@ -454,6 +474,26 @@ func (s *taskRowSignals) resumeSeeding() {
 	seeding := api.StatusSeeding
 	s.setOptimistic(&seeding)
 	if err := s.svc.ResumeSeeding(taskID); err != nil {
+		s.setOptimistic(nil)
+		showError(globalWin, err)
+	}
+}
+
+// redownload 把已完成任务进度清零后重新启动下载。
+func (s *taskRowSignals) redownload() {
+	t := s.task
+	if t == nil || s.svc == nil {
+		return
+	}
+	taskID := t.ID
+	pending := api.StatusPending
+	s.setOptimistic(&pending)
+	if err := s.svc.ResetTask(taskID); err != nil {
+		s.setOptimistic(nil)
+		showError(globalWin, err)
+		return
+	}
+	if err := s.svc.Start(taskID); err != nil {
 		s.setOptimistic(nil)
 		showError(globalWin, err)
 	}
@@ -641,6 +681,7 @@ func (s *taskRowSignals) buildContextMenu(m *ui.Menu) {
 	case api.StatusSeeding:
 		m.Item(locales.TaskRowActionStopSeeding()).OnClick(func() { s.stopSeeding() })
 	case api.StatusCompleted:
+		m.Item(locales.TaskRowActionRedownload()).OnClick(func() { s.redownload() })
 		if isBittorrentTask(t) {
 			m.Item(locales.TaskRowActionResumeSeeding()).OnClick(func() { s.resumeSeeding() })
 		}

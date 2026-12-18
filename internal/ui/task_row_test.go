@@ -38,6 +38,7 @@ type rowActionSvc struct {
 	deletedWithFiles []bool
 	started          []string
 	paused           []string
+	resetTasks       []string
 	resumedSeeding   []string
 	stoppedSeeding   []string
 	priorities       []int
@@ -70,6 +71,19 @@ func (s *rowActionSvc) Pause(id string) error {
 	defer s.mu.Unlock()
 	s.paused = append(s.paused, id)
 	return nil
+}
+
+func (s *rowActionSvc) ResetTask(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.resetTasks = append(s.resetTasks, id)
+	return nil
+}
+
+func (s *rowActionSvc) resetCalls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.resetTasks...)
 }
 
 func (s *rowActionSvc) ResumeSeeding(id string) error {
@@ -151,6 +165,7 @@ func (failingActionSvc) Start(string) error         { return errStartBoom }
 func (failingActionSvc) Pause(string) error         { return errStartBoom }
 func (failingActionSvc) ResumeSeeding(string) error { return errStartBoom }
 func (failingActionSvc) StopSeeding(string) error   { return errStartBoom }
+func (failingActionSvc) ResetTask(string) error     { return errStartBoom }
 
 // stubConfirm 替换掉确认对话框，供仍使用 showConfirmDialog 的场景（如设置页）。
 func stubConfirm(t *testing.T, confirmed bool, shown *string) {
@@ -909,5 +924,50 @@ func TestExportTorrentCancelAndErrors(t *testing.T) {
 	boom := errors.New("export failed: boom")
 	if err := exportTorrent(task, &exportSvc{err: boom}, nil); !errors.Is(err, boom) {
 		t.Fatalf("exportTorrent error = %v, want %v", err, boom)
+	}
+}
+
+func TestTaskRowRedownloadCompleted(t *testing.T) {
+	setTestLocale(t, "en")
+	oldWin := globalWin
+	t.Cleanup(func() { globalWin = oldWin })
+	globalWin = nil
+
+	svc := &rowActionSvc{}
+	task := &api.Task{
+		ID: "done1", URL: "https://example.com/done.bin", SavePath: "/tmp/done.bin",
+		Status: api.StatusCompleted, TotalSize: 100, Downloaded: 100,
+	}
+	row := newTaskRowSignals(task, svc)
+	row.refresh()
+	if !row.showRedownload.Get() {
+		t.Fatal("已完成任务应显示重新下载按钮")
+	}
+	if row.showStart.Get() {
+		t.Fatal("重新下载不应复用普通开始按钮")
+	}
+
+	tt := ui.NewTester(func() { buildTaskRow(row) }, 900, 200)
+	if err := tt.Click(locales.TaskRowActionRedownload()); err != nil {
+		t.Fatalf("点击重新下载失败: %v", err)
+	}
+	if got := svc.resetCalls(); len(got) != 1 || got[0] != "done1" {
+		t.Fatalf("ResetTask 调用 = %v, want [done1]", got)
+	}
+	if got := svc.startCalls(); len(got) != 1 || got[0] != "done1" {
+		t.Fatalf("Start 调用 = %v, want [done1]", got)
+	}
+	if row.optimisticStatus == nil || *row.optimisticStatus != api.StatusPending {
+		t.Fatalf("重新下载后应切到等待中: %v", row.optimisticStatus)
+	}
+
+	failRow := newTaskRowSignals(task, failingActionSvc{})
+	failRow.refresh()
+	failRow.redownload()
+	if failRow.optimisticStatus != nil {
+		t.Fatalf("重新下载失败后仍保留乐观状态: %v", failRow.optimisticStatus)
+	}
+	if got, want := failRow.status.Get(), locales.TaskRowStatusCompleted(); got != want {
+		t.Fatalf("失败后状态 = %q, want %q", got, want)
 	}
 }

@@ -172,7 +172,7 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		s.mu.Unlock()
 	case api.MethodExportTorrent:
 		out.(*api.ExportTorrentResult).Data = []byte{0x00, 0x01, 0xfe, 0xff, 't', 'o', 'r'}
-	case api.MethodStart, api.MethodPause, api.MethodDelete, api.MethodSetPriority,
+	case api.MethodStart, api.MethodPause, api.MethodResetTask, api.MethodDelete, api.MethodSetPriority,
 		api.MethodEditTask,
 		api.MethodResumeSeeding, api.MethodStopSeeding, api.MethodResetSourceProfiles:
 		// 无负载：调用序列本身就是断言对象。
@@ -576,6 +576,7 @@ func contractCases() []contractCase {
 		{"列表", nil, caseList},
 		{"添加", nil, caseAddTask},
 		{"启动暂停删除", nil, caseStartPauseDelete},
+		{"重置任务", nil, caseResetTask},
 		{"准备阶段", nil, caseIsPreparing},
 		{"探测", nil, caseProbe},
 		{"BT 详情", nil, caseBTInfo},
@@ -809,6 +810,17 @@ func caseExportTorrent(t *testing.T, env *contractEnv) {
 	calls := env.h.callsOf(api.MethodExportTorrent)
 	if len(calls) != 1 || calls[0].TaskID != "t1" {
 		t.Fatalf("导出种子参数没原样送到服务端: %+v", calls)
+	}
+}
+
+// caseResetTask 断言 reset_task 的任务 ID 能送达服务端。
+func caseResetTask(t *testing.T, env *contractEnv) {
+	if err := env.cli.ResetTask("t1"); err != nil {
+		t.Fatal(err)
+	}
+	calls := env.h.callsOf(api.MethodResetTask)
+	if len(calls) != 1 || calls[0].TaskID != "t1" {
+		t.Fatalf("reset_task 参数没原样送到服务端: %+v", calls)
 	}
 }
 

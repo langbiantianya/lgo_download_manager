@@ -12,6 +12,7 @@ const (
 	MethodAdd                 = "add"
 	MethodStart               = "start"
 	MethodPause               = "pause"
+	MethodResetTask           = "reset_task"
 	MethodDelete              = "delete"
 	MethodSetPriority         = "set_priority"
 	MethodEditTask            = "edit_task"
@@ -33,7 +34,7 @@ const (
 // 它包含流式方法（见 StreamMethods）——那是契约的完整清单。
 // 只想遍历「能走 Transport.Call 的方法」时用 CallMethods。
 var AllMethods = []string{
-	MethodList, MethodAdd, MethodStart, MethodPause, MethodDelete, MethodSetPriority,
+	MethodList, MethodAdd, MethodStart, MethodPause, MethodResetTask, MethodDelete, MethodSetPriority,
 	MethodEditTask, MethodExportTorrent, MethodResumeSeeding, MethodStopSeeding,
 	MethodIsPreparing, MethodProbe, MethodGetSettings, MethodSaveSettings,
 	MethodResetSettings, MethodBTInfo, MethodResetSourceProfiles, MethodStreamMessages,
@@ -74,6 +75,10 @@ var specs = map[string]*MethodSpec{
 		NewOut: func() any { return &Empty{} },
 	},
 	MethodPause: {
+		NewIn:  func() any { return &TaskRef{} },
+		NewOut: func() any { return &Empty{} },
+	},
+	MethodResetTask: {
 		NewIn:  func() any { return &TaskRef{} },
 		NewOut: func() any { return &Empty{} },
 	},
@@ -157,7 +162,7 @@ var StreamMethods = []string{
 // 「按契约表通用驱动」的场景（契约测试、未来的第三种传输）应当遍历这个
 // 列表，而不是 AllMethods。
 var CallMethods = []string{
-	MethodList, MethodAdd, MethodStart, MethodPause, MethodDelete, MethodSetPriority,
+	MethodList, MethodAdd, MethodStart, MethodPause, MethodResetTask, MethodDelete, MethodSetPriority,
 	MethodEditTask, MethodExportTorrent, MethodResumeSeeding, MethodStopSeeding,
 	MethodIsPreparing, MethodProbe, MethodGetSettings, MethodSaveSettings,
 	MethodResetSettings, MethodBTInfo, MethodResetSourceProfiles,

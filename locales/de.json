@@ -141,6 +141,7 @@
   "taskRowEtaDone": "ETA 0s",
   "taskRowEtaFormat": "Verbleibend {time}",
   "taskRowActionStart": "Starten",
+  "taskRowActionRedownload": "Erneut herunterladen",
   "taskRowActionPause": "Pausieren",
   "taskRowActionResumeSeeding": "Seeding fortsetzen",
   "taskRowActionStopSeeding": "Seeding beenden",
@@ -375,5 +376,10 @@
   "dropTorrentOnly": "Es können nur .torrent-Dateien abgelegt werden",
   "taskListLoading": "Wird geladen…",
   "mainToolbarQueueStats": "Aktiv {running} / Wartend {pending} / Limit {limit}",
-  "mainStatusTaskStats": "Gesamt {total} · Laden {downloading} · Fertig {completed}"
+  "mainStatusTaskStats": "Gesamt {total} · Laden {downloading} · Fertig {completed}",
+  "settingsLabelHandoff": "Lokaler Kanal der Browsererweiterung",
+  "settingsHandoffRunning": "Lauscht auf 127.0.0.1:{port} (PID {pid})",
+  "settingsHandoffStopped": "Nicht aktiv (Tray-Prozess lauscht nicht auf einem lokalen Port)",
+  "settingsHandoffStale": "Zuletzt gemeldeter Port {port} antwortet nicht (der Prozess wurde möglicherweise beendet)",
+  "settingsHandoffHint": "Die Erweiterung bevorzugt den lokalen Port und fällt auf lgom:// zurück; Übernahmeregeln werden in der Erweiterung verwaltet."
 }

@@ -489,6 +489,16 @@ func (m *Manager) Call(ctx context.Context, method string, in, out any) error {
 			}
 			return c.Pause(p.ID)
 
+		case api.MethodResetTask:
+			p, ok := in.(*api.TaskRef)
+			if !ok {
+				return fmt.Errorf("enginemgr: reset_task 参数类型不对")
+			}
+			if _, ok := out.(*api.Empty); !ok {
+				return fmt.Errorf("enginemgr: reset_task 结果类型不对")
+			}
+			return c.ResetTask(p.ID)
+
 		case api.MethodDelete:
 			p, ok := in.(*api.DeleteParams)
 			if !ok {

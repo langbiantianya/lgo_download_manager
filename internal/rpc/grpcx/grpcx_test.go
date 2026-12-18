@@ -134,7 +134,7 @@ func (m *mockHandler) Call(ctx context.Context, method string, in, out any) erro
 			return errors.New("mock: 响应类型不对")
 		}
 		*o = api.Settings{Language: "zh-Hans"}
-	case api.MethodStart, api.MethodPause, api.MethodDelete, api.MethodSetPriority,
+	case api.MethodStart, api.MethodPause, api.MethodResetTask, api.MethodDelete, api.MethodSetPriority,
 		api.MethodResumeSeeding, api.MethodStopSeeding, api.MethodSaveSettings:
 		// 没有返回值的方法。
 	default:
@@ -743,6 +743,7 @@ func TestCallRejectsWrongTypesForEveryMethod(t *testing.T) {
 		{api.MethodAdd, &api.AddTaskInput{}, &api.Task{}},
 		{api.MethodStart, &api.TaskRef{}, &api.Empty{}},
 		{api.MethodPause, &api.TaskRef{}, &api.Empty{}},
+		{api.MethodResetTask, &api.TaskRef{}, &api.Empty{}},
 		{api.MethodDelete, &api.DeleteParams{}, &api.Empty{}},
 		{api.MethodSetPriority, &api.SetPriorityParams{}, &api.Empty{}},
 		{api.MethodEditTask, &api.EditTaskParams{}, &api.Empty{}},

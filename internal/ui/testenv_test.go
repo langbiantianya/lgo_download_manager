@@ -167,6 +167,7 @@ func (nopClient) Subscribe() (<-chan api.Event, func()) {
 func (nopClient) AddTask(api.AddTaskInput) (*api.Task, error)  { return nil, nil }
 func (nopClient) Start(string) error                           { return nil }
 func (nopClient) Pause(string) error                           { return nil }
+func (nopClient) ResetTask(string) error                       { return nil }
 func (nopClient) Delete(string, bool) error                    { return nil }
 func (nopClient) SetPriority(string, int) error                { return nil }
 func (nopClient) ExportTorrent(string) ([]byte, error)         { return nil, nil }

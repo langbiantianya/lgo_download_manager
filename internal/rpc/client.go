@@ -26,6 +26,7 @@ type Client interface {
 	AddTask(in api.AddTaskInput) (*api.Task, error)
 	Start(taskID string) error
 	Pause(taskID string) error
+	ResetTask(taskID string) error
 	Delete(taskID string, deleteFiles bool) error
 	SetPriority(taskID string, priority int) error
 	EditTask(params api.EditTaskParams) error
@@ -422,6 +423,11 @@ func (c *client) Probe(url string) (*api.ProbeResult, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// ResetTask 将任务进度清零并回到等待队列，用于重新下载已完成任务。
+func (c *client) ResetTask(taskID string) error {
+	return c.call(c.session(), api.MethodResetTask, &api.TaskRef{ID: taskID}, &api.Empty{})
 }
 
 // BTTaskDetail 返回 BT 任务的实时详情。

@@ -183,7 +183,7 @@ func (s *Service) Events() (<-chan api.Event, func()) {
 func needsScheduler(method string) bool {
 	switch method {
 	case api.MethodList, api.MethodAdd, api.MethodStart, api.MethodPause,
-		api.MethodDelete, api.MethodSetPriority, api.MethodEditTask,
+		api.MethodResetTask, api.MethodDelete, api.MethodSetPriority, api.MethodEditTask,
 		api.MethodExportTorrent, api.MethodResumeSeeding, api.MethodStopSeeding,
 		api.MethodIsPreparing, api.MethodBTInfo,
 		api.MethodResetSourceProfiles:
@@ -271,6 +271,16 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			return fmt.Errorf("appservice: pause 参数类型不对")
 		}
 		return s.sc.Pause(p.ID)
+
+	case api.MethodResetTask:
+		p, ok := in.(*api.TaskRef)
+		if !ok {
+			return fmt.Errorf("appservice: reset_task 参数类型不对")
+		}
+		if _, ok := out.(*api.Empty); !ok {
+			return fmt.Errorf("appservice: reset_task 结果类型不对")
+		}
+		return s.sc.ResetTask(p.ID)
 
 	case api.MethodDelete:
 		p, ok := in.(*api.DeleteParams)

@@ -21,6 +21,7 @@ service DownloadService {
   rpc AddTask(AddTaskRequest) returns (AddTaskResponse);
   rpc StartTask(TaskRef) returns (Empty);
   rpc PauseTask(TaskRef) returns (Empty);
+  rpc ResetTask(TaskRef) returns (Empty);
   rpc DeleteTask(DeleteRequest) returns (Empty);
   rpc SetPriority(SetPriorityRequest) returns (Empty);
   rpc EditTask(EditTaskRequest) returns (Empty);

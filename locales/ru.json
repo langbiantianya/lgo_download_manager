@@ -141,6 +141,7 @@
   "taskRowEtaDone": "Осталось 0 с",
   "taskRowEtaFormat": "Осталось {time}",
   "taskRowActionStart": "Начать",
+  "taskRowActionRedownload": "Скачать заново",
   "taskRowActionPause": "Пауза",
   "taskRowActionResumeSeeding": "Возобновить раздачу",
   "taskRowActionStopSeeding": "Остановить раздачу",
@@ -375,5 +376,10 @@
   "dropTorrentOnly": "Можно перетаскивать только файлы .torrent",
   "taskListLoading": "Загрузка…",
   "mainToolbarQueueStats": "Активно {running} / В очереди {pending} / Лимит {limit}",
-  "mainStatusTaskStats": "Всего {total} · Загружается {downloading} · Завершено {completed}"
+  "mainStatusTaskStats": "Всего {total} · Загружается {downloading} · Завершено {completed}",
+  "settingsLabelHandoff": "Локальный канал расширения браузера",
+  "settingsHandoffRunning": "Прослушивание 127.0.0.1:{port} (PID {pid})",
+  "settingsHandoffStopped": "Не запущено (процесс в трее не прослушивает локальный порт)",
+  "settingsHandoffStale": "Последний записанный порт {port} не отвечает (процесс мог завершиться)",
+  "settingsHandoffHint": "Расширение сначала использует локальный порт, а при недоступности — lgom://; правила перехвата управляются расширением."
 }

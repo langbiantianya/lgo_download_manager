@@ -207,6 +207,19 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 		}
 		return nil
 
+	case api.MethodResetTask:
+		p, ok := asPtr[api.TaskRef](in)
+		if !ok {
+			return badIn(method, in, "*api.TaskRef")
+		}
+		if _, ok := asPtr[api.Empty](out); !ok {
+			return badOut(method, out, "*api.Empty")
+		}
+		if _, err := c.cli.ResetTask(ctx, &pb.TaskRef{Id: p.ID}); err != nil {
+			return methodErrorf(method, err)
+		}
+		return nil
+
 	case api.MethodDelete:
 		p, ok := asPtr[api.DeleteParams](in)
 		if !ok {

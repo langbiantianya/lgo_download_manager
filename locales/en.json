@@ -141,6 +141,7 @@
   "taskRowEtaDone": "ETA 0s",
   "taskRowEtaFormat": "ETA {time}",
   "taskRowActionStart": "Start",
+  "taskRowActionRedownload": "Redownload",
   "taskRowActionPause": "Pause",
   "taskRowActionResumeSeeding": "Resume seeding",
   "taskRowActionStopSeeding": "Stop seeding",
@@ -375,5 +376,10 @@
   "dropTorrentOnly": "Only .torrent files can be dropped",
   "taskListLoading": "Loading…",
   "mainToolbarQueueStats": "Running {running} / Queued {pending} / Limit {limit}",
-  "mainStatusTaskStats": "Total {total} · Downloading {downloading} · Completed {completed}"
+  "mainStatusTaskStats": "Total {total} · Downloading {downloading} · Completed {completed}",
+  "settingsLabelHandoff": "Browser Extension Local Channel",
+  "settingsHandoffRunning": "Listening on 127.0.0.1:{port} (PID {pid})",
+  "settingsHandoffStopped": "Not running (tray process is not listening on a local port)",
+  "settingsHandoffStale": "Last recorded port {port} is not responding (the process may have exited)",
+  "settingsHandoffHint": "The extension prefers the local port and falls back to lgom:// when unavailable; takeover rules are managed by the extension."
 }

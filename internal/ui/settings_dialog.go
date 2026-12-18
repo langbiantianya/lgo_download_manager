@@ -806,6 +806,13 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 					})
 				})
 			})
+			ui.Field(locales.SettingsLabelHandoff(), func() {
+				ui.Column().Style(s.Gap(4)).Children(func() {
+					ui.Text(handoffStatusText(logDir))
+					ui.Text(locales.SettingsHandoffHint()).
+						Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				})
+			})
 		})
 	}
 

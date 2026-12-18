@@ -7,11 +7,19 @@
 package ui
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
+	"lgo_download_manager/internal/handoff"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/version"
 	"lgo_download_manager/locales"
@@ -51,6 +59,9 @@ func TestSettingsAboutTab(t *testing.T) {
 		locales.SettingsAboutOpenLogFileBtn(),
 		locales.SettingsAboutCopyVersionBtn(),
 		locales.SettingsAboutCheckUpdatesBtn(),
+		locales.SettingsLabelHandoff(),
+		locales.SettingsHandoffStopped(),
+		locales.SettingsHandoffHint(),
 	} {
 		if !tt.HasText(text) {
 			t.Errorf("about pane is missing %q; texts = %q", text, tt.Texts())
@@ -87,5 +98,32 @@ func TestSettingsAboutWithoutLogDir(t *testing.T) {
 	}
 	if tt.HasText(locales.SettingsAboutOpenLogDirBtn()) {
 		t.Error("未配置日志目录时不应显示打开日志目录按钮")
+	}
+}
+
+func TestHandoffStatusText(t *testing.T) {
+	settingsTestLocale(t, "en")
+	dir := t.TempDir()
+	if got, want := handoffStatusText(dir), locales.SettingsHandoffStopped(); got != want {
+		t.Fatalf("missing handoff.json = %q, want %q", got, want)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, _ := url.Parse("http://" + r.Host)
+		port, _ := strconv.Atoi(u.Port())
+		_ = json.NewEncoder(w).Encode(map[string]any{"app": "lgo_download_manager", "port": port})
+	}))
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+	data, _ := json.Marshal(handoff.Info{App: "lgo_download_manager", Port: port, PID: 4242})
+	if err := os.WriteFile(filepath.Join(dir, handoffInfoFileName), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := handoffStatusText(dir), locales.SettingsHandoffRunning(strconv.Itoa(port), "4242"); got != want {
+		t.Fatalf("running status = %q, want %q", got, want)
+	}
+	srv.Close()
+	if got, want := handoffStatusText(dir), locales.SettingsHandoffStale(strconv.Itoa(port)); got != want {
+		t.Fatalf("stale status = %q, want %q", got, want)
 	}
 }
