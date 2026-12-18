@@ -39,6 +39,7 @@ const (
 	DownloadService_Probe_FullMethodName               = "/lgdm.v1.DownloadService/Probe"
 	DownloadService_GetSettings_FullMethodName         = "/lgdm.v1.DownloadService/GetSettings"
 	DownloadService_SaveSettings_FullMethodName        = "/lgdm.v1.DownloadService/SaveSettings"
+	DownloadService_ResetSettings_FullMethodName       = "/lgdm.v1.DownloadService/ResetSettings"
 	DownloadService_ResetSourceProfiles_FullMethodName = "/lgdm.v1.DownloadService/ResetSourceProfiles"
 	DownloadService_BTTaskDetail_FullMethodName        = "/lgdm.v1.DownloadService/BTTaskDetail"
 	DownloadService_StreamMessages_FullMethodName      = "/lgdm.v1.DownloadService/StreamMessages"
@@ -69,6 +70,7 @@ type DownloadServiceClient interface {
 	Probe(ctx context.Context, in *ProbeRequest, opts ...grpc.CallOption) (*ProbeResponse, error)
 	GetSettings(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*GetSettingsResponse, error)
 	SaveSettings(ctx context.Context, in *SaveSettingsRequest, opts ...grpc.CallOption) (*Empty, error)
+	ResetSettings(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*GetSettingsResponse, error)
 	ResetSourceProfiles(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*Empty, error)
 	BTTaskDetail(ctx context.Context, in *BTInfoRequest, opts ...grpc.CallOption) (*BTDetailResponse, error)
 	StreamMessages(ctx context.Context, in *Empty, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Message], error)
@@ -222,6 +224,16 @@ func (c *downloadServiceClient) SaveSettings(ctx context.Context, in *SaveSettin
 	return out, nil
 }
 
+func (c *downloadServiceClient) ResetSettings(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*GetSettingsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetSettingsResponse)
+	err := c.cc.Invoke(ctx, DownloadService_ResetSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *downloadServiceClient) ResetSourceProfiles(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Empty)
@@ -286,6 +298,7 @@ type DownloadServiceServer interface {
 	Probe(context.Context, *ProbeRequest) (*ProbeResponse, error)
 	GetSettings(context.Context, *Empty) (*GetSettingsResponse, error)
 	SaveSettings(context.Context, *SaveSettingsRequest) (*Empty, error)
+	ResetSettings(context.Context, *Empty) (*GetSettingsResponse, error)
 	ResetSourceProfiles(context.Context, *Empty) (*Empty, error)
 	BTTaskDetail(context.Context, *BTInfoRequest) (*BTDetailResponse, error)
 	StreamMessages(*Empty, grpc.ServerStreamingServer[Message]) error
@@ -340,6 +353,9 @@ func (UnimplementedDownloadServiceServer) GetSettings(context.Context, *Empty) (
 }
 func (UnimplementedDownloadServiceServer) SaveSettings(context.Context, *SaveSettingsRequest) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method SaveSettings not implemented")
+}
+func (UnimplementedDownloadServiceServer) ResetSettings(context.Context, *Empty) (*GetSettingsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResetSettings not implemented")
 }
 func (UnimplementedDownloadServiceServer) ResetSourceProfiles(context.Context, *Empty) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResetSourceProfiles not implemented")
@@ -623,6 +639,24 @@ func _DownloadService_SaveSettings_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DownloadService_ResetSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DownloadServiceServer).ResetSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DownloadService_ResetSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DownloadServiceServer).ResetSettings(ctx, req.(*Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DownloadService_ResetSourceProfiles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(Empty)
 	if err := dec(in); err != nil {
@@ -732,6 +766,10 @@ var DownloadService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SaveSettings",
 			Handler:    _DownloadService_SaveSettings_Handler,
+		},
+		{
+			MethodName: "ResetSettings",
+			Handler:    _DownloadService_ResetSettings_Handler,
 		},
 		{
 			MethodName: "ResetSourceProfiles",

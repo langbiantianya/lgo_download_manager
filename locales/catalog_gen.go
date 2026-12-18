@@ -1867,11 +1867,11 @@ func (msgs Messages) SettingsBtPortPlaceholder() string {
 	return Catalog.Format(msgs.locale, "settingsBtPortPlaceholder", nil)
 }
 
-// SettingsLabelBtMaxConcurrent says "同时下载任务数"
+// SettingsLabelBtMaxConcurrent says "BT 同时下载任务数"
 // in the language the app shows.
 func SettingsLabelBtMaxConcurrent() string { return In(i18n.Locale()).SettingsLabelBtMaxConcurrent() }
 
-// SettingsLabelBtMaxConcurrent says "同时下载任务数"
+// SettingsLabelBtMaxConcurrent says "BT 同时下载任务数"
 // in the language of msgs.
 func (msgs Messages) SettingsLabelBtMaxConcurrent() string {
 	return Catalog.Format(msgs.locale, "settingsLabelBtMaxConcurrent", nil)
@@ -2715,6 +2715,50 @@ func SettingsResetSourceProfilesConfirmMessage() string {
 // in the language of msgs.
 func (msgs Messages) SettingsResetSourceProfilesConfirmMessage() string {
 	return Catalog.Format(msgs.locale, "settingsResetSourceProfilesConfirmMessage", nil)
+}
+
+// SettingsLabelResetDefaults says "恢复默认设置"
+// in the language the app shows.
+func SettingsLabelResetDefaults() string { return In(i18n.Locale()).SettingsLabelResetDefaults() }
+
+// SettingsLabelResetDefaults says "恢复默认设置"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelResetDefaults() string {
+	return Catalog.Format(msgs.locale, "settingsLabelResetDefaults", nil)
+}
+
+// SettingsResetDefaultsBtn says "恢复默认"
+// in the language the app shows.
+func SettingsResetDefaultsBtn() string { return In(i18n.Locale()).SettingsResetDefaultsBtn() }
+
+// SettingsResetDefaultsBtn says "恢复默认"
+// in the language of msgs.
+func (msgs Messages) SettingsResetDefaultsBtn() string {
+	return Catalog.Format(msgs.locale, "settingsResetDefaultsBtn", nil)
+}
+
+// SettingsResetDefaultsConfirmTitle says "恢复默认设置"
+// in the language the app shows.
+func SettingsResetDefaultsConfirmTitle() string {
+	return In(i18n.Locale()).SettingsResetDefaultsConfirmTitle()
+}
+
+// SettingsResetDefaultsConfirmTitle says "恢复默认设置"
+// in the language of msgs.
+func (msgs Messages) SettingsResetDefaultsConfirmTitle() string {
+	return Catalog.Format(msgs.locale, "settingsResetDefaultsConfirmTitle", nil)
+}
+
+// SettingsResetDefaultsConfirmMessage says "将所有设置恢复为默认值？下载任务与已下载文件不会受影响。"
+// in the language the app shows.
+func SettingsResetDefaultsConfirmMessage() string {
+	return In(i18n.Locale()).SettingsResetDefaultsConfirmMessage()
+}
+
+// SettingsResetDefaultsConfirmMessage says "将所有设置恢复为默认值？下载任务与已下载文件不会受影响。"
+// in the language of msgs.
+func (msgs Messages) SettingsResetDefaultsConfirmMessage() string {
+	return Catalog.Format(msgs.locale, "settingsResetDefaultsConfirmMessage", nil)
 }
 
 // SettingsLabelBandwidthBTDownloadWeight says "BT 下载权重"

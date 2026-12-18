@@ -31,6 +31,7 @@ service DownloadService {
   rpc Probe(ProbeRequest) returns (ProbeResponse);
   rpc GetSettings(Empty) returns (GetSettingsResponse);
   rpc SaveSettings(SaveSettingsRequest) returns (Empty);
+  rpc ResetSettings(Empty) returns (GetSettingsResponse);
   rpc ResetSourceProfiles(Empty) returns (Empty);
   rpc BTTaskDetail(BTInfoRequest) returns (BTDetailResponse);
   rpc StreamMessages(Empty) returns (stream Message);

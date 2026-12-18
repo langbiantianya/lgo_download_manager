@@ -216,6 +216,8 @@
 - [x] **D4 [P2] 侧边栏缺「等待中」筛选、无数量计数**
   `FilterPending` 存在（`vocab.go:50`）但未接入 `sidebarFilters`
   （`main_window.go:365`）；侧边栏条目无 badge。
+  - 已实现：「等待中」筛选已接入侧边栏；各筛选条目显示实时数量徽标，
+    随启动快照与事件流更新，数量为 0 时隐藏。
 
 - [x] **D5 [P2] 无队列 / 并发可视化**
   主界面不显示「运行中 N / 排队中 M / 上限 K」，并发上限藏在设置页
@@ -283,8 +285,11 @@
   （`settings_dialog.go:638-640`；`adaptive.ParseBandwidthSchedule`）。普通用户不可能手写，
   期望改成表格/逐条表单。
 
-- [ ] **F2 [P2] 无「恢复默认设置」**
+- [x] **F2 [P2] 无「恢复默认设置」**
   只有「重置源画像」（`settings_dialog.go:738-745`）。
+  - 已实现：设置「通用」页新增「恢复默认设置」，确认后调用新增的
+    `reset_settings` RPC（HTTP/gRPC/proto/openapi 全链路）恢复默认值并
+    同步落盘、调度器与界面。
 
 - [ ] **F3 [P2] 缺 SSL 证书校验开关、自定义 Header、URL 内嵌凭据解析**
   新建任务只传 UA + Cookies（`add_task_dialog.go:872`），后端 `AuthOptions` 已有
@@ -294,8 +299,10 @@
 
 - [ ] **F5 [P2] 重试次数/超时等策略不可调**（大多硬编码在引擎）
 
-- [ ] **F6 [P2] 设置把 `MaxConcurrent` 与 `BTMaxConcurrent` 强制同步**
+- [x] **F6 [P2] 设置把 `MaxConcurrent` 与 `BTMaxConcurrent` 强制同步**
   `settings_dialog.go:112-113`。
+  - 已实现：全局并发上限在「下载」页、BT 并发上限在「BitTorrent」页分别
+    配置，互不覆盖；不再在打开设置页时强行对齐两个字段。
 
 ---
 

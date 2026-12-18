@@ -84,9 +84,10 @@ type MainWindow struct {
 
 	// 队列与任务统计：taskStatuses 跟踪所有任务的最新状态（来自初始
 	// 全量列表与事件流），queueStats 显示在工具栏，taskStats 显示在状态栏。
-	taskStatuses map[string]api.Status
-	queueStats   *ui.Signal[string]
-	taskStats    *ui.Signal[string]
+	taskStatuses  map[string]api.Status
+	sidebarCounts map[string]*ui.Signal[string]
+	queueStats    *ui.Signal[string]
+	taskStats     *ui.Signal[string]
 
 	// suppressPersist 用于在重建设置页期间屏蔽其内控件的写回。
 	// 重建（切语言时）会重新写入一次信号，若不挡住就会把刚切完的语言
@@ -125,6 +126,7 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 		totalDown:     ui.NewSignal(locales.MainStatusTotalDownFormat(formatBytes(0))),
 		totalUp:       ui.NewSignal(locales.MainStatusTotalUpFormat(formatBytes(0))),
 		taskStatuses:  make(map[string]api.Status),
+		sidebarCounts: make(map[string]*ui.Signal[string], len(sidebarFilters)),
 		queueStats:    ui.NewSignal(""),
 		taskStats:     ui.NewSignal(""),
 		searchDebounce: &debouncer{
@@ -534,7 +536,13 @@ func (m *MainWindow) viewSidebar() {
 	ui.Sidebar(m.filter, func() {
 		ui.SidebarSection(locales.MainSidebarHeader(), nil, func() {
 			for _, fv := range sidebarFilters {
-				ui.SidebarItem(fv, nil, m.sidebarLabel(fv))
+				count := m.sidebarCountSignal(fv)
+				item := ui.SidebarItem(fv, nil, m.sidebarLabel(fv))
+				item.Children(func() {
+					ui.Show(func() bool { return count.Get() != "" }, func() {
+						ui.Badge(func() string { return count.Get() })
+					})
+				})
 			}
 		})
 	}).Label(locales.MainSidebarHeader()).
@@ -565,7 +573,7 @@ func (m *MainWindow) viewSettings() {
 					m.refreshStatsLabels()
 				}, func() bool {
 					return m.suppressPersist
-				})
+				}, m.applyLanguage)
 			})
 		})
 	})
@@ -970,21 +978,48 @@ func (m *MainWindow) applyTaskStatsEvent(ev api.Event) {
 	}
 }
 
-// refreshStatsLabels 按当前语言、任务状态统计与并发上限重写两处统计文案。
+// sidebarCountSignal 返回某个筛选的侧边栏数量徽标信号（按需创建）。
+func (m *MainWindow) sidebarCountSignal(filterVal string) *ui.Signal[string] {
+	if m.sidebarCounts == nil {
+		m.sidebarCounts = make(map[string]*ui.Signal[string], len(sidebarFilters))
+	}
+	sig := m.sidebarCounts[filterVal]
+	if sig == nil {
+		sig = ui.NewSignal("")
+		m.sidebarCounts[filterVal] = sig
+	}
+	return sig
+}
+
+// refreshStatsLabels 按当前语言、任务状态统计与并发上限重写统计文案，
+// 并刷新侧边栏各筛选的数量徽标。
 func (m *MainWindow) refreshStatsLabels() {
 	running, pending, downloading, completed := 0, 0, 0, 0
+	counts := map[string]int{}
 	for _, st := range m.taskStatuses {
 		switch st {
 		case api.StatusDownloading:
 			running++
 			downloading++
+			counts["downloading"]++
 		case api.StatusPending:
 			pending++
+			counts["pending"]++
+		case api.StatusSeeding:
+			counts["seeding"]++
+		case api.StatusPaused:
+			counts["paused"]++
 		case api.StatusCompleted:
 			completed++
+			counts["completed"]++
+		case api.StatusFailed:
+			counts["failed"]++
+		case api.StatusFileLost:
+			counts["filelost"]++
 		}
 	}
 	total := len(m.taskStatuses)
+	counts["all"] = total
 	if m.queueStats != nil {
 		m.queueStats.Set(locales.MainToolbarQueueStats(
 			strconv.Itoa(running),
@@ -998,6 +1033,14 @@ func (m *MainWindow) refreshStatsLabels() {
 			strconv.Itoa(downloading),
 			strconv.Itoa(completed),
 		))
+	}
+	for _, fv := range sidebarFilters {
+		sig := m.sidebarCountSignal(fv)
+		if n := counts[fv]; n > 0 {
+			sig.Set(strconv.Itoa(n))
+		} else {
+			sig.Set("")
+		}
 	}
 }
 

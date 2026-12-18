@@ -35,7 +35,7 @@ func TestSettingsAboutTab(t *testing.T) {
 	openAboutURL = func(u string) { opened = u }
 	t.Cleanup(func() { openAboutURL = oldOpen })
 
-	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil) }, 1100, 900)
+	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil, nil) }, 1100, 900)
 	tt.Frame()
 	if err := tt.Click(locales.SettingsTabAbout()); err != nil {
 		t.Fatalf("click about tab: %v", err)
@@ -76,7 +76,7 @@ func TestSettingsAboutWithoutLogDir(t *testing.T) {
 	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp"})
 	t.Setenv(logging.EnvLogDir, "")
 
-	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil) }, 1100, 900)
+	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil, nil) }, 1100, 900)
 	tt.Frame()
 	if err := tt.Click(locales.SettingsTabAbout()); err != nil {
 		t.Fatalf("click about tab: %v", err)

@@ -21,7 +21,7 @@ func renderSettingsTab(t *testing.T, s api.Settings, tab func() string) *ui.Test
 	t.Helper()
 	settingsTestLocale(t, "zh-Hans")
 	settingsTestSettings(t, s)
-	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil) }, 1000, 1200)
+	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil, nil) }, 1000, 1200)
 	tt.Frame()
 	if err := tt.Click(tab()); err != nil {
 		t.Fatalf("click tab %q: %v", tab(), err)
@@ -87,10 +87,11 @@ func TestSettingsTabs_ClassifyLimitsAndAdaptive(t *testing.T) {
 	bt := renderSettingsTab(t, s, locales.SettingsTabBittorrent)
 	for _, label := range []func() string{
 		locales.SettingsLabelBtPort,
+		locales.SettingsLabelBtMaxConcurrent,
 		locales.SettingsLabelBtMaxSeeding,
 		locales.SettingsLabelBtPeers,
 	} {
-		if !bt.HasText(label()) {
+		if !bt.HasExactText(label()) {
 			t.Errorf("BT pane is missing %q", label())
 		}
 	}
@@ -99,7 +100,7 @@ func TestSettingsTabs_ClassifyLimitsAndAdaptive(t *testing.T) {
 		locales.SettingsLabelBtDownloadLimit,
 		locales.SettingsLabelBtUploadLimit,
 	} {
-		if bt.HasText(label()) {
+		if bt.HasExactText(label()) {
 			t.Errorf("BT pane still shows merged/moved setting %q", label())
 		}
 	}
@@ -207,10 +208,9 @@ func TestSettingsTabs_HideIneffectiveAdaptiveOptions(t *testing.T) {
 	})
 }
 
-// TestSettingsPageAlignsLegacyBTConcurrencyOnOpen 锁定旧数据里的独立
-// BT 并发上限在打开设置页时对齐到合并后的“同时下载任务数”，避免
-// 界面显示一个值而后台仍按旧值限制 BT。
-func TestSettingsPageAlignsLegacyBTConcurrencyOnOpen(t *testing.T) {
+// TestSettingsPageKeepsIndependentBTConcurrency 锁定全局与 BT 并发上限
+// 彼此独立：打开设置页不应把 BT 上限对齐到全局值，也不产生额外保存。
+func TestSettingsPageKeepsIndependentBTConcurrency(t *testing.T) {
 	settingsTestLocale(t, "zh-Hans")
 	settingsTestSettings(t, api.Settings{
 		DefaultSaveDir:  "/tmp",
@@ -219,21 +219,21 @@ func TestSettingsPageAlignsLegacyBTConcurrencyOnOpen(t *testing.T) {
 	})
 
 	svc := &recordingSvc{}
-	tt := ui.NewTester(func() { buildSettingsContent(svc, nil, nil) }, 900, 700)
+	tt := ui.NewTester(func() { buildSettingsContent(svc, nil, nil, nil) }, 900, 700)
 	tt.Frame()
 	tt.Frame()
-	if GlobalSettings.BTMaxConcurrent != 4 {
-		t.Fatalf("BTMaxConcurrent = %d, want aligned to 4", GlobalSettings.BTMaxConcurrent)
+	if GlobalSettings.MaxConcurrent != 4 || GlobalSettings.BTMaxConcurrent != 2 {
+		t.Fatalf("concurrency = %d/%d, want 4/2 untouched",
+			GlobalSettings.MaxConcurrent, GlobalSettings.BTMaxConcurrent)
 	}
-	if got := svc.saved.Load(); got != 1 {
-		t.Fatalf("SaveSettings calls = %d, want 1 after alignment", got)
+	if got := svc.saved.Load(); got != 0 {
+		t.Fatalf("SaveSettings calls = %d, want 0 on open", got)
 	}
 }
 
-// TestNewMaxConcurrentSignalSyncsBT 锁定合并后的“同时下载任务数”：
-// 修改一个字段会同步写入 MaxConcurrent 与 BTMaxConcurrent，避免 BT
-// 侧仍残留旧上限；非法输入不采纳。
-func TestNewMaxConcurrentSignalSyncsBT(t *testing.T) {
+// TestConcurrencySignalsAreIndependent 锁定全局与 BT 的并发上限分别写入
+// 各自字段，非法输入不采纳。
+func TestConcurrencySignalsAreIndependent(t *testing.T) {
 	settingsTestSettings(t, api.Settings{
 		DefaultSaveDir:  "/tmp",
 		MaxConcurrent:   3,
@@ -241,36 +241,52 @@ func TestNewMaxConcurrentSignalSyncsBT(t *testing.T) {
 	})
 
 	var persisted atomic.Int32
-	var sig *ui.Signal[string]
+	var maxSig, btSig *ui.Signal[string]
 	tt := ui.NewTester(func() {
-		sig = newMaxConcurrentSignal(func() { persisted.Add(1) })
-	}, 320, 80)
+		maxSig = newMaxConcurrentSignal(func() { persisted.Add(1) })
+		btSig = newBTMaxConcurrentSignal(func() { persisted.Add(1) })
+	}, 320, 120)
 	tt.Frame()
 	tt.Frame()
-	if got := sig.Peek(); got != "3" {
+	if got := maxSig.Peek(); got != "3" {
 		t.Fatalf("initial max concurrent text = %q, want 3", got)
 	}
+	if got := btSig.Peek(); got != "2" {
+		t.Fatalf("initial BT max concurrent text = %q, want 2", got)
+	}
 
-	sig.Set("5")
+	maxSig.Set("5")
 	tt.Frame()
 	tt.Frame()
-	if GlobalSettings.MaxConcurrent != 5 || GlobalSettings.BTMaxConcurrent != 5 {
-		t.Fatalf("max concurrent = %d/%d, want 5/5",
+	if GlobalSettings.MaxConcurrent != 5 || GlobalSettings.BTMaxConcurrent != 2 {
+		t.Fatalf("global concurrent = %d/%d, want 5/2",
 			GlobalSettings.MaxConcurrent, GlobalSettings.BTMaxConcurrent)
 	}
 	if got := persisted.Load(); got != 1 {
 		t.Fatalf("persist calls = %d, want 1", got)
 	}
 
-	sig.Set("0")
+	btSig.Set("4")
 	tt.Frame()
 	tt.Frame()
-	if GlobalSettings.MaxConcurrent != 5 || GlobalSettings.BTMaxConcurrent != 5 {
+	if GlobalSettings.MaxConcurrent != 5 || GlobalSettings.BTMaxConcurrent != 4 {
+		t.Fatalf("BT concurrent = %d/%d, want 5/4",
+			GlobalSettings.MaxConcurrent, GlobalSettings.BTMaxConcurrent)
+	}
+	if got := persisted.Load(); got != 2 {
+		t.Fatalf("persist calls = %d, want 2", got)
+	}
+
+	maxSig.Set("0")
+	btSig.Set("0")
+	tt.Frame()
+	tt.Frame()
+	if GlobalSettings.MaxConcurrent != 5 || GlobalSettings.BTMaxConcurrent != 4 {
 		t.Fatalf("invalid input changed concurrency to %d/%d",
 			GlobalSettings.MaxConcurrent, GlobalSettings.BTMaxConcurrent)
 	}
-	if got := persisted.Load(); got != 1 {
-		t.Fatalf("invalid input persisted, calls = %d, want 1", got)
+	if got := persisted.Load(); got != 2 {
+		t.Fatalf("invalid input persisted, calls = %d, want 2", got)
 	}
 }
 
@@ -289,7 +305,7 @@ func TestSettingsPageAlignsLegacySpeedLimitOnOpen(t *testing.T) {
 	})
 
 	svc := &recordingSvc{}
-	tt := ui.NewTester(func() { buildSettingsContent(svc, nil, nil) }, 900, 700)
+	tt := ui.NewTester(func() { buildSettingsContent(svc, nil, nil, nil) }, 900, 700)
 	tt.Frame()
 	tt.Frame()
 	if GlobalSettings.DownloadLimitKiB != 200 || GlobalSettings.UploadLimitKiB != 50 ||

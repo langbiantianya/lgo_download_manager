@@ -144,6 +144,11 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		s.mu.Lock()
 		s.settings = *(in.(*api.Settings))
 		s.mu.Unlock()
+	case api.MethodResetSettings:
+		s.mu.Lock()
+		s.settings = contractSettings()
+		*out.(*api.Settings) = s.settings
+		s.mu.Unlock()
 	case api.MethodList:
 		out.(*api.ListResult).Tasks = contractTasks()
 	case api.MethodAdd:
@@ -578,6 +583,7 @@ func contractCases() []contractCase {
 		{"导出种子", nil, caseExportTorrent},
 		{"重置源画像", nil, caseResetSourceProfiles},
 		{"保存设置往返", nil, caseSaveSettings},
+		{"恢复默认设置", nil, caseResetSettings},
 		{"事件流", nil, caseEventStream},
 		{"退订后不再收事件", nil, caseUnsubscribe},
 		{"show 控制消息", nil, caseShowMessage},
@@ -843,6 +849,26 @@ func caseSaveSettings(t *testing.T, env *contractEnv) {
 		t.Fatalf("服务端应当只收到一次 save_settings，实际 %d 次", len(calls))
 	}
 	sameJSON(t, "服务端收到的设置", want, calls[0].Settings)
+}
+
+// caseResetSettings 断言 reset_settings 返回默认设置并刷新客户端缓存。
+func caseResetSettings(t *testing.T, env *contractEnv) {
+	before := contractSettings()
+	before.Language = "en"
+	env.h.setSettings(func(s *api.Settings) { *s = before })
+
+	got, err := env.cli.ResetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := contractSettings()
+	sameJSON(t, "reset_settings 返回", want, got)
+	sameJSON(t, "reset_settings 后本地缓存", want, env.cli.Settings())
+
+	calls := env.h.callsOf(api.MethodResetSettings)
+	if len(calls) != 1 {
+		t.Fatalf("服务端应当只收到一次 reset_settings，实际 %d 次", len(calls))
+	}
 }
 
 // caseEventStream 断言进度事件能送到订阅者。

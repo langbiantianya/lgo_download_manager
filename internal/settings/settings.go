@@ -60,50 +60,7 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 	}
 	firstRun := !saved
 	if firstRun {
-		persisted.DefaultSaveDir = downloaddir.Default()
-		persisted.DefaultThreads = 4
-		persisted.MinChunkSize = 10 * mib
-		persisted.UserAgent = "Wget/1.21.3"
-		persisted.FTPPassive = true
-		persisted.Prealloc = true
-		persisted.TaskSort = store.SortCreatedDesc
-		// LightMode 默认开启:点击主窗口 X 直接退出 UI 子进程,
-		// 行为符合大多数用户对窗口关闭按钮的直觉。需要「关闭即隐藏、
-		// 托盘随时恢复」的用户可以在「设置」里手动取消。
-		persisted.LightMode = true
-		// 启动时自动恢复上次未完成的下载，并在仍有活动任务时退出前确认。
-		persisted.ResumeOnStartup = true
-		persisted.ConfirmBeforeExit = true
-		persisted.DesktopNotifications = true
-		// 首次运行:同时下载任务数默认 3,与主流下载器轻量场景对齐。
-		persisted.MaxConcurrent = store.DefaultMaxConcurrent
-		// BitTorrent 默认值:首次启动选一个当前可用的监听端口并持久化,
-		// 之后每次启动沿用;不限速、DHT/PEX 开启(磁力链接没有 tracker
-		// 时几乎只能靠它们找 peer)、分享率 2、同时做种 2 条、BT 同时下载 2 个。
-		persisted.BTPort = pickBTPort()
-		persisted.BTMaxPeers = store.DefaultBTMaxPeers
-		persisted.BTDownloadLimitKiB = 0
-		persisted.BTUploadLimitKiB = 0
-		persisted.BTDHT = true
-		persisted.BTPEX = true
-		persisted.BTSeedRatio = store.DefaultBTSeedRatio
-		persisted.BTMaxSeeding = store.DefaultBTMaxSeeding
-		persisted.BTMaxConcurrent = store.DefaultBTMaxConcurrent
-		persisted.BTTrackers = ""
-		persisted.BTMaxUnverifiedMiB = store.DefaultBTMaxUnverifiedMiB
-		persisted.BTMaxPeerReqKiB = store.DefaultBTMaxPeerReqKiB
-		persisted.BTPeersHighWater = store.DefaultBTPeersHighWater
-		// 自适应下载策略首次运行默认开启。
-		persisted.AdaptiveEnabled = true
-		persisted.AdaptiveConcurrency = true
-		persisted.AdaptiveRetry = true
-		persisted.MultiSource = true
-		persisted.BandwidthBroker = true
-		persisted.AdaptiveMinConcurrency = store.DefaultAdaptiveMinConcurrency
-		persisted.AdaptiveMaxConcurrency = store.DefaultAdaptiveMaxConcurrency
-		persisted.BandwidthBTDownloadWeight = store.DefaultBandwidthBTDownloadWeight
-		persisted.BandwidthBTUploadWeight = store.DefaultBandwidthBTUploadWeight
-		persisted.BandwidthSchedule = ""
+		applyDefaults(&persisted)
 	}
 	if forceLight {
 		persisted.LightMode = true
@@ -161,6 +118,71 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 	return persisted, nil
 }
 
+// applyDefaults 把首次运行默认值写入 s。Load 的首启路径与「恢复默认
+// 设置」共用这一份定义，避免两处默认值漂移。
+func applyDefaults(s *store.Settings) {
+	s.DefaultSaveDir = downloaddir.Default()
+	s.DefaultThreads = 4
+	s.MinChunkSize = 10 * mib
+	s.UserAgent = "Wget/1.21.3"
+	s.FTPPassive = true
+	s.Prealloc = true
+	s.TaskSort = store.SortCreatedDesc
+	// LightMode 默认开启:点击主窗口 X 直接退出 UI 子进程,
+	// 行为符合大多数用户对窗口关闭按钮的直觉。需要「关闭即隐藏、
+	// 托盘随时恢复」的用户可以在「设置」里手动取消。
+	s.LightMode = true
+	// 启动时自动恢复上次未完成的下载，并在仍有活动任务时退出前确认。
+	s.ResumeOnStartup = true
+	s.ConfirmBeforeExit = true
+	s.DesktopNotifications = true
+	// 首次运行:同时下载任务数默认 3,与主流下载器轻量场景对齐。
+	s.MaxConcurrent = store.DefaultMaxConcurrent
+	// BitTorrent 默认值:首次启动选一个当前可用的监听端口并持久化,
+	// 之后每次启动沿用;不限速、DHT/PEX 开启(磁力链接没有 tracker
+	// 时几乎只能靠它们找 peer)、分享率 2、同时做种 2 条、BT 同时下载 2 个。
+	s.BTPort = pickBTPort()
+	s.BTMaxPeers = store.DefaultBTMaxPeers
+	s.BTDownloadLimitKiB = 0
+	s.BTUploadLimitKiB = 0
+	s.BTDHT = true
+	s.BTPEX = true
+	s.BTSeedRatio = store.DefaultBTSeedRatio
+	s.BTMaxSeeding = store.DefaultBTMaxSeeding
+	s.BTMaxConcurrent = store.DefaultBTMaxConcurrent
+	s.BTTrackers = ""
+	s.BTMaxUnverifiedMiB = store.DefaultBTMaxUnverifiedMiB
+	s.BTMaxPeerReqKiB = store.DefaultBTMaxPeerReqKiB
+	s.BTPeersHighWater = store.DefaultBTPeersHighWater
+	// 自适应下载策略首次运行默认开启。
+	s.AdaptiveEnabled = true
+	s.AdaptiveConcurrency = true
+	s.AdaptiveRetry = true
+	s.MultiSource = true
+	s.BandwidthBroker = true
+	s.AdaptiveMinConcurrency = store.DefaultAdaptiveMinConcurrency
+	s.AdaptiveMaxConcurrency = store.DefaultAdaptiveMaxConcurrency
+	s.BandwidthBTDownloadWeight = store.DefaultBandwidthBTDownloadWeight
+	s.BandwidthBTUploadWeight = store.DefaultBandwidthBTUploadWeight
+	s.BandwidthSchedule = ""
+}
+
+// Defaults 返回一份完整的默认设置（与首次运行落盘的默认值一致）。
+func Defaults() store.Settings {
+	var s store.Settings
+	applyDefaults(&s)
+	return Normalize(s)
+}
+
+// ResetDefaults 把持久化设置恢复为默认值并同步进程状态，返回恢复后的快照。
+func ResetDefaults(st *store.Store) (store.Settings, error) {
+	s := Defaults()
+	if err := Save(st, s); err != nil {
+		return store.Settings{}, err
+	}
+	return s, nil
+}
+
 // pickAvailableBTPort 返回一个 TCP 与 UDP 都能绑定的端口。BT 客户端会
 // 同时用这两种协议监听,只检查 TCP 可能在真正启动时因 UDP 占用而失败。
 // 返回 0 表示当前环境无法探测端口,调用方沿用旧语义交给系统随机分配。
@@ -205,6 +227,9 @@ func Normalize(s store.Settings) store.Settings {
 	return s
 }
 
+// applyAutoStart 可在测试中替换，避免写真实注册表/自启动项。
+var applyAutoStart = ApplyAutoStart
+
 // Save 持久化设置并同步进程级代理配置与开机自启。任何 UI 修改后均可安全调用。
 // ProxyMode 为 System 时顺带清空系统代理缓存，使下一次探测生效；
 // 开机自启开关变化时调用 ApplyAutoStart 把磁盘/注册表/LaunchAgent 实际状态
@@ -216,7 +241,7 @@ func Save(st *store.Store, s store.Settings) error {
 	if s.ProxyMode == protocol.ProxyModeSystem {
 		protocol.InvalidateProxyCache()
 	}
-	if err := ApplyAutoStart(s.AutoStart); err != nil {
+	if err := applyAutoStart(s.AutoStart); err != nil {
 		// 真实注册失败只记日志:避免 UI 提交整笔失败、
 		// 同时给用户后续排障线索(例:HKCU 权限不足)。
 		logging.Printf("settings: apply autostart: %v", err)

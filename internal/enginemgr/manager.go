@@ -409,6 +409,30 @@ func (m *Manager) Call(ctx context.Context, method string, in, out any) error {
 		}
 		m.updateSettings(saved)
 		return nil
+
+	case api.MethodResetSettings:
+		if _, ok := in.(*api.Empty); !ok {
+			return fmt.Errorf("enginemgr: reset_settings 参数类型不对")
+		}
+		res, ok := out.(*api.Settings)
+		if !ok {
+			return fmt.Errorf("enginemgr: reset_settings 结果类型不对")
+		}
+		var next api.Settings
+		err := m.doCall(ctx, func(c rpc.Client) error {
+			n, err := c.ResetSettings()
+			if err != nil {
+				return err
+			}
+			next = n
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		m.updateSettings(next)
+		*res = next
+		return nil
 	}
 
 	return m.doCall(ctx, func(c rpc.Client) error {

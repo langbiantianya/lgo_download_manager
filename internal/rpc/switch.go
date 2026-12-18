@@ -557,6 +557,14 @@ func (s *ResilientClient) SaveSettings(v api.Settings) error {
 	return c.SaveSettings(v)
 }
 
+func (s *ResilientClient) ResetSettings() (api.Settings, error) {
+	c := s.current()
+	if c == nil {
+		return api.Settings{}, errResilientClosed
+	}
+	return c.ResetSettings()
+}
+
 func (s *ResilientClient) ResetSourceProfiles() error {
 	c := s.current()
 	if c == nil {

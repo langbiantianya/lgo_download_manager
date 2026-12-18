@@ -69,6 +69,14 @@ func (h *helperEngine) Call(ctx context.Context, method string, in, out any) err
 		p := in.(*api.Settings)
 		h.settings = *p
 		return nil
+	case api.MethodResetSettings:
+		h.settings = api.Settings{
+			DefaultSaveDir: "/tmp/lgdm-test",
+			Language:       "zh-Hans",
+			RpcTransport:   rpc.TransportHTTP,
+		}
+		*out.(*api.Settings) = h.settings
+		return nil
 	case api.MethodList:
 		p := in.(*api.ListParams)
 		res := out.(*api.ListResult)

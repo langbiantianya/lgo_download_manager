@@ -37,6 +37,7 @@ type Client interface {
 	BTTaskDetail(taskID string) (*api.BTDetail, error)
 	Settings() api.Settings
 	SaveSettings(s api.Settings) error
+	ResetSettings() (api.Settings, error)
 	ResetSourceProfiles() error
 
 	// Subscribe 订阅进度事件；unsub 取消订阅。
@@ -448,6 +449,18 @@ func (c *client) SaveSettings(s api.Settings) error {
 	c.settings = s
 	c.settingsMu.Unlock()
 	return nil
+}
+
+// ResetSettings 恢复默认设置并返回业务侧落盘后的快照。
+func (c *client) ResetSettings() (api.Settings, error) {
+	var out api.Settings
+	if err := c.call(c.session(), api.MethodResetSettings, &api.Empty{}, &out); err != nil {
+		return api.Settings{}, err
+	}
+	c.settingsMu.Lock()
+	c.settings = out
+	c.settingsMu.Unlock()
+	return out, nil
 }
 
 // ResetSourceProfiles 清空学习到的源画像与熔断冷却状态。

@@ -28,6 +28,62 @@ func (r *resetProfileSvc) ResetSourceProfiles() error {
 	return nil
 }
 
+type resetSettingsSvc struct {
+	nopClient
+	resets atomic.Int32
+	next   api.Settings
+}
+
+func (r *resetSettingsSvc) ResetSettings() (api.Settings, error) {
+	r.resets.Add(1)
+	return r.next, nil
+}
+
+// TestSettingsResetDefaultsRequiresConfirmation 锁定「恢复默认设置」：
+// 需确认后才调用 ResetSettings，成功后用返回快照覆盖 GlobalSettings
+// 并通知外层刷新界面。
+func TestSettingsResetDefaultsRequiresConfirmation(t *testing.T) {
+	settingsTestLocale(t, "en")
+	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp", MaxConcurrent: 9, LightMode: false})
+	svc := &resetSettingsSvc{next: api.Settings{
+		DefaultSaveDir: "/default",
+		MaxConcurrent:  3,
+		LightMode:      true,
+	}}
+
+	afterReset := 0
+	tt := ui.NewTester(func() { buildSettingsContent(svc, nil, nil, func() { afterReset++ }) }, 900, 900)
+	tt.Frame()
+	if !tt.HasText(locales.SettingsLabelResetDefaults()) {
+		t.Fatalf("general pane is missing %q", locales.SettingsLabelResetDefaults())
+	}
+
+	stubConfirm(t, false, nil)
+	if err := tt.Click(locales.SettingsResetDefaultsBtn()); err != nil {
+		t.Fatalf("click reset defaults: %v", err)
+	}
+	if got := svc.resets.Load(); got != 0 {
+		t.Fatalf("ResetSettings called %d times before confirmation", got)
+	}
+	if GlobalSettings.MaxConcurrent != 9 {
+		t.Fatalf("cancelled reset changed GlobalSettings: %+v", GlobalSettings)
+	}
+
+	stubConfirm(t, true, nil)
+	if err := tt.Click(locales.SettingsResetDefaultsBtn()); err != nil {
+		t.Fatalf("click reset defaults after confirm: %v", err)
+	}
+	if got := svc.resets.Load(); got != 1 {
+		t.Fatalf("ResetSettings calls = %d, want 1", got)
+	}
+	if GlobalSettings.DefaultSaveDir != "/default" || GlobalSettings.MaxConcurrent != 3 || !GlobalSettings.LightMode {
+		t.Fatalf("GlobalSettings not updated from reset result: %+v", GlobalSettings)
+	}
+	if afterReset != 1 {
+		t.Fatalf("afterReset calls = %d, want 1", afterReset)
+	}
+}
+
 // TestSettingsResetSourceProfilesRequiresConfirmation 锁定设置页的「重置
 // 学习到的源画像」按钮：必须先在确认框里点头才真正调用业务侧，取消则调用
 // 不落地。
@@ -36,7 +92,7 @@ func TestSettingsResetSourceProfilesRequiresConfirmation(t *testing.T) {
 	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp", AdaptiveEnabled: true})
 	svc := &resetProfileSvc{}
 
-	tt := ui.NewTester(func() { buildSettingsContent(svc, nil, nil) }, 900, 1200)
+	tt := ui.NewTester(func() { buildSettingsContent(svc, nil, nil, nil) }, 900, 1200)
 	tt.Frame()
 	if err := tt.Click(locales.SettingsTabAdaptive()); err != nil {
 		t.Fatalf("click adaptive tab: %v", err)

@@ -22,6 +22,7 @@ const (
 	MethodProbe               = "probe"
 	MethodGetSettings         = "get_settings"
 	MethodSaveSettings        = "save_settings"
+	MethodResetSettings       = "reset_settings"
 	MethodBTInfo              = "bt_info"
 	MethodResetSourceProfiles = "reset_source_profiles"
 	MethodStreamMessages      = "stream_messages"
@@ -35,7 +36,7 @@ var AllMethods = []string{
 	MethodList, MethodAdd, MethodStart, MethodPause, MethodDelete, MethodSetPriority,
 	MethodEditTask, MethodExportTorrent, MethodResumeSeeding, MethodStopSeeding,
 	MethodIsPreparing, MethodProbe, MethodGetSettings, MethodSaveSettings,
-	MethodBTInfo, MethodResetSourceProfiles, MethodStreamMessages,
+	MethodResetSettings, MethodBTInfo, MethodResetSourceProfiles, MethodStreamMessages,
 }
 
 // MethodSpec 描述一个方法在契约层的请求与响应类型。
@@ -116,6 +117,10 @@ var specs = map[string]*MethodSpec{
 		NewIn:  func() any { return &Settings{} },
 		NewOut: func() any { return &Empty{} },
 	},
+	MethodResetSettings: {
+		NewIn:  func() any { return &Empty{} },
+		NewOut: func() any { return &Settings{} },
+	},
 	MethodBTInfo: {
 		NewIn:  func() any { return &BTInfoParams{} },
 		NewOut: func() any { return &BTDetail{} },
@@ -155,7 +160,7 @@ var CallMethods = []string{
 	MethodList, MethodAdd, MethodStart, MethodPause, MethodDelete, MethodSetPriority,
 	MethodEditTask, MethodExportTorrent, MethodResumeSeeding, MethodStopSeeding,
 	MethodIsPreparing, MethodProbe, MethodGetSettings, MethodSaveSettings,
-	MethodBTInfo, MethodResetSourceProfiles,
+	MethodResetSettings, MethodBTInfo, MethodResetSourceProfiles,
 }
 
 // IsStreamMethod 报告该方法是不是流式方法。

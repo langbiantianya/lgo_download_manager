@@ -109,15 +109,18 @@ func bindIntSetting(sig *ui.Signal[string], lo, hi int, set func(int), persist f
 }
 
 // newMaxConcurrentSignal 构造「同时下载任务数」输入框的信号。
-//
-// HTTP/FTP 与 BT 在设置层曾各自保存一个并发上限（MaxConcurrent /
-// BTMaxConcurrent），界面上却是两个同名设置。这里合并为一个字段：
-// 修改后把两者一起写成同一个值，既保留契约字段兼容性，也避免用户
-// 在两个页签里分别配置同一个“同时下载任务数”。
 func newMaxConcurrentSignal(persist func()) *ui.Signal[string] {
 	sig := ui.NewSignal(fmt.Sprintf("%d", effectiveMaxConcurrent(GlobalSettings)))
 	bindIntSetting(sig, 1, maxConcurrent, func(n int) {
 		GlobalSettings.MaxConcurrent = n
+	}, persist)
+	return sig
+}
+
+// newBTMaxConcurrentSignal 构造 BT 专用的同时下载任务数输入框信号。
+func newBTMaxConcurrentSignal(persist func()) *ui.Signal[string] {
+	sig := ui.NewSignal(fmt.Sprintf("%d", effectiveBTMaxConcurrent(GlobalSettings)))
+	bindIntSetting(sig, 1, maxConcurrent, func(n int) {
 		GlobalSettings.BTMaxConcurrent = n
 	}, persist)
 	return sig
@@ -212,18 +215,9 @@ func browseSaveDir(dir *ui.Signal[string]) {
 	}()
 }
 
-func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func() bool) ui.Element {
+func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func() bool, onAfterReset func()) ui.Element {
 	persist := func() {
 		settingsPersist(svc, onChange, suppressPersist)
-	}
-
-	// “同时下载任务数”已合并为单一设置。旧数据里 BT 仍可能保存着独立
-	// 的 BTMaxConcurrent（默认 2，而全局限额为 3），打开设置页时以
-	// MaxConcurrent 为准对齐一次，避免界面只显示一个值而后台仍按旧值
-	// 限制 BT。
-	if n := effectiveMaxConcurrent(GlobalSettings); GlobalSettings.BTMaxConcurrent != n {
-		GlobalSettings.BTMaxConcurrent = n
-		persist()
 	}
 
 	// 限速已拆分为「全局下行限速」与「全局上行限速」：旧数据里
@@ -257,8 +251,8 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	// 同时下载任务数上限。空值/非正数会被 settings.Load 套用默认值;
 	// 这里仍接受用户输入并在持久化前做基本校验(正整数),
 	// 以免 store 收到 0/负数(EffectiveMaxConcurrent 会兜底但 UX 不直观)。
-	// 已与 BT 的同名设置合并,写入时同步到两个字段。
 	maxConc := newMaxConcurrentSignal(persist)
+	btMaxConc := newBTMaxConcurrentSignal(persist)
 
 	ftpPassive := ui.NewSignal(GlobalSettings.FTPPassive)
 	watchChange(ftpPassive, func(on bool) {
@@ -392,8 +386,7 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		checkBTPort(n)
 	})
 
-	// 并发/做种上限:同时下载任务数已合并到「下载」页,这里只保留
-	// BT 专属的同时做种任务数。
+	// 并发/做种上限:BT 专用并发上限与同时做种任务数。
 	btMaxSeeding := ui.NewSignal(fmt.Sprintf("%d", effectiveBTMaxSeeding(GlobalSettings)))
 	bindIntSetting(btMaxSeeding, 1, maxBTSeeding, func(n int) {
 		GlobalSettings.BTMaxSeeding = n
@@ -614,6 +607,31 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			ui.Field(locales.SettingsLabelSort(), func() {
 				ui.Select(sortSig, sortOpts)
 			})
+			ui.Field(locales.SettingsLabelResetDefaults(), func() {
+				ui.Button(locales.SettingsResetDefaultsBtn()).OnClick(func() {
+					showConfirmDialog(globalWin,
+						locales.SettingsResetDefaultsConfirmTitle(),
+						locales.SettingsResetDefaultsConfirmMessage(),
+						locales.SettingsResetDefaultsBtn(),
+						func() {
+							if svc == nil {
+								return
+							}
+							next, err := svc.ResetSettings()
+							if err != nil {
+								showError(globalWin, err)
+								return
+							}
+							GlobalSettings = next
+							if onChange != nil {
+								onChange()
+							}
+							if onAfterReset != nil {
+								onAfterReset()
+							}
+						})
+				})
+			})
 		})
 	}
 
@@ -710,6 +728,9 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 						Style(s.FontSize(11), s.Italic(true), s.TextColor(s.Palette.TextMuted)).
 						Hidden(func() bool { return btPortHint.Get() == "" })
 				})
+			})
+			ui.Field(locales.SettingsLabelBtMaxConcurrent(), func() {
+				ui.TextInput(btMaxConc).Placeholder(locales.SettingsBtMaxConcurrentPlaceholder())
 			})
 			ui.Field(locales.SettingsLabelBtMaxSeeding(), func() {
 				ui.TextInput(btMaxSeeding).Placeholder(locales.SettingsBtMaxSeedingPlaceholder())

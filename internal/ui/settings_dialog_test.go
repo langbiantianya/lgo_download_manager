@@ -17,7 +17,6 @@ package ui
 
 import (
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -113,7 +112,7 @@ func TestBuildSettingsContent_CategorizedTabs(t *testing.T) {
 	settingsTestLocale(t, "en")
 	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp"})
 
-	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil) }, 900, 700)
+	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil, nil) }, 900, 700)
 	tt.Frame()
 
 	for _, label := range []func() string{
@@ -148,27 +147,28 @@ func TestBuildSettingsContent_CategorizedTabs(t *testing.T) {
 	}
 }
 
-// TestBuildSettingsContent_BTConcurrencyTogether 锁定 BT 页签不再出现
-// 与下载页重复的“同时下载任务数”,也不承载已迁往「限速」页的限速项;
-// BT 页只保留 BT 专属配置（同时做种、连接数、DHT/PEX、Tracker 等）。
+// TestBuildSettingsContent_BTConcurrencyTogether 锁定 BT 页签承载独立的
+// BT 并发上限，不承载普通全局并发上限与已迁往「限速」页的限速项；
+// BT 页只保留 BT 专属配置（并发、同时做种、连接数、DHT/PEX、Tracker 等）。
 func TestBuildSettingsContent_BTConcurrencyTogether(t *testing.T) {
 	settingsTestLocale(t, "zh-Hans")
 	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp"})
 
-	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil) }, 900, 900)
+	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil, nil) }, 900, 900)
 	if err := tt.Click(locales.SettingsTabBittorrent()); err != nil {
 		t.Fatalf("click bittorrent tab: %v", err)
 	}
 	tt.Frame()
 
 	for _, label := range []func() string{
+		locales.SettingsLabelBtMaxConcurrent,
 		locales.SettingsLabelBtMaxSeeding,
 		locales.SettingsLabelBtPeers,
 		locales.SettingsLabelBtDHT,
 		locales.SettingsLabelBtSeeding,
 		locales.SettingsLabelBtTrackers,
 	} {
-		if !tt.HasText(label()) {
+		if !tt.HasExactText(label()) {
 			t.Errorf("BT pane is missing %q", label())
 		}
 	}
@@ -177,13 +177,8 @@ func TestBuildSettingsContent_BTConcurrencyTogether(t *testing.T) {
 		locales.SettingsLabelBtDownloadLimit,
 		locales.SettingsLabelBtUploadLimit,
 	} {
-		if tt.HasText(label()) {
+		if tt.HasExactText(label()) {
 			t.Errorf("BT pane still shows moved/merged setting %q", label())
-		}
-	}
-	for _, text := range tt.Texts() {
-		if strings.HasPrefix(text, "BT ") || strings.HasPrefix(text, "BT-") {
-			t.Errorf("BT settings label %q still carries the BT prefix", text)
 		}
 	}
 }

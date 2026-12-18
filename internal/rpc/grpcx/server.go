@@ -290,6 +290,14 @@ func (s *server) SaveSettings(ctx context.Context, req *pb.SaveSettingsRequest) 
 	return &pb.Empty{}, nil
 }
 
+func (s *server) ResetSettings(ctx context.Context, _ *pb.Empty) (*pb.GetSettingsResponse, error) {
+	out := &api.Settings{}
+	if err := s.h.Call(ctx, api.MethodResetSettings, &api.Empty{}, out); err != nil {
+		return nil, internalErr(err)
+	}
+	return &pb.GetSettingsResponse{Settings: settingsToPB(*out)}, nil
+}
+
 func (s *server) ResetSourceProfiles(ctx context.Context, _ *pb.Empty) (*pb.Empty, error) {
 	if err := s.h.Call(ctx, api.MethodResetSourceProfiles, &api.Empty{}, &api.Empty{}); err != nil {
 		return nil, internalErr(err)

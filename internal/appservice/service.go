@@ -378,6 +378,25 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 		}
 		return s.saveSettings(*p)
 
+	case api.MethodResetSettings:
+		if _, ok := in.(*api.Empty); !ok {
+			return fmt.Errorf("appservice: reset_settings 参数类型不对")
+		}
+		res, ok := out.(*api.Settings)
+		if !ok {
+			return fmt.Errorf("appservice: reset_settings 结果类型不对")
+		}
+		if s.st == nil {
+			return fmt.Errorf("appservice: reset_settings 需要配置存储")
+		}
+		st, err := settings.ResetDefaults(s.st)
+		if err != nil {
+			return err
+		}
+		s.publishSavedSettings(st)
+		*res = toAPISettings(st)
+		return nil
+
 	case api.MethodResetSourceProfiles:
 		if _, ok := in.(*api.Empty); !ok {
 			return fmt.Errorf("appservice: reset_source_profiles 参数类型不对")
@@ -422,6 +441,12 @@ func (s *Service) saveSettings(in api.Settings) error {
 	if err := settings.Save(s.st, st); err != nil {
 		return err
 	}
+	s.publishSavedSettings(st)
+	return nil
+}
+
+// publishSavedSettings 把已落盘的设置同步到调度器/快照并触发变更回调。
+func (s *Service) publishSavedSettings(st store.Settings) {
 	prev := s.Settings().Language
 	s.SetSettings(st)
 	if s.OnSettingsChanged != nil {
@@ -430,7 +455,6 @@ func (s *Service) saveSettings(in api.Settings) error {
 	if st.Language != prev && s.OnLanguageChanged != nil {
 		s.OnLanguageChanged(st.Language)
 	}
-	return nil
 }
 
 // probe 在业务进程内探测 URL 目标大小（复用业务侧代理配置）。

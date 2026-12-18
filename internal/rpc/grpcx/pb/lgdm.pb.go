@@ -3106,7 +3106,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x13PROTOCOL_KIND_HTTPS\x10\x02\x12\x15\n" +
 	"\x11PROTOCOL_KIND_FTP\x10\x03\x12\x18\n" +
 	"\x14PROTOCOL_KIND_WEBDAV\x10\x04\x12\x14\n" +
-	"\x10PROTOCOL_KIND_BT\x10\x052\xd9\a\n" +
+	"\x10PROTOCOL_KIND_BT\x10\x052\x98\b\n" +
 	"\x0fDownloadService\x123\n" +
 	"\x04List\x12\x14.lgdm.v1.ListRequest\x1a\x15.lgdm.v1.ListResponse\x12<\n" +
 	"\aAddTask\x12\x17.lgdm.v1.AddTaskRequest\x1a\x18.lgdm.v1.AddTaskResponse\x12-\n" +
@@ -3122,7 +3122,8 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\vIsPreparing\x12\x10.lgdm.v1.TaskRef\x1a\x15.lgdm.v1.BoolResponse\x126\n" +
 	"\x05Probe\x12\x15.lgdm.v1.ProbeRequest\x1a\x16.lgdm.v1.ProbeResponse\x12;\n" +
 	"\vGetSettings\x12\x0e.lgdm.v1.Empty\x1a\x1c.lgdm.v1.GetSettingsResponse\x12<\n" +
-	"\fSaveSettings\x12\x1c.lgdm.v1.SaveSettingsRequest\x1a\x0e.lgdm.v1.Empty\x125\n" +
+	"\fSaveSettings\x12\x1c.lgdm.v1.SaveSettingsRequest\x1a\x0e.lgdm.v1.Empty\x12=\n" +
+	"\rResetSettings\x12\x0e.lgdm.v1.Empty\x1a\x1c.lgdm.v1.GetSettingsResponse\x125\n" +
 	"\x13ResetSourceProfiles\x12\x0e.lgdm.v1.Empty\x1a\x0e.lgdm.v1.Empty\x12A\n" +
 	"\fBTTaskDetail\x12\x16.lgdm.v1.BTInfoRequest\x1a\x19.lgdm.v1.BTDetailResponse\x124\n" +
 	"\x0eStreamMessages\x12\x0e.lgdm.v1.Empty\x1a\x10.lgdm.v1.Message0\x01B/Z-lgo_download_manager/internal/rpc/grpcx/pb;pbb\x06proto3"
@@ -3209,28 +3210,30 @@ var file_lgdm_v1_lgdm_proto_depIdxs = []int32{
 	13, // 30: lgdm.v1.DownloadService.Probe:input_type -> lgdm.v1.ProbeRequest
 	5,  // 31: lgdm.v1.DownloadService.GetSettings:input_type -> lgdm.v1.Empty
 	24, // 32: lgdm.v1.DownloadService.SaveSettings:input_type -> lgdm.v1.SaveSettingsRequest
-	5,  // 33: lgdm.v1.DownloadService.ResetSourceProfiles:input_type -> lgdm.v1.Empty
-	25, // 34: lgdm.v1.DownloadService.BTTaskDetail:input_type -> lgdm.v1.BTInfoRequest
-	5,  // 35: lgdm.v1.DownloadService.StreamMessages:input_type -> lgdm.v1.Empty
-	17, // 36: lgdm.v1.DownloadService.List:output_type -> lgdm.v1.ListResponse
-	20, // 37: lgdm.v1.DownloadService.AddTask:output_type -> lgdm.v1.AddTaskResponse
-	5,  // 38: lgdm.v1.DownloadService.StartTask:output_type -> lgdm.v1.Empty
-	5,  // 39: lgdm.v1.DownloadService.PauseTask:output_type -> lgdm.v1.Empty
-	5,  // 40: lgdm.v1.DownloadService.DeleteTask:output_type -> lgdm.v1.Empty
-	5,  // 41: lgdm.v1.DownloadService.SetPriority:output_type -> lgdm.v1.Empty
-	5,  // 42: lgdm.v1.DownloadService.EditTask:output_type -> lgdm.v1.Empty
-	11, // 43: lgdm.v1.DownloadService.ExportTorrent:output_type -> lgdm.v1.ExportTorrentResponse
-	5,  // 44: lgdm.v1.DownloadService.ResumeSeeding:output_type -> lgdm.v1.Empty
-	5,  // 45: lgdm.v1.DownloadService.StopSeeding:output_type -> lgdm.v1.Empty
-	12, // 46: lgdm.v1.DownloadService.IsPreparing:output_type -> lgdm.v1.BoolResponse
-	15, // 47: lgdm.v1.DownloadService.Probe:output_type -> lgdm.v1.ProbeResponse
-	23, // 48: lgdm.v1.DownloadService.GetSettings:output_type -> lgdm.v1.GetSettingsResponse
-	5,  // 49: lgdm.v1.DownloadService.SaveSettings:output_type -> lgdm.v1.Empty
-	5,  // 50: lgdm.v1.DownloadService.ResetSourceProfiles:output_type -> lgdm.v1.Empty
-	28, // 51: lgdm.v1.DownloadService.BTTaskDetail:output_type -> lgdm.v1.BTDetailResponse
-	31, // 52: lgdm.v1.DownloadService.StreamMessages:output_type -> lgdm.v1.Message
-	36, // [36:53] is the sub-list for method output_type
-	19, // [19:36] is the sub-list for method input_type
+	5,  // 33: lgdm.v1.DownloadService.ResetSettings:input_type -> lgdm.v1.Empty
+	5,  // 34: lgdm.v1.DownloadService.ResetSourceProfiles:input_type -> lgdm.v1.Empty
+	25, // 35: lgdm.v1.DownloadService.BTTaskDetail:input_type -> lgdm.v1.BTInfoRequest
+	5,  // 36: lgdm.v1.DownloadService.StreamMessages:input_type -> lgdm.v1.Empty
+	17, // 37: lgdm.v1.DownloadService.List:output_type -> lgdm.v1.ListResponse
+	20, // 38: lgdm.v1.DownloadService.AddTask:output_type -> lgdm.v1.AddTaskResponse
+	5,  // 39: lgdm.v1.DownloadService.StartTask:output_type -> lgdm.v1.Empty
+	5,  // 40: lgdm.v1.DownloadService.PauseTask:output_type -> lgdm.v1.Empty
+	5,  // 41: lgdm.v1.DownloadService.DeleteTask:output_type -> lgdm.v1.Empty
+	5,  // 42: lgdm.v1.DownloadService.SetPriority:output_type -> lgdm.v1.Empty
+	5,  // 43: lgdm.v1.DownloadService.EditTask:output_type -> lgdm.v1.Empty
+	11, // 44: lgdm.v1.DownloadService.ExportTorrent:output_type -> lgdm.v1.ExportTorrentResponse
+	5,  // 45: lgdm.v1.DownloadService.ResumeSeeding:output_type -> lgdm.v1.Empty
+	5,  // 46: lgdm.v1.DownloadService.StopSeeding:output_type -> lgdm.v1.Empty
+	12, // 47: lgdm.v1.DownloadService.IsPreparing:output_type -> lgdm.v1.BoolResponse
+	15, // 48: lgdm.v1.DownloadService.Probe:output_type -> lgdm.v1.ProbeResponse
+	23, // 49: lgdm.v1.DownloadService.GetSettings:output_type -> lgdm.v1.GetSettingsResponse
+	5,  // 50: lgdm.v1.DownloadService.SaveSettings:output_type -> lgdm.v1.Empty
+	23, // 51: lgdm.v1.DownloadService.ResetSettings:output_type -> lgdm.v1.GetSettingsResponse
+	5,  // 52: lgdm.v1.DownloadService.ResetSourceProfiles:output_type -> lgdm.v1.Empty
+	28, // 53: lgdm.v1.DownloadService.BTTaskDetail:output_type -> lgdm.v1.BTDetailResponse
+	31, // 54: lgdm.v1.DownloadService.StreamMessages:output_type -> lgdm.v1.Message
+	37, // [37:55] is the sub-list for method output_type
+	19, // [19:37] is the sub-list for method input_type
 	19, // [19:19] is the sub-list for extension type_name
 	19, // [19:19] is the sub-list for extension extendee
 	0,  // [0:19] is the sub-list for field type_name

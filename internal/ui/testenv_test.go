@@ -178,6 +178,7 @@ func (nopClient) Probe(string) (*api.ProbeResult, error)       { return &api.Pro
 func (nopClient) BTTaskDetail(string) (*api.BTDetail, error)   { return nil, nil }
 func (nopClient) Settings() api.Settings                       { return api.Settings{} }
 func (nopClient) SaveSettings(api.Settings) error              { return nil }
+func (nopClient) ResetSettings() (api.Settings, error)         { return api.Settings{}, nil }
 func (nopClient) ResetSourceProfiles() error                   { return nil }
 func (nopClient) SetOnShow(func())                             {}
 func (nopClient) SetOnShowAddTask(func(api.ShowAddTaskParams)) {}

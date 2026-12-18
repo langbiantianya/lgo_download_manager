@@ -348,6 +348,21 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 		}
 		return nil
 
+	case api.MethodResetSettings:
+		if _, ok := asPtr[api.Empty](in); !ok {
+			return badIn(method, in, "*api.Empty")
+		}
+		r, ok := asPtr[api.Settings](out)
+		if !ok {
+			return badOut(method, out, "*api.Settings")
+		}
+		res, err := c.cli.ResetSettings(ctx, &pb.Empty{})
+		if err != nil {
+			return methodErrorf(method, err)
+		}
+		*r = settingsFromPB(res.GetSettings())
+		return nil
+
 	case api.MethodResetSourceProfiles:
 		if _, ok := asPtr[api.Empty](in); !ok {
 			return badIn(method, in, "*api.Empty")

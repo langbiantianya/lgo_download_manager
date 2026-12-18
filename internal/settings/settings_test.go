@@ -452,3 +452,69 @@ func TestLoad_EmptySaveDirKeepsOtherSettings(t *testing.T) {
 		t.Errorf("DefaultSaveDir = %q, want a non-empty fallback", got.DefaultSaveDir)
 	}
 }
+
+// TestResetDefaultsRestoresDefaultsAndPersists 验证「恢复默认设置」会
+// 覆盖用户自定义值、落盘、返回默认快照，并把开机自启同步回默认关闭。
+func TestResetDefaultsRestoresDefaultsAndPersists(t *testing.T) {
+	oldPicker := pickBTPort
+	pickBTPort = func() int { return 51413 }
+	defer func() { pickBTPort = oldPicker }()
+
+	oldAuto := applyAutoStart
+	var autoCalls []bool
+	applyAutoStart = func(want bool) error {
+		autoCalls = append(autoCalls, want)
+		return nil
+	}
+	defer func() { applyAutoStart = oldAuto }()
+
+	dbPath := filepath.Join(t.TempDir(), "state.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer st.Close()
+
+	if err := st.SaveSettings(store.Settings{
+		DefaultSaveDir:  t.TempDir(),
+		DefaultThreads:  16,
+		MaxConcurrent:   9,
+		BTMaxConcurrent: 5,
+		UserAgent:       "custom-ua",
+		Language:        "en",
+		AutoStart:       true,
+		LightMode:       false,
+	}); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+
+	got, err := ResetDefaults(st)
+	if err != nil {
+		t.Fatalf("ResetDefaults: %v", err)
+	}
+	if got.MaxConcurrent != store.DefaultMaxConcurrent ||
+		got.BTMaxConcurrent != store.DefaultBTMaxConcurrent ||
+		got.DefaultThreads != 4 || got.UserAgent != "Wget/1.21.3" ||
+		got.Language != "" || got.AutoStart || !got.LightMode ||
+		got.BTPort != 51413 {
+		t.Fatalf("ResetDefaults returned unexpected defaults: %+v", got)
+	}
+	if len(autoCalls) != 1 || autoCalls[0] {
+		t.Fatalf("applyAutoStart calls = %v, want [false]", autoCalls)
+	}
+
+	persisted, saved, err := st.LoadSettingsEx()
+	if err != nil {
+		t.Fatalf("LoadSettingsEx: %v", err)
+	}
+	if !saved {
+		t.Fatal("ResetDefaults did not mark settings initialized")
+	}
+	if persisted.MaxConcurrent != got.MaxConcurrent ||
+		persisted.BTMaxConcurrent != got.BTMaxConcurrent ||
+		persisted.DefaultThreads != got.DefaultThreads ||
+		persisted.UserAgent != got.UserAgent ||
+		persisted.Language != "" || persisted.AutoStart || !persisted.LightMode {
+		t.Fatalf("persisted settings = %+v, want reset defaults %+v", persisted, got)
+	}
+}
