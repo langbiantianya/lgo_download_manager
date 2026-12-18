@@ -8,11 +8,13 @@ package ui
 
 import (
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"math"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -111,6 +113,246 @@ type chunkMosaicPalette struct {
 	success s.Color
 }
 
+// httpDetailsPanel 是 HTTP/FTP 等普通任务的详情面板：状态/进度/速度/
+// ETA/错误/分块/校验字段随事件流实时刷新，顶部提供暂停/继续/删除操作。
+type httpDetailsPanel struct {
+	svc  rpc.Client
+	task *api.Task
+	win  *mygo.Window
+
+	mosaic   *chunkMosaic
+	curSpeed float64
+
+	lblStatus       *ui.Signal[string]
+	lblProgress     *ui.Signal[string]
+	lblSpeed        *ui.Signal[string]
+	lblEta          *ui.Signal[string]
+	lblError        *ui.Signal[string]
+	lblChunks       *ui.Signal[string]
+	lblMinChunk     *ui.Signal[string]
+	lblResume       *ui.Signal[string]
+	lblDigest       *ui.Signal[string]
+	lblETag         *ui.Signal[string]
+	lblLastModified *ui.Signal[string]
+	showStart       *ui.Signal[bool]
+	showPause       *ui.Signal[bool]
+	showError       *ui.Signal[bool]
+}
+
+func newHTTPDetailsPanel(t *api.Task, svc rpc.Client) *httpDetailsPanel {
+	p := &httpDetailsPanel{
+		svc:             svc,
+		mosaic:          newChunkMosaic(t.ID),
+		lblStatus:       ui.NewSignal(""),
+		lblProgress:     ui.NewSignal(""),
+		lblSpeed:        ui.NewSignal(""),
+		lblEta:          ui.NewSignal(""),
+		lblError:        ui.NewSignal(""),
+		lblChunks:       ui.NewSignal(""),
+		lblMinChunk:     ui.NewSignal(""),
+		lblResume:       ui.NewSignal(""),
+		lblDigest:       ui.NewSignal(""),
+		lblETag:         ui.NewSignal(""),
+		lblLastModified: ui.NewSignal(""),
+		showStart:       ui.NewSignal(false),
+		showPause:       ui.NewSignal(false),
+		showError:       ui.NewSignal(false),
+	}
+	if t != nil {
+		cp := *t
+		p.task = &cp
+		p.mosaic.resizeForTotal(t.TotalSize)
+		p.mosaic.update(t.ChunkProgress, t.ChunkRanges, t.TotalSize)
+	}
+	p.refresh()
+	return p
+}
+
+func taskStatusText(t *api.Task) string {
+	if t == nil {
+		return "-"
+	}
+	switch t.Status {
+	case api.StatusPending:
+		return locales.TaskRowStatusPending()
+	case api.StatusDownloading:
+		return locales.TaskRowStatusDownloading()
+	case api.StatusPaused:
+		return locales.TaskRowStatusPaused()
+	case api.StatusSeeding:
+		return locales.TaskRowStatusSeeding()
+	case api.StatusCompleted:
+		return locales.TaskRowStatusCompleted()
+	case api.StatusFileLost:
+		return locales.TaskRowStatusFilelost()
+	case api.StatusFailed:
+		if reason := errorKindText(t.ErrorKind); reason != "" {
+			return locales.TaskRowStatusFailedWith(reason)
+		}
+		return locales.TaskRowStatusFailed()
+	}
+	return string(t.Status)
+}
+
+func (p *httpDetailsPanel) refresh() {
+	t := p.task
+	if t == nil {
+		return
+	}
+	p.lblStatus.Set(locales.DetailsStatus(taskStatusText(t)))
+	progress := "-"
+	if t.TotalSize > 0 {
+		progress = fmt.Sprintf("%.1f%%", float64(t.Downloaded)*100/float64(t.TotalSize))
+	}
+	p.lblProgress.Set(locales.DetailsProgress(
+		progress, formatBytes(t.Downloaded), taskSizeText(t.TotalSize)))
+	p.lblSpeed.Set(locales.DetailsSpeed(formatBPS(p.curSpeed)))
+	p.lblEta.Set(locales.DetailsEta(etaText(t, p.curSpeed)))
+	if t.ErrorMessage != "" {
+		p.lblError.Set(locales.DetailsError(t.ErrorMessage))
+		p.showError.Set(true)
+	} else {
+		p.lblError.Set("")
+		p.showError.Set(false)
+	}
+	p.lblChunks.Set(locales.DetailsChunksCount(strconv.Itoa(t.ChunkCount)))
+	p.lblMinChunk.Set(locales.DetailsMinChunk(formatBytes(t.MinChunkSize)))
+	resume := locales.DetailsNo()
+	if t.SupportRange {
+		resume = locales.DetailsYes()
+	}
+	p.lblResume.Set(locales.DetailsResume(resume))
+	digest := "-"
+	if t.Digest != "" {
+		digest = t.Digest
+		if t.DigestAlgorithm != "" {
+			digest = t.DigestAlgorithm + ": " + t.Digest
+		}
+	}
+	p.lblDigest.Set(locales.DetailsDigest(digest))
+	etag := t.ETag
+	if etag == "" {
+		etag = "-"
+	}
+	p.lblETag.Set(locales.DetailsETag(etag))
+	lastModified := t.LastModified
+	if lastModified == "" {
+		lastModified = "-"
+	}
+	p.lblLastModified.Set(locales.DetailsLastModified(lastModified))
+	p.showPause.Set(t.Status == api.StatusDownloading)
+	p.showStart.Set(t.Status == api.StatusPending || t.Status == api.StatusPaused ||
+		t.Status == api.StatusFailed || t.Status == api.StatusFileLost)
+}
+
+// updateTask 用事件里的任务快照刷新面板；hasSpeed 为真时同时更新速度读数。
+func (p *httpDetailsPanel) updateTask(t *api.Task, speed float64, hasSpeed bool) {
+	if t == nil {
+		return
+	}
+	cp := *t
+	p.task = &cp
+	if hasSpeed {
+		p.curSpeed = speed
+	} else if cp.Status != api.StatusDownloading && cp.Status != api.StatusPending {
+		p.curSpeed = 0
+	}
+	p.mosaic.update(t.ChunkProgress, t.ChunkRanges, t.TotalSize)
+	p.refresh()
+}
+
+func (p *httpDetailsPanel) view() {
+	t := p.task
+	if t == nil {
+		return
+	}
+	titleStr := locales.DetailsTitle(taskName(t))
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8), s.Padding(12))).Children(func() {
+		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
+			ui.Text(titleStr).Style(s.Of(s.FontSize(16), s.FontWeight(s.Bold), s.Grow(1)))
+			ui.Show(func() bool { return p.showStart.Get() }, func() {
+				ui.Button(locales.TaskRowActionStart()).OnClick(func() { p.start() })
+			})
+			ui.Show(func() bool { return p.showPause.Get() }, func() {
+				ui.Button(locales.TaskRowActionPause()).OnClick(func() { p.pause() })
+			})
+			ui.Button(locales.TaskRowActionDelete()).OnClick(func() { p.deleteSelf() })
+		})
+		ui.Divider()
+		ui.ScrollView().Style(s.Grow(1)).Children(func() {
+			ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
+				ui.Text(func() string { return p.lblStatus.Get() })
+				ui.Text(func() string { return p.lblProgress.Get() })
+				ui.Text(func() string { return p.lblSpeed.Get() })
+				ui.Text(func() string { return p.lblEta.Get() })
+				ui.Show(func() bool { return p.showError.Get() }, func() {
+					ui.Text(func() string { return p.lblError.Get() }).
+						Style(s.Of(s.TextColor(s.Palette.Danger)))
+				})
+				ui.Divider()
+				ui.Text(locales.DetailsUrl(t.URL))
+				ui.Text(locales.DetailsProtocol(t.Protocol))
+				ui.Text(locales.DetailsPath(t.SavePath))
+				ui.Text(locales.DetailsCreatedAt(formatTime(t.CreatedAt)))
+				ui.Text(locales.DetailsCompletedAt(formatTime(t.CompletedAt)))
+				ui.Text(uaForTask(t))
+				ui.Divider()
+				ui.Text(func() string { return p.lblChunks.Get() })
+				ui.Text(func() string { return p.lblMinChunk.Get() })
+				ui.Text(func() string { return p.lblResume.Get() })
+				ui.Text(func() string { return p.lblDigest.Get() })
+				ui.Text(func() string { return p.lblETag.Get() })
+				ui.Text(func() string { return p.lblLastModified.Get() })
+				ui.Divider()
+				ui.Text(locales.DetailsSectionChunks()).Style(s.FontWeight(s.Bold))
+				p.mosaic.content()
+			})
+		})
+	})
+}
+
+func (p *httpDetailsPanel) start() {
+	if p.svc == nil || p.task == nil {
+		return
+	}
+	id := p.task.ID
+	prev := p.task.Status
+	p.task.Status = api.StatusDownloading
+	p.refresh()
+	if err := p.svc.Start(id); err != nil {
+		p.task.Status = prev
+		p.refresh()
+		showError(p.win, err)
+	}
+}
+
+func (p *httpDetailsPanel) pause() {
+	if p.svc == nil || p.task == nil {
+		return
+	}
+	id := p.task.ID
+	prev := p.task.Status
+	p.task.Status = api.StatusPaused
+	p.refresh()
+	if err := p.svc.Pause(id); err != nil {
+		p.task.Status = prev
+		p.refresh()
+		showError(p.win, err)
+	}
+}
+
+func (p *httpDetailsPanel) deleteSelf() {
+	if p.svc == nil || p.task == nil {
+		return
+	}
+	cp := *p.task
+	confirmDeleteWith(&cp, p.svc, func() {
+		if p.win != nil {
+			p.win.Close()
+		}
+	})
+}
+
 // showChunkDetails 打开一个窗口，展示任务的下载进度。
 //
 // HTTP/FTP 等任务按分块渲染为瓦片墙(参见 chunkMosaic);BT 任务换一套
@@ -130,50 +372,31 @@ func showChunkDetails(t *api.Task, svc rpc.Client, parent *mygo.Window) *btDetai
 	if focusExistingDetails(t.ID) {
 		return nil
 	}
-	name := taskName(t)
-	titleStr := locales.DetailsTitle(name)
-
-	mosaic := newChunkMosaic(t.ID)
-	mosaic.resizeForTotal(t.TotalSize)
-	mosaic.update(t.ChunkProgress, t.ChunkRanges, t.TotalSize)
-
+	p := newHTTPDetailsPanel(t, svc)
 	w := mygo.NewWindow(mygo.WindowOptions{
-		Title:     titleStr,
+		Title:     locales.DetailsTitle(taskName(t)),
 		Width:     640,
 		Height:    460,
 		MinWidth:  560,
 		MinHeight: 360,
 		Parent:    parent,
-		Content: ui.View(func() {
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8), s.Padding(12))).Children(func() {
-				ui.ScrollView().Style(s.Grow(1)).Children(func() {
-					ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
-						ui.Text(titleStr).Style(s.Of(s.FontSize(16), s.FontWeight(s.Bold)))
-						ui.Divider()
-						ui.Text(locales.DetailsUrl(t.URL))
-						ui.Text(locales.DetailsProtocol(t.Protocol))
-						ui.Text(locales.DetailsPath(t.SavePath))
-						ui.Text(locales.DetailsTotal(taskSizeText(t.TotalSize)))
-						ui.Text(uaForTask(t))
-						ui.Text(locales.DetailsCreatedAt(formatTime(t.CreatedAt)))
-						ui.Text(locales.DetailsCompletedAt(formatTime(t.CompletedAt)))
-						ui.Divider()
-						ui.Text(locales.DetailsSectionChunks()).Style(s.FontWeight(s.Bold))
-						mosaic.content()
-					})
-				})
-			})
-		}),
+		Content:   ui.View(p.view),
 	})
+	p.win = w
 	// 节流窗口结束后的补渲染同样要回到主线程。
-	mosaic.post = w.Update
+	p.mosaic.post = w.Update
 	w.Show()
 
 	// 先订阅业务事件流拿到 unsub，再登记窗口（登记时会挂上 OnClosed），
 	// 保证窗口关闭时取消订阅。
 	ch, unsub := svc.Subscribe()
 	events := newUIEventPump(w.Update, func(ev api.Event) {
-		mosaic.update(ev.Task.ChunkProgress, ev.Task.ChunkRanges, ev.Task.TotalSize)
+		speed := 0.0
+		hasSpeed := ev.Why == "progress"
+		if hasSpeed {
+			speed = ev.SpeedBPS
+		}
+		p.updateTask(ev.Task, speed, hasSpeed)
 	})
 	registerDetailsWindow(t.ID, w, func() {
 		events.stop()

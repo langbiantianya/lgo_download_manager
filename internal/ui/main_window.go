@@ -251,6 +251,20 @@ func (m *MainWindow) viewToolbar() {
 			q := m.bulkQuery()
 			go m.retryFailedTasksFor(q)
 		})
+		ui.Button("").Label(locales.MainToolbarCleanup()).Tooltip(locales.MainToolbarCleanup()).
+			Menu(func(menu *ui.Menu) {
+				menu.Item(locales.MainToolbarClearCompleted()).OnClick(func() {
+					m.confirmClearStatus(api.FilterCompleted,
+						locales.MainToolbarClearCompleted(), locales.MainClearCompletedConfirm())
+				})
+				menu.Item(locales.MainToolbarClearFailed()).OnClick(func() {
+					m.confirmClearStatus(api.FilterFailed,
+						locales.MainToolbarClearFailed(), locales.MainClearFailedConfirm())
+				})
+			}).
+			Children(func() {
+				ui.Icon(iconTrash).Style(s.Width(16), s.Height(16))
+			})
 		ui.Spacer()
 		ui.TextInput(m.searchDraft).
 			Placeholder(locales.MainToolbarSearchPlaceholder()).
@@ -604,6 +618,29 @@ func (m *MainWindow) retryFailedTasksFor(q bulkQuery) {
 		}
 		m.post(func() { m.taskList.setOptimistic(id, api.StatusDownloading) })
 		if err := m.svc.Start(id); err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", displayName(tk), err))
+		}
+	}
+	m.reportBulkFailures(failures)
+}
+
+// confirmClearStatus 在清除已完成/失败任务前先确认，再在后台逐条删除。
+// 清除只移除任务记录，保留磁盘上已下载的文件（deleteFiles=false）。
+func (m *MainWindow) confirmClearStatus(filter api.StatusFilter, title, message string) {
+	showConfirmDialog(globalWin, title, message, locales.MainClearConfirmBtn(), func() {
+		go m.clearTasksWithStatus(filter, GlobalSettings.TaskSort)
+	})
+}
+
+func (m *MainWindow) clearTasksWithStatus(filter api.StatusFilter, sort api.TaskSort) {
+	tasks, err := m.svc.List(filter, sort)
+	if err != nil {
+		m.reportBulkFailures([]string{err.Error()})
+		return
+	}
+	var failures []string
+	for _, tk := range tasks {
+		if err := m.svc.Delete(tk.ID, false); err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", displayName(tk), err))
 		}
 	}

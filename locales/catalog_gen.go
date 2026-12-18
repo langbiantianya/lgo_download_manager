@@ -157,6 +157,36 @@ func (msgs Messages) MainToolbarRetryFailed() string {
 	return Catalog.Format(msgs.locale, "mainToolbarRetryFailed", nil)
 }
 
+// MainToolbarCleanup says "清理"
+// in the language the app shows.
+func MainToolbarCleanup() string { return In(i18n.Locale()).MainToolbarCleanup() }
+
+// MainToolbarCleanup says "清理"
+// in the language of msgs.
+func (msgs Messages) MainToolbarCleanup() string {
+	return Catalog.Format(msgs.locale, "mainToolbarCleanup", nil)
+}
+
+// MainToolbarClearCompleted says "清除已完成"
+// in the language the app shows.
+func MainToolbarClearCompleted() string { return In(i18n.Locale()).MainToolbarClearCompleted() }
+
+// MainToolbarClearCompleted says "清除已完成"
+// in the language of msgs.
+func (msgs Messages) MainToolbarClearCompleted() string {
+	return Catalog.Format(msgs.locale, "mainToolbarClearCompleted", nil)
+}
+
+// MainToolbarClearFailed says "清除失败"
+// in the language the app shows.
+func MainToolbarClearFailed() string { return In(i18n.Locale()).MainToolbarClearFailed() }
+
+// MainToolbarClearFailed says "清除失败"
+// in the language of msgs.
+func (msgs Messages) MainToolbarClearFailed() string {
+	return Catalog.Format(msgs.locale, "mainToolbarClearFailed", nil)
+}
+
 // MainToolbarSettings says "设置"
 // in the language the app shows.
 func MainToolbarSettings() string { return In(i18n.Locale()).MainToolbarSettings() }
@@ -2359,6 +2389,36 @@ func (msgs Messages) CommonOk() string {
 	return Catalog.Format(msgs.locale, "commonOk", nil)
 }
 
+// MainClearCompletedConfirm says "确定清除所有已完成任务吗？已下载的文件会保留。"
+// in the language the app shows.
+func MainClearCompletedConfirm() string { return In(i18n.Locale()).MainClearCompletedConfirm() }
+
+// MainClearCompletedConfirm says "确定清除所有已完成任务吗？已下载的文件会保留。"
+// in the language of msgs.
+func (msgs Messages) MainClearCompletedConfirm() string {
+	return Catalog.Format(msgs.locale, "mainClearCompletedConfirm", nil)
+}
+
+// MainClearFailedConfirm says "确定清除所有失败任务吗？已下载的文件会保留。"
+// in the language the app shows.
+func MainClearFailedConfirm() string { return In(i18n.Locale()).MainClearFailedConfirm() }
+
+// MainClearFailedConfirm says "确定清除所有失败任务吗？已下载的文件会保留。"
+// in the language of msgs.
+func (msgs Messages) MainClearFailedConfirm() string {
+	return Catalog.Format(msgs.locale, "mainClearFailedConfirm", nil)
+}
+
+// MainClearConfirmBtn says "清除"
+// in the language the app shows.
+func MainClearConfirmBtn() string { return In(i18n.Locale()).MainClearConfirmBtn() }
+
+// MainClearConfirmBtn says "清除"
+// in the language of msgs.
+func (msgs Messages) MainClearConfirmBtn() string {
+	return Catalog.Format(msgs.locale, "mainClearConfirmBtn", nil)
+}
+
 // CommonRetry says "重试"
 // in the language the app shows.
 func CommonRetry() string { return In(i18n.Locale()).CommonRetry() }
@@ -2759,4 +2819,136 @@ func DetailsBtSectionPiecesComplete() string {
 // in the language of msgs.
 func (msgs Messages) DetailsBtSectionPiecesComplete() string {
 	return Catalog.Format(msgs.locale, "detailsBtSectionPiecesComplete", nil)
+}
+
+// DetailsStatus says "状态: {status}"
+// in the language the app shows.
+func DetailsStatus(status string) string { return In(i18n.Locale()).DetailsStatus(status) }
+
+// DetailsStatus says "状态: {status}"
+// in the language of msgs.
+func (msgs Messages) DetailsStatus(status string) string {
+	return Catalog.Format(msgs.locale, "detailsStatus", map[string]any{"status": status})
+}
+
+// DetailsProgress says "进度: {progress} ({downloaded} / {total})"
+// in the language the app shows.
+func DetailsProgress(progress string, downloaded string, total string) string {
+	return In(i18n.Locale()).DetailsProgress(progress, downloaded, total)
+}
+
+// DetailsProgress says "进度: {progress} ({downloaded} / {total})"
+// in the language of msgs.
+func (msgs Messages) DetailsProgress(progress string, downloaded string, total string) string {
+	return Catalog.Format(msgs.locale, "detailsProgress", map[string]any{"progress": progress, "downloaded": downloaded, "total": total})
+}
+
+// DetailsSpeed says "速度: {speed}"
+// in the language the app shows.
+func DetailsSpeed(speed string) string { return In(i18n.Locale()).DetailsSpeed(speed) }
+
+// DetailsSpeed says "速度: {speed}"
+// in the language of msgs.
+func (msgs Messages) DetailsSpeed(speed string) string {
+	return Catalog.Format(msgs.locale, "detailsSpeed", map[string]any{"speed": speed})
+}
+
+// DetailsEta says "剩余时间: {eta}"
+// in the language the app shows.
+func DetailsEta(eta string) string { return In(i18n.Locale()).DetailsEta(eta) }
+
+// DetailsEta says "剩余时间: {eta}"
+// in the language of msgs.
+func (msgs Messages) DetailsEta(eta string) string {
+	return Catalog.Format(msgs.locale, "detailsEta", map[string]any{"eta": eta})
+}
+
+// DetailsChunksCount says "分块数: {count}"
+// in the language the app shows.
+func DetailsChunksCount(count string) string { return In(i18n.Locale()).DetailsChunksCount(count) }
+
+// DetailsChunksCount says "分块数: {count}"
+// in the language of msgs.
+func (msgs Messages) DetailsChunksCount(count string) string {
+	return Catalog.Format(msgs.locale, "detailsChunksCount", map[string]any{"count": count})
+}
+
+// DetailsMinChunk says "最小分块: {size}"
+// in the language the app shows.
+func DetailsMinChunk(size string) string { return In(i18n.Locale()).DetailsMinChunk(size) }
+
+// DetailsMinChunk says "最小分块: {size}"
+// in the language of msgs.
+func (msgs Messages) DetailsMinChunk(size string) string {
+	return Catalog.Format(msgs.locale, "detailsMinChunk", map[string]any{"size": size})
+}
+
+// DetailsResume says "断点续传: {value}"
+// in the language the app shows.
+func DetailsResume(value string) string { return In(i18n.Locale()).DetailsResume(value) }
+
+// DetailsResume says "断点续传: {value}"
+// in the language of msgs.
+func (msgs Messages) DetailsResume(value string) string {
+	return Catalog.Format(msgs.locale, "detailsResume", map[string]any{"value": value})
+}
+
+// DetailsYes says "支持"
+// in the language the app shows.
+func DetailsYes() string { return In(i18n.Locale()).DetailsYes() }
+
+// DetailsYes says "支持"
+// in the language of msgs.
+func (msgs Messages) DetailsYes() string {
+	return Catalog.Format(msgs.locale, "detailsYes", nil)
+}
+
+// DetailsNo says "不支持"
+// in the language the app shows.
+func DetailsNo() string { return In(i18n.Locale()).DetailsNo() }
+
+// DetailsNo says "不支持"
+// in the language of msgs.
+func (msgs Messages) DetailsNo() string {
+	return Catalog.Format(msgs.locale, "detailsNo", nil)
+}
+
+// DetailsDigest says "校验值: {value}"
+// in the language the app shows.
+func DetailsDigest(value string) string { return In(i18n.Locale()).DetailsDigest(value) }
+
+// DetailsDigest says "校验值: {value}"
+// in the language of msgs.
+func (msgs Messages) DetailsDigest(value string) string {
+	return Catalog.Format(msgs.locale, "detailsDigest", map[string]any{"value": value})
+}
+
+// DetailsLastModified says "最后修改: {value}"
+// in the language the app shows.
+func DetailsLastModified(value string) string { return In(i18n.Locale()).DetailsLastModified(value) }
+
+// DetailsLastModified says "最后修改: {value}"
+// in the language of msgs.
+func (msgs Messages) DetailsLastModified(value string) string {
+	return Catalog.Format(msgs.locale, "detailsLastModified", map[string]any{"value": value})
+}
+
+// DetailsError says "错误: {err}"
+// in the language the app shows.
+func DetailsError(err string) string { return In(i18n.Locale()).DetailsError(err) }
+
+// DetailsError says "错误: {err}"
+// in the language of msgs.
+func (msgs Messages) DetailsError(err string) string {
+	return Catalog.Format(msgs.locale, "detailsError", map[string]any{"err": err})
+}
+
+// DetailsETag says "ETag: {etag}"
+// in the language the app shows.
+func DetailsETag(etag string) string { return In(i18n.Locale()).DetailsETag(etag) }
+
+// DetailsETag says "ETag: {etag}"
+// in the language of msgs.
+func (msgs Messages) DetailsETag(etag string) string {
+	return Catalog.Format(msgs.locale, "detailsETag", map[string]any{"etag": etag})
 }

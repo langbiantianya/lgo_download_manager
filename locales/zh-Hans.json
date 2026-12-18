@@ -12,6 +12,9 @@
   "mainToolbarPauseAll": "暂停全部",
   "mainToolbarResumeAll": "恢复全部",
   "mainToolbarRetryFailed": "重试失败",
+  "mainToolbarCleanup": "清理",
+  "mainToolbarClearCompleted": "清除已完成",
+  "mainToolbarClearFailed": "清除失败",
   "mainToolbarSettings": "设置",
   "mainToolbarSearchPlaceholder": "搜索 URL 或保存路径…",
   "mainSidebarHeader": "任务筛选",
@@ -229,6 +232,9 @@
   "taskRowDeleteWithFilesBtn": "同时删除文件",
   "settingsBtPortBusy": "端口 {port} 已被占用，BT 客户端可能无法启动",
   "commonOk": "确定",
+  "mainClearCompletedConfirm": "确定清除所有已完成任务吗？已下载的文件会保留。",
+  "mainClearFailedConfirm": "确定清除所有失败任务吗？已下载的文件会保留。",
+  "mainClearConfirmBtn": "清除",
   "commonRetry": "重试",
   "commonError": "出错了",
   "@mainStatusDiskFormat": {
@@ -469,5 +475,102 @@
   "addTaskBtSelectNone": "全不选",
   "addTaskBtPreviewUnavailable": "无法解析种子文件列表，可在下方手动输入要下载的文件路径。",
   "addTaskBtFilesRequired": "请至少勾选一个要下载的文件",
-  "detailsBtSectionPiecesComplete": "完整分片（已校验）"
+  "detailsBtSectionPiecesComplete": "完整分片（已校验）",
+
+  "detailsStatus": "状态: {status}",
+  "detailsProgress": "进度: {progress} ({downloaded} / {total})",
+  "detailsSpeed": "速度: {speed}",
+  "detailsEta": "剩余时间: {eta}",
+  "detailsChunksCount": "分块数: {count}",
+  "detailsMinChunk": "最小分块: {size}",
+  "detailsResume": "断点续传: {value}",
+  "detailsYes": "支持",
+  "detailsNo": "不支持",
+  "detailsDigest": "校验值: {value}",
+  "detailsLastModified": "最后修改: {value}",
+  "detailsError": "错误: {err}",
+  "detailsETag": "ETag: {etag}",
+  "@detailsStatus": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsProgress": {
+    "placeholders": {
+      "progress": {
+        "type": "String"
+      },
+      "downloaded": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsSpeed": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsEta": {
+    "placeholders": {
+      "eta": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsChunksCount": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsMinChunk": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsResume": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsDigest": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsLastModified": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsError": {
+    "placeholders": {
+      "err": {
+        "type": "String"
+      }
+    }
+  },
+  "@detailsETag": {
+    "placeholders": {
+      "etag": {
+        "type": "String"
+      }
+    }
+  }
 }

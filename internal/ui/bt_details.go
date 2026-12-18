@@ -83,6 +83,15 @@ type btDetailsPanel struct {
 	// completeBuckets 是最近一次采样到的完整分片桶。
 	completeBuckets []uint8
 
+	// 操作按钮需要的任务状态与业务客户端。状态由事件流更新。
+	svc               rpc.Client
+	win               *mygo.Window
+	task              *api.Task
+	showStart         *ui.Signal[bool]
+	showPause         *ui.Signal[bool]
+	showResumeSeeding *ui.Signal[bool]
+	showStopSeeding   *ui.Signal[bool]
+
 	// 打开窗口时的静态快照。api.Task 不会被后续刷新改写,所以这几个
 	// 字段只在视图里读一次。
 	staticURL       string
@@ -136,6 +145,7 @@ func showBTDetails(t *api.Task, svc rpc.Client, parent *mygo.Window) *btDetailsP
 	titleStr := locales.DetailsTitle(name)
 
 	p := newBTDetailsPanel(t)
+	p.svc = svc
 
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:     titleStr,
@@ -148,47 +158,160 @@ func showBTDetails(t *api.Task, svc rpc.Client, parent *mygo.Window) *btDetailsP
 	})
 	// 轮询 goroutine 经窗口的 Update 回到主线程再写信号。
 	p.post = w.Update
+	p.win = w
 	w.Show()
 
-	registerDetailsWindow(t.ID, w, p.stop)
+	ch, unsub := svc.Subscribe()
+	events := newUIEventPump(w.Update, func(ev api.Event) {
+		if ev.Task != nil {
+			p.updateTask(ev.Task)
+		}
+	})
+	registerDetailsWindow(t.ID, w, func() {
+		p.stop()
+		events.stop()
+		unsub()
+	})
 	go p.poll(svc, t.ID)
+	go func() {
+		for ev := range ch {
+			if ev.Task == nil || ev.Task.ID != t.ID {
+				continue
+			}
+			events.enqueue(ev)
+		}
+	}()
 	return p
 }
 
 // newBTDetailsPanel 构造面板与它的一组信号。
 func newBTDetailsPanel(t *api.Task) *btDetailsPanel {
 	p := &btDetailsPanel{
-		lblName:       ui.NewSignal(""),
-		lblTotal:      ui.NewSignal("-"),
-		lblDownloaded: ui.NewSignal("-"),
-		lblUploaded:   ui.NewSignal("-"),
-		lblRatio:      ui.NewSignal("-"),
-		lblDownSpeed:  ui.NewSignal("-"),
-		lblUpSpeed:    ui.NewSignal("-"),
-		lblPeers:      ui.NewSignal("-"),
-		lblTotalPeers: ui.NewSignal("-"),
-		lblSeeders:    ui.NewSignal("-"),
-		lblLeechers:   ui.NewSignal("-"),
-		lblPieceLen:   ui.NewSignal("-"),
-		lblPieces:     ui.NewSignal("-"),
-		lblPiecesDone: ui.NewSignal("-"),
-		lblState:      ui.NewSignal(locales.DetailsBtStateWaiting()),
-		lblInfoHash:   ui.NewSignal("-"),
-		lblTrackers:   ui.NewSignal("-"),
-		lblNote:       ui.NewSignal(""),
-		files:         ui.NewSignalFunc([]*btFileRow(nil), slices.Equal),
-		post:          func(f func()) { f() },
-		done:          make(chan struct{}),
+		lblName:           ui.NewSignal(""),
+		lblTotal:          ui.NewSignal("-"),
+		lblDownloaded:     ui.NewSignal("-"),
+		lblUploaded:       ui.NewSignal("-"),
+		lblRatio:          ui.NewSignal("-"),
+		lblDownSpeed:      ui.NewSignal("-"),
+		lblUpSpeed:        ui.NewSignal("-"),
+		lblPeers:          ui.NewSignal("-"),
+		lblTotalPeers:     ui.NewSignal("-"),
+		lblSeeders:        ui.NewSignal("-"),
+		lblLeechers:       ui.NewSignal("-"),
+		lblPieceLen:       ui.NewSignal("-"),
+		lblPieces:         ui.NewSignal("-"),
+		lblPiecesDone:     ui.NewSignal("-"),
+		lblState:          ui.NewSignal(locales.DetailsBtStateWaiting()),
+		lblInfoHash:       ui.NewSignal("-"),
+		lblTrackers:       ui.NewSignal("-"),
+		lblNote:           ui.NewSignal(""),
+		files:             ui.NewSignalFunc([]*btFileRow(nil), slices.Equal),
+		showStart:         ui.NewSignal(false),
+		showPause:         ui.NewSignal(false),
+		showResumeSeeding: ui.NewSignal(false),
+		showStopSeeding:   ui.NewSignal(false),
+		post:              func(f func()) { f() },
+		done:              make(chan struct{}),
 	}
 	if t != nil {
+		cp := *t
+		p.task = &cp
 		p.lblName.Set(taskName(t))
 		p.staticURL = t.URL
 		p.staticProtocol = t.Protocol
 		p.staticPath = t.SavePath
 		p.staticCreated = t.CreatedAt
 		p.staticCompleted = t.CompletedAt
+		p.applyTaskStatus(t.Status)
 	}
 	return p
+}
+
+// applyTaskStatus 根据任务状态更新操作按钮的可见性。
+func (p *btDetailsPanel) applyTaskStatus(status api.Status) {
+	p.showStart.Set(status == api.StatusPending || status == api.StatusPaused ||
+		status == api.StatusFailed || status == api.StatusFileLost)
+	p.showPause.Set(status == api.StatusDownloading)
+	p.showResumeSeeding.Set(status == api.StatusCompleted)
+	p.showStopSeeding.Set(status == api.StatusSeeding)
+}
+
+// updateTask 用事件里的任务快照更新操作按钮状态。
+func (p *btDetailsPanel) updateTask(t *api.Task) {
+	if t == nil {
+		return
+	}
+	cp := *t
+	p.task = &cp
+	p.applyTaskStatus(cp.Status)
+}
+
+func (p *btDetailsPanel) taskID() string {
+	if p.task == nil {
+		return ""
+	}
+	return p.task.ID
+}
+
+func (p *btDetailsPanel) runAction(action func(string) error, optimistic *api.Status) {
+	if p.svc == nil || p.task == nil {
+		return
+	}
+	id := p.task.ID
+	prev := p.task.Status
+	if optimistic != nil {
+		p.task.Status = *optimistic
+		p.applyTaskStatus(*optimistic)
+	}
+	if err := action(id); err != nil {
+		p.task.Status = prev
+		p.applyTaskStatus(prev)
+		showError(p.win, err)
+	}
+}
+
+func (p *btDetailsPanel) start() {
+	if p.svc == nil {
+		return
+	}
+	down := api.StatusDownloading
+	p.runAction(p.svc.Start, &down)
+}
+
+func (p *btDetailsPanel) pause() {
+	if p.svc == nil {
+		return
+	}
+	paused := api.StatusPaused
+	p.runAction(p.svc.Pause, &paused)
+}
+
+func (p *btDetailsPanel) resumeSeeding() {
+	if p.svc == nil {
+		return
+	}
+	seeding := api.StatusSeeding
+	p.runAction(p.svc.ResumeSeeding, &seeding)
+}
+
+func (p *btDetailsPanel) stopSeeding() {
+	if p.svc == nil {
+		return
+	}
+	completed := api.StatusCompleted
+	p.runAction(p.svc.StopSeeding, &completed)
+}
+
+func (p *btDetailsPanel) deleteSelf() {
+	if p.svc == nil || p.task == nil {
+		return
+	}
+	cp := *p.task
+	confirmDeleteWith(&cp, p.svc, func() {
+		if p.win != nil {
+			p.win.Close()
+		}
+	})
 }
 
 // content 返回面板的视图。种子信息、文件清单与两张分片热力图放在
@@ -227,6 +350,21 @@ func (p *btDetailsPanel) infoView() {
 	ui.Column().Style(s.Of(s.Gap(6))).Children(func() {
 		ui.Text(func() string { return p.lblName.Get() }).
 			Style(s.Of(s.FontSize(16), s.FontWeight(s.Bold), s.SingleLine(true)))
+		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
+			ui.Show(func() bool { return p.showStart.Get() }, func() {
+				ui.Button(locales.TaskRowActionStart()).OnClick(func() { p.start() })
+			})
+			ui.Show(func() bool { return p.showPause.Get() }, func() {
+				ui.Button(locales.TaskRowActionPause()).OnClick(func() { p.pause() })
+			})
+			ui.Show(func() bool { return p.showResumeSeeding.Get() }, func() {
+				ui.Button(locales.TaskRowActionResumeSeeding()).OnClick(func() { p.resumeSeeding() })
+			})
+			ui.Show(func() bool { return p.showStopSeeding.Get() }, func() {
+				ui.Button(locales.TaskRowActionStopSeeding()).OnClick(func() { p.stopSeeding() })
+			})
+			ui.Button(locales.TaskRowActionDelete()).OnClick(func() { p.deleteSelf() })
+		})
 		ui.Divider()
 
 		ui.Text(locales.DetailsUrl(p.staticURL))

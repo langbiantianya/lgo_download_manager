@@ -563,6 +563,12 @@ func errorKindText(kind string) string {
 
 // confirmDelete 删除任务前先问一句，并让用户选择是否同时删除已下载文件。
 func confirmDelete(t *api.Task, svc rpc.Client) {
+	confirmDeleteWith(t, svc, nil)
+}
+
+// confirmDeleteWith 与 confirmDelete 相同，删除成功后再执行 onDeleted
+// （详情窗口用它关闭自身）。
+func confirmDeleteWith(t *api.Task, svc rpc.Client, onDeleted func()) {
 	if t == nil {
 		return
 	}
@@ -572,6 +578,10 @@ func confirmDelete(t *api.Task, svc rpc.Client) {
 		func(deleteFiles bool) {
 			if err := svc.Delete(t.ID, deleteFiles); err != nil {
 				showError(globalWin, err)
+				return
+			}
+			if onDeleted != nil {
+				onDeleted()
 			}
 		})
 }

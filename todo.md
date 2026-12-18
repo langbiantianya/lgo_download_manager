@@ -85,7 +85,7 @@
   Delete、Space（暂停/继续）、Ctrl+F（聚焦搜索）、Enter、Esc。框架支持 `ui.Shortcut`
   （mygo `ui/input.go:121`）。
 
-- [ ] **B4 [P1]（部分完成：已新增「重试失败」入口；仍缺清理已完成/已失败） 无「清除已完成 / 已失败」「重试全部失败」**
+- [x] **B4 [P1] 无「清除已完成 / 已失败」「重试全部失败」**
   工具栏只有新建/添加 Torrent/暂停全部/恢复全部/搜索/设置
   （`internal/ui/main_window.go:228-262`）。历史任务堆积后只能逐个点删除并逐个确认。
 
@@ -205,11 +205,11 @@
 
 ## E. 详情窗口
 
-- [ ] **E1 [P1] 详情窗口是纯只读，零个操作按钮**
+- [x] **E1 [P1] 详情窗口是纯只读，零个操作按钮**
   `internal/ui/chunk_details.go:147-166` 与 `internal/ui/bt_details.go:206-298` 无任何
   Button/OnClick；暂停/继续/删除必须关掉窗口回列表。
 
-- [ ] **E2 [P1] HTTP 详情信息量比任务行还少**
+- [x] **E2 [P1] HTTP 详情信息量比任务行还少**
   只有 8 个静态字段 + 分块马赛克（`chunk_details.go:151-162`），缺状态、进度、速度、
   ETA、错误信息、线程数、校验值、续传支持、ETag/Last-Modified。数据都在 `api.Task` 里
   （`internal/api/types.go:18-48`）。
