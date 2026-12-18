@@ -507,6 +507,7 @@ components:
         referer: { type: string }
         headers: { type: string }
         ftp_passive: { type: boolean }
+        insecure_skip_verify: { type: boolean }
         proxy_mode: { type: string }
         proxy_url: { type: string }
         proxy_bypass: { type: string }

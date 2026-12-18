@@ -291,9 +291,13 @@
     `reset_settings` RPC（HTTP/gRPC/proto/openapi 全链路）恢复默认值并
     同步落盘、调度器与界面。
 
-- [ ] **F3 [P2] 缺 SSL 证书校验开关、自定义 Header、URL 内嵌凭据解析**
+- [x] **F3 [P2] 缺 SSL 证书校验开关、自定义 Header、URL 内嵌凭据解析**
   新建任务只传 UA + Cookies（`add_task_dialog.go:872`），后端 `AuthOptions` 已有
   `Username/Password/Referer/代理覆盖`（`internal/api/types.go:111-122`）却无 UI 入口。
+  - 已实现：新建与编辑任务窗口新增用户名/密码/Referer/自定义请求头与
+    「忽略 HTTPS 证书错误」开关（契约/HTTP/gRPC/proto/传输池全链路）；
+    提交时自动提取 URL 内嵌 `user:pass@` 到认证字段并从保存的 URL 剥离凭据，
+    显式填写优先。
 
 - [ ] **F4 [P2] 无单任务限速**（只有全局上下行限速）
 

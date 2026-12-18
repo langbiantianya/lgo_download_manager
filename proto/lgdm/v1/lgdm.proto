@@ -184,6 +184,8 @@ message AuthOptions {
   string proxy_auto_config_url = 10;
   // 浏览器扩展透传的原始请求头（每行 "Name: value"）。
   string headers = 11;
+  // 跳过 HTTPS 证书校验（仅 HTTP/HTTPS/WebDAV）。
+  bool insecure_skip_verify = 12;
 }
 
 // AddTaskRequest 是「添加下载任务」的请求。

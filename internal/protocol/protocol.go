@@ -356,6 +356,8 @@ type AuthOptions struct {
 	// UserAgent/Cookies/Referer/Basic Auth 优先于同名头。
 	Headers    string
 	FTPPassive bool // 仅对 FTP 生效
+	// InsecureSkipVerify 跳过 HTTPS 证书校验，仅对 HTTP/HTTPS/WebDAV 生效。
+	InsecureSkipVerify bool
 
 	// ProxyMode 控制代理解析方式：System（默认）/ Disabled / Manual。
 	// 零值表示未指定，由 effectiveAuth 在驱动创建时合并全局默认。

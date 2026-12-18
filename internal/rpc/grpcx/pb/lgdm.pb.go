@@ -1025,9 +1025,11 @@ type AuthOptions struct {
 	ProxyBypass        string                 `protobuf:"bytes,9,opt,name=proxy_bypass,json=proxyBypass,proto3" json:"proxy_bypass,omitempty"`
 	ProxyAutoConfigUrl string                 `protobuf:"bytes,10,opt,name=proxy_auto_config_url,json=proxyAutoConfigUrl,proto3" json:"proxy_auto_config_url,omitempty"`
 	// 浏览器扩展透传的原始请求头（每行 "Name: value"）。
-	Headers       string `protobuf:"bytes,11,opt,name=headers,proto3" json:"headers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Headers string `protobuf:"bytes,11,opt,name=headers,proto3" json:"headers,omitempty"`
+	// 跳过 HTTPS 证书校验（仅 HTTP/HTTPS/WebDAV）。
+	InsecureSkipVerify bool `protobuf:"varint,12,opt,name=insecure_skip_verify,json=insecureSkipVerify,proto3" json:"insecure_skip_verify,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AuthOptions) Reset() {
@@ -1135,6 +1137,13 @@ func (x *AuthOptions) GetHeaders() string {
 		return x.Headers
 	}
 	return ""
+}
+
+func (x *AuthOptions) GetInsecureSkipVerify() bool {
+	if x != nil {
+		return x.InsecureSkipVerify
+	}
+	return false
 }
 
 // AddTaskRequest 是「添加下载任务」的请求。
@@ -2870,7 +2879,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x06filter\x18\x01 \x01(\x0e2\x15.lgdm.v1.StatusFilterR\x06filter\x12%\n" +
 	"\x04sort\x18\x02 \x01(\x0e2\x11.lgdm.v1.TaskSortR\x04sort\"3\n" +
 	"\fListResponse\x12#\n" +
-	"\x05tasks\x18\x01 \x03(\v2\r.lgdm.v1.TaskR\x05tasks\"\xf9\x02\n" +
+	"\x05tasks\x18\x01 \x03(\v2\r.lgdm.v1.TaskR\x05tasks\"\xab\x03\n" +
 	"\vAuthOptions\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\x12\x1d\n" +
@@ -2886,7 +2895,8 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\fproxy_bypass\x18\t \x01(\tR\vproxyBypass\x121\n" +
 	"\x15proxy_auto_config_url\x18\n" +
 	" \x01(\tR\x12proxyAutoConfigUrl\x12\x18\n" +
-	"\aheaders\x18\v \x01(\tR\aheaders\"\xd9\x02\n" +
+	"\aheaders\x18\v \x01(\tR\aheaders\x120\n" +
+	"\x14insecure_skip_verify\x18\f \x01(\bR\x12insecureSkipVerify\"\xd9\x02\n" +
 	"\x0eAddTaskRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1b\n" +
 	"\tsave_path\x18\x02 \x01(\tR\bsavePath\x121\n" +

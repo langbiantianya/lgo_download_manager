@@ -138,8 +138,9 @@ func TestSettingsRoundTripZero(t *testing.T) {
 func TestAuthRoundTrip(t *testing.T) {
 	in := api.AuthOptions{
 		Username: "u", Password: "p", UserAgent: "UA", Cookies: "C",
-		Referer: "r", FTPPassive: true, ProxyMode: api.ProxyModeDisabled,
-		ProxyURL: "http://p", ProxyBypass: "b", ProxyAutoConfigURL: "u",
+		Referer: "r", Headers: "X-A: b", FTPPassive: true, InsecureSkipVerify: true,
+		ProxyMode: api.ProxyModeDisabled,
+		ProxyURL:  "http://p", ProxyBypass: "b", ProxyAutoConfigURL: "u",
 	}
 	got := authFromPB(authToPB(in))
 	if !reflect.DeepEqual(got, in) {

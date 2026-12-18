@@ -39,6 +39,11 @@ type editTaskForm struct {
 	mirrors   *ui.Signal[string]
 	userAgent *ui.Signal[string]
 	cookies   *ui.Signal[string]
+	username  *ui.Signal[string]
+	password  *ui.Signal[string]
+	referer   *ui.Signal[string]
+	headers   *ui.Signal[string]
+	insecure  *ui.Signal[bool]
 
 	showThreads *ui.Signal[bool]
 	showMirrors *ui.Signal[bool]
@@ -90,6 +95,7 @@ func decodeTaskAuth(blob string) api.AuthOptions {
 		Referer            string          `json:"Referer"`
 		Headers            string          `json:"Headers"`
 		FTPPassive         bool            `json:"FTPPassive"`
+		InsecureSkipVerify bool            `json:"InsecureSkipVerify"`
 		ProxyMode          json.RawMessage `json:"ProxyMode"`
 		ProxyURL           string          `json:"ProxyURL"`
 		ProxyBypass        string          `json:"ProxyBypass"`
@@ -123,6 +129,7 @@ func decodeTaskAuth(blob string) api.AuthOptions {
 		Referer:            raw.Referer,
 		Headers:            raw.Headers,
 		FTPPassive:         raw.FTPPassive,
+		InsecureSkipVerify: raw.InsecureSkipVerify,
 		ProxyMode:          mode,
 		ProxyURL:           raw.ProxyURL,
 		ProxyBypass:        raw.ProxyBypass,
@@ -131,8 +138,8 @@ func decodeTaskAuth(blob string) api.AuthOptions {
 }
 
 // buildEditTaskParams 把表单输入组装成 EditTask 参数。保留任务原有认证
-// 中的其它字段，只覆盖界面上可改的 UA/Cookies。
-func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors, ua, cookies string) (api.EditTaskParams, error) {
+// 中的其它字段，覆盖界面上可改的 UA/Cookies/认证头/TLS 选项。
+func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors, ua, cookies, username, password, referer, headers string, insecure bool) (api.EditTaskParams, error) {
 	if t == nil {
 		return api.EditTaskParams{}, errors.New("ui: nil task")
 	}
@@ -156,6 +163,11 @@ func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors,
 	auth := decodeTaskAuth(t.AuthData)
 	auth.UserAgent = ua
 	auth.Cookies = cookies
+	auth.Username = strings.TrimSpace(username)
+	auth.Password = password
+	auth.Referer = strings.TrimSpace(referer)
+	auth.Headers = headers
+	auth.InsecureSkipVerify = insecure
 	return api.EditTaskParams{
 		ID:         t.ID,
 		SavePath:   savePath,
@@ -181,6 +193,11 @@ func newEditTaskForm(parent *mygo.Window, t *api.Task, svc rpc.Client) *editTask
 		mirrors:     ui.NewSignal(strings.Join(t.Mirrors, "\n")),
 		userAgent:   ui.NewSignal(auth.UserAgent),
 		cookies:     ui.NewSignal(auth.Cookies),
+		username:    ui.NewSignal(auth.Username),
+		password:    ui.NewSignal(auth.Password),
+		referer:     ui.NewSignal(auth.Referer),
+		headers:     ui.NewSignal(auth.Headers),
+		insecure:    ui.NewSignal(auth.InsecureSkipVerify),
 		showThreads: ui.NewSignal(!isBT),
 		showMirrors: ui.NewSignal(!isBT),
 		submitting:  ui.NewSignal(false),
@@ -192,62 +209,82 @@ func (f *editTaskForm) view() {
 	ui.Column().
 		Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(s.Pad(8, 12)), s.Gap(12))).
 		Children(func() {
-			ui.Form(func() {
-				pathLabel := locales.AddTaskSavePathLabel()
-				if f.isBT {
-					pathLabel = locales.AddTaskSaveDirLabel()
-				}
-				ui.Field(pathLabel, func() {
-					ui.Row().Style(s.Gap(8)).Children(func() {
-						ui.TextInput(f.savePath).
-							OnSubmit(f.submit).
-							Disabled(f.lockedPath).
-							Style(s.Grow(1), s.MinWidth(240))
-						ui.Button(locales.AddTaskBrowse()).
-							OnClick(f.browse).
-							Disabled(f.lockedPath)
-					})
-				}).Description(func() string {
-					if f.lockedPath {
-						return locales.EditTaskLockedHint()
+			ui.ScrollView().Style(s.Grow(1)).Children(func() {
+				ui.Form(func() {
+					pathLabel := locales.AddTaskSavePathLabel()
+					if f.isBT {
+						pathLabel = locales.AddTaskSaveDirLabel()
 					}
-					return ""
-				})
-
-				ui.DynamicOn(f.showThreads.Get, func(show bool) {
-					if !show {
-						return
-					}
-					ui.Field(locales.EditTaskThreadsLabel(), func() {
-						ui.TextInput(f.threads).Disabled(f.lockedPath)
+					ui.Field(pathLabel, func() {
+						ui.Row().Style(s.Gap(8)).Children(func() {
+							ui.TextInput(f.savePath).
+								OnSubmit(f.submit).
+								Disabled(f.lockedPath).
+								Style(s.Grow(1), s.MinWidth(240))
+							ui.Button(locales.AddTaskBrowse()).
+								OnClick(f.browse).
+								Disabled(f.lockedPath)
+						})
+					}).Description(func() string {
+						if f.lockedPath {
+							return locales.EditTaskLockedHint()
+						}
+						return ""
 					})
-				})
 
-				ui.Field(locales.AddTaskPriorityLabel(), func() {
-					ui.Select(f.priority, []string{
-						locales.AddTaskPriorityNormal(),
-						locales.AddTaskPriorityHigh(),
-						locales.AddTaskPriorityUrgent(),
+					ui.DynamicOn(f.showThreads.Get, func(show bool) {
+						if !show {
+							return
+						}
+						ui.Field(locales.EditTaskThreadsLabel(), func() {
+							ui.TextInput(f.threads).Disabled(f.lockedPath)
+						})
 					})
-				})
 
-				ui.DynamicOn(f.showMirrors.Get, func(show bool) {
-					if !show {
-						return
-					}
-					ui.Field(locales.AddTaskMirrorsLabel(), func() {
-						ui.TextArea(f.mirrors).
-							Placeholder(locales.AddTaskMirrorsPlaceholder()).
+					ui.Field(locales.AddTaskPriorityLabel(), func() {
+						ui.Select(f.priority, []string{
+							locales.AddTaskPriorityNormal(),
+							locales.AddTaskPriorityHigh(),
+							locales.AddTaskPriorityUrgent(),
+						})
+					})
+
+					ui.DynamicOn(f.showMirrors.Get, func(show bool) {
+						if !show {
+							return
+						}
+						ui.Field(locales.AddTaskMirrorsLabel(), func() {
+							ui.TextArea(f.mirrors).
+								Placeholder(locales.AddTaskMirrorsPlaceholder()).
+								Lines(2, 4)
+						})
+					})
+
+					ui.Field(locales.EditTaskUserAgentLabel(), func() {
+						ui.TextInput(f.userAgent)
+					})
+
+					ui.Field(locales.EditTaskCookiesLabel(), func() {
+						ui.TextArea(f.cookies).Lines(2, 4)
+					})
+
+					ui.Field(locales.TaskAuthUsernameLabel(), func() {
+						ui.TextInput(f.username)
+					})
+					ui.Field(locales.TaskAuthPasswordLabel(), func() {
+						ui.TextInput(f.password)
+					})
+					ui.Field(locales.TaskAuthRefererLabel(), func() {
+						ui.TextInput(f.referer)
+					})
+					ui.Field(locales.TaskAuthHeadersLabel(), func() {
+						ui.TextArea(f.headers).
+							Placeholder(locales.TaskAuthHeadersPlaceholder()).
 							Lines(2, 4)
 					})
-				})
-
-				ui.Field(locales.EditTaskUserAgentLabel(), func() {
-					ui.TextInput(f.userAgent)
-				})
-
-				ui.Field(locales.EditTaskCookiesLabel(), func() {
-					ui.TextArea(f.cookies).Lines(2, 4)
+					ui.Field(locales.TaskAuthInsecureTLSLabel(), func() {
+						ui.Switch(f.insecure, "")
+					})
 				})
 			})
 
@@ -318,6 +355,11 @@ func (f *editTaskForm) submit() {
 		f.mirrors.Peek(),
 		f.userAgent.Peek(),
 		f.cookies.Peek(),
+		strings.TrimSpace(f.username.Peek()),
+		f.password.Peek(),
+		strings.TrimSpace(f.referer.Peek()),
+		f.headers.Peek(),
+		f.insecure.Peek(),
 	)
 	if err != nil {
 		f.submitLatch.Store(false)

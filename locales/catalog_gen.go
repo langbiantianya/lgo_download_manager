@@ -3607,6 +3607,66 @@ func (msgs Messages) EditTaskCookiesLabel() string {
 	return Catalog.Format(msgs.locale, "editTaskCookiesLabel", nil)
 }
 
+// TaskAuthUsernameLabel says "用户名"
+// in the language the app shows.
+func TaskAuthUsernameLabel() string { return In(i18n.Locale()).TaskAuthUsernameLabel() }
+
+// TaskAuthUsernameLabel says "用户名"
+// in the language of msgs.
+func (msgs Messages) TaskAuthUsernameLabel() string {
+	return Catalog.Format(msgs.locale, "taskAuthUsernameLabel", nil)
+}
+
+// TaskAuthPasswordLabel says "密码"
+// in the language the app shows.
+func TaskAuthPasswordLabel() string { return In(i18n.Locale()).TaskAuthPasswordLabel() }
+
+// TaskAuthPasswordLabel says "密码"
+// in the language of msgs.
+func (msgs Messages) TaskAuthPasswordLabel() string {
+	return Catalog.Format(msgs.locale, "taskAuthPasswordLabel", nil)
+}
+
+// TaskAuthRefererLabel says "来源页（Referer）"
+// in the language the app shows.
+func TaskAuthRefererLabel() string { return In(i18n.Locale()).TaskAuthRefererLabel() }
+
+// TaskAuthRefererLabel says "来源页（Referer）"
+// in the language of msgs.
+func (msgs Messages) TaskAuthRefererLabel() string {
+	return Catalog.Format(msgs.locale, "taskAuthRefererLabel", nil)
+}
+
+// TaskAuthHeadersLabel says "自定义请求头"
+// in the language the app shows.
+func TaskAuthHeadersLabel() string { return In(i18n.Locale()).TaskAuthHeadersLabel() }
+
+// TaskAuthHeadersLabel says "自定义请求头"
+// in the language of msgs.
+func (msgs Messages) TaskAuthHeadersLabel() string {
+	return Catalog.Format(msgs.locale, "taskAuthHeadersLabel", nil)
+}
+
+// TaskAuthHeadersPlaceholder says "每行一个，例如 X-Token: abc"
+// in the language the app shows.
+func TaskAuthHeadersPlaceholder() string { return In(i18n.Locale()).TaskAuthHeadersPlaceholder() }
+
+// TaskAuthHeadersPlaceholder says "每行一个，例如 X-Token: abc"
+// in the language of msgs.
+func (msgs Messages) TaskAuthHeadersPlaceholder() string {
+	return Catalog.Format(msgs.locale, "taskAuthHeadersPlaceholder", nil)
+}
+
+// TaskAuthInsecureTLSLabel says "忽略 HTTPS 证书错误"
+// in the language the app shows.
+func TaskAuthInsecureTLSLabel() string { return In(i18n.Locale()).TaskAuthInsecureTLSLabel() }
+
+// TaskAuthInsecureTLSLabel says "忽略 HTTPS 证书错误"
+// in the language of msgs.
+func (msgs Messages) TaskAuthInsecureTLSLabel() string {
+	return Catalog.Format(msgs.locale, "taskAuthInsecureTLSLabel", nil)
+}
+
 // EditTaskLockedHint says "已有下载进度，保存路径与线程数不可修改"
 // in the language the app shows.
 func EditTaskLockedHint() string { return In(i18n.Locale()).EditTaskLockedHint() }

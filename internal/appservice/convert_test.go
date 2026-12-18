@@ -111,13 +111,15 @@ func TestSettingsRoundTrip(t *testing.T) {
 func TestAuthOptionsRoundTrip(t *testing.T) {
 	src := api.AuthOptions{
 		Username: "u", Password: "p", UserAgent: "UA", Cookies: "C",
-		Referer: "r", FTPPassive: true, ProxyMode: api.ProxyModeManual,
+		Referer: "r", Headers: "X-A: b", FTPPassive: true,
+		InsecureSkipVerify: true, ProxyMode: api.ProxyModeManual,
 		ProxyURL: "http://p", ProxyBypass: "b", ProxyAutoConfigURL: "u",
 	}
 	// 契约层 → 协议层
 	proto := toProtocolAuthOptions(src)
 	if proto.Username != "u" || proto.Password != "p" || proto.UserAgent != "UA" ||
-		proto.Cookies != "C" || proto.Referer != "r" || !proto.FTPPassive ||
+		proto.Cookies != "C" || proto.Referer != "r" || proto.Headers != "X-A: b" ||
+		!proto.FTPPassive || !proto.InsecureSkipVerify ||
 		proto.ProxyMode != protocol.ProxyModeManual || proto.ProxyURL != "http://p" ||
 		proto.ProxyBypass != "b" || proto.ProxyAutoConfigURL != "u" {
 		t.Fatalf("凭据转协议层不对: %+v", proto)

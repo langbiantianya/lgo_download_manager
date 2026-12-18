@@ -9,6 +9,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -219,6 +220,13 @@ type addTaskForm struct {
 	mirrors     *ui.Signal[string]
 	showMirrors *ui.Signal[bool]
 
+	// 任务级认证与 TLS 选项（HTTP/HTTPS/WebDAV/FTP）。
+	username     *ui.Signal[string]
+	password     *ui.Signal[string]
+	referer      *ui.Signal[string]
+	headers      *ui.Signal[string]
+	insecureSkip *ui.Signal[bool]
+
 	// BT 任务级选项：顺序下载（边下边播）与选择性下载文件列表。
 	// showBT 仅在单条 BT 链接时置真。
 	btSequential *ui.Signal[bool]
@@ -293,6 +301,11 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 		startNow:     ui.NewSignal(true),
 		mirrors:      ui.NewSignal(""),
 		showMirrors:  ui.NewSignal(true),
+		username:     ui.NewSignal(""),
+		password:     ui.NewSignal(""),
+		referer:      ui.NewSignal(""),
+		headers:      ui.NewSignal(preset.Headers),
+		insecureSkip: ui.NewSignal(false),
 		btSequential: ui.NewSignal(false),
 		btFiles:      ui.NewSignal(""),
 		showBT:       ui.NewSignal(false),
@@ -336,87 +349,107 @@ func (f *addTaskForm) view() {
 			s.Gap(12),
 		)).
 		Children(func() {
-			ui.Form(func() {
-				ui.Field(locales.AddTaskUrlLabel(), func() {
-					ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
-						ui.TextArea(f.url).
-							Placeholder(locales.AddTaskUrlPlaceholder()).
-							Lines(3, 3).
-							OnSubmit(f.startDownload).
-							Style(s.Grow(1))
-						ui.Button(locales.AddTaskPickTorrent()).OnClick(f.pickTorrent)
-					})
-				}).Error(func() string {
-					// 提交失败之前不打扰用户;之后空 URL 会标红并给出提示。
-					if !f.touched.Get() {
-						return ""
-					}
-					if err := notEmptyValidator()(f.url.Get()); err != nil {
-						return err.Error()
-					}
-					return ""
-				})
-
-				ui.Field(locales.AddTaskSizeLabel(), func() {
-					ui.Text(f.sizeText).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-				})
-
-				ui.Field(locales.AddTaskPriorityLabel(), func() {
-					ui.Select(f.priority, []string{
-						locales.AddTaskPriorityNormal(),
-						locales.AddTaskPriorityHigh(),
-						locales.AddTaskPriorityUrgent(),
-					})
-				})
-
-				ui.Field(locales.AddTaskStartNowLabel(), func() {
-					ui.Checkbox(f.startNow, locales.AddTaskStartNowCheck())
-				})
-
-				ui.DynamicOn(f.showMirrors.Get, func(show bool) {
-					if !show {
-						return
-					}
-					ui.Field(locales.AddTaskMirrorsLabel(), func() {
-						ui.TextArea(f.mirrors).
-							Placeholder(locales.AddTaskMirrorsPlaceholder()).
-							Lines(2, 4)
-					})
-				})
-
-				ui.DynamicOn(f.showBT.Get, func(show bool) {
-					if !show {
-						return
-					}
-					ui.Field(locales.AddTaskBtSequentialLabel(), func() {
-						ui.Checkbox(f.btSequential, locales.AddTaskBtSequentialCheck())
-					})
-					ui.Field(locales.AddTaskBtFilesLabel(), func() {
-						f.btFilesField()
-					})
-				})
-
-				// 保存路径的标签会随 URL 形态切换:普通任务是「保存路径」
-				// (单个文件),BT 任务与批量任务是「保存目录」(其下落在
-				// 多个文件)。标签是 Field 的构造参数,只能在重建时改,
-				// 所以用 DynamicOn 只在「目录/文件」切换时重建这一项。
-				ui.DynamicOn(f.isDir.Get, func(isDir bool) {
-					label := locales.AddTaskSavePathLabel()
-					if isDir {
-						label = locales.AddTaskSaveDirLabel()
-					}
-					ui.Field(label, func() {
-						ui.Row().Style(s.Gap(8)).Children(func() {
-							ui.TextInput(f.savePath).
+			ui.ScrollView().Style(s.Grow(1)).Children(func() {
+				ui.Form(func() {
+					ui.Field(locales.AddTaskUrlLabel(), func() {
+						ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
+							ui.TextArea(f.url).
+								Placeholder(locales.AddTaskUrlPlaceholder()).
+								Lines(3, 3).
 								OnSubmit(f.startDownload).
-								Style(s.Grow(1), s.MinWidth(240))
-							ui.Button(locales.AddTaskBrowse()).OnClick(f.browse)
+								Style(s.Grow(1))
+							ui.Button(locales.AddTaskPickTorrent()).OnClick(f.pickTorrent)
 						})
-					}).Description(func() string {
-						if !f.btHint.Get() {
+					}).Error(func() string {
+						// 提交失败之前不打扰用户;之后空 URL 会标红并给出提示。
+						if !f.touched.Get() {
 							return ""
 						}
-						return locales.AddTaskBtHint()
+						if err := notEmptyValidator()(f.url.Get()); err != nil {
+							return err.Error()
+						}
+						return ""
+					})
+
+					ui.Field(locales.AddTaskSizeLabel(), func() {
+						ui.Text(f.sizeText).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+					})
+
+					ui.Field(locales.AddTaskPriorityLabel(), func() {
+						ui.Select(f.priority, []string{
+							locales.AddTaskPriorityNormal(),
+							locales.AddTaskPriorityHigh(),
+							locales.AddTaskPriorityUrgent(),
+						})
+					})
+
+					ui.Field(locales.AddTaskStartNowLabel(), func() {
+						ui.Checkbox(f.startNow, locales.AddTaskStartNowCheck())
+					})
+
+					ui.DynamicOn(f.showMirrors.Get, func(show bool) {
+						if !show {
+							return
+						}
+						ui.Field(locales.AddTaskMirrorsLabel(), func() {
+							ui.TextArea(f.mirrors).
+								Placeholder(locales.AddTaskMirrorsPlaceholder()).
+								Lines(2, 4)
+						})
+					})
+
+					ui.DynamicOn(f.showBT.Get, func(show bool) {
+						if !show {
+							return
+						}
+						ui.Field(locales.AddTaskBtSequentialLabel(), func() {
+							ui.Checkbox(f.btSequential, locales.AddTaskBtSequentialCheck())
+						})
+						ui.Field(locales.AddTaskBtFilesLabel(), func() {
+							f.btFilesField()
+						})
+					})
+
+					// 保存路径的标签会随 URL 形态切换:普通任务是「保存路径」
+					// (单个文件),BT 任务与批量任务是「保存目录」(其下落在
+					// 多个文件)。标签是 Field 的构造参数,只能在重建时改,
+					// 所以用 DynamicOn 只在「目录/文件」切换时重建这一项。
+					ui.DynamicOn(f.isDir.Get, func(isDir bool) {
+						label := locales.AddTaskSavePathLabel()
+						if isDir {
+							label = locales.AddTaskSaveDirLabel()
+						}
+						ui.Field(label, func() {
+							ui.Row().Style(s.Gap(8)).Children(func() {
+								ui.TextInput(f.savePath).
+									OnSubmit(f.startDownload).
+									Style(s.Grow(1), s.MinWidth(240))
+								ui.Button(locales.AddTaskBrowse()).OnClick(f.browse)
+							})
+						}).Description(func() string {
+							if !f.btHint.Get() {
+								return ""
+							}
+							return locales.AddTaskBtHint()
+						})
+					})
+
+					ui.Field(locales.TaskAuthUsernameLabel(), func() {
+						ui.TextInput(f.username)
+					})
+					ui.Field(locales.TaskAuthPasswordLabel(), func() {
+						ui.TextInput(f.password)
+					})
+					ui.Field(locales.TaskAuthRefererLabel(), func() {
+						ui.TextInput(f.referer)
+					})
+					ui.Field(locales.TaskAuthHeadersLabel(), func() {
+						ui.TextArea(f.headers).
+							Placeholder(locales.TaskAuthHeadersPlaceholder()).
+							Lines(2, 4)
+					})
+					ui.Field(locales.TaskAuthInsecureTLSLabel(), func() {
+						ui.Switch(f.insecureSkip, "")
 					})
 				})
 			})
@@ -902,9 +935,13 @@ func (f *addTaskForm) startDownload() {
 		cookies = f.preset.Cookies
 	}
 	taskAuth := api.AuthOptions{
-		UserAgent: ua,
-		Cookies:   cookies,
-		Headers:   f.preset.Headers,
+		UserAgent:          ua,
+		Cookies:            cookies,
+		Username:           strings.TrimSpace(f.username.Peek()),
+		Password:           f.password.Peek(),
+		Referer:            strings.TrimSpace(f.referer.Peek()),
+		Headers:            f.headers.Peek(),
+		InsecureSkipVerify: f.insecureSkip.Peek(),
 	}
 	threads := GlobalSettings.DefaultThreads
 	minChunk := GlobalSettings.MinChunkSize
@@ -955,6 +992,8 @@ func (f *addTaskForm) startDownload() {
 		}
 		for i, rawURL := range urls {
 			rawURL = normalizeTorrentSource(rawURL)
+			urlAuth := taskAuth
+			rawURL, urlAuth = extractEmbeddedURLAuth(rawURL, urlAuth)
 			done := i + 1
 			commit(func() {
 				f.submitText.Set(locales.AddTaskSubmitting(strconv.Itoa(done), strconv.Itoa(total)))
@@ -1025,7 +1064,7 @@ func (f *addTaskForm) startDownload() {
 				Mirrors:      mirrors,
 				BTSequential: btSequential,
 				BTFiles:      btFiles,
-				Auth:         taskAuth,
+				Auth:         urlAuth,
 			})
 			if err == nil && tk != nil && startNow {
 				err = svc.Start(tk.ID)
@@ -1109,6 +1148,22 @@ func notEmptyValidator() func(string) error {
 		}
 		return nil
 	}
+}
+
+// extractEmbeddedURLAuth 解析 URL 中的 user:pass@ 凭据并写入认证选项，
+// 同时从保存的 URL 中移除 userinfo 避免凭据留在任务记录与日志里。
+// 显式填写的用户名/密码优先于 URL 内嵌凭据。
+func extractEmbeddedURLAuth(rawURL string, auth api.AuthOptions) (string, api.AuthOptions) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.User == nil {
+		return rawURL, auth
+	}
+	if auth.Username == "" && auth.Password == "" {
+		auth.Username = u.User.Username()
+		auth.Password, _ = u.User.Password()
+	}
+	u.User = nil
+	return u.String(), auth
 }
 
 // parseDownloadURLs 支持一次粘贴多行链接，过滤空行并去重。重复链接

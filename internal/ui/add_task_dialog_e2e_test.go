@@ -527,3 +527,89 @@ func TestHandleDroppedPathsFeedback(t *testing.T) {
 		t.Fatal("空路径不应触发任何回调")
 	}
 }
+
+// TestAddTaskDialog_AuthAndTLSFields 验证新建任务支持自定义认证头、
+// Referer、Basic Auth 与跳过 HTTPS 证书校验。
+func TestAddTaskDialog_AuthAndTLSFields(t *testing.T) {
+	saveDir := t.TempDir()
+	withAddTaskTestSettings(t, api.Settings{
+		DefaultSaveDir: saveDir,
+		DefaultThreads: 2,
+		MinChunkSize:   1 << 20,
+	})
+
+	svc := &addTaskTestSvc{}
+	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: "https://example.com/private.bin"})
+	tt := ui.NewTester(f.view, 640, 560)
+	tt.Frame()
+	for _, label := range []func() string{
+		locales.TaskAuthUsernameLabel,
+		locales.TaskAuthPasswordLabel,
+		locales.TaskAuthRefererLabel,
+		locales.TaskAuthHeadersLabel,
+		locales.TaskAuthInsecureTLSLabel,
+	} {
+		if !tt.HasExactText(label()) {
+			t.Errorf("新建任务表单缺少认证字段 %q", label())
+		}
+	}
+
+	f.username.Set("alice")
+	f.password.Set("secret")
+	f.referer.Set("https://ref.example/")
+	f.headers.Set("X-Token: abc\nX-Mode: raw")
+	f.insecureSkip.Set(true)
+	tt.Frame()
+	if err := tt.Click(locales.AddTaskStart()); err != nil {
+		t.Fatalf("click start: %v", err)
+	}
+	adds, _ := svc.recorded()
+	if len(adds) != 1 {
+		t.Fatalf("AddTask 调用 %d 次, want 1", len(adds))
+	}
+	auth := adds[0].Auth
+	if auth.Username != "alice" || auth.Password != "secret" ||
+		auth.Referer != "https://ref.example/" ||
+		auth.Headers != "X-Token: abc\nX-Mode: raw" || !auth.InsecureSkipVerify {
+		t.Fatalf("AddTask Auth = %+v", auth)
+	}
+}
+
+// TestAddTaskDialog_EmbeddedURLCredentials 验证 URL 内嵌 user:pass 会
+// 提取到认证字段并从任务 URL 中剥离；显式填写优先。
+func TestAddTaskDialog_EmbeddedURLCredentials(t *testing.T) {
+	withAddTaskTestSettings(t, api.Settings{
+		DefaultSaveDir: t.TempDir(),
+		DefaultThreads: 2,
+		MinChunkSize:   1 << 20,
+	})
+
+	svc := &addTaskTestSvc{}
+	f := newAddTaskTestForm(t, svc, addTaskPreset{
+		URL: "https://alice:secret@example.com/files/hidden.bin",
+	})
+	tt := ui.NewTester(f.view, 640, 560)
+	_ = tt
+	if err := tt.Click(locales.AddTaskStart()); err != nil {
+		t.Fatalf("click start: %v", err)
+	}
+	adds, _ := svc.recorded()
+	if len(adds) != 1 {
+		t.Fatalf("AddTask 调用 %d 次, want 1", len(adds))
+	}
+	if adds[0].URL != "https://example.com/files/hidden.bin" {
+		t.Fatalf("保存的 URL = %q, want 剥离凭据后的地址", adds[0].URL)
+	}
+	if adds[0].Auth.Username != "alice" || adds[0].Auth.Password != "secret" {
+		t.Fatalf("内嵌凭据未提取: %+v", adds[0].Auth)
+	}
+
+	// 显式用户名/密码覆盖 URL 内嵌凭据。
+	clean, auth := extractEmbeddedURLAuth(
+		"https://alice:secret@example.com/a.bin",
+		api.AuthOptions{Username: "bob", Password: "pw2"},
+	)
+	if clean != "https://example.com/a.bin" || auth.Username != "bob" || auth.Password != "pw2" {
+		t.Fatalf("显式凭据应优先且 URL 被清理: url=%q auth=%+v", clean, auth)
+	}
+}

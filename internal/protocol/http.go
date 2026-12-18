@@ -100,6 +100,8 @@ type transportKey struct {
 	// 池必须分开：h1 请求不能复用 h2 连接，否则多路复用会把全部分片
 	// 挤进同一条 TCP 连接、共享一个拥塞窗口。
 	http2 bool
+	// insecure 区分是否跳过 HTTPS 证书校验，连接池必须按该设置隔离。
+	insecure bool
 }
 
 type pooledTransport struct {
@@ -132,6 +134,17 @@ var (
 
 func newHTTPTransport(auth AuthOptions, allowHTTP2 bool) *http.Transport {
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	var tlsCfg *tls.Config
+	if tlsClientConfig != nil || auth.InsecureSkipVerify {
+		if tlsClientConfig != nil {
+			tlsCfg = tlsClientConfig.Clone()
+		} else {
+			tlsCfg = &tls.Config{}
+		}
+		if auth.InsecureSkipVerify {
+			tlsCfg.InsecureSkipVerify = true
+		}
+	}
 	return &http.Transport{
 		Proxy:                 proxyFunc(auth),
 		DialContext:           dialer.DialContext,
@@ -150,7 +163,7 @@ func newHTTPTransport(auth AuthOptions, allowHTTP2 bool) *http.Transport {
 		// 下载必须保存服务器提供的原始字节，不能让 Transport 自动解压
 		// gzip/br 响应，否则 Range 偏移和 Content-Length 都会失真。
 		DisableCompression: true,
-		TLSClientConfig:    tlsClientConfig,
+		TLSClientConfig:    tlsCfg,
 	}
 }
 
@@ -162,6 +175,7 @@ func acquireHTTPTransport(rawAuth AuthOptions, allowHTTP2 bool) (*http.Transport
 		proxyBypass: strings.TrimSpace(auth.ProxyBypass),
 		proxyPACURL: strings.TrimSpace(auth.ProxyAutoConfigURL),
 		http2:       allowHTTP2,
+		insecure:    auth.InsecureSkipVerify,
 	}
 	now := time.Now()
 

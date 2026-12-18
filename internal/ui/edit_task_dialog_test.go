@@ -21,13 +21,14 @@ import (
 func TestDecodeTaskAuthPreservesFields(t *testing.T) {
 	blob := `{"Username":"u","Password":"p","UserAgent":"UA/1","Cookies":"sid=1",` +
 		`"Referer":"https://ref.example","Headers":"X-A: b","FTPPassive":true,` +
-		`"ProxyMode":2,"ProxyURL":"http://proxy:8080","ProxyBypass":"localhost",` +
+		`"InsecureSkipVerify":true,"ProxyMode":2,"ProxyURL":"http://proxy:8080","ProxyBypass":"localhost",` +
 		`"ProxyAutoConfigURL":"wpad"}`
 	got := decodeTaskAuth(blob)
 	want := api.AuthOptions{
 		Username: "u", Password: "p", UserAgent: "UA/1", Cookies: "sid=1",
 		Referer: "https://ref.example", Headers: "X-A: b", FTPPassive: true,
-		ProxyMode: api.ProxyModeManual, ProxyURL: "http://proxy:8080",
+		InsecureSkipVerify: true,
+		ProxyMode:          api.ProxyModeManual, ProxyURL: "http://proxy:8080",
 		ProxyBypass: "localhost", ProxyAutoConfigURL: "wpad",
 	}
 	if got != want {
@@ -55,7 +56,7 @@ func TestBuildEditTaskParams(t *testing.T) {
 	}
 	params, err := buildEditTaskParams(task, " /tmp/b.bin ", " 8 ", locales.AddTaskPriorityUrgent(),
 		"https://mirror.example.com/b.bin\nhttps://mirror2.example.com/b.bin",
-		"UA/2", "sid=2")
+		"UA/2", "sid=2", " u2 ", "p2", " https://ref2 ", "X-B: c", true)
 	if err != nil {
 		t.Fatalf("buildEditTaskParams: %v", err)
 	}
@@ -65,23 +66,24 @@ func TestBuildEditTaskParams(t *testing.T) {
 	if len(params.Mirrors) != 2 || params.Mirrors[0] != "https://mirror.example.com/b.bin" || params.Mirrors[1] != "https://mirror2.example.com/b.bin" {
 		t.Fatalf("Mirrors = %v", params.Mirrors)
 	}
-	if params.Auth.Username != "u" || params.Auth.Password != "p" || params.Auth.Referer != "https://ref" ||
+	if params.Auth.Username != "u2" || params.Auth.Password != "p2" || params.Auth.Referer != "https://ref2" ||
+		params.Auth.Headers != "X-B: c" || !params.Auth.InsecureSkipVerify ||
 		!params.Auth.FTPPassive || params.Auth.ProxyMode != api.ProxyModeManual ||
 		params.Auth.ProxyURL != "http://proxy" || params.Auth.ProxyBypass != "lan" ||
 		params.Auth.ProxyAutoConfigURL != "wpad" {
-		t.Fatalf("认证的其它字段没有保留: %+v", params.Auth)
+		t.Fatalf("认证字段处理不对: %+v", params.Auth)
 	}
 	if params.Auth.UserAgent != "UA/2" || params.Auth.Cookies != "sid=2" {
 		t.Fatalf("UA/Cookies 未更新: %+v", params.Auth)
 	}
 
-	if _, err := buildEditTaskParams(task, "  ", "4", locales.AddTaskPriorityNormal(), "", "", ""); err == nil {
+	if _, err := buildEditTaskParams(task, "  ", "4", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", false); err == nil {
 		t.Fatal("空保存路径应报错")
 	}
-	if _, err := buildEditTaskParams(task, "/tmp/x", "zero", locales.AddTaskPriorityNormal(), "", "", ""); err == nil {
+	if _, err := buildEditTaskParams(task, "/tmp/x", "zero", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", false); err == nil {
 		t.Fatal("非法线程数应报错")
 	}
-	if _, err := buildEditTaskParams(task, "/tmp/x", "0", locales.AddTaskPriorityNormal(), "", "", ""); err == nil {
+	if _, err := buildEditTaskParams(task, "/tmp/x", "0", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", false); err == nil {
 		t.Fatal("线程数为 0 应报错")
 	}
 
@@ -90,7 +92,7 @@ func TestBuildEditTaskParams(t *testing.T) {
 		SavePath: "/tmp/bt", Protocol: "BT", ChunkCount: 7,
 	}
 	bp, err := buildEditTaskParams(bt, "/tmp/bt2", "99", locales.AddTaskPriorityHigh(),
-		"https://mirror.example.com/x", "UA", "c=1")
+		"https://mirror.example.com/x", "UA", "c=1", "", "", "", "", false)
 	if err != nil {
 		t.Fatalf("BT buildEditTaskParams: %v", err)
 	}
@@ -142,6 +144,11 @@ func TestEditTaskFormSubmit(t *testing.T) {
 	f.mirrors.Set("https://mirror.example.com/b.bin")
 	f.userAgent.Set("UA/2")
 	f.cookies.Set("sid=2")
+	f.username.Set("u2")
+	f.password.Set("p2")
+	f.referer.Set("https://ref2")
+	f.headers.Set("X-B: c")
+	f.insecure.Set(true)
 
 	done := make(chan struct{})
 	f.post = func(fn func()) {
@@ -163,7 +170,9 @@ func TestEditTaskFormSubmit(t *testing.T) {
 	if got.ID != "t1" || got.SavePath != "/tmp/b.bin" || got.ChunkCount != 6 || got.Priority != 1 {
 		t.Fatalf("提交参数 = %+v", got)
 	}
-	if got.Auth.UserAgent != "UA/2" || got.Auth.Cookies != "sid=2" {
+	if got.Auth.UserAgent != "UA/2" || got.Auth.Cookies != "sid=2" ||
+		got.Auth.Username != "u2" || got.Auth.Password != "p2" ||
+		got.Auth.Referer != "https://ref2" || got.Auth.Headers != "X-B: c" || !got.Auth.InsecureSkipVerify {
 		t.Fatalf("提交认证 = %+v", got.Auth)
 	}
 	if f.submitting.Peek() {

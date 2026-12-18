@@ -122,6 +122,7 @@ type AuthOptions struct {
 	Referer            string    `json:"referer"`
 	Headers            string    `json:"headers,omitempty"`
 	FTPPassive         bool      `json:"ftp_passive"`
+	InsecureSkipVerify bool      `json:"insecure_skip_verify,omitempty"`
 	ProxyMode          ProxyMode `json:"proxy_mode"`
 	ProxyURL           string    `json:"proxy_url"`
 	ProxyBypass        string    `json:"proxy_bypass"`
