@@ -345,5 +345,7 @@
   "editTaskCookiesLabel": "Cookies",
   "editTaskLockedHint": "Загрузка уже началась; путь сохранения и число потоков изменить нельзя",
   "editTaskEmptyPath": "Укажите путь сохранения",
-  "editTaskRunningError": "Приостановите задачу перед редактированием"
+  "editTaskRunningError": "Приостановите задачу перед редактированием",
+  "mainToolbarClearSearch": "Очистить поиск",
+  "mainToolbarSearchResults": "Результатов: {count}"
 }

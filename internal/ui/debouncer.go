@@ -50,3 +50,10 @@ func (d *debouncer) Stop() {
 		d.timer.Stop()
 	}
 }
+
+// Cancel 取消尚未执行的触发并让它失效：即使定时器已经进入回调，
+// IsCurrent 也会返回 false，调用方据此丢弃过期结果。
+func (d *debouncer) Cancel() {
+	d.seq.Add(1)
+	d.Stop()
+}

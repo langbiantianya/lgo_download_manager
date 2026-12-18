@@ -7,6 +7,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 
@@ -42,6 +43,10 @@ type taskList struct {
 	headerStatus *ui.Signal[string]
 	emptyText    *ui.Signal[string]
 	showEmpty    *ui.Signal[bool]
+
+	// 搜索命中数：搜索框非空且结果就绪时显示「N 个结果」。
+	searchCount     *ui.Signal[string]
+	showSearchCount *ui.Signal[bool]
 
 	// 取数失败时显示错误条与重试按钮，而不是把它伪装成空列表。
 	showLoadError *ui.Signal[bool]
@@ -86,20 +91,22 @@ type taskList struct {
 // newTaskList 只建立状态，不创建任何元素（元素必须由视图函数创建）。
 func newTaskList(svc rpc.Client, filter *ui.Signal[string]) *taskList {
 	return &taskList{
-		svc:           svc,
-		filter:        filter,
-		searchQ:       ui.NewSignal(""),
-		items:         ui.NewSignalFunc([]*api.Task(nil), nil),
-		selected:      ui.NewSet[string](),
-		headerName:    ui.NewSignal(""),
-		headerSize:    ui.NewSignal(""),
-		headerStatus:  ui.NewSignal(""),
-		emptyText:     ui.NewSignal(""),
-		showEmpty:     ui.NewSignal(false),
-		showLoadError: ui.NewSignal(false),
-		loadErrorText: ui.NewSignal(""),
-		post:          postMain,
-		rowMap:        map[string]*taskRowSignals{},
+		svc:             svc,
+		filter:          filter,
+		searchQ:         ui.NewSignal(""),
+		items:           ui.NewSignalFunc([]*api.Task(nil), nil),
+		selected:        ui.NewSet[string](),
+		headerName:      ui.NewSignal(""),
+		headerSize:      ui.NewSignal(""),
+		headerStatus:    ui.NewSignal(""),
+		emptyText:       ui.NewSignal(""),
+		showEmpty:       ui.NewSignal(false),
+		searchCount:     ui.NewSignal(""),
+		showSearchCount: ui.NewSignal(false),
+		showLoadError:   ui.NewSignal(false),
+		loadErrorText:   ui.NewSignal(""),
+		post:            postMain,
+		rowMap:          map[string]*taskRowSignals{},
 	}
 }
 
@@ -165,6 +172,7 @@ func (tl *taskList) rowFor(t *api.Task) *taskRowSignals {
 		return row
 	}
 	row := newTaskRowSignals(t, tl.svc)
+	row.search = tl.searchQ
 	tl.rowMap[t.ID] = row
 	return row
 }
@@ -300,7 +308,7 @@ func (tl *taskList) load(key string) ([]*api.Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	return filterBySearch(tasks, strings.ToLower(searchVal)), nil
+	return filterBySearch(tasks, strings.ToLower(strings.TrimSpace(searchVal))), nil
 }
 
 // splitFilterKey 把 filterKey 拆回三个组成部分。
@@ -321,7 +329,9 @@ func (tl *taskList) publish() {
 	if closed {
 		return
 	}
-	tl.items.Set(tl.filtered())
+	tasks := tl.filtered()
+	tl.items.Set(tasks)
+	tl.updateSearchCount(len(tasks))
 	tl.refreshEmptyState()
 }
 
@@ -347,10 +357,36 @@ func filterBySearch(tasks []*api.Task, needle string) []*api.Task {
 	return out
 }
 
-// matchesSearch 报告任务是否匹配已小写的搜索关键字。
+// matchesSearch 报告任务是否匹配已小写的搜索关键字。除 URL 与保存路径外，
+// 还覆盖文件名、最终重定向地址、错误信息与校验摘要，大小写不敏感。
 func matchesSearch(t *api.Task, needle string) bool {
-	return strings.Contains(strings.ToLower(t.URL), needle) ||
-		strings.Contains(strings.ToLower(t.SavePath), needle)
+	if t == nil {
+		return false
+	}
+	needle = strings.ToLower(strings.TrimSpace(needle))
+	if needle == "" {
+		return true
+	}
+	for _, field := range []string{t.URL, t.SavePath, displayName(t), t.FinalURL, t.ErrorMessage, t.Digest} {
+		if containsFold(field, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsFold(s, lowerNeedle string) bool {
+	return strings.Contains(strings.ToLower(s), lowerNeedle)
+}
+
+// updateSearchCount 刷新搜索命中数展示；无搜索词时隐藏。
+func (tl *taskList) updateSearchCount(n int) {
+	if strings.TrimSpace(tl.searchQ.Peek()) == "" {
+		tl.showSearchCount.Set(false)
+		return
+	}
+	tl.searchCount.Set(locales.MainToolbarSearchResults(strconv.Itoa(n)))
+	tl.showSearchCount.Set(true)
 }
 
 // invalidate 标记过滤缓存失效：下一次 filtered() 重新向后端取数。
@@ -377,7 +413,7 @@ func (tl *taskList) patchStatus(t *api.Task) bool {
 // patch 用事件携带的任务快照就地更新缓存。
 // 返回 true 表示缓存的归属/顺序需要后端重新确认（调用方应 invalidate）。
 func (tl *taskList) patch(t *api.Task, touchVersion bool) bool {
-	needle := strings.ToLower(tl.searchQ.Peek())
+	needle := strings.ToLower(strings.TrimSpace(tl.searchQ.Peek()))
 	fv := tl.filter.Peek()
 	statusFiltered := fv != "" && api.StatusFilter(fv) != api.FilterAll
 
@@ -414,6 +450,7 @@ func (tl *taskList) applyLanguage() {
 	tl.headerSize.Set(locales.TaskListHeaderSize())
 	tl.headerStatus.Set(locales.TaskListHeaderStatus())
 	tl.emptyText.Set(tl.emptyTextNow())
+	tl.updateSearchCount(len(tl.items.Peek()))
 	tl.cacheMu.Lock()
 	err := tl.cacheErr
 	tl.cacheMu.Unlock()

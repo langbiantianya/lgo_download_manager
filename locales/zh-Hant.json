@@ -345,5 +345,7 @@
   "editTaskCookiesLabel": "Cookies",
   "editTaskLockedHint": "已有下載進度，儲存路徑與執行緒數不可修改",
   "editTaskEmptyPath": "儲存路徑不能為空",
-  "editTaskRunningError": "請先暫停任務再編輯"
+  "editTaskRunningError": "請先暫停任務再編輯",
+  "mainToolbarClearSearch": "清除搜尋",
+  "mainToolbarSearchResults": "{count} 個結果"
 }

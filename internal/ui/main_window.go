@@ -365,20 +365,29 @@ func (m *MainWindow) viewToolbar() {
 		ui.Spacer()
 		ui.TextInput(m.searchDraft).
 			Placeholder(locales.MainToolbarSearchPlaceholder()).
-			Style(s.Width(260)).
-			Ref(&m.searchInput).
 			OnChange(func() {
 				// OnChange 不带参数：草稿已经在 m.searchDraft 里了。
-				// 防抖回调跑在 time.AfterFunc 的 goroutine 上，写信号前
-				// 必须切回主线程。
-				m.searchDebounce.Trigger(func(uint64) {
-					m.post(func() {
-						v := m.searchDraft.Peek()
-						m.searchApplied.Set(v)
-						m.taskList.setSearch(v)
-					})
-				})
+				m.scheduleSearchApply()
+			}).
+			OnSubmit(func() {
+				if m.searchDebounce != nil {
+					m.searchDebounce.Cancel()
+				}
+				m.applySearchNow()
+			}).
+			Style(s.Width(260)).
+			Ref(&m.searchInput)
+		ui.Show(func() bool {
+			return m.taskList != nil && m.taskList.showSearchCount.Get()
+		}, func() {
+			ui.Text(func() string { return m.taskList.searchCount.Get() }).
+				Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
+		})
+		ui.Show(func() bool { return m.searchDraft.Get() != "" }, func() {
+			iconButton(iconClose, locales.MainToolbarClearSearch(), locales.MainToolbarClearSearch(), func() {
+				m.clearSearch()
 			})
+		})
 		iconButton(iconSettings, locales.MainToolbarSettings(), locales.MainToolbarSettings(), func() {
 			m.settingsPage.Set(true)
 		})
@@ -1203,12 +1212,54 @@ func (m *MainWindow) handleEscape() {
 		return
 	}
 	if m.searchDraft != nil && m.searchDraft.Peek() != "" {
+		m.clearSearch()
+	}
+}
+
+// applySearchNow 立即把搜索框草稿应用到列表（回车或点击清除后用）。
+func (m *MainWindow) applySearchNow() {
+	if m.searchDraft == nil {
+		return
+	}
+	v := m.searchDraft.Peek()
+	if m.searchApplied != nil {
+		m.searchApplied.Set(v)
+	}
+	if m.taskList != nil {
+		m.taskList.setSearch(v)
+	}
+}
+
+// scheduleSearchApply 为搜索框输入安排一次去抖应用；输入变化期间只保留
+// 最后一次，被取消或已被新输入取代的回调不再落到列表上。
+func (m *MainWindow) scheduleSearchApply() {
+	if m.searchDebounce == nil {
+		m.applySearchNow()
+		return
+	}
+	m.searchDebounce.Trigger(func(seq uint64) {
+		// 防抖回调跑在 time.AfterFunc 的 goroutine 上，写信号前切回主线程。
+		m.post(func() {
+			if !m.searchDebounce.IsCurrent(seq) {
+				return
+			}
+			m.applySearchNow()
+		})
+	})
+}
+
+// clearSearch 清空搜索框草稿、已应用搜索词与列表过滤。
+func (m *MainWindow) clearSearch() {
+	if m.searchDebounce != nil {
+		m.searchDebounce.Cancel()
+	}
+	if m.searchDraft != nil {
 		m.searchDraft.Set("")
-		if m.searchApplied != nil {
-			m.searchApplied.Set("")
-		}
-		if m.taskList != nil {
-			m.taskList.setSearch("")
-		}
+	}
+	if m.searchApplied != nil {
+		m.searchApplied.Set("")
+	}
+	if m.taskList != nil {
+		m.taskList.setSearch("")
 	}
 }

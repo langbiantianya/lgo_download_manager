@@ -3592,3 +3592,25 @@ func EditTaskRunningError() string { return In(i18n.Locale()).EditTaskRunningErr
 func (msgs Messages) EditTaskRunningError() string {
 	return Catalog.Format(msgs.locale, "editTaskRunningError", nil)
 }
+
+// MainToolbarClearSearch says "清除搜索"
+// in the language the app shows.
+func MainToolbarClearSearch() string { return In(i18n.Locale()).MainToolbarClearSearch() }
+
+// MainToolbarClearSearch says "清除搜索"
+// in the language of msgs.
+func (msgs Messages) MainToolbarClearSearch() string {
+	return Catalog.Format(msgs.locale, "mainToolbarClearSearch", nil)
+}
+
+// MainToolbarSearchResults says "{count} 个结果"
+// in the language the app shows.
+func MainToolbarSearchResults(count string) string {
+	return In(i18n.Locale()).MainToolbarSearchResults(count)
+}
+
+// MainToolbarSearchResults says "{count} 个结果"
+// in the language of msgs.
+func (msgs Messages) MainToolbarSearchResults(count string) string {
+	return Catalog.Format(msgs.locale, "mainToolbarSearchResults", map[string]any{"count": count})
+}

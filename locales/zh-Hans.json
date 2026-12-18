@@ -715,5 +715,14 @@
   "editTaskCookiesLabel": "Cookies",
   "editTaskLockedHint": "已有下载进度，保存路径与线程数不可修改",
   "editTaskEmptyPath": "保存路径不能为空",
-  "editTaskRunningError": "请先暂停任务再编辑"
+  "editTaskRunningError": "请先暂停任务再编辑",
+  "mainToolbarClearSearch": "清除搜索",
+  "mainToolbarSearchResults": "{count} 个结果",
+  "@mainToolbarSearchResults": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  }
 }

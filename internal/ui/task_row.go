@@ -41,6 +41,10 @@ type taskRowSignals struct {
 	svc  rpc.Client
 	task *api.Task
 
+	// search 是列表当前已应用的搜索词（来自 taskList.searchQ），
+	// 用于在任务名中高亮命中片段；直接构造的行可以没有它。
+	search *ui.Signal[string]
+
 	// optimisticStatus 在用户点击 Start/Pause 后立即覆盖渲染，
 	// 真实事件到达（status 与乐观值一致）时由 taskList 清掉。
 	// 用于消除按钮点击到后端事件回传之间肉眼可见的「卡顿」。
@@ -297,8 +301,16 @@ func buildTaskRow(s *taskRowSignals) {
 		Children(func() {
 			// 第一行：名称（占据剩余宽度）+ 大小 + 状态
 			ui.Row().Style(st.Of(st.Gap(8), st.Align(st.Center))).Children(func() {
-				ui.Text(func() string { return s.name.Get() }).
-					Style(st.Grow(1), st.FontWeight(st.Bold), st.SingleLine(true))
+				if s.search != nil {
+					ui.RichText(func() {
+						ui.Spans(func() []ui.Span {
+							return highlightSpans(s.name.Get(), s.search.Get())
+						})
+					}).Style(st.Of(st.Grow(1), st.FontWeight(st.Bold), st.SingleLine(true)))
+				} else {
+					ui.Text(func() string { return s.name.Get() }).
+						Style(st.Grow(1), st.FontWeight(st.Bold), st.SingleLine(true))
+				}
 				ui.Show(func() bool { return s.priority.Get() != "" }, func() {
 					ui.Text(func() string { return s.priority.Get() }).Style(muted, st.NoWrap(true))
 				})
@@ -639,6 +651,43 @@ func (s *taskRowSignals) buildContextMenu(m *ui.Menu) {
 	m.Item(locales.TaskRowActionDetails()).OnClick(func() { s.showDetails() })
 	m.Separator()
 	m.Item(locales.TaskRowActionDelete()).Danger().OnClick(func() { s.deleteSelf() })
+}
+
+// highlightSpans 把 text 中与 query 匹配（大小写不敏感）的片段拆成带
+// 高亮样式的 Run；没有匹配或 query 为空时返回整段普通文本。
+func highlightSpans(text, query string) []ui.Span {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" || text == "" {
+		return []ui.Span{{Text: text}}
+	}
+	lower := strings.ToLower(text)
+	// 少数 Unicode 字符转小写后字节长度会变，避免用错位索引；直接放弃高亮。
+	if len(lower) != len(text) {
+		return []ui.Span{{Text: text}}
+	}
+	mark := st.Of(st.TextBackground(st.Palette.Accent), st.TextColor(st.Palette.AccentText))
+	var spans []ui.Span
+	pos := 0
+	for pos < len(text) {
+		i := strings.Index(lower[pos:], query)
+		if i < 0 {
+			break
+		}
+		start := pos + i
+		if start > pos {
+			spans = append(spans, ui.Span{Text: text[pos:start]})
+		}
+		end := start + len(query)
+		spans = append(spans, ui.Span{Text: text[start:end], Style: mark})
+		pos = end
+	}
+	if len(spans) == 0 {
+		return []ui.Span{{Text: text}}
+	}
+	if pos < len(text) {
+		spans = append(spans, ui.Span{Text: text[pos:]})
+	}
+	return spans
 }
 
 // errorKindText 把失败原因代码翻成当前语言的文案；没有对应文案时返回空串。

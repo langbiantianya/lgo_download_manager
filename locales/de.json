@@ -345,5 +345,7 @@
   "editTaskCookiesLabel": "Cookies",
   "editTaskLockedHint": "Der Download hat begonnen; Speicherpfad und Thread-Anzahl können nicht mehr geändert werden",
   "editTaskEmptyPath": "Speicherpfad ist erforderlich",
-  "editTaskRunningError": "Bitte pausieren Sie die Aufgabe, bevor Sie sie bearbeiten"
+  "editTaskRunningError": "Bitte pausieren Sie die Aufgabe, bevor Sie sie bearbeiten",
+  "mainToolbarClearSearch": "Suche löschen",
+  "mainToolbarSearchResults": "{count} Ergebnisse"
 }

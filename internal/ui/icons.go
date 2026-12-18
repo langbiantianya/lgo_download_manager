@@ -49,6 +49,7 @@ var (
 	iconPlus     = mustIcon("plus")
 	iconSettings = mustIcon("settings")
 	iconBack     = mustIcon("arrow-left")
+	iconClose    = mustIcon("x")
 )
 
 // iconButton 是 ui.Button 的官方"纯图标按钮"写法：

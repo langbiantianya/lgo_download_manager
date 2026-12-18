@@ -345,5 +345,7 @@
   "editTaskCookiesLabel": "Cookies",
   "editTaskLockedHint": "Download has started; save path and thread count can no longer be changed",
   "editTaskEmptyPath": "Save path is required",
-  "editTaskRunningError": "Pause the task before editing it"
+  "editTaskRunningError": "Pause the task before editing it",
+  "mainToolbarClearSearch": "Clear search",
+  "mainToolbarSearchResults": "{count} results"
 }

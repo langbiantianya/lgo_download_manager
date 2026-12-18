@@ -345,5 +345,7 @@
   "editTaskCookiesLabel": "Cookies",
   "editTaskLockedHint": "ダウンロードが開始済みのため、保存先とスレッド数は変更できません",
   "editTaskEmptyPath": "保存先は必須です",
-  "editTaskRunningError": "編集する前にタスクを一時停止してください"
+  "editTaskRunningError": "編集する前にタスクを一時停止してください",
+  "mainToolbarClearSearch": "検索をクリア",
+  "mainToolbarSearchResults": "{count} 件の結果"
 }
