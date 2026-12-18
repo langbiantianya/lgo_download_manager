@@ -215,7 +215,7 @@ func (s *taskRowSignals) computeValues() rowValues {
 		v.priority = locales.AddTaskPriorityHigh()
 	}
 	v.created = locales.TaskRowCreatedAtPrefix() + formatTime(t.CreatedAt)
-	v.size = taskSizeText(t.TotalSize)
+	v.size = taskRowSizeText(t)
 	if t.TotalSize > 0 {
 		v.pct = float64(t.Downloaded) / float64(t.TotalSize)
 	}
@@ -238,12 +238,24 @@ func (s *taskRowSignals) computeValues() rowValues {
 			v.status = locales.TaskRowStatusPending()
 			v.showStart = true
 		}
+		if t.SavePath != "" {
+			v.showFolder = true
+			v.showFile = true
+		}
 	case api.StatusDownloading:
 		v.status = locales.TaskRowStatusDownloading()
 		v.showPause = true
+		if t.SavePath != "" {
+			v.showFolder = true
+			v.showFile = true
+		}
 	case api.StatusPaused:
 		v.status = locales.TaskRowStatusPaused()
 		v.showStart = true
+		if t.SavePath != "" {
+			v.showFolder = true
+			v.showFile = true
+		}
 	case api.StatusSeeding:
 		v.status = locales.TaskRowStatusSeeding()
 		v.showFolder = true
@@ -778,10 +790,17 @@ func taskFolder(t *api.Task) string {
 	return filepath.Dir(t.SavePath)
 }
 
-// taskFile 返回「打开文件」按钮应打开的文件。BT 单文件种子用元数据里
-// 记下的相对路径定位；多文件种子没有单一文件可打开，退化为打开任务目录。
+// taskFile 返回「打开文件」按钮应打开的文件。普通任务在下载中还只有
+// .part 半成品时优先打开 .part；BT 单文件种子用元数据里记下的相对路径
+// 定位，多文件种子没有单一文件可打开，退化为打开任务目录。
 func taskFile(t *api.Task) string {
 	if !isBittorrentTask(t) {
+		switch t.Status {
+		case api.StatusDownloading, api.StatusPaused, api.StatusPending:
+			if _, err := os.Stat(t.SavePath + ".part"); err == nil {
+				return t.SavePath + ".part"
+			}
+		}
 		return t.SavePath
 	}
 	if t.BTFile == "" {

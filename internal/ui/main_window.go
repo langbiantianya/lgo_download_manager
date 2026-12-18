@@ -13,6 +13,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -236,13 +237,14 @@ func (m *MainWindow) attach(win *mygo.Window) {
 		if e == nil || len(e.Paths) == 0 {
 			return
 		}
-		paths := filterTorrentPaths(e.Paths)
-		if len(paths) == 0 {
-			return
-		}
-		m.post(func() {
-			m.ShowFromTray()
-			showAddTaskDialogWithPreset(win, m.svc, addTaskPreset{URL: strings.Join(paths, "\n")})
+		paths := append([]string(nil), e.Paths...)
+		handleDroppedPaths(paths, func(torrents []string) {
+			m.post(func() {
+				m.ShowFromTray()
+				showAddTaskDialogWithPreset(win, m.svc, addTaskPreset{URL: strings.Join(torrents, "\n")})
+			})
+		}, func() {
+			showError(win, errors.New(locales.DropTorrentOnly()))
 		})
 	})
 	win.OnClose(func(e *mygo.CloseEvent) {

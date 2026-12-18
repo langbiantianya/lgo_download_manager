@@ -3754,3 +3754,13 @@ func AddTaskAddOnly() string { return In(i18n.Locale()).AddTaskAddOnly() }
 func (msgs Messages) AddTaskAddOnly() string {
 	return Catalog.Format(msgs.locale, "addTaskAddOnly", nil)
 }
+
+// DropTorrentOnly says "仅支持拖入 .torrent 文件"
+// in the language the app shows.
+func DropTorrentOnly() string { return In(i18n.Locale()).DropTorrentOnly() }
+
+// DropTorrentOnly says "仅支持拖入 .torrent 文件"
+// in the language of msgs.
+func (msgs Messages) DropTorrentOnly() string {
+	return Catalog.Format(msgs.locale, "dropTorrentOnly", nil)
+}

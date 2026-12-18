@@ -7,6 +7,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -553,6 +554,24 @@ func filterTorrentPaths(paths []string) []string {
 	return out
 }
 
+// handleDroppedPaths 区分拖入路径里的 .torrent 与不支持的文件：有种子时
+// 交给 onTorrents，没有任何种子时调用 onUnsupported 给出反馈。
+func handleDroppedPaths(paths []string, onTorrents func([]string), onUnsupported func()) {
+	if len(paths) == 0 {
+		return
+	}
+	torrents := filterTorrentPaths(paths)
+	if len(torrents) == 0 {
+		if onUnsupported != nil {
+			onUnsupported()
+		}
+		return
+	}
+	if onTorrents != nil {
+		onTorrents(torrents)
+	}
+}
+
 // setTorrentPaths 把拖入或选中的本地种子文件写入 URL 输入框（每行一个）。
 func (f *addTaskForm) setTorrentPaths(paths []string) bool {
 	torrents := filterTorrentPaths(paths)
@@ -1066,8 +1085,11 @@ func showAddTaskDialogWithPreset(parent *mygo.Window, svc rpc.Client, preset add
 		if e == nil || len(e.Paths) == 0 {
 			return
 		}
-		f.post(func() {
-			f.setTorrentPaths(e.Paths)
+		paths := append([]string(nil), e.Paths...)
+		handleDroppedPaths(paths, func(torrents []string) {
+			f.post(func() { f.setTorrentPaths(torrents) })
+		}, func() {
+			f.post(func() { showError(f.parent, errors.New(locales.DropTorrentOnly())) })
 		})
 	})
 	f.win.Show()

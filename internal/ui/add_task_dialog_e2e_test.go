@@ -497,3 +497,33 @@ func TestAddTaskDialog_FallsBackToGlobalAuth(t *testing.T) {
 		t.Errorf("UserAgent = %q, want %q（URL 未带凭据时应回退全局）", adds[0].Auth.UserAgent, globalUA)
 	}
 }
+
+func TestHandleDroppedPathsFeedback(t *testing.T) {
+	var got []string
+	unsupported := false
+	handleDroppedPaths([]string{"/tmp/photo.jpg"}, func(paths []string) {
+		got = paths
+	}, func() { unsupported = true })
+	if len(got) != 0 || !unsupported {
+		t.Fatalf("不支持的文件应触发反馈: got=%v unsupported=%v", got, unsupported)
+	}
+
+	got = nil
+	unsupported = false
+	torrent := filepath.Join(t.TempDir(), "seed.torrent")
+	handleDroppedPaths([]string{torrent, "/tmp/photo.jpg"}, func(paths []string) {
+		got = paths
+	}, func() { unsupported = true })
+	if len(got) != 1 || unsupported {
+		t.Fatalf("混入种子时应只处理种子: got=%v unsupported=%v", got, unsupported)
+	}
+	if got[0] != torrent {
+		t.Fatalf("拖入种子路径 = %q, want %q", got[0], torrent)
+	}
+
+	called := false
+	handleDroppedPaths(nil, func([]string) { called = true }, func() { called = true })
+	if called {
+		t.Fatal("空路径不应触发任何回调")
+	}
+}

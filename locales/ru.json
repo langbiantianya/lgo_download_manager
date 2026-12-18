@@ -361,5 +361,6 @@
   "settingsAboutOpenLogFileBtn": "Открыть текущий журнал",
   "settingsAboutLogUnavailable": "Папка журналов не задана (журналы выводятся только в stderr)",
   "settingsAboutUpdatesLabel": "Обновления",
-  "addTaskAddOnly": "Только добавить"
+  "addTaskAddOnly": "Только добавить",
+  "dropTorrentOnly": "Можно перетаскивать только файлы .torrent"
 }

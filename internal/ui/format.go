@@ -9,6 +9,7 @@ package ui
 import (
 	"fmt"
 
+	"lgo_download_manager/internal/api"
 	"lgo_download_manager/locales"
 )
 
@@ -63,4 +64,20 @@ func taskSizeText(total int64) string {
 		return locales.TaskRowSizeUnknown()
 	}
 	return formatBytes(total)
+}
+
+// taskRowSizeText 返回任务行的大小文案：下载中/暂停等有进度时显示
+// 「已下载 / 总大小」，BT 任务额外附带分享率。
+func taskRowSizeText(t *api.Task) string {
+	if t == nil {
+		return locales.TaskRowSizeUnknown()
+	}
+	size := taskSizeText(t.TotalSize)
+	if t.TotalSize > 0 && t.Downloaded > 0 && t.Downloaded < t.TotalSize {
+		size = formatBytes(t.Downloaded) + " / " + size
+	}
+	if isBittorrentTask(t) && t.Downloaded > 0 {
+		size += " · " + locales.DetailsBtRatio() + " " + btFormatRatio(t.BTUploaded, t.Downloaded)
+	}
+	return size
 }

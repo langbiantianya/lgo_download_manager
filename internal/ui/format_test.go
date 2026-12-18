@@ -10,6 +10,7 @@ import (
 	"net"
 	"testing"
 
+	"lgo_download_manager/internal/api"
 	"lgo_download_manager/locales"
 )
 
@@ -88,5 +89,30 @@ func TestPortBusy(t *testing.T) {
 	}
 	if portBusy(70000) {
 		t.Error("portBusy(70000) = true, want false (out of range)")
+	}
+}
+
+func TestTaskRowSizeTextShowsProgressAndRatio(t *testing.T) {
+	setTestLocale(t, "en")
+	httpTask := &api.Task{
+		Protocol: "https", TotalSize: 4096, Downloaded: 1024,
+	}
+	if got, want := taskRowSizeText(httpTask), "1.0 KB / 4.0 KB"; got != want {
+		t.Fatalf("taskRowSizeText = %q, want %q", got, want)
+	}
+	done := &api.Task{Protocol: "https", TotalSize: 4096, Downloaded: 4096}
+	if got, want := taskRowSizeText(done), "4.0 KB"; got != want {
+		t.Fatalf("完成任务大小 = %q, want %q", got, want)
+	}
+	if got := taskRowSizeText(&api.Task{TotalSize: 0}); got != locales.TaskRowSizeUnknown() {
+		t.Fatalf("未知大小 = %q", got)
+	}
+	bt := &api.Task{
+		Protocol: "BT", URL: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+		TotalSize: 4096, Downloaded: 2048, BTUploaded: 4096,
+	}
+	want := "2.0 KB / 4.0 KB · " + locales.DetailsBtRatio() + " 2.00"
+	if got := taskRowSizeText(bt); got != want {
+		t.Fatalf("BT 行大小 = %q, want %q", got, want)
 	}
 }

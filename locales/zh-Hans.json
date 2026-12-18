@@ -738,5 +738,6 @@
   "settingsAboutOpenLogFileBtn": "打开当前日志",
   "settingsAboutLogUnavailable": "未配置日志目录（日志仅输出到标准错误）",
   "settingsAboutUpdatesLabel": "更新",
-  "addTaskAddOnly": "仅添加"
+  "addTaskAddOnly": "仅添加",
+  "dropTorrentOnly": "仅支持拖入 .torrent 文件"
 }

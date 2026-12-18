@@ -361,5 +361,6 @@
   "settingsAboutOpenLogFileBtn": "Open current log",
   "settingsAboutLogUnavailable": "No log folder configured (logs go to stderr only)",
   "settingsAboutUpdatesLabel": "Updates",
-  "addTaskAddOnly": "Add only"
+  "addTaskAddOnly": "Add only",
+  "dropTorrentOnly": "Only .torrent files can be dropped"
 }

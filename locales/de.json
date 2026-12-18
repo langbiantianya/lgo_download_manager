@@ -361,5 +361,6 @@
   "settingsAboutOpenLogFileBtn": "Aktuelles Protokoll öffnen",
   "settingsAboutLogUnavailable": "Kein Log-Ordner konfiguriert (Protokolle nur auf stderr)",
   "settingsAboutUpdatesLabel": "Updates",
-  "addTaskAddOnly": "Nur hinzufügen"
+  "addTaskAddOnly": "Nur hinzufügen",
+  "dropTorrentOnly": "Es können nur .torrent-Dateien abgelegt werden"
 }

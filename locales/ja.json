@@ -361,5 +361,6 @@
   "settingsAboutOpenLogFileBtn": "現在のログを開く",
   "settingsAboutLogUnavailable": "ログフォルダが未設定です（ログは標準エラーにのみ出力されます）",
   "settingsAboutUpdatesLabel": "更新",
-  "addTaskAddOnly": "追加のみ"
+  "addTaskAddOnly": "追加のみ",
+  "dropTorrentOnly": ".torrent ファイルのみドロップできます"
 }

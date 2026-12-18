@@ -307,6 +307,38 @@ func (s *preparingService) callCount() int {
 	return s.calls
 }
 
+// TestTaskRowActiveShowsFolderAndFile 校验下载中/暂停/等待任务也提供
+// 打开文件夹/打开文件入口（半成品优先定位 .part），失败状态仍不显示。
+func TestTaskRowActiveShowsFolderAndFile(t *testing.T) {
+	dir := t.TempDir()
+	finalPath := filepath.Join(dir, "a.bin")
+	partPath := finalPath + ".part"
+	if err := os.WriteFile(partPath, []byte("partial"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []api.Status{api.StatusPending, api.StatusDownloading, api.StatusPaused} {
+		tk := &api.Task{ID: string(status), URL: "https://example.com/a.bin", SavePath: finalPath, Status: status}
+		row := newTaskRowSignals(tk, nopClient{})
+		row.refresh()
+		if !row.showFolder.Get() || !row.showFile.Get() {
+			t.Errorf("%s 应显示打开文件夹/打开文件: folder=%v file=%v",
+				status, row.showFolder.Get(), row.showFile.Get())
+		}
+		if got := taskFile(tk); got != partPath {
+			t.Errorf("%s 打开文件目标 = %q, want .part %q", status, got, partPath)
+		}
+	}
+	failed := &api.Task{
+		ID: "fail", URL: "https://example.com/x", SavePath: finalPath,
+		Status: api.StatusFailed, ErrorKind: "disk_full",
+	}
+	row := newTaskRowSignals(failed, nopClient{})
+	row.refresh()
+	if row.showFolder.Get() || row.showFile.Get() {
+		t.Fatal("失败任务不应显示打开文件夹/打开文件")
+	}
+}
+
 // TestTaskRowCachesIsPreparing 回归测试。
 //
 // effectiveStatus 在每次 refresh 里都会问一次 IsPreparing，而它是一次
