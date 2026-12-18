@@ -466,14 +466,14 @@ func (m *Manager) Call(ctx context.Context, method string, in, out any) error {
 			return c.Pause(p.ID)
 
 		case api.MethodDelete:
-			p, ok := in.(*api.TaskRef)
+			p, ok := in.(*api.DeleteParams)
 			if !ok {
 				return fmt.Errorf("enginemgr: delete 参数类型不对")
 			}
 			if _, ok := out.(*api.Empty); !ok {
 				return fmt.Errorf("enginemgr: delete 结果类型不对")
 			}
-			return c.Delete(p.ID)
+			return c.Delete(p.ID, p.DeleteFiles)
 
 		case api.MethodResumeSeeding:
 			p, ok := in.(*api.TaskRef)

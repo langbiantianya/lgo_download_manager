@@ -39,13 +39,33 @@ import (
 // bulkActionService 记录「暂停全部 / 恢复全部」实际下发的任务 ID。
 type bulkActionService struct {
 	nopClient
-	tasks   []*api.Task
-	paused  []string
-	started []string
+	tasks      []*api.Task
+	paused     []string
+	started    []string
+	lastFilter api.StatusFilter
 }
 
-func (s *bulkActionService) List(api.StatusFilter, api.TaskSort) ([]*api.Task, error) {
-	return s.tasks, nil
+func (s *bulkActionService) List(filter api.StatusFilter, _ api.TaskSort) ([]*api.Task, error) {
+	s.lastFilter = filter
+	if filter == "" || filter == api.FilterAll {
+		return s.tasks, nil
+	}
+	want := map[api.StatusFilter]api.Status{
+		api.FilterPending:     api.StatusPending,
+		api.FilterDownloading: api.StatusDownloading,
+		api.FilterSeeding:     api.StatusSeeding,
+		api.FilterPaused:      api.StatusPaused,
+		api.FilterCompleted:   api.StatusCompleted,
+		api.FilterFailed:      api.StatusFailed,
+		api.FilterFileLost:    api.StatusFileLost,
+	}[filter]
+	var out []*api.Task
+	for _, t := range s.tasks {
+		if t.Status == want {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 func (s *bulkActionService) Pause(id string) error {
@@ -94,21 +114,72 @@ func TestPauseAllTasksOnlyTargetsRunning(t *testing.T) {
 	}
 
 	m.resumeAllTasks(api.SortCreatedDesc)
-	if got, want := strings.Join(svc.started, ","), "paused,fail"; got != want {
-		t.Fatalf("恢复全部下发的任务 = %q, want %q", got, want)
+	if got, want := strings.Join(svc.started, ","), "paused"; got != want {
+		t.Fatalf("恢复全部下发的任务 = %q, want %q（失败任务不应被重试）", got, want)
 	}
-	for _, id := range []string{"paused", "fail"} {
-		row := m.taskList.rowMap[id]
-		if row.optimisticStatus == nil || *row.optimisticStatus != api.StatusDownloading {
-			t.Errorf("%s 的行没有切到乐观的「下载中」状态: %v", id, row.optimisticStatus)
-		}
+	row := m.taskList.rowMap["paused"]
+	if row.optimisticStatus == nil || *row.optimisticStatus != api.StatusDownloading {
+		t.Errorf("paused 的行没有切到乐观的「下载中」状态: %v", row.optimisticStatus)
+	}
+	if row := m.taskList.rowMap["fail"]; row.optimisticStatus != nil {
+		t.Errorf("failed 的行不应被恢复全部改动: %v", *row.optimisticStatus)
+	}
+
+	// 失败任务由独立的「重试失败」入口处理。
+	svc.started = nil
+	m.retryFailedTasks(api.SortCreatedDesc)
+	if got, want := strings.Join(svc.started, ","), "fail"; got != want {
+		t.Fatalf("重试失败下发的任务 = %q, want %q", got, want)
+	}
+	row = m.taskList.rowMap["fail"]
+	if row.optimisticStatus == nil || *row.optimisticStatus != api.StatusDownloading {
+		t.Errorf("fail 的行没有切到乐观的「下载中」状态: %v", row.optimisticStatus)
+	}
+}
+
+// TestBulkActionsRespectFilterAndSearch 批量操作只作用于当前筛选与搜索命中的任务。
+func TestBulkActionsRespectFilterAndSearch(t *testing.T) {
+	tasks := []*api.Task{
+		{ID: "run-a", URL: "https://example.com/match-a.bin", SavePath: "/tmp/match-a.bin", Status: api.StatusDownloading},
+		{ID: "run-b", URL: "https://example.com/other-b.bin", SavePath: "/tmp/other-b.bin", Status: api.StatusDownloading},
+		{ID: "paused-a", URL: "https://example.com/match-p.bin", SavePath: "/tmp/match-p.bin", Status: api.StatusPaused},
+		{ID: "paused-b", URL: "https://example.com/other-p.bin", SavePath: "/tmp/other-p.bin", Status: api.StatusPaused},
+		{ID: "fail-a", URL: "https://example.com/match-f.bin", SavePath: "/tmp/match-f.bin", Status: api.StatusFailed},
+		{ID: "fail-b", URL: "https://example.com/other-f.bin", SavePath: "/tmp/other-f.bin", Status: api.StatusFailed},
+	}
+	svc := &bulkActionService{tasks: tasks}
+	filter := ui.NewSignal(string(api.FilterDownloading))
+	tl := newTaskList(svc, filter)
+	tl.setSearch("match")
+	m := &MainWindow{svc: svc, filter: filter, taskList: tl}
+
+	m.pauseAllTasks(api.SortCreatedDesc)
+	if got, want := strings.Join(svc.paused, ","), "run-a"; got != want {
+		t.Fatalf("下载中筛选+搜索下暂停全部 = %q, want %q", got, want)
+	}
+	if got, want := svc.lastFilter, api.FilterDownloading; got != want {
+		t.Fatalf("暂停全部传给 List 的筛选 = %q, want %q", got, want)
+	}
+
+	// 失败筛选下「恢复全部」不应重试失败任务。
+	filter.Set(string(api.FilterFailed))
+	svc.started = nil
+	m.resumeAllTasks(api.SortCreatedDesc)
+	if len(svc.started) != 0 {
+		t.Fatalf("失败筛选下恢复全部不应启动任何任务: %v", svc.started)
+	}
+
+	// 失败筛选 + 搜索只重试命中的失败任务。
+	m.retryFailedTasks(api.SortCreatedDesc)
+	if got, want := strings.Join(svc.started, ","), "fail-a"; got != want {
+		t.Fatalf("失败筛选+搜索下重试失败 = %q, want %q", got, want)
 	}
 }
 
 // TestSidebarFiltersAndLabels 校验侧边栏的固定顺序，以及每个筛选值都能
 // 翻成当前语言的文案——切语言后标签跟着变，未知值原样返回。
 func TestSidebarFiltersAndLabels(t *testing.T) {
-	want := []string{"all", "downloading", "seeding", "paused", "completed", "failed", "filelost"}
+	want := []string{"all", "pending", "downloading", "seeding", "paused", "completed", "failed", "filelost"}
 	if got := strings.Join(sidebarFilters, ","); got != strings.Join(want, ",") {
 		t.Fatalf("sidebarFilters = %v, want %v", sidebarFilters, want)
 	}

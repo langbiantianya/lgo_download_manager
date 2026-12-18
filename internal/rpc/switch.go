@@ -442,12 +442,12 @@ func (s *ResilientClient) Pause(taskID string) error {
 	return c.Pause(taskID)
 }
 
-func (s *ResilientClient) Delete(taskID string) error {
+func (s *ResilientClient) Delete(taskID string, deleteFiles bool) error {
 	c := s.current()
 	if c == nil {
 		return errResilientClosed
 	}
-	return c.Delete(taskID)
+	return c.Delete(taskID, deleteFiles)
 }
 
 func (s *ResilientClient) ResumeSeeding(taskID string) error {

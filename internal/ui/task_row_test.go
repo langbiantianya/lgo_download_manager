@@ -31,18 +31,20 @@ import (
 // nopClient 提供。
 type rowActionSvc struct {
 	nopClient
-	mu             sync.Mutex
-	deleted        []string
-	started        []string
-	paused         []string
-	resumedSeeding []string
-	stoppedSeeding []string
+	mu               sync.Mutex
+	deleted          []string
+	deletedWithFiles []bool
+	started          []string
+	paused           []string
+	resumedSeeding   []string
+	stoppedSeeding   []string
 }
 
-func (s *rowActionSvc) Delete(id string) error {
+func (s *rowActionSvc) Delete(id string, deleteFiles bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.deleted = append(s.deleted, id)
+	s.deletedWithFiles = append(s.deletedWithFiles, deleteFiles)
 	return nil
 }
 
@@ -72,6 +74,12 @@ func (s *rowActionSvc) StopSeeding(id string) error {
 	defer s.mu.Unlock()
 	s.stoppedSeeding = append(s.stoppedSeeding, id)
 	return nil
+}
+
+func (s *rowActionSvc) deleteFilesCalls() []bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]bool(nil), s.deletedWithFiles...)
 }
 
 func (s *rowActionSvc) deleteCalls() []string {
@@ -116,9 +124,7 @@ func (failingActionSvc) Pause(string) error         { return errStartBoom }
 func (failingActionSvc) ResumeSeeding(string) error { return errStartBoom }
 func (failingActionSvc) StopSeeding(string) error   { return errStartBoom }
 
-// stubConfirm 替换掉确认对话框:confirmed 决定是否执行回调,模拟用户
-// 点「删除」还是点「取消」;shown（非 nil 时）收到对话框正文,便于断言
-// 文案里带上了任务名。
+// stubConfirm 替换掉确认对话框，供仍使用 showConfirmDialog 的场景（如设置页）。
 func stubConfirm(t *testing.T, confirmed bool, shown *string) {
 	t.Helper()
 	orig := showConfirmDialog
@@ -131,6 +137,22 @@ func stubConfirm(t *testing.T, confirmed bool, shown *string) {
 		}
 	}
 	t.Cleanup(func() { showConfirmDialog = orig })
+}
+
+// stubDeleteChoice 替换掉删除确认框。choice: -1 取消，0 仅删任务，1 同时删文件。
+// shown（非 nil 时）收到对话框正文，便于断言文案里带上了任务名。
+func stubDeleteChoice(t *testing.T, choice int, shown *string) {
+	t.Helper()
+	orig := showDeleteChoiceDialog
+	showDeleteChoiceDialog = func(parent *mygo.Window, title, message, keepText, deleteText string, onChoice func(deleteFiles bool)) {
+		if shown != nil {
+			*shown = message
+		}
+		if choice >= 0 && onChoice != nil {
+			onChoice(choice == 1)
+		}
+	}
+	t.Cleanup(func() { showDeleteChoiceDialog = orig })
 }
 
 // TestDelete_AsksBeforeRemoving 回归测试。
@@ -146,7 +168,7 @@ func TestDelete_AsksBeforeRemoving(t *testing.T) {
 
 	// 用户还没确认:不许删。
 	var message string
-	stubConfirm(t, false, &message)
+	stubDeleteChoice(t, -1, &message)
 	row.deleteSelf()
 	if message == "" {
 		t.Fatal("no confirmation dialog was shown before deleting")
@@ -158,12 +180,22 @@ func TestDelete_AsksBeforeRemoving(t *testing.T) {
 		t.Fatalf("task deleted without confirmation: %v", got)
 	}
 
-	// 用户确认了:这时才删。
-	stubConfirm(t, true, nil)
+	// 用户选「仅删除任务」:删记录但保留文件。
+	stubDeleteChoice(t, 0, nil)
 	row.deleteSelf()
 	got := svc.deleteCalls()
 	if len(got) != 1 || got[0] != "t1" {
 		t.Fatalf("delete calls = %v, want [t1]", got)
+	}
+	if files := svc.deleteFilesCalls(); len(files) != 1 || files[0] {
+		t.Fatalf("delete_files calls = %v, want [false]", files)
+	}
+
+	// 用户选「同时删除文件」:deleteFiles 必须为真。
+	stubDeleteChoice(t, 1, nil)
+	row.deleteSelf()
+	if files := svc.deleteFilesCalls(); len(files) != 2 || !files[1] {
+		t.Fatalf("delete_files calls = %v, want [false true]", files)
 	}
 }
 
@@ -173,17 +205,9 @@ func TestDelete_CancelKeepsTask(t *testing.T) {
 	tk := &api.Task{ID: "t2", URL: "https://example.com/b.bin", SavePath: "/tmp/b.bin"}
 	row := newTaskRowSignals(tk, svc)
 
-	shown := false
-	orig := showConfirmDialog
-	showConfirmDialog = func(parent *mygo.Window, title, message, confirmText string, onConfirm func()) {
-		shown = true
-	}
-	t.Cleanup(func() { showConfirmDialog = orig })
+	stubDeleteChoice(t, -1, nil)
 
 	row.deleteSelf()
-	if !shown {
-		t.Fatal("no confirmation dialog was shown")
-	}
 	if got := svc.deleteCalls(); len(got) != 0 {
 		t.Fatalf("task deleted after cancelling the dialog: %v", got)
 	}
@@ -612,5 +636,58 @@ func TestTaskRowBTSeedingActionFailureRevertsOptimistic(t *testing.T) {
 	}
 	if !row.showResumeSeeding.Get() || row.showStopSeeding.Get() {
 		t.Fatal("回滚后应重新显示恢复做种按钮")
+	}
+}
+
+// TestTaskRowContextMenu_CopyLinkAndInfoHash 验证右键菜单提供复制链接与
+// 复制 infohash，并且点击后写入剪贴板。
+func TestTaskRowContextMenu_CopyLinkAndInfoHash(t *testing.T) {
+	setTestLocale(t, "en")
+	oldWrite := writeClipboardText
+	var copied []string
+	writeClipboardText = func(text string) { copied = append(copied, text) }
+	t.Cleanup(func() { writeClipboardText = oldWrite })
+
+	const magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=demo"
+	task := &api.Task{
+		ID: "t1", URL: magnet, SavePath: "/tmp/demo",
+		Status: api.StatusPaused, Protocol: "bt",
+	}
+	row := newTaskRowSignals(task, nopClient{})
+
+	tt := ui.NewTester(func() { buildTaskRow(row) }, 900, 220)
+	tt.Frame()
+	if err := tt.RightClick("demo"); err != nil {
+		t.Fatalf("right click row: %v", err)
+	}
+	labels := tt.Menu()
+	hasLink, hasHash := false, false
+	for _, l := range labels {
+		if l == locales.TaskRowActionCopyLink() {
+			hasLink = true
+		}
+		if l == locales.TaskRowActionCopyInfoHash() {
+			hasHash = true
+		}
+	}
+	if !hasLink || !hasHash {
+		t.Fatalf("右键菜单缺少复制项: %v", labels)
+	}
+	if err := tt.ChooseMenuItem(locales.TaskRowActionCopyLink()); err != nil {
+		t.Fatalf("choose copy link: %v", err)
+	}
+	if len(copied) != 1 || copied[0] != magnet {
+		t.Fatalf("copy link clipboard = %v, want [%s]", copied, magnet)
+	}
+
+	tt.Frame()
+	if err := tt.RightClick("demo"); err != nil {
+		t.Fatalf("right click row: %v", err)
+	}
+	if err := tt.ChooseMenuItem(locales.TaskRowActionCopyInfoHash()); err != nil {
+		t.Fatalf("choose copy infohash: %v", err)
+	}
+	if len(copied) != 2 || copied[1] != "0123456789abcdef0123456789abcdef01234567" {
+		t.Fatalf("copy infohash clipboard = %v", copied)
 	}
 }

@@ -74,7 +74,7 @@ var specs = map[string]*MethodSpec{
 		NewOut: func() any { return &Empty{} },
 	},
 	MethodDelete: {
-		NewIn:  func() any { return &TaskRef{} },
+		NewIn:  func() any { return &DeleteParams{} },
 		NewOut: func() any { return &Empty{} },
 	},
 	MethodResumeSeeding: {

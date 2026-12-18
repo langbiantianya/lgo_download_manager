@@ -67,6 +67,46 @@ var showConfirmDialog = showConfirm
 //
 // 没有窗口可挂时不弹对话框、也不执行 onConfirm——「没法问」的时候直接
 // 动手比悄悄删掉用户的任务更糟。
+// showDeleteChoiceDialog 弹出删除任务的三选一确认框：仅删除任务、同时
+// 删除文件、取消。onChoice 的布尔值表示是否同时删除磁盘文件；取消时不调用。
+// 抽成变量便于测试替换原生对话框。
+var showDeleteChoiceDialog = showDeleteChoice
+
+func showDeleteChoice(parent *mygo.Window, title, message, keepText, deleteText string, onChoice func(deleteFiles bool)) {
+	p := errorParent(parent)
+	if p == nil {
+		logging.Printf("ui: no window to show the delete dialog: %q", title)
+		return
+	}
+	go func() {
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:        p,
+			Type:          mygo.MessageQuestion,
+			Title:         title,
+			Message:       message,
+			Buttons:       []string{keepText, deleteText, locales.CommonCancel()},
+			DefaultButton: -1,
+			CancelButton:  2,
+		})
+		if err != nil {
+			logging.Printf("ui: show delete dialog: %v", err)
+			return
+		}
+		var deleteFiles bool
+		switch res.Button {
+		case 0:
+			deleteFiles = false
+		case 1:
+			deleteFiles = true
+		default:
+			return
+		}
+		if onChoice != nil {
+			postMain(func() { onChoice(deleteFiles) })
+		}
+	}()
+}
+
 func showConfirm(parent *mygo.Window, title, message, confirmText string, onConfirm func()) {
 	p := errorParent(parent)
 	if p == nil {

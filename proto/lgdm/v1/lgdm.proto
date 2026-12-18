@@ -21,7 +21,7 @@ service DownloadService {
   rpc AddTask(AddTaskRequest) returns (AddTaskResponse);
   rpc StartTask(TaskRef) returns (Empty);
   rpc PauseTask(TaskRef) returns (Empty);
-  rpc DeleteTask(TaskRef) returns (Empty);
+  rpc DeleteTask(DeleteRequest) returns (Empty);
   rpc ResumeSeeding(TaskRef) returns (Empty);
   rpc StopSeeding(TaskRef) returns (Empty);
   rpc IsPreparing(TaskRef) returns (BoolResponse);
@@ -93,6 +93,12 @@ message TaskRef {
   string id = 1;
 }
 
+// DeleteRequest 是删除任务的请求。
+message DeleteRequest {
+  string id = 1;
+  bool delete_files = 2;
+}
+
 // BoolResponse 是布尔结果。
 message BoolResponse {
   bool value = 1;
@@ -144,6 +150,8 @@ message AuthOptions {
   string proxy_url = 8;
   string proxy_bypass = 9;
   string proxy_auto_config_url = 10;
+  // 浏览器扩展透传的原始请求头（每行 "Name: value"）。
+  string headers = 11;
 }
 
 // AddTaskRequest 是「添加下载任务」的请求。
@@ -343,6 +351,7 @@ message ShowAddTaskParams {
   string name = 2;
   string ua = 3;
   string cookies = 4;
+  string headers = 5;
 }
 
 // Message 是服务端推送的一条消息。事件与控制消息合并在同一条流里。

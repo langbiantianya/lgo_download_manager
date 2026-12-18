@@ -195,6 +195,12 @@ func (m *MainWindow) view() {
 
 // viewMain 渲染主视图:工具栏 + 侧边栏/任务列表 + 状态栏。
 func (m *MainWindow) viewMain() {
+	ui.Shortcut(ui.Cmd, ui.KeyN, func() {
+		showAddTaskDialog(m.win, m.svc)
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyV, func() {
+		m.pasteClipboardToAddTask()
+	})
 	m.viewToolbar()
 	ui.Row().Style(s.Of(s.Grow(1), s.Width(s.Fill))).Children(func() {
 		m.viewSidebar()
@@ -234,10 +240,16 @@ func (m *MainWindow) viewToolbar() {
 			m.pickTorrentTasks()
 		})
 		iconButton(iconPause, locales.MainToolbarPauseAll(), locales.MainToolbarPauseAll(), func() {
-			go m.pauseAllTasks(GlobalSettings.TaskSort)
+			q := m.bulkQuery()
+			go m.pauseAllTasksFor(q)
 		})
 		iconButton(iconPlay, locales.MainToolbarResumeAll(), locales.MainToolbarResumeAll(), func() {
-			go m.resumeAllTasks(GlobalSettings.TaskSort)
+			q := m.bulkQuery()
+			go m.resumeAllTasksFor(q)
+		})
+		iconButton(iconReplay, locales.MainToolbarRetryFailed(), locales.MainToolbarRetryFailed(), func() {
+			q := m.bulkQuery()
+			go m.retryFailedTasksFor(q)
 		})
 		ui.Spacer()
 		ui.TextInput(m.searchDraft).
@@ -259,6 +271,19 @@ func (m *MainWindow) viewToolbar() {
 			m.settingsPage.Set(true)
 		})
 	}).Label(locales.MainWindowTitle()).Style(s.Width(s.Fill))
+}
+
+// readClipboardText 是读剪贴板的入口，抽成变量便于测试替换。
+var readClipboardText = func() string { return mygo.Clipboard.ReadText() }
+
+// pasteClipboardToAddTask 取剪贴板里的文本，非空时打开新建任务对话框
+// 预填为下载地址（可包含多行链接）。
+func (m *MainWindow) pasteClipboardToAddTask() {
+	text := strings.TrimSpace(readClipboardText())
+	if text == "" {
+		return
+	}
+	showAddTaskDialogWithPreset(m.win, m.svc, addTaskPreset{URL: text})
 }
 
 // pickTorrentTasks 让用户从本地挑选一个或多个 .torrent 文件，并按默认
@@ -362,13 +387,15 @@ func (m *MainWindow) viewSettings() {
 }
 
 // sidebarFilters 是侧边栏的固定顺序。
-var sidebarFilters = []string{"all", "downloading", "seeding", "paused", "completed", "failed", "filelost"}
+var sidebarFilters = []string{"all", "pending", "downloading", "seeding", "paused", "completed", "failed", "filelost"}
 
 // sidebarLabel 把筛选值翻译成当前语言的显示标签。
 func (m *MainWindow) sidebarLabel(filterVal string) string {
 	switch filterVal {
 	case "all":
 		return locales.MainFilterAll()
+	case "pending":
+		return locales.MainFilterPending()
 	case "downloading":
 		return locales.MainFilterDownloading()
 	case "seeding":
@@ -452,40 +479,135 @@ func (m *MainWindow) resync() {
 	m.taskList.refresh()
 }
 
-// pauseAllTasks 暂停所有正在下载或等待中的任务。
+// bulkQuery 是批量操作（暂停全部 / 恢复全部 / 重试失败）的作用范围快照：
+// 当前状态筛选、搜索词与排序。必须在主线程取快照后再交给后台协程，避免
+// 后台读信号。
+type bulkQuery struct {
+	sort   api.TaskSort
+	filter api.StatusFilter
+	search string
+}
+
+// bulkQuery 读取当前筛选/搜索/排序快照。没有视图状态（测试直接调用）时
+// 退回全量、无搜索。
+func (m *MainWindow) bulkQuery() bulkQuery {
+	q := bulkQuery{sort: GlobalSettings.TaskSort}
+	if m.filter != nil {
+		if fv := m.filter.Peek(); fv != "" && fv != "all" {
+			q.filter = api.StatusFilter(fv)
+		}
+	}
+	if m.taskList != nil && m.taskList.searchQ != nil {
+		q.search = strings.ToLower(strings.TrimSpace(m.taskList.searchQ.Peek()))
+	}
+	return q
+}
+
+// loadBulkTasks 按批量操作快照取任务：状态筛选交给业务侧，搜索在本地
+// 过滤，与列表视图保持一致。
+func (m *MainWindow) loadBulkTasks(q bulkQuery) ([]*api.Task, error) {
+	tasks, err := m.svc.List(q.filter, q.sort)
+	if err != nil {
+		return nil, err
+	}
+	return filterBySearch(tasks, q.search), nil
+}
+
+// reportBulkFailures 把批量操作中单条任务的失败汇总显示，不再静默丢弃。
+func (m *MainWindow) reportBulkFailures(failures []string) {
+	if len(failures) == 0 {
+		return
+	}
+	err := fmt.Errorf("%s", strings.Join(failures, "\n"))
+	m.post(func() { showError(m.win, err) })
+}
+
+// pauseAllTasks 暂停当前筛选/搜索范围内正在下载或等待中的任务。
+func (m *MainWindow) pauseAllTasks(sort api.TaskSort) {
+	q := m.bulkQuery()
+	q.sort = sort
+	m.pauseAllTasksFor(q)
+}
+
+// pauseAllTasksFor 暂停所有正在下载或等待中的任务（按快照范围）。
 //
 // 取数与逐条 Pause 都在后台协程里做：每次 Pause 都是一次阻塞往返，
 // 任务一多，放在 UI 线程上会让整个窗口失去响应。已完成/失败的任务
 // 本来就没有可暂停的东西，跳过它们。
-func (m *MainWindow) pauseAllTasks(sort api.TaskSort) {
-	tasks, err := m.svc.List("", sort)
+func (m *MainWindow) pauseAllTasksFor(q bulkQuery) {
+	tasks, err := m.loadBulkTasks(q)
 	if err != nil {
+		m.reportBulkFailures([]string{err.Error()})
 		return
 	}
-	paused := api.StatusPaused
+	var failures []string
 	for _, tk := range tasks {
+		id := tk.ID
 		if tk.Status != api.StatusDownloading && tk.Status != api.StatusPending {
 			continue
 		}
-		m.taskList.setOptimistic(tk.ID, paused)
-		_ = m.svc.Pause(tk.ID)
+		m.post(func() { m.taskList.setOptimistic(id, api.StatusPaused) })
+		if err := m.svc.Pause(id); err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", displayName(tk), err))
+		}
 	}
+	m.reportBulkFailures(failures)
 }
 
-// resumeAllTasks 恢复所有已暂停或失败的任务，与 pauseAllTasks 对称。
+// resumeAllTasks 恢复当前筛选/搜索范围内已暂停的任务。
 func (m *MainWindow) resumeAllTasks(sort api.TaskSort) {
-	tasks, err := m.svc.List("", sort)
+	q := m.bulkQuery()
+	q.sort = sort
+	m.resumeAllTasksFor(q)
+}
+
+// resumeAllTasksFor 只恢复已暂停的任务；失败任务的重试是独立的
+// retryFailedTasksFor，不再混进「恢复全部」。
+func (m *MainWindow) resumeAllTasksFor(q bulkQuery) {
+	tasks, err := m.loadBulkTasks(q)
 	if err != nil {
+		m.reportBulkFailures([]string{err.Error()})
 		return
 	}
-	down := api.StatusDownloading
+	var failures []string
 	for _, tk := range tasks {
-		if tk.Status != api.StatusPaused && tk.Status != api.StatusFailed {
+		id := tk.ID
+		if tk.Status != api.StatusPaused {
 			continue
 		}
-		m.taskList.setOptimistic(tk.ID, down)
-		_ = m.svc.Start(tk.ID)
+		m.post(func() { m.taskList.setOptimistic(id, api.StatusDownloading) })
+		if err := m.svc.Start(id); err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", displayName(tk), err))
+		}
 	}
+	m.reportBulkFailures(failures)
+}
+
+// retryFailedTasks 重试当前筛选/搜索范围内的失败任务。
+func (m *MainWindow) retryFailedTasks(sort api.TaskSort) {
+	q := m.bulkQuery()
+	q.sort = sort
+	m.retryFailedTasksFor(q)
+}
+
+func (m *MainWindow) retryFailedTasksFor(q bulkQuery) {
+	tasks, err := m.loadBulkTasks(q)
+	if err != nil {
+		m.reportBulkFailures([]string{err.Error()})
+		return
+	}
+	var failures []string
+	for _, tk := range tasks {
+		id := tk.ID
+		if tk.Status != api.StatusFailed {
+			continue
+		}
+		m.post(func() { m.taskList.setOptimistic(id, api.StatusDownloading) })
+		if err := m.svc.Start(id); err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", displayName(tk), err))
+		}
+	}
+	m.reportBulkFailures(failures)
 }
 
 // Show 显示主窗口。

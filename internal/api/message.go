@@ -31,5 +31,6 @@ type ShowAddTaskParams struct {
 	URL     string `json:"url"`
 	Name    string `json:"name,omitempty"`
 	UA      string `json:"ua,omitempty"`
+	Headers string `json:"headers,omitempty"`
 	Cookies string `json:"cookies,omitempty"`
 }

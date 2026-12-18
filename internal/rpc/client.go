@@ -26,7 +26,7 @@ type Client interface {
 	AddTask(in api.AddTaskInput) (*api.Task, error)
 	Start(taskID string) error
 	Pause(taskID string) error
-	Delete(taskID string) error
+	Delete(taskID string, deleteFiles bool) error
 	ResumeSeeding(taskID string) error
 	StopSeeding(taskID string) error
 	IsPreparing(taskID string) bool
@@ -342,9 +342,9 @@ func (c *client) Pause(taskID string) error {
 	return c.call(c.session(), api.MethodPause, &api.TaskRef{ID: taskID}, &api.Empty{})
 }
 
-// Delete 删除任务。
-func (c *client) Delete(taskID string) error {
-	return c.call(c.session(), api.MethodDelete, &api.TaskRef{ID: taskID}, &api.Empty{})
+// Delete 删除任务。deleteFiles 为真时同时删除已下载数据。
+func (c *client) Delete(taskID string, deleteFiles bool) error {
+	return c.call(c.session(), api.MethodDelete, &api.DeleteParams{ID: taskID, DeleteFiles: deleteFiles}, &api.Empty{})
 }
 
 // ResumeSeeding 手动恢复 BT 任务做种（忽略分享率限制）。

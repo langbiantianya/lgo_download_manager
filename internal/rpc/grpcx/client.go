@@ -208,14 +208,14 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 		return nil
 
 	case api.MethodDelete:
-		p, ok := asPtr[api.TaskRef](in)
+		p, ok := asPtr[api.DeleteParams](in)
 		if !ok {
-			return badIn(method, in, "*api.TaskRef")
+			return badIn(method, in, "*api.DeleteParams")
 		}
 		if _, ok := asPtr[api.Empty](out); !ok {
 			return badOut(method, out, "*api.Empty")
 		}
-		if _, err := c.cli.DeleteTask(ctx, &pb.TaskRef{Id: p.ID}); err != nil {
+		if _, err := c.cli.DeleteTask(ctx, &pb.DeleteRequest{Id: p.ID, DeleteFiles: p.DeleteFiles}); err != nil {
 			return methodErrorf(method, err)
 		}
 		return nil

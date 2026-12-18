@@ -131,6 +131,7 @@ type addTaskPreset struct {
 	URL     string
 	Name    string
 	UA      string
+	Headers string
 	Cookies string
 }
 
@@ -145,6 +146,7 @@ func ShowAddTaskDialogForURL(svc rpc.Client, params api.ShowAddTaskParams) {
 		URL:     params.URL,
 		Name:    params.Name,
 		UA:      params.UA,
+		Headers: params.Headers,
 		Cookies: params.Cookies,
 	})
 }
@@ -869,7 +871,11 @@ func (f *addTaskForm) startDownload() {
 	if f.preset.Cookies != "" {
 		cookies = f.preset.Cookies
 	}
-	taskAuth := api.AuthOptions{UserAgent: ua, Cookies: cookies}
+	taskAuth := api.AuthOptions{
+		UserAgent: ua,
+		Cookies:   cookies,
+		Headers:   f.preset.Headers,
+	}
 	directory := len(urls) > 1 || savePath == GlobalSettings.DefaultSaveDir
 	threads := GlobalSettings.DefaultThreads
 	minChunk := GlobalSettings.MinChunkSize

@@ -13,7 +13,7 @@ import (
 )
 
 // uiEventPump coalesces high-frequency progress events before handing work to
-// the Fyne event loop. State events are kept in order. A progress event older
+// the mygo main loop. State events are kept in order. A progress event older
 // than the latest state event for the same task is discarded, so a queued
 // "downloading" snapshot cannot overwrite a later "paused" state.
 type uiEventPump struct {
@@ -63,7 +63,7 @@ func (p *uiEventPump) enqueue(ev api.Event) {
 	p.schedule(p.flush)
 }
 
-// flush runs on the Fyne event thread and applies one coalesced batch.
+// flush runs on the mygo main thread and applies one coalesced batch.
 func (p *uiEventPump) flush() {
 	p.mu.Lock()
 	if p.stopped {

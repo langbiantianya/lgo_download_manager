@@ -22,6 +22,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/net/http/httpguts"
+
 	"lgo_download_manager/internal/urlkind"
 )
 
@@ -246,6 +248,7 @@ func newHTTPBase(kind, raw string, auth AuthOptions) (httpBase, error) {
 // 以及（可选的）Basic Auth。仅当用户名与密码任一方非空时才会发送
 // Basic Auth。
 func (d *httpBase) decorate(req *http.Request) {
+	applyCustomHeaders(req.Header, d.auth.Headers)
 	// 关闭自动解压还不够：没有显式标识时服务器仍可选择编码后的表示。
 	// Range 偏移必须对应磁盘上的原始字节，因此要求 identity。
 	req.Header.Set("Accept-Encoding", "identity")
@@ -260,6 +263,48 @@ func (d *httpBase) decorate(req *http.Request) {
 	}
 	if d.auth.Username != "" || d.auth.Password != "" {
 		req.SetBasicAuth(d.auth.Username, d.auth.Password)
+	}
+}
+
+// skippedCustomHeaders 是扩展透传时不能照搬的请求头：逐跳头由传输层管理，
+// Host/Content-Length 由 net/http 计算，接受编码与 Range 关系到分片字节
+// 的正确性，不能被用户覆盖。
+var skippedCustomHeaders = map[string]struct{}{
+	"host":              {},
+	"connection":        {},
+	"proxy-connection":  {},
+	"keep-alive":        {},
+	"transfer-encoding": {},
+	"te":                {},
+	"trailer":           {},
+	"upgrade":           {},
+	"content-length":    {},
+	"accept-encoding":   {},
+	"range":             {},
+	"if-range":          {},
+}
+
+// applyCustomHeaders 解析 "Name: value" 行格式的自定义请求头并附加到 h。
+// 非法头名/头值或逐跳头被静默跳过，不让单个坏头毁掉整个下载。
+func applyCustomHeaders(h http.Header, raw string) {
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if line == "" {
+			continue
+		}
+		name, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		name = strings.TrimSpace(name)
+		value = strings.TrimSpace(value)
+		if name == "" || !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
+			continue
+		}
+		if _, skip := skippedCustomHeaders[strings.ToLower(name)]; skip {
+			continue
+		}
+		h.Add(name, value)
 	}
 }
 

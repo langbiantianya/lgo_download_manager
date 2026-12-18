@@ -101,6 +101,8 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 	switch p := in.(type) {
 	case *api.TaskRef:
 		call.TaskID = p.ID
+	case *api.DeleteParams:
+		call.TaskID = p.ID
 	case *api.ProbeParams:
 		call.URL = p.URL
 	case *api.AddTaskInput:
@@ -655,7 +657,7 @@ func caseStartPauseDelete(t *testing.T, env *contractEnv) {
 	if err := env.cli.Pause("t1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.cli.Delete("t1"); err != nil {
+	if err := env.cli.Delete("t1", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.cli.ResumeSeeding("t1"); err != nil {

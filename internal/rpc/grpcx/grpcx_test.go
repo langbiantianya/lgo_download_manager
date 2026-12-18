@@ -724,7 +724,7 @@ func TestCallRejectsWrongTypesForEveryMethod(t *testing.T) {
 		{api.MethodAdd, &api.AddTaskInput{}, &api.Task{}},
 		{api.MethodStart, &api.TaskRef{}, &api.Empty{}},
 		{api.MethodPause, &api.TaskRef{}, &api.Empty{}},
-		{api.MethodDelete, &api.TaskRef{}, &api.Empty{}},
+		{api.MethodDelete, &api.DeleteParams{}, &api.Empty{}},
 		{api.MethodResumeSeeding, &api.TaskRef{}, &api.Empty{}},
 		{api.MethodStopSeeding, &api.TaskRef{}, &api.Empty{}},
 		{api.MethodIsPreparing, &api.TaskRef{}, &api.BoolResult{}},

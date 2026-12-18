@@ -346,11 +346,15 @@ func equalBytes(a, b []byte) bool {
 // AuthOptions 封装凭据以及驱动能够遵循的请求修饰开关。
 // 字段与具体协议无关；驱动会忽略其不理解的字段。
 type AuthOptions struct {
-	Username   string
-	Password   string
-	UserAgent  string
-	Cookies    string
-	Referer    string
+	Username  string
+	Password  string
+	UserAgent string
+	Cookies   string
+	Referer   string
+	// Headers 是浏览器扩展透传的原始请求头（每行 "Name: value"）。
+	// HTTP/WebDAV 驱动会过滤逐跳头后附加到每个请求上；显式的
+	// UserAgent/Cookies/Referer/Basic Auth 优先于同名头。
+	Headers    string
 	FTPPassive bool // 仅对 FTP 生效
 
 	// ProxyMode 控制代理解析方式：System（默认）/ Disabled / Manual。

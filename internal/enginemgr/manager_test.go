@@ -108,7 +108,7 @@ func (h *helperEngine) Call(ctx context.Context, method string, in, out any) err
 		}
 		return nil
 	case api.MethodDelete:
-		id := in.(*api.TaskRef).ID
+		id := in.(*api.DeleteParams).ID
 		for i, t := range h.tasks {
 			if t.ID == id {
 				h.tasks = append(h.tasks[:i], h.tasks[i+1:]...)
@@ -351,7 +351,7 @@ func TestWatchIdleReleasesWhenNoUIAndNoActiveWork(t *testing.T) {
 	}
 
 	// 删掉任务后，空闲期过去应释放。
-	if err := m.Call(ctx, api.MethodDelete, &api.TaskRef{ID: task.ID}, &api.Empty{}); err != nil {
+	if err := m.Call(ctx, api.MethodDelete, &api.DeleteParams{ID: task.ID, DeleteFiles: true}, &api.Empty{}); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	deadline := time.Now().Add(3 * time.Second)

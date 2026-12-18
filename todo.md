@@ -24,7 +24,7 @@
 
 ## A. 正确性与数据安全（优先修）
 
-- [ ] **A1 [P0] 扩展与 URL 传来的自定义请求头被静默丢弃**
+- [x] **A1 [P0] 扩展与 URL 传来的自定义请求头被静默丢弃**
   `DownloadRequest.Headers`（`internal/urllauncher/urllauncher.go:36-42`）与
   `handoff.Request.Headers`（`internal/handoff/handoff.go:91`）都已收到，但
   `handleRequest`（`main.go:280-301`）只转发 URL/Name/UA/Cookies，
@@ -32,14 +32,14 @@
   没有自定义 Header 字段。需要 Referer / 自定义头才能下载的站点，浏览器接管后会 403。
   期望：把 Headers 透传到协议驱动（契约 → 调度 → 驱动）。
 
-- [ ] **A2 [P0] 删除任务会无条件删掉磁盘文件，且没有「仅删任务」选项**
+- [x] **A2 [P0] 删除任务会无条件删掉磁盘文件，且没有「仅删任务」选项**
   `Scheduler.Delete`（`internal/scheduler/scheduler.go:1553-1576`）调 `removeTaskData`：
   BT 任务 `os.RemoveAll` 整个目录，HTTP 任务删文件与 `.part`
   （`internal/scheduler/bittorrent.go:1785-1795`）。UI 只有单一确认框
   （`internal/ui/task_row.go:505-520`），用户想「只删任务、保留已下载文件」做不到。
   期望：删除时三选一（仅删除任务 / 同时删除文件 / 取消），RPC `Delete` 加删除文件参数。
 
-- [ ] **A3 [P0] 列表取数失败被显示成「暂无任务」**
+- [x] **A3 [P0] 列表取数失败被显示成「暂无任务」**
   `taskList.load` 出错直接 `return nil`（`internal/ui/task_list.go:260-267`），
   `fetchLoop` 把它当成功结果写缓存并置 `cacheValid=true`（`task_list.go:231-247`），
   `refreshEmptyState` 据此显示「暂无任务/没有匹配的任务」
@@ -47,7 +47,7 @@
   暂停全部/恢复全部的错误也被 `_ =` 丢弃（`internal/ui/main_window.go:471,487`）。
   期望：区分「空」与「取数失败」，显示错误条与重试入口。
 
-- [ ] **A4 [P0] 「恢复全部」会连带重试失败任务，且暂停/恢复全部忽略当前筛选与搜索**
+- [x] **A4 [P0] 「恢复全部」会连带重试失败任务，且暂停/恢复全部忽略当前筛选与搜索**
   `pauseAllTasks`/`resumeAllTasks` 用 `m.svc.List("", sort)` 取全量
   （`internal/ui/main_window.go:460-489`），`resume` 条件含 `StatusFailed`。
   用户在「失败」筛选下点「恢复全部」，实际会全库恢复并重试所有失败任务。
@@ -73,17 +73,19 @@
   无 Ctrl+A、无勾选框、无选中高亮；无批量删除/暂停/恢复/重试/移动/改优先级。
   框架本身支持（mygo `ui/list.go:564/585/603`）。
 
-- [ ] **B2 [P1] 无右键上下文菜单**
+- [x] **B2 [P1] 无右键上下文菜单**
   `internal/ui` 全包无 `ContextMenu`；8 个操作按钮固定挤在行内第三行
   （`internal/ui/task_row.go:306-323`）。复制链接、打开文件夹、重新下载、移动到等
   常规入口本应放在右键菜单。
+  > 已实现：行右键菜单含复制链接 / 复制 infohash、打开文件夹 / 文件、
+  开始/暂停/停止做种、详情与删除。
 
-- [ ] **B3 [P1] 无任何键盘快捷键**
+- [ ] **B3 [P1]（部分完成：已支持 Ctrl+N 新建、Ctrl+V 粘贴打开新建） 无任何键盘快捷键**
   全包无 `Shortcut/OnKey/KeyDown`；缺 Ctrl+N、Ctrl+V（粘贴链接）、Ctrl+C（复制链接）、
   Delete、Space（暂停/继续）、Ctrl+F（聚焦搜索）、Enter、Esc。框架支持 `ui.Shortcut`
   （mygo `ui/input.go:121`）。
 
-- [ ] **B4 [P1] 无「清除已完成 / 已失败」「重试全部失败」**
+- [ ] **B4 [P1]（部分完成：已新增「重试失败」入口；仍缺清理已完成/已失败） 无「清除已完成 / 已失败」「重试全部失败」**
   工具栏只有新建/添加 Torrent/暂停全部/恢复全部/搜索/设置
   （`internal/ui/main_window.go:228-262`）。历史任务堆积后只能逐个点删除并逐个确认。
 
@@ -92,7 +94,7 @@
   库里已有同 URL / 同 infohash 时仍可重复添加（`scheduler.Add` 无查重，
   `internal/scheduler/scheduler.go:523-582`）。期望：提示「任务已存在」并提供跳过/覆盖/续传。
 
-- [ ] **B6 [P1] 不能复制链接 / 磁力链 / infohash，不能导出 `.torrent`**
+- [ ] **B6 [P1]（部分完成：右键菜单已支持复制链接/磁力链/infohash；仍缺导出 .torrent） 不能复制链接 / 磁力链 / infohash，不能导出 `.torrent`**
   UI 无剪贴板调用（框架有 `mygo.Clipboard` 但未用）；infohash 只是文本
   （`internal/ui/bt_details.go:238-242`）；引擎有 `Handle.MetainfoBytes()`
   （`internal/bittorrent/bittorrent.go:876-880`）但未暴露 RPC。
@@ -171,7 +173,7 @@
 - [ ] **D3 [P2] 无加载态**
   切换筛选/搜索时列表整块空白（`task_list.go:180-182,394-406`），无 spinner/骨架。
 
-- [ ] **D4 [P2] 侧边栏缺「等待中」筛选、无数量计数**
+- [x] **D4 [P2] 侧边栏缺「等待中」筛选、无数量计数**
   `FilterPending` 存在（`vocab.go:50`）但未接入 `sidebarFilters`
   （`main_window.go:365`）；侧边栏条目无 badge。
 
@@ -264,7 +266,7 @@
 
 - [ ] **H1 [P2] 行内 8 个常驻按钮无悬停显隐**（`task_row.go:306-323`），视觉拥挤。
 
-- [ ] **H2 [P2] 注释残留 Fyne 描述**
+- [x] **H2 [P2] 注释残留 Fyne 描述**
   `internal/ui/event_pump.go:15-18,66` 仍写 "Fyne event loop"，易误导维护者。
 
 ---

@@ -56,7 +56,7 @@ type DownloadServiceClient interface {
 	AddTask(ctx context.Context, in *AddTaskRequest, opts ...grpc.CallOption) (*AddTaskResponse, error)
 	StartTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	PauseTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
-	DeleteTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
+	DeleteTask(ctx context.Context, in *DeleteRequest, opts ...grpc.CallOption) (*Empty, error)
 	ResumeSeeding(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	StopSeeding(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	IsPreparing(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*BoolResponse, error)
@@ -116,7 +116,7 @@ func (c *downloadServiceClient) PauseTask(ctx context.Context, in *TaskRef, opts
 	return out, nil
 }
 
-func (c *downloadServiceClient) DeleteTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error) {
+func (c *downloadServiceClient) DeleteTask(ctx context.Context, in *DeleteRequest, opts ...grpc.CallOption) (*Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Empty)
 	err := c.cc.Invoke(ctx, DownloadService_DeleteTask_FullMethodName, in, out, cOpts...)
@@ -240,7 +240,7 @@ type DownloadServiceServer interface {
 	AddTask(context.Context, *AddTaskRequest) (*AddTaskResponse, error)
 	StartTask(context.Context, *TaskRef) (*Empty, error)
 	PauseTask(context.Context, *TaskRef) (*Empty, error)
-	DeleteTask(context.Context, *TaskRef) (*Empty, error)
+	DeleteTask(context.Context, *DeleteRequest) (*Empty, error)
 	ResumeSeeding(context.Context, *TaskRef) (*Empty, error)
 	StopSeeding(context.Context, *TaskRef) (*Empty, error)
 	IsPreparing(context.Context, *TaskRef) (*BoolResponse, error)
@@ -272,7 +272,7 @@ func (UnimplementedDownloadServiceServer) StartTask(context.Context, *TaskRef) (
 func (UnimplementedDownloadServiceServer) PauseTask(context.Context, *TaskRef) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method PauseTask not implemented")
 }
-func (UnimplementedDownloadServiceServer) DeleteTask(context.Context, *TaskRef) (*Empty, error) {
+func (UnimplementedDownloadServiceServer) DeleteTask(context.Context, *DeleteRequest) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteTask not implemented")
 }
 func (UnimplementedDownloadServiceServer) ResumeSeeding(context.Context, *TaskRef) (*Empty, error) {
@@ -396,7 +396,7 @@ func _DownloadService_PauseTask_Handler(srv interface{}, ctx context.Context, de
 }
 
 func _DownloadService_DeleteTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(TaskRef)
+	in := new(DeleteRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
@@ -408,7 +408,7 @@ func _DownloadService_DeleteTask_Handler(srv interface{}, ctx context.Context, d
 		FullMethod: DownloadService_DeleteTask_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(DownloadServiceServer).DeleteTask(ctx, req.(*TaskRef))
+		return srv.(DownloadServiceServer).DeleteTask(ctx, req.(*DeleteRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }

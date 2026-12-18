@@ -114,6 +114,7 @@ type AuthOptions struct {
 	UserAgent          string    `json:"user_agent"`
 	Cookies            string    `json:"cookies"`
 	Referer            string    `json:"referer"`
+	Headers            string    `json:"headers,omitempty"`
 	FTPPassive         bool      `json:"ftp_passive"`
 	ProxyMode          ProxyMode `json:"proxy_mode"`
 	ProxyURL           string    `json:"proxy_url"`
@@ -203,6 +204,13 @@ type ListResult struct {
 // TaskRef 引用单个任务。
 type TaskRef struct {
 	ID string `json:"id"`
+}
+
+// DeleteParams 是删除任务的请求。DeleteFiles 为真时同时删除磁盘上的
+// 已下载数据；为假时只从任务列表移除记录，保留已下载文件。
+type DeleteParams struct {
+	ID          string `json:"id"`
+	DeleteFiles bool   `json:"delete_files"`
 }
 
 // ProbeParams 是体积探测的请求。

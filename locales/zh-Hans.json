@@ -11,10 +11,12 @@
   "mainToolbarAddTorrent": "添加 Torrent 任务",
   "mainToolbarPauseAll": "暂停全部",
   "mainToolbarResumeAll": "恢复全部",
+  "mainToolbarRetryFailed": "重试失败",
   "mainToolbarSettings": "设置",
   "mainToolbarSearchPlaceholder": "搜索 URL 或保存路径…",
   "mainSidebarHeader": "任务筛选",
   "mainFilterAll": "全部",
+  "mainFilterPending": "等待中",
   "mainFilterDownloading": "下载中",
   "mainFilterSeeding": "做种中",
   "mainFilterPaused": "已暂停",
@@ -97,6 +99,7 @@
   "addTaskMultiple": "{count} 个链接（批量添加）",
   "taskListEmpty": "暂无任务，点击「新建任务」开始",
   "taskListEmptyFiltered": "没有匹配的任务",
+  "taskListLoadError": "加载任务列表失败：{err}",
   "taskListHeaderName": "任务",
   "taskListHeaderSize": "大小",
   "taskListHeaderStatus": "状态",
@@ -138,6 +141,8 @@
   "taskRowActionStopSeeding": "停止做种",
   "taskRowActionDetails": "详情",
   "taskRowActionDelete": "删除",
+  "taskRowActionCopyLink": "复制链接",
+  "taskRowActionCopyInfoHash": "复制 infohash",
   "taskRowActionOpenFolder": "打开文件夹",
   "taskRowActionOpenFile": "打开文件",
   "detailsTitle": "任务详情: {name}",
@@ -218,10 +223,13 @@
   "pickerTitle": "选择保存位置",
   "commonCancel": "取消",
   "taskRowDeleteTitle": "删除任务",
-  "taskRowDeleteConfirm": "确定删除任务「{name}」吗？已下载的内容也会一并删除。",
+  "taskRowDeleteConfirm": "确定删除任务「{name}」吗？请选择是否同时删除已下载的文件。",
   "taskRowDeleteConfirmBtn": "删除",
+  "taskRowDeleteKeepFilesBtn": "仅删除任务",
+  "taskRowDeleteWithFilesBtn": "同时删除文件",
   "settingsBtPortBusy": "端口 {port} 已被占用，BT 客户端可能无法启动",
   "commonOk": "确定",
+  "commonRetry": "重试",
   "commonError": "出错了",
   "@mainStatusDiskFormat": {
     "placeholders": {
@@ -409,6 +417,13 @@
   "@taskRowDeleteConfirm": {
     "placeholders": {
       "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@taskListLoadError": {
+    "placeholders": {
+      "err": {
         "type": "String"
       }
     }

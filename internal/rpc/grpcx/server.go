@@ -214,8 +214,8 @@ func (s *server) PauseTask(ctx context.Context, req *pb.TaskRef) (*pb.Empty, err
 	return &pb.Empty{}, nil
 }
 
-func (s *server) DeleteTask(ctx context.Context, req *pb.TaskRef) (*pb.Empty, error) {
-	if err := s.h.Call(ctx, api.MethodDelete, &api.TaskRef{ID: req.GetId()}, &api.Empty{}); err != nil {
+func (s *server) DeleteTask(ctx context.Context, req *pb.DeleteRequest) (*pb.Empty, error) {
+	if err := s.h.Call(ctx, api.MethodDelete, &api.DeleteParams{ID: req.GetId(), DeleteFiles: req.GetDeleteFiles()}, &api.Empty{}); err != nil {
 		return nil, internalErr(err)
 	}
 	return &pb.Empty{}, nil

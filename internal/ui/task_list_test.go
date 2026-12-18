@@ -18,6 +18,7 @@ package ui
 //     emptyText 信号。
 
 import (
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -465,5 +466,56 @@ func TestTaskListOptimisticStatusClearedByEvent(t *testing.T) {
 	}
 	if got, want := row.status.Peek(), locales.TaskRowStatusDownloading(); got != want {
 		t.Fatalf("清掉覆盖后状态 = %q, want %q", got, want)
+	}
+}
+
+// failingListService 的 List 按 err 返回失败或成功结果。
+type failingListService struct {
+	nopClient
+	mu    sync.Mutex
+	err   error
+	tasks []*api.Task
+}
+
+func (s *failingListService) List(api.StatusFilter, api.TaskSort) ([]*api.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return nil, s.err
+	}
+	return append([]*api.Task(nil), s.tasks...), nil
+}
+
+func (s *failingListService) setErr(err error) {
+	s.mu.Lock()
+	s.err = err
+	s.mu.Unlock()
+}
+
+// TestTaskListLoadErrorIsNotShownAsEmpty 取数失败必须显示错误条与重试入口，
+// 不能伪装成「暂无任务」；重试成功后恢复正常。
+func TestTaskListLoadErrorIsNotShownAsEmpty(t *testing.T) {
+	svc := &failingListService{err: errors.New("engine unavailable")}
+	tl := newTaskList(svc, ui.NewSignal(""))
+
+	tl.refresh()
+	if !tl.showLoadError.Peek() {
+		t.Fatal("取数失败时应显示错误条")
+	}
+	if tl.showEmpty.Peek() {
+		t.Fatal("取数失败时不应显示空状态")
+	}
+	if got, want := tl.loadErrorText.Peek(), locales.TaskListLoadError("engine unavailable"); got != want {
+		t.Fatalf("错误条文案 = %q, want %q", got, want)
+	}
+
+	// 引擎恢复后点重试：错误条消失，正常显示空状态。
+	svc.setErr(nil)
+	tl.retry()
+	if tl.showLoadError.Peek() {
+		t.Fatal("重试成功后错误条应消失")
+	}
+	if !tl.showEmpty.Peek() {
+		t.Fatal("重试成功且无任务时应显示空状态")
 	}
 }

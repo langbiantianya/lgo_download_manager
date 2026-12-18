@@ -272,11 +272,11 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 		return s.sc.Pause(p.ID)
 
 	case api.MethodDelete:
-		p, ok := in.(*api.TaskRef)
+		p, ok := in.(*api.DeleteParams)
 		if !ok {
 			return fmt.Errorf("appservice: delete 参数类型不对")
 		}
-		return s.sc.Delete(p.ID)
+		return s.sc.Delete(p.ID, p.DeleteFiles)
 
 	case api.MethodResumeSeeding:
 		p, ok := in.(*api.TaskRef)

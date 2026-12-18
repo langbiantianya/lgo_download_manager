@@ -16,6 +16,7 @@ import (
 
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/rpc"
+	"lgo_download_manager/internal/urlkind"
 	"lgo_download_manager/locales"
 )
 
@@ -289,39 +290,41 @@ func (s *taskRowSignals) apply(v rowValues) {
 // 只在该行显示期间构建一次；之后的数据变化全部由信号驱动。
 func buildTaskRow(s *taskRowSignals) {
 	var muted = st.Of(st.FontSize(12), st.TextColor(st.Palette.TextMuted))
-	ui.Column().Style(st.Of(st.Gap(6), st.Padding(st.Pad(10, 12)))).Children(func() {
-		// 第一行：名称（占据剩余宽度）+ 大小 + 状态
-		ui.Row().Style(st.Of(st.Gap(8), st.Align(st.Center))).Children(func() {
-			ui.Text(func() string { return s.name.Get() }).
-				Style(st.Grow(1), st.FontWeight(st.Bold), st.SingleLine(true))
-			ui.Show(func() bool { return s.priority.Get() != "" }, func() {
-				ui.Text(func() string { return s.priority.Get() }).Style(muted, st.NoWrap(true))
+	ui.Column().Style(st.Of(st.Gap(6), st.Padding(st.Pad(10, 12)))).
+		ContextMenu(func(m *ui.Menu) { s.buildContextMenu(m) }).
+		Children(func() {
+			// 第一行：名称（占据剩余宽度）+ 大小 + 状态
+			ui.Row().Style(st.Of(st.Gap(8), st.Align(st.Center))).Children(func() {
+				ui.Text(func() string { return s.name.Get() }).
+					Style(st.Grow(1), st.FontWeight(st.Bold), st.SingleLine(true))
+				ui.Show(func() bool { return s.priority.Get() != "" }, func() {
+					ui.Text(func() string { return s.priority.Get() }).Style(muted, st.NoWrap(true))
+				})
+				ui.Text(func() string { return s.size.Get() }).Style(muted, st.NoWrap(true))
+				ui.Text(func() string { return s.status.Get() }).Style(muted, st.NoWrap(true))
 			})
-			ui.Text(func() string { return s.size.Get() }).Style(muted, st.NoWrap(true))
-			ui.Text(func() string { return s.status.Get() }).Style(muted, st.NoWrap(true))
-		})
-		// 第二行：进度条
-		ui.ProgressBar(func() float64 { return s.pct.Get() }).Style(st.Height(6))
-		// 第三行：左侧操作按钮，右侧速度 + 剩余时间 + 添加时间
-		ui.Row().Style(st.Of(st.Gap(6), st.Align(st.Center))).Children(func() {
-			s.startButton()
-			s.pauseButton()
-			s.resumeSeedingButton()
-			s.stopSeedingButton()
-			s.folderButton()
-			s.fileButton()
-			iconButton(iconInfo, locales.TaskRowActionDetails(),
-				locales.TaskRowActionDetails(), func() { s.showDetails() })
-			iconButton(iconTrash, locales.TaskRowActionDelete(),
-				locales.TaskRowActionDelete(), func() { s.deleteSelf() })
-			ui.Spacer()
-			ui.Show(func() bool { return s.showSpeed.Get() }, func() {
-				ui.Text(func() string { return s.speed.Get() }).Style(muted)
-				ui.Text(func() string { return s.eta.Get() }).Style(muted)
+			// 第二行：进度条
+			ui.ProgressBar(func() float64 { return s.pct.Get() }).Style(st.Height(6))
+			// 第三行：左侧操作按钮，右侧速度 + 剩余时间 + 添加时间
+			ui.Row().Style(st.Of(st.Gap(6), st.Align(st.Center))).Children(func() {
+				s.startButton()
+				s.pauseButton()
+				s.resumeSeedingButton()
+				s.stopSeedingButton()
+				s.folderButton()
+				s.fileButton()
+				iconButton(iconInfo, locales.TaskRowActionDetails(),
+					locales.TaskRowActionDetails(), func() { s.showDetails() })
+				iconButton(iconTrash, locales.TaskRowActionDelete(),
+					locales.TaskRowActionDelete(), func() { s.deleteSelf() })
+				ui.Spacer()
+				ui.Show(func() bool { return s.showSpeed.Get() }, func() {
+					ui.Text(func() string { return s.speed.Get() }).Style(muted)
+					ui.Text(func() string { return s.eta.Get() }).Style(muted)
+				})
+				ui.Text(func() string { return s.created.Get() }).Style(muted)
 			})
-			ui.Text(func() string { return s.created.Get() }).Style(muted)
 		})
-	})
 }
 
 func (s *taskRowSignals) startButton() {
@@ -457,6 +460,62 @@ func (s *taskRowSignals) deleteSelf() {
 	}
 }
 
+// writeClipboardText 是写剪贴板的入口，抽成变量便于测试替换。
+var writeClipboardText = func(text string) { mygo.Clipboard.WriteText(text) }
+
+// copyText 把文本写入系统剪贴板。
+func copyText(text string) {
+	if text == "" {
+		return
+	}
+	writeClipboardText(text)
+}
+
+// buildContextMenu 填充任务行的右键菜单：复制链接/infohash、打开文件
+// 位置、状态操作、详情与删除。菜单每次打开时重建，读取的是当前快照。
+func (s *taskRowSignals) buildContextMenu(m *ui.Menu) {
+	t := s.task
+	if t == nil {
+		return
+	}
+	if t.URL != "" {
+		url := t.URL
+		m.Item(locales.TaskRowActionCopyLink()).OnClick(func() { copyText(url) })
+	}
+	if ih := urlkind.MagnetInfoHash(t.URL); ih != "" {
+		m.Item(locales.TaskRowActionCopyInfoHash()).OnClick(func() { copyText(ih) })
+	}
+	if t.URL != "" || t.SavePath != "" {
+		m.Separator()
+	}
+	if t.SavePath != "" {
+		m.Item(locales.TaskRowActionOpenFolder()).OnClick(func() { openFolder(taskFolder(t)) })
+		if t.Status != api.StatusFailed && t.Status != api.StatusFileLost {
+			m.Item(locales.TaskRowActionOpenFile()).OnClick(func() { openFile(taskFile(t)) })
+		}
+	}
+	m.Separator()
+	eff := t.Status
+	if s.optimisticStatus != nil {
+		eff = *s.optimisticStatus
+	}
+	switch eff {
+	case api.StatusDownloading, api.StatusPending:
+		m.Item(locales.TaskRowActionPause()).OnClick(func() { s.pause() })
+	case api.StatusPaused, api.StatusFailed, api.StatusFileLost:
+		m.Item(locales.TaskRowActionStart()).OnClick(func() { s.start() })
+	case api.StatusSeeding:
+		m.Item(locales.TaskRowActionStopSeeding()).OnClick(func() { s.stopSeeding() })
+	case api.StatusCompleted:
+		if isBittorrentTask(t) {
+			m.Item(locales.TaskRowActionResumeSeeding()).OnClick(func() { s.resumeSeeding() })
+		}
+	}
+	m.Item(locales.TaskRowActionDetails()).OnClick(func() { s.showDetails() })
+	m.Separator()
+	m.Item(locales.TaskRowActionDelete()).Danger().OnClick(func() { s.deleteSelf() })
+}
+
 // errorKindText 把失败原因代码翻成当前语言的文案；没有对应文案时返回空串。
 func errorKindText(kind string) string {
 	if kind == "" || kind == "unknown" {
@@ -502,18 +561,16 @@ func errorKindText(kind string) string {
 	return ""
 }
 
-// confirmDelete 删除任务前先问一句。
-//
-// 删除会连同已下载的数据一起清掉（scheduler.Delete → removeTaskData 先删
-// .part 文件），之前是零确认：手滑点一下，几个 GB 的进度就没了。
+// confirmDelete 删除任务前先问一句，并让用户选择是否同时删除已下载文件。
 func confirmDelete(t *api.Task, svc rpc.Client) {
 	if t == nil {
 		return
 	}
 	message := locales.TaskRowDeleteConfirm(displayName(t))
-	showConfirmDialog(globalWin, locales.TaskRowDeleteTitle(), message,
-		locales.TaskRowDeleteConfirmBtn(), func() {
-			if err := svc.Delete(t.ID); err != nil {
+	showDeleteChoiceDialog(globalWin, locales.TaskRowDeleteTitle(), message,
+		locales.TaskRowDeleteKeepFilesBtn(), locales.TaskRowDeleteWithFilesBtn(),
+		func(deleteFiles bool) {
+			if err := svc.Delete(t.ID, deleteFiles); err != nil {
 				showError(globalWin, err)
 			}
 		})

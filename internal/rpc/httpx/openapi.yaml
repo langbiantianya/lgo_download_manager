@@ -114,7 +114,7 @@ paths:
         required: false
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/TaskRef" }
+            schema: { $ref: "#/components/schemas/DeleteParams" }
       responses:
         "200":
           description: 已删除
@@ -336,6 +336,12 @@ components:
       required: [id]
       properties:
         id: { type: string }
+    DeleteParams:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+        delete_files: { type: boolean }
     BoolResult:
       type: object
       properties:
@@ -396,6 +402,7 @@ components:
         user_agent: { type: string }
         cookies: { type: string }
         referer: { type: string }
+        headers: { type: string }
         ftp_passive: { type: boolean }
         proxy_mode: { type: string }
         proxy_url: { type: string }
@@ -564,4 +571,5 @@ components:
         url: { type: string }
         name: { type: string }
         ua: { type: string }
+        headers: { type: string }
         cookies: { type: string }

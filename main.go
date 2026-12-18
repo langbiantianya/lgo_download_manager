@@ -293,6 +293,7 @@ func main() {
 			URL:     req.URL,
 			Name:    req.Name,
 			UA:      req.UA,
+			Headers: req.Headers,
 			Cookies: req.Cookies,
 		}); err != nil {
 			return fmt.Errorf("cannot show add-task dialog: %w", err)
@@ -516,6 +517,7 @@ func addAndStartFromURL(ctx context.Context, eng *enginemgr.Manager, cur api.Set
 	auth := api.AuthOptions{
 		UserAgent: req.UA,
 		Cookies:   req.Cookies,
+		Headers:   req.Headers,
 	}
 
 	tk, err := eng.AddTask(ctx, api.AddTaskInput{

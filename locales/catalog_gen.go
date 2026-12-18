@@ -147,6 +147,16 @@ func (msgs Messages) MainToolbarResumeAll() string {
 	return Catalog.Format(msgs.locale, "mainToolbarResumeAll", nil)
 }
 
+// MainToolbarRetryFailed says "重试失败"
+// in the language the app shows.
+func MainToolbarRetryFailed() string { return In(i18n.Locale()).MainToolbarRetryFailed() }
+
+// MainToolbarRetryFailed says "重试失败"
+// in the language of msgs.
+func (msgs Messages) MainToolbarRetryFailed() string {
+	return Catalog.Format(msgs.locale, "mainToolbarRetryFailed", nil)
+}
+
 // MainToolbarSettings says "设置"
 // in the language the app shows.
 func MainToolbarSettings() string { return In(i18n.Locale()).MainToolbarSettings() }
@@ -185,6 +195,16 @@ func MainFilterAll() string { return In(i18n.Locale()).MainFilterAll() }
 // in the language of msgs.
 func (msgs Messages) MainFilterAll() string {
 	return Catalog.Format(msgs.locale, "mainFilterAll", nil)
+}
+
+// MainFilterPending says "等待中"
+// in the language the app shows.
+func MainFilterPending() string { return In(i18n.Locale()).MainFilterPending() }
+
+// MainFilterPending says "等待中"
+// in the language of msgs.
+func (msgs Messages) MainFilterPending() string {
+	return Catalog.Format(msgs.locale, "mainFilterPending", nil)
 }
 
 // MainFilterDownloading says "下载中"
@@ -1023,6 +1043,16 @@ func (msgs Messages) TaskListEmptyFiltered() string {
 	return Catalog.Format(msgs.locale, "taskListEmptyFiltered", nil)
 }
 
+// TaskListLoadError says "加载任务列表失败：{err}"
+// in the language the app shows.
+func TaskListLoadError(err string) string { return In(i18n.Locale()).TaskListLoadError(err) }
+
+// TaskListLoadError says "加载任务列表失败：{err}"
+// in the language of msgs.
+func (msgs Messages) TaskListLoadError(err string) string {
+	return Catalog.Format(msgs.locale, "taskListLoadError", map[string]any{"err": err})
+}
+
 // TaskListHeaderName says "任务"
 // in the language the app shows.
 func TaskListHeaderName() string { return In(i18n.Locale()).TaskListHeaderName() }
@@ -1435,6 +1465,26 @@ func TaskRowActionDelete() string { return In(i18n.Locale()).TaskRowActionDelete
 // in the language of msgs.
 func (msgs Messages) TaskRowActionDelete() string {
 	return Catalog.Format(msgs.locale, "taskRowActionDelete", nil)
+}
+
+// TaskRowActionCopyLink says "复制链接"
+// in the language the app shows.
+func TaskRowActionCopyLink() string { return In(i18n.Locale()).TaskRowActionCopyLink() }
+
+// TaskRowActionCopyLink says "复制链接"
+// in the language of msgs.
+func (msgs Messages) TaskRowActionCopyLink() string {
+	return Catalog.Format(msgs.locale, "taskRowActionCopyLink", nil)
+}
+
+// TaskRowActionCopyInfoHash says "复制 infohash"
+// in the language the app shows.
+func TaskRowActionCopyInfoHash() string { return In(i18n.Locale()).TaskRowActionCopyInfoHash() }
+
+// TaskRowActionCopyInfoHash says "复制 infohash"
+// in the language of msgs.
+func (msgs Messages) TaskRowActionCopyInfoHash() string {
+	return Catalog.Format(msgs.locale, "taskRowActionCopyInfoHash", nil)
 }
 
 // TaskRowActionOpenFolder says "打开文件夹"
@@ -2249,11 +2299,11 @@ func (msgs Messages) TaskRowDeleteTitle() string {
 	return Catalog.Format(msgs.locale, "taskRowDeleteTitle", nil)
 }
 
-// TaskRowDeleteConfirm says "确定删除任务「{name}」吗？已下载的内容也会一并删除。"
+// TaskRowDeleteConfirm says "确定删除任务「{name}」吗？请选择是否同时删除已下载的文件。"
 // in the language the app shows.
 func TaskRowDeleteConfirm(name string) string { return In(i18n.Locale()).TaskRowDeleteConfirm(name) }
 
-// TaskRowDeleteConfirm says "确定删除任务「{name}」吗？已下载的内容也会一并删除。"
+// TaskRowDeleteConfirm says "确定删除任务「{name}」吗？请选择是否同时删除已下载的文件。"
 // in the language of msgs.
 func (msgs Messages) TaskRowDeleteConfirm(name string) string {
 	return Catalog.Format(msgs.locale, "taskRowDeleteConfirm", map[string]any{"name": name})
@@ -2267,6 +2317,26 @@ func TaskRowDeleteConfirmBtn() string { return In(i18n.Locale()).TaskRowDeleteCo
 // in the language of msgs.
 func (msgs Messages) TaskRowDeleteConfirmBtn() string {
 	return Catalog.Format(msgs.locale, "taskRowDeleteConfirmBtn", nil)
+}
+
+// TaskRowDeleteKeepFilesBtn says "仅删除任务"
+// in the language the app shows.
+func TaskRowDeleteKeepFilesBtn() string { return In(i18n.Locale()).TaskRowDeleteKeepFilesBtn() }
+
+// TaskRowDeleteKeepFilesBtn says "仅删除任务"
+// in the language of msgs.
+func (msgs Messages) TaskRowDeleteKeepFilesBtn() string {
+	return Catalog.Format(msgs.locale, "taskRowDeleteKeepFilesBtn", nil)
+}
+
+// TaskRowDeleteWithFilesBtn says "同时删除文件"
+// in the language the app shows.
+func TaskRowDeleteWithFilesBtn() string { return In(i18n.Locale()).TaskRowDeleteWithFilesBtn() }
+
+// TaskRowDeleteWithFilesBtn says "同时删除文件"
+// in the language of msgs.
+func (msgs Messages) TaskRowDeleteWithFilesBtn() string {
+	return Catalog.Format(msgs.locale, "taskRowDeleteWithFilesBtn", nil)
 }
 
 // SettingsBtPortBusy says "端口 {port} 已被占用，BT 客户端可能无法启动"
@@ -2287,6 +2357,16 @@ func CommonOk() string { return In(i18n.Locale()).CommonOk() }
 // in the language of msgs.
 func (msgs Messages) CommonOk() string {
 	return Catalog.Format(msgs.locale, "commonOk", nil)
+}
+
+// CommonRetry says "重试"
+// in the language the app shows.
+func CommonRetry() string { return In(i18n.Locale()).CommonRetry() }
+
+// CommonRetry says "重试"
+// in the language of msgs.
+func (msgs Messages) CommonRetry() string {
+	return Catalog.Format(msgs.locale, "commonRetry", nil)
 }
 
 // CommonError says "出错了"

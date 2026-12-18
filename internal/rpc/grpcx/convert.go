@@ -364,6 +364,7 @@ func authToPB(a api.AuthOptions) *pb.AuthOptions {
 		UserAgent:          a.UserAgent,
 		Cookies:            a.Cookies,
 		Referer:            a.Referer,
+		Headers:            a.Headers,
 		FtpPassive:         a.FTPPassive,
 		ProxyMode:          proxyToPB[a.ProxyMode],
 		ProxyUrl:           a.ProxyURL,
@@ -383,6 +384,7 @@ func authFromPB(a *pb.AuthOptions) api.AuthOptions {
 		UserAgent:          a.GetUserAgent(),
 		Cookies:            a.GetCookies(),
 		Referer:            a.GetReferer(),
+		Headers:            a.GetHeaders(),
 		FTPPassive:         a.GetFtpPassive(),
 		ProxyMode:          proxyFromPB[a.GetProxyMode()],
 		ProxyURL:           a.GetProxyUrl(),
@@ -581,6 +583,7 @@ func messageToPB(m api.Message) *pb.Message {
 			Name:    m.ShowAddTask.Name,
 			Ua:      m.ShowAddTask.UA,
 			Cookies: m.ShowAddTask.Cookies,
+			Headers: m.ShowAddTask.Headers,
 		}}
 	case api.MessageKindLanguage:
 		out.Payload = &pb.Message_Language{Language: m.Language}
@@ -615,6 +618,7 @@ func messageFromPB(m *pb.Message) api.Message {
 			URL:     p.ShowAddTask.GetUrl(),
 			Name:    p.ShowAddTask.GetName(),
 			UA:      p.ShowAddTask.GetUa(),
+			Headers: p.ShowAddTask.GetHeaders(),
 			Cookies: p.ShowAddTask.GetCookies(),
 		}
 	case *pb.Message_Language:

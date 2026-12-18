@@ -1548,9 +1548,9 @@ func (s *Scheduler) Cancel(taskID string) error {
 	return nil
 }
 
-// Delete 取消一个运行中的任务(若有),删除其部分文件,
-// 并从 store 中永久移除该行。
-func (s *Scheduler) Delete(taskID string) error {
+// Delete 取消一个运行中的任务(若有)并从 store 中永久移除该行。
+// deleteFiles 为真时同时删除磁盘上的已下载数据；为假时保留文件。
+func (s *Scheduler) Delete(taskID string, deleteFiles bool) error {
 	s.mu.Lock()
 	rj, ok := s.jobs[taskID]
 	s.mu.Unlock()
@@ -1565,7 +1565,9 @@ func (s *Scheduler) Delete(taskID string) error {
 	tk, err := s.st.GetTask(taskID)
 	if err == nil && tk != nil {
 		s.dropSeed(taskID)
-		removeTaskData(tk)
+		if deleteFiles {
+			removeTaskData(tk)
+		}
 	}
 	s.forgetBTDetail(taskID)
 	if err := s.st.DeleteTask(taskID); err != nil {

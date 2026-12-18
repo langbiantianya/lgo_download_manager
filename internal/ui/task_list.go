@@ -40,6 +40,10 @@ type taskList struct {
 	emptyText    *ui.Signal[string]
 	showEmpty    *ui.Signal[bool]
 
+	// 取数失败时显示错误条与重试按钮，而不是把它伪装成空列表。
+	showLoadError *ui.Signal[bool]
+	loadErrorText *ui.Signal[string]
+
 	// post 把后台协程的写信号动作投递到主线程。mygo 的信号只能在主线程
 	// 写，取数循环跑在自己的 goroutine 上，发布必须经它。
 	// 无头测试里没有窗口，它就是就地执行，行为与之前一致。
@@ -56,6 +60,7 @@ type taskList struct {
 	cache      []*api.Task
 	cacheKey   string
 	cacheValid bool
+	cacheErr   error
 
 	// cacheGen 是缓存版本：就地修改（状态事件）或整体失效（集合变化）
 	// 时递增。后台取数若在取数期间发现版本变了，说明结果已过期，丢弃
@@ -75,17 +80,19 @@ type taskList struct {
 // newTaskList 只建立状态，不创建任何元素（元素必须由视图函数创建）。
 func newTaskList(svc rpc.Client, filter *ui.Signal[string]) *taskList {
 	return &taskList{
-		svc:          svc,
-		filter:       filter,
-		searchQ:      ui.NewSignal(""),
-		items:        ui.NewSignalFunc([]*api.Task(nil), nil),
-		headerName:   ui.NewSignal(""),
-		headerSize:   ui.NewSignal(""),
-		headerStatus: ui.NewSignal(""),
-		emptyText:    ui.NewSignal(""),
-		showEmpty:    ui.NewSignal(false),
-		post:         postMain,
-		rowMap:       map[string]*taskRowSignals{},
+		svc:           svc,
+		filter:        filter,
+		searchQ:       ui.NewSignal(""),
+		items:         ui.NewSignalFunc([]*api.Task(nil), nil),
+		headerName:    ui.NewSignal(""),
+		headerSize:    ui.NewSignal(""),
+		headerStatus:  ui.NewSignal(""),
+		emptyText:     ui.NewSignal(""),
+		showEmpty:     ui.NewSignal(false),
+		showLoadError: ui.NewSignal(false),
+		loadErrorText: ui.NewSignal(""),
+		post:          postMain,
+		rowMap:        map[string]*taskRowSignals{},
 	}
 }
 
@@ -103,6 +110,14 @@ func (tl *taskList) view() {
 				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true)))
 		})
 		ui.Divider()
+		// 取数失败：错误条 + 重试入口，避免把「连不上引擎」显示成「暂无任务」。
+		ui.Show(func() bool { return tl.showLoadError.Get() }, func() {
+			ui.Row().Style(s.Of(s.Gap(8), s.Padding(s.Pad(8, 12)), s.Align(s.Center))).Children(func() {
+				ui.Text(func() string { return tl.loadErrorText.Get() }).
+					Style(s.Of(s.Grow(1), s.TextColor(s.Palette.Danger), s.SingleLine(true)))
+				ui.Button(locales.CommonRetry()).OnClick(func() { tl.retry() })
+			})
+		})
 		// 列表与空状态二选一：取数还没回来时不显示空状态，避免闪一下
 		// 「暂无任务」。
 		ui.Show(func() bool { return tl.showEmpty.Get() }, func() {
@@ -192,10 +207,10 @@ func (tl *taskList) loadSync(key string) []*api.Task {
 	}
 	tl.cacheMu.Unlock()
 
-	tasks := tl.load(key)
+	tasks, err := tl.load(key)
 
 	tl.cacheMu.Lock()
-	tl.cache, tl.cacheKey, tl.cacheValid = tasks, key, true
+	tl.cache, tl.cacheKey, tl.cacheValid, tl.cacheErr = tasks, key, true, err
 	tl.cacheMu.Unlock()
 	return tasks
 }
@@ -228,7 +243,7 @@ func (tl *taskList) fetchLoop() {
 		gen := tl.cacheGen
 		tl.cacheMu.Unlock()
 
-		tasks := tl.load(key)
+		tasks, err := tl.load(key)
 
 		tl.cacheMu.Lock()
 		// 取数期间过滤条件变了，或者缓存被状态事件就地改写过：这一轮
@@ -239,6 +254,7 @@ func (tl *taskList) fetchLoop() {
 			tl.cache = tasks
 			tl.cacheKey = key
 			tl.cacheValid = true
+			tl.cacheErr = err
 		}
 		tl.cacheMu.Unlock()
 
@@ -257,13 +273,14 @@ func (tl *taskList) fetchLoop() {
 }
 
 // load 按过滤键取一次任务列表：状态过滤交给业务侧，搜索在本地完成。
-func (tl *taskList) load(key string) []*api.Task {
+// 取数错误原样返回给调用方，由列表状态区分「空」与「失败」。
+func (tl *taskList) load(key string) ([]*api.Task, error) {
 	filterVal, sortVal, searchVal := splitFilterKey(key)
 	tasks, err := tl.svc.List(api.StatusFilter(filterVal), api.TaskSort(sortVal))
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return filterBySearch(tasks, strings.ToLower(searchVal))
+	return filterBySearch(tasks, strings.ToLower(searchVal)), nil
 }
 
 // splitFilterKey 把 filterKey 拆回三个组成部分。
@@ -377,6 +394,18 @@ func (tl *taskList) applyLanguage() {
 	tl.headerSize.Set(locales.TaskListHeaderSize())
 	tl.headerStatus.Set(locales.TaskListHeaderStatus())
 	tl.emptyText.Set(tl.emptyTextNow())
+	tl.cacheMu.Lock()
+	err := tl.cacheErr
+	tl.cacheMu.Unlock()
+	if err != nil {
+		tl.loadErrorText.Set(locales.TaskListLoadError(err.Error()))
+	}
+}
+
+// retry 在错误条点「重试」时重新取数。
+func (tl *taskList) retry() {
+	tl.invalidate()
+	tl.refresh()
 }
 
 func (tl *taskList) setSearch(v string) {
@@ -396,7 +425,15 @@ func (tl *taskList) refreshEmptyState() {
 	tl.cacheMu.Lock()
 	ready := tl.cacheValid && tl.cacheKey == key
 	empty := len(tl.cache) == 0
+	err := tl.cacheErr
 	tl.cacheMu.Unlock()
+	if ready && err != nil {
+		tl.showEmpty.Set(false)
+		tl.loadErrorText.Set(locales.TaskListLoadError(err.Error()))
+		tl.showLoadError.Set(true)
+		return
+	}
+	tl.showLoadError.Set(false)
 	if !ready || !empty {
 		tl.showEmpty.Set(false)
 		return
