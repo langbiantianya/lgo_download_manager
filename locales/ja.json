@@ -326,5 +326,11 @@
   "addTaskFileConflictOverwriteBtn": "上書き",
   "addTaskFileConflictSkipBtn": "スキップ",
   "trayTooltipDownloading": "ダウンロードマネージャー — {count} 件ダウンロード中（{speed}）",
-  "trayTooltipFailed": "ダウンロードマネージャー — {count} 件失敗"
+  "trayTooltipFailed": "ダウンロードマネージャー — {count} 件失敗",
+  "settingsLabelDesktopNotifications": "デスクトップ通知",
+  "trayNotifyCompletedTitle": "ダウンロード完了",
+  "trayNotifyCompletedBody": "タスク「{name}」のダウンロードが完了しました",
+  "trayNotifyFailedTitle": "ダウンロード失敗",
+  "trayNotifyFailedBody": "タスク「{name}」のダウンロードに失敗しました",
+  "trayNotifyFailedReasonBody": "タスク「{name}」のダウンロードに失敗しました：{reason}"
 }

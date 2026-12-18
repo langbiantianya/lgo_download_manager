@@ -283,6 +283,7 @@ message Settings {
   // 启动时自动恢复未完成任务；退出前确认活动任务。
   bool resume_on_startup = 42;
   bool confirm_before_exit = 43;
+  bool desktop_notifications = 44;
 }
 
 // GetSettingsResponse 返回设置快照。

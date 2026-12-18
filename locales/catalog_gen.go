@@ -3396,3 +3396,69 @@ func TrayTooltipFailed(count string) string { return In(i18n.Locale()).TrayToolt
 func (msgs Messages) TrayTooltipFailed(count string) string {
 	return Catalog.Format(msgs.locale, "trayTooltipFailed", map[string]any{"count": count})
 }
+
+// SettingsLabelDesktopNotifications says "桌面通知"
+// in the language the app shows.
+func SettingsLabelDesktopNotifications() string {
+	return In(i18n.Locale()).SettingsLabelDesktopNotifications()
+}
+
+// SettingsLabelDesktopNotifications says "桌面通知"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelDesktopNotifications() string {
+	return Catalog.Format(msgs.locale, "settingsLabelDesktopNotifications", nil)
+}
+
+// TrayNotifyCompletedTitle says "下载完成"
+// in the language the app shows.
+func TrayNotifyCompletedTitle() string { return In(i18n.Locale()).TrayNotifyCompletedTitle() }
+
+// TrayNotifyCompletedTitle says "下载完成"
+// in the language of msgs.
+func (msgs Messages) TrayNotifyCompletedTitle() string {
+	return Catalog.Format(msgs.locale, "trayNotifyCompletedTitle", nil)
+}
+
+// TrayNotifyCompletedBody says "任务「{name}」已完成下载"
+// in the language the app shows.
+func TrayNotifyCompletedBody(name string) string {
+	return In(i18n.Locale()).TrayNotifyCompletedBody(name)
+}
+
+// TrayNotifyCompletedBody says "任务「{name}」已完成下载"
+// in the language of msgs.
+func (msgs Messages) TrayNotifyCompletedBody(name string) string {
+	return Catalog.Format(msgs.locale, "trayNotifyCompletedBody", map[string]any{"name": name})
+}
+
+// TrayNotifyFailedTitle says "下载失败"
+// in the language the app shows.
+func TrayNotifyFailedTitle() string { return In(i18n.Locale()).TrayNotifyFailedTitle() }
+
+// TrayNotifyFailedTitle says "下载失败"
+// in the language of msgs.
+func (msgs Messages) TrayNotifyFailedTitle() string {
+	return Catalog.Format(msgs.locale, "trayNotifyFailedTitle", nil)
+}
+
+// TrayNotifyFailedBody says "任务「{name}」下载失败"
+// in the language the app shows.
+func TrayNotifyFailedBody(name string) string { return In(i18n.Locale()).TrayNotifyFailedBody(name) }
+
+// TrayNotifyFailedBody says "任务「{name}」下载失败"
+// in the language of msgs.
+func (msgs Messages) TrayNotifyFailedBody(name string) string {
+	return Catalog.Format(msgs.locale, "trayNotifyFailedBody", map[string]any{"name": name})
+}
+
+// TrayNotifyFailedReasonBody says "任务「{name}」下载失败：{reason}"
+// in the language the app shows.
+func TrayNotifyFailedReasonBody(name string, reason string) string {
+	return In(i18n.Locale()).TrayNotifyFailedReasonBody(name, reason)
+}
+
+// TrayNotifyFailedReasonBody says "任务「{name}」下载失败：{reason}"
+// in the language of msgs.
+func (msgs Messages) TrayNotifyFailedReasonBody(name string, reason string) string {
+	return Catalog.Format(msgs.locale, "trayNotifyFailedReasonBody", map[string]any{"name": name, "reason": reason})
+}

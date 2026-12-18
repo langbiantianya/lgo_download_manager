@@ -494,6 +494,11 @@ func watchTrayStatus(ctx context.Context, eng *enginemgr.Manager, tr *tray.Track
 				continue
 			}
 			tray.UpdateStatus(tr.Apply(ev))
+			if eng.Settings().DesktopNotifications {
+				if content, ok := tray.TaskNotification(ev); ok {
+					go tray.ShowTaskNotification(content)
+				}
+			}
 		}
 	}
 }

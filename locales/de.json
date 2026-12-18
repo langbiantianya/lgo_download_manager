@@ -326,5 +326,11 @@
   "addTaskFileConflictOverwriteBtn": "Überschreiben",
   "addTaskFileConflictSkipBtn": "Überspringen",
   "trayTooltipDownloading": "Download-Manager — {count} werden heruntergeladen ({speed})",
-  "trayTooltipFailed": "Download-Manager — {count} fehlgeschlagen"
+  "trayTooltipFailed": "Download-Manager — {count} fehlgeschlagen",
+  "settingsLabelDesktopNotifications": "Desktop-Benachrichtigungen",
+  "trayNotifyCompletedTitle": "Download abgeschlossen",
+  "trayNotifyCompletedBody": "Aufgabe „{name}“ wurde heruntergeladen",
+  "trayNotifyFailedTitle": "Download fehlgeschlagen",
+  "trayNotifyFailedBody": "Aufgabe „{name}“ konnte nicht heruntergeladen werden",
+  "trayNotifyFailedReasonBody": "Aufgabe „{name}“ fehlgeschlagen: {reason}"
 }

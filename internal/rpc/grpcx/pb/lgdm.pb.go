@@ -1473,10 +1473,11 @@ type Settings struct {
 	// 全局上行限速（KiB/s，0=不限速），与 download_limit_kib 彼此独立。
 	UploadLimitKib int32 `protobuf:"varint,41,opt,name=upload_limit_kib,json=uploadLimitKib,proto3" json:"upload_limit_kib,omitempty"`
 	// 启动时自动恢复未完成任务；退出前确认活动任务。
-	ResumeOnStartup   bool `protobuf:"varint,42,opt,name=resume_on_startup,json=resumeOnStartup,proto3" json:"resume_on_startup,omitempty"`
-	ConfirmBeforeExit bool `protobuf:"varint,43,opt,name=confirm_before_exit,json=confirmBeforeExit,proto3" json:"confirm_before_exit,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	ResumeOnStartup      bool `protobuf:"varint,42,opt,name=resume_on_startup,json=resumeOnStartup,proto3" json:"resume_on_startup,omitempty"`
+	ConfirmBeforeExit    bool `protobuf:"varint,43,opt,name=confirm_before_exit,json=confirmBeforeExit,proto3" json:"confirm_before_exit,omitempty"`
+	DesktopNotifications bool `protobuf:"varint,44,opt,name=desktop_notifications,json=desktopNotifications,proto3" json:"desktop_notifications,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -1806,6 +1807,13 @@ func (x *Settings) GetResumeOnStartup() bool {
 func (x *Settings) GetConfirmBeforeExit() bool {
 	if x != nil {
 		return x.ConfirmBeforeExit
+	}
+	return false
+}
+
+func (x *Settings) GetDesktopNotifications() bool {
+	if x != nil {
+		return x.DesktopNotifications
 	}
 	return false
 }
@@ -2696,7 +2704,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\vbt_uploaded\x18\" \x01(\x03R\n" +
 	"btUploaded\x12(\n" +
 	"\x10bt_force_seeding\x18# \x01(\bR\x0ebtForceSeeding\x12&\n" +
-	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\"\xea\r\n" +
+	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\"\x9f\x0e\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -2748,7 +2756,8 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x12bandwidth_schedule\x18( \x01(\tR\x11bandwidthSchedule\x12(\n" +
 	"\x10upload_limit_kib\x18) \x01(\x05R\x0euploadLimitKib\x12*\n" +
 	"\x11resume_on_startup\x18* \x01(\bR\x0fresumeOnStartup\x12.\n" +
-	"\x13confirm_before_exit\x18+ \x01(\bR\x11confirmBeforeExit\"D\n" +
+	"\x13confirm_before_exit\x18+ \x01(\bR\x11confirmBeforeExit\x123\n" +
+	"\x15desktop_notifications\x18, \x01(\bR\x14desktopNotifications\"D\n" +
 	"\x13GetSettingsResponse\x12-\n" +
 	"\bsettings\x18\x01 \x01(\v2\x11.lgdm.v1.SettingsR\bsettings\"D\n" +
 	"\x13SaveSettingsRequest\x12-\n" +

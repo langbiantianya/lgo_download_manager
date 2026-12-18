@@ -1390,12 +1390,13 @@ func TestSettingsStartupFlagsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.ResumeOnStartup || !got.ConfirmBeforeExit {
-		t.Errorf("默认值 = %v/%v, want true/true", got.ResumeOnStartup, got.ConfirmBeforeExit)
+	if !got.ResumeOnStartup || !got.ConfirmBeforeExit || !got.DesktopNotifications {
+		t.Errorf("默认值 = %v/%v/%v, want true/true/true", got.ResumeOnStartup, got.ConfirmBeforeExit, got.DesktopNotifications)
 	}
 
 	got.ResumeOnStartup = false
 	got.ConfirmBeforeExit = false
+	got.DesktopNotifications = false
 	if err := s.SaveSettings(got); err != nil {
 		t.Fatal(err)
 	}
@@ -1403,7 +1404,7 @@ func TestSettingsStartupFlagsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if back.ResumeOnStartup || back.ConfirmBeforeExit {
-		t.Errorf("持久化后 = %v/%v, want false/false", back.ResumeOnStartup, back.ConfirmBeforeExit)
+	if back.ResumeOnStartup || back.ConfirmBeforeExit || back.DesktopNotifications {
+		t.Errorf("持久化后 = %v/%v/%v, want false/false/false", back.ResumeOnStartup, back.ConfirmBeforeExit, back.DesktopNotifications)
 	}
 }

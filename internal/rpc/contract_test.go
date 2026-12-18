@@ -286,6 +286,7 @@ func contractSettings() api.Settings {
 		AutoStart:                 true,
 		ResumeOnStartup:           true,
 		ConfirmBeforeExit:         true,
+		DesktopNotifications:      true,
 		Language:                  "zh-Hans",
 		BTPort:                    6881,
 		BTMaxPeers:                50,

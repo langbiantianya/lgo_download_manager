@@ -43,6 +43,9 @@ func TestLoad_FirstRunDefaults(t *testing.T) {
 	if !got.ConfirmBeforeExit {
 		t.Error("ConfirmBeforeExit default = false, want true")
 	}
+	if !got.DesktopNotifications {
+		t.Error("DesktopNotifications default = false, want true")
+	}
 }
 
 // TestLoad_BittorrentDefaults 锁定 BT 的首次运行默认值:自动选一个可用

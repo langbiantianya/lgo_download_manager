@@ -482,6 +482,11 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		GlobalSettings.ConfirmBeforeExit = on
 		persist()
 	})
+	desktopNotifications := ui.NewSignal(GlobalSettings.DesktopNotifications)
+	watchChange(desktopNotifications, func(on bool) {
+		GlobalSettings.DesktopNotifications = on
+		persist()
+	})
 
 	// ---- 自适应下载策略 ----
 	adaptiveEnabled := ui.NewSignal(GlobalSettings.AdaptiveEnabled)
@@ -594,6 +599,9 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			})
 			ui.Field(locales.SettingsLabelConfirmBeforeExit(), func() {
 				ui.Switch(confirmBeforeExit, "")
+			})
+			ui.Field(locales.SettingsLabelDesktopNotifications(), func() {
+				ui.Switch(desktopNotifications, "")
 			})
 			ui.Field(locales.SettingsLabelSort(), func() {
 				ui.Select(sortSig, sortOpts)

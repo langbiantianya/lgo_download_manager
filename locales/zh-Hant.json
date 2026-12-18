@@ -326,5 +326,11 @@
   "addTaskFileConflictOverwriteBtn": "覆寫",
   "addTaskFileConflictSkipBtn": "略過",
   "trayTooltipDownloading": "下載管理員 — {count} 個任務下載中（{speed}）",
-  "trayTooltipFailed": "下載管理員 — {count} 個任務失敗"
+  "trayTooltipFailed": "下載管理員 — {count} 個任務失敗",
+  "settingsLabelDesktopNotifications": "桌面通知",
+  "trayNotifyCompletedTitle": "下載完成",
+  "trayNotifyCompletedBody": "任務「{name}」已完成下載",
+  "trayNotifyFailedTitle": "下載失敗",
+  "trayNotifyFailedBody": "任務「{name}」下載失敗",
+  "trayNotifyFailedReasonBody": "任務「{name}」下載失敗：{reason}"
 }

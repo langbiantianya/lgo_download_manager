@@ -326,5 +326,11 @@
   "addTaskFileConflictOverwriteBtn": "Перезаписать",
   "addTaskFileConflictSkipBtn": "Пропустить",
   "trayTooltipDownloading": "Менеджер загрузок — загружается: {count} ({speed})",
-  "trayTooltipFailed": "Менеджер загрузок — ошибок: {count}"
+  "trayTooltipFailed": "Менеджер загрузок — ошибок: {count}",
+  "settingsLabelDesktopNotifications": "Уведомления на рабочем столе",
+  "trayNotifyCompletedTitle": "Загрузка завершена",
+  "trayNotifyCompletedBody": "Задача «{name}» загружена",
+  "trayNotifyFailedTitle": "Ошибка загрузки",
+  "trayNotifyFailedBody": "Задача «{name}» не загружена",
+  "trayNotifyFailedReasonBody": "Задача «{name}»: ошибка — {reason}"
 }

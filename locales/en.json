@@ -326,5 +326,11 @@
   "addTaskFileConflictOverwriteBtn": "Overwrite",
   "addTaskFileConflictSkipBtn": "Skip",
   "trayTooltipDownloading": "Download Manager — {count} downloading ({speed})",
-  "trayTooltipFailed": "Download Manager — {count} failed"
+  "trayTooltipFailed": "Download Manager — {count} failed",
+  "settingsLabelDesktopNotifications": "Desktop notifications",
+  "trayNotifyCompletedTitle": "Download complete",
+  "trayNotifyCompletedBody": "Task \"{name}\" finished downloading",
+  "trayNotifyFailedTitle": "Download failed",
+  "trayNotifyFailedBody": "Task \"{name}\" failed to download",
+  "trayNotifyFailedReasonBody": "Task \"{name}\" failed: {reason}"
 }

@@ -673,5 +673,35 @@
         "type": "String"
       }
     }
+  },
+  "settingsLabelDesktopNotifications": "桌面通知",
+  "trayNotifyCompletedTitle": "下载完成",
+  "trayNotifyCompletedBody": "任务「{name}」已完成下载",
+  "trayNotifyFailedTitle": "下载失败",
+  "trayNotifyFailedBody": "任务「{name}」下载失败",
+  "trayNotifyFailedReasonBody": "任务「{name}」下载失败：{reason}",
+  "@trayNotifyCompletedBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@trayNotifyFailedBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@trayNotifyFailedReasonBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
   }
 }
