@@ -17,7 +17,14 @@ package ui
 
 import (
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
+
+// rectOverlaps 报告两个矩形是否相交。
+func rectOverlaps(a, b ui.Rect) bool {
+	return a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H
+}
 
 // mosaicCovered 在 m.mu 内取一份当前瓦片覆盖比例快照。
 func mosaicCovered(m *chunkMosaic) []float64 {
@@ -65,39 +72,76 @@ func mosaicTestInput(total int64, written int64) (progress, ranges []int64) {
 	return progress, ranges
 }
 
-// TestChunkMosaicResizeBlocks 表驱动:瓦片数按 blockSize 切分,超过
-// maxTiles 时封顶并放大每块代表的字节数。
-func TestChunkMosaicResizeBlocks(t *testing.T) {
-	const total4 = 4 * blockSize
+// mosaicRangesFor 构造 n 个等长分块的范围。
+func mosaicRangesFor(total int64, n int) []int64 {
+	if n <= 0 || total <= 0 {
+		return nil
+	}
+	ranges := make([]int64, 0, 2*n)
+	base := total / int64(n)
+	rem := total % int64(n)
+	cur := int64(0)
+	for i := 0; i < n; i++ {
+		size := base
+		if i == n-1 {
+			size += rem
+		}
+		ranges = append(ranges, cur, cur+size-1)
+		cur += size
+	}
+	return ranges
+}
+
+// TestChunkMosaicTileCountFollowsChunks 验证「格子数 = 实际分块数」。
+//
+// 这是本次修复的核心不变量：热力图过去用固定的 1 MiB 网格切格子，
+// 格子数只由文件大小决定，而引擎的分块数随文件大小/线程数/最小分块
+// 大小浮动，两者对不上（例如 4 个 2 MiB 的分块会被画成 8 格）。
+func TestChunkMosaicTileCountFollowsChunks(t *testing.T) {
+	const total = 64 * blockSize
 	cases := []struct {
-		name       string
-		total      int64
-		wantBlocks int
-		wantBlock  int64
+		name   string
+		chunks int
 	}{
-		{"zero", 0, 0, 0},
-		{"one-block", blockSize, 1, blockSize},
-		{"partial-block", blockSize + 1, 2, blockSize},
-		{"four-blocks", total4, 4, blockSize},
-		// 超过 maxTiles 时每块代表 ceil(total/maxTiles) 字节。
-		{"capped", int64(maxTiles+1) * blockSize, maxTiles, ((int64(maxTiles+1) * blockSize) + maxTiles - 1) / maxTiles},
+		{"one", 1},
+		{"four", 4},
+		{"eight", 8},
+		{"forty-six", 46},
+		{"forty-seven", 47},
+		{"two-hundred", 200},
 	}
 	for _, c := range cases {
 		m := newChunkMosaic("t1")
-		m.resizeForTotal(c.total)
+		m.resizeForTotal(total)
+		ranges := mosaicRangesFor(total, c.chunks)
+		progress := make([]int64, c.chunks)
+		mosaicApply(m, progress, ranges, total)
+
 		m.mu.Lock()
-		blocks, block := m.blocks, m.blockSz
-		covered := len(m.covered)
+		blocks := m.blocks
 		m.mu.Unlock()
-		if blocks != c.wantBlocks {
-			t.Errorf("%s: blocks = %d, want %d", c.name, blocks, c.wantBlocks)
+		if blocks != c.chunks {
+			t.Errorf("%s: blocks = %d, want %d (one tile per chunk)", c.name, blocks, c.chunks)
 		}
-		if block != c.wantBlock {
-			t.Errorf("%s: block size = %d, want %d", c.name, block, c.wantBlock)
+		if got := len(mosaicCovered(m)); got != c.chunks {
+			t.Errorf("%s: covered tiles = %d, want %d", c.name, got, c.chunks)
 		}
-		if c.wantBlocks > 0 && covered != c.wantBlocks {
-			t.Errorf("%s: covered tiles = %d, want %d", c.name, covered, c.wantBlocks)
-		}
+	}
+}
+
+// TestChunkMosaicResizeRecordsTotalOnly 验证 resizeForTotal 只记录文件
+// 总大小：格子数不再由文件大小决定（那会让显示的块数与实际分块数对不上）。
+func TestChunkMosaicResizeRecordsTotalOnly(t *testing.T) {
+	m := newChunkMosaic("t1")
+	m.resizeForTotal(4 * blockSize)
+	m.mu.Lock()
+	total, blocks := m.total, m.blocks
+	m.mu.Unlock()
+	if total != 4*blockSize {
+		t.Errorf("total = %d, want %d", total, 4*blockSize)
+	}
+	if blocks != 0 {
+		t.Errorf("blocks = %d, want 0 (格子数由分块布局决定)", blocks)
 	}
 }
 
@@ -130,18 +174,28 @@ func TestChunkMosaicCoverage(t *testing.T) {
 			want:     []float64{1, 0.5, 0, 1},
 		},
 		{
-			// 无 ranges 时回退成「按 progress 长度均分」:单个线程覆盖
-			// 整个文件,写了 2 MiB 就是前两个瓦片满、后两个为空。
-			name:     "fallback-single-thread",
+			// 无 ranges 时回退成「按 progress 长度均分」:1 个分块覆盖
+			// 整个文件，写了一半就是半格。
+			name:     "fallback-single-chunk",
 			progress: []int64{total / 2},
 			ranges:   nil,
-			want:     []float64{1, 1, 0, 0},
+			want:     []float64{0.5},
 		},
 		{
-			name:     "one-range-spans-two-tiles",
+			// 老任务只有 chunk_progress:2 个分块各写了一半。
+			name:     "fallback-two-chunks",
+			progress: []int64{total / 4, total / 4},
+			ranges:   nil,
+			want:     []float64{0.5, 0.5},
+		},
+		{
+			// ranges 只覆盖了文件的一半（数据不自洽）：退化成「按进度
+			// 数组长度均分」，1 个分块覆盖整个文件，写了 1.5 MiB 就是
+			// 37.5%。
+			name:     "partial-range-falls-back",
 			progress: []int64{3 * blockSize / 2},
 			ranges:   []int64{0, 2*blockSize - 1},
-			want:     []float64{1, 0.5, 0, 0},
+			want:     []float64{0.375},
 		},
 	}
 	for _, c := range cases {
@@ -217,30 +271,44 @@ func TestMosaicThrottleKeepsLatestState(t *testing.T) {
 	}
 }
 
-// TestMosaicHeightTracksRows 验证瓦片墙高度随行数变化(每行
-// chunkMosaicColumns 块),视图据此撑开。
+// TestMosaicHeightTracksRows 验证瓦片墙高度随行数变化：行数由格子数
+// 决定（每行最多 chunkMosaicColumns 格），视图据此撑开。
 func TestMosaicHeightTracksRows(t *testing.T) {
+	const total = 64 * blockSize
 	m := newChunkMosaic("t1")
-	m.resizeForTotal(chunkMosaicColumns * blockSize)
-	if got := m.height.Peek(); got != float32(tileSize) {
-		t.Errorf("one row height = %v, want %v", got, float32(tileSize))
+	mosaicApply(m, make([]int64, chunkMosaicColumns), mosaicRangesFor(total, chunkMosaicColumns), total)
+	m.mu.Lock()
+	layout := m.layout
+	m.mu.Unlock()
+	if layout.rows != 1 {
+		t.Fatalf("one row: rows = %d, want 1", layout.rows)
 	}
-	m.resizeForTotal(2 * chunkMosaicColumns * blockSize)
-	if got := m.height.Peek(); got != float32(2*tileSize) {
-		t.Errorf("two rows height = %v, want %v", got, float32(2*tileSize))
+	if got, want := m.height.Peek(), float32(layout.rows)*layout.cell; got != want {
+		t.Errorf("one row height = %v, want %v", got, want)
+	}
+
+	// 超过一行的格子数：行数按均衡后的列数计算。
+	chunks := chunkMosaicColumns + 10
+	mosaicApply(m, make([]int64, chunks), mosaicRangesFor(total, chunks), total)
+	m.mu.Lock()
+	layout = m.layout
+	m.mu.Unlock()
+	if layout.rows != 2 {
+		t.Fatalf("two rows: rows = %d, want 2", layout.rows)
+	}
+	if got, want := m.height.Peek(), float32(layout.rows)*layout.cell; got != want {
+		t.Errorf("two rows height = %v, want %v", got, want)
 	}
 }
 
-// TestMosaicTilesAlignToChunkBoundaries 验证瓦片按实际分块范围切分:
-// 分块边界不再落在瓦片中间。以 4 个 12.5 MB 分块为例,每块拆成 12 格;
-// 第一块完整下载后,它的最后一格必须是满格,而不是因跨到下一块而显示
-// 成半格。
+// TestMosaicTilesAlignToChunkBoundaries 验证格子与实际分块一一对应：
+// 4 个分块就是 4 格格子。第一块完整下载后只有第一格是满格；第二块
+// 半程时第二格为半满，不会混入其它分块的字节。
 func TestMosaicTilesAlignToChunkBoundaries(t *testing.T) {
 	const (
 		total    = int64(50128896)
 		chunkLen = int64(12532224)
 		chunks   = 4
-		tilesPer = 12
 	)
 	ranges := make([]int64, 0, 2*chunks)
 	for i := 0; i < chunks; i++ {
@@ -254,44 +322,30 @@ func TestMosaicTilesAlignToChunkBoundaries(t *testing.T) {
 	m.mu.Lock()
 	blocks := m.blocks
 	m.mu.Unlock()
-	if blocks != chunks*tilesPer {
-		t.Fatalf("blocks = %d, want %d", blocks, chunks*tilesPer)
+	if blocks != chunks {
+		t.Fatalf("blocks = %d, want %d (one tile per chunk)", blocks, chunks)
 	}
 	got := mosaicCovered(m)
-	for i := 0; i < tilesPer; i++ {
-		if got[i] != 1 {
-			t.Errorf("tile %d = %v, want 1 (completed first chunk)", i, got[i])
-		}
-	}
-	for i := tilesPer; i < len(got); i++ {
-		if got[i] != 0 {
-			t.Errorf("tile %d = %v, want 0 (untouched chunk)", i, got[i])
+	want := []float64{1, 0, 0, 0}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("tile %d = %v, want %v", i, got[i], want[i])
 		}
 	}
 
-	// 第一块完整、第二块半程:第二块的前 6 格满、后 6 格空,且与第一块
-	// 的分界线正好在瓦片边界上。
+	// 第一块完整、第二块半程：第二格显示半满。
 	mosaicApply(m, []int64{chunkLen, chunkLen / 2, 0, 0}, ranges, total)
 	got = mosaicCovered(m)
-	for i := 0; i < tilesPer; i++ {
-		if got[i] != 1 {
-			t.Errorf("half: tile %d = %v, want 1", i, got[i])
-		}
-	}
-	for i := 0; i < tilesPer/2; i++ {
-		if got[tilesPer+i] != 1 {
-			t.Errorf("half: chunk1 tile %d = %v, want 1", i, got[tilesPer+i])
-		}
-	}
-	for i := tilesPer / 2; i < tilesPer; i++ {
-		if got[tilesPer+i] != 0 {
-			t.Errorf("half: chunk1 tile %d = %v, want 0", i, got[tilesPer+i])
+	want = []float64{1, 0.5, 0, 0}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("half: tile %d = %v, want %v", i, got[i], want[i])
 		}
 	}
 }
 
-// TestMosaicTilesAlignToUnequalChunks 验证不等长分块按各自长度分配瓦片,
-// 且每块内部的进度只填充该块自己的瓦片。
+// TestMosaicTilesAlignToUnequalChunks 验证不等长分块同样一块一格，
+// 且每格进度按各自分块的长度计算。
 func TestMosaicTilesAlignToUnequalChunks(t *testing.T) {
 	const total = int64(3 * blockSize)
 	ranges := []int64{0, blockSize - 1, blockSize, total - 1}
@@ -302,11 +356,11 @@ func TestMosaicTilesAlignToUnequalChunks(t *testing.T) {
 	m.mu.Lock()
 	blocks := m.blocks
 	m.mu.Unlock()
-	if blocks != 3 {
-		t.Fatalf("blocks = %d, want 3 (1 + 2)", blocks)
+	if blocks != 2 {
+		t.Fatalf("blocks = %d, want 2 (one tile per chunk)", blocks)
 	}
 	got := mosaicCovered(m)
-	want := []float64{1, 1, 0}
+	want := []float64{1, 0.5}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("tile %d = %v, want %v", i, got[i], want[i])
@@ -314,15 +368,19 @@ func TestMosaicTilesAlignToUnequalChunks(t *testing.T) {
 	}
 }
 
-// TestMosaicAlignedTilesStayWithinCap 验证超大文件/多分块时按分块对齐
-// 缩放瓦片粒度后总数仍不超过 maxTiles。
-func TestMosaicAlignedTilesStayWithinCap(t *testing.T) {
-	const chunkLen = int64(maxTiles) * blockSize
-	const total = 2 * chunkLen
-	ranges := []int64{0, chunkLen - 1, chunkLen, total - 1}
+// TestMosaicTilesStayWithinCap 验证分块数多于上限时相邻分块被合并，
+// 格子总数仍不超过 maxTiles。
+func TestMosaicTilesStayWithinCap(t *testing.T) {
+	const chunks = maxTiles + 100
+	const total = int64(chunks) * blockSize
+	ranges := mosaicRangesFor(total, chunks)
+	progress := make([]int64, chunks)
+	for i := range progress {
+		progress[i] = blockSize
+	}
 	m := newChunkMosaic("huge")
 	m.resizeForTotal(total)
-	mosaicApply(m, []int64{chunkLen, 0}, ranges, total)
+	mosaicApply(m, progress, ranges, total)
 
 	m.mu.Lock()
 	blocks := m.blocks
@@ -330,14 +388,45 @@ func TestMosaicAlignedTilesStayWithinCap(t *testing.T) {
 	if blocks != maxTiles {
 		t.Fatalf("blocks = %d, want %d", blocks, maxTiles)
 	}
-	got := mosaicCovered(m)
-	for i, frac := range got {
-		want := 0.0
-		if i < maxTiles/2 {
-			want = 1
+	// 合并后所有分块都已写满，格子应全部显示为满格。
+	for i, frac := range mosaicCovered(m) {
+		if frac != 1 {
+			t.Fatalf("tile %d = %v, want 1", i, frac)
 		}
-		if frac != want {
-			t.Fatalf("tile %d = %v, want %v", i, frac, want)
+	}
+}
+
+// TestMosaicGeometryFitsPanel 验证瓦片墙的几何：每一格都落在面板内、
+// 互不重叠，而且一格不多一格不少地画出来。布局算错时最容易出的问题
+// 就是最后一行被挤出可视区域（少画几格），这里逐格断言。
+func TestMosaicGeometryFitsPanel(t *testing.T) {
+	const total = 64 * blockSize
+	for _, chunks := range []int{1, 2, 4, 8, 46, 47, 100, 512} {
+		m := newChunkMosaic("geo")
+		mosaicApply(m, make([]int64, chunks), mosaicRangesFor(total, chunks), total)
+		m.mu.Lock()
+		layout := m.layout
+		covered := append([]float64(nil), m.covered...)
+		m.mu.Unlock()
+
+		// 面板宽度取设计宽度、高度取布局给出的高度——真实布局就是这样。
+		r := ui.Rect{X: 0, Y: 0, W: mosaicDesignWidth, H: float32(layout.rows) * layout.cell}
+		geo := mosaicGeometryFor(layout, r)
+		seen := make([]ui.Rect, 0, len(covered))
+		for i := range covered {
+			rect, ok := geo.rect(i, r)
+			if !ok {
+				t.Fatalf("chunks=%d: tile %d 落在面板外", chunks, i)
+			}
+			for _, prev := range seen {
+				if rectOverlaps(prev, rect) {
+					t.Fatalf("chunks=%d: tile %d 与前面的格子重叠", chunks, i)
+				}
+			}
+			seen = append(seen, rect)
+		}
+		if len(seen) != len(covered) {
+			t.Fatalf("chunks=%d: 画出 %d 格, 期望 %d 格", chunks, len(seen), len(covered))
 		}
 	}
 }

@@ -26,16 +26,26 @@ import (
 	"lgo_download_manager/locales"
 )
 
-// blockSize 是马赛克中使用的固定可视分块大小（1 MiB）。
+// blockSize 是「完全没有分块信息」时的兜底粒度（1 MiB）：任务还没开始
+// 下载、既没有分块布局也没有分块进度时，只能按文件大小粗略切格子。
 const blockSize int64 = 1 << 20
 
-// maxTiles 限制马赛克中的瓦片数量，避免为超大文件绘制成千上万个方格。
-// 1024 ≈ 在默认比例下显示 1 GiB；更大的文件会将多个 MiB 合并到一块瓦片中。
+// maxTiles 限制马赛克中的格子数量，避免为超大文件绘制成千上万个方格。
+// 正常路径下一格就是一个实际分块，格子数与分块数一致；只有分块数
+// 多于上限时才把相邻分块合并成组。
 const maxTiles = 1024
 
-// tileSize 是每个马赛克瓦片的边长（以 DIP 为单位）。
+// tileSize 是每个格子的最小边长（以 DIP 为单位）。
 // 小方块会排列成一面瓦片墙。
 const tileSize = 12
+
+// maxCellSize 是格子边长的上限（以 DIP 为单位）。分块很少时格子会
+// 相应放大以填满面板，但不超过这个上限，避免出现几个巨大的方块。
+const maxCellSize = 32
+
+// mosaicDesignWidth 是瓦片墙的设计宽度（DIP）。格子边长按它与列数
+// 的比例计算，实际面板更窄时整体等比缩小。
+const mosaicDesignWidth = 560
 
 // chunkMosaicColumns keeps the raster layout stable across redraws. The actual
 // width determines the tile size on high-DPI displays.
@@ -46,20 +56,19 @@ const chunkMosaicColumns = 46
 const mosaicThrottle = 400 * time.Millisecond
 
 // chunkMosaic 将文件渲染为一面由小方块组成的瓦片墙。
-// 瓦片按引擎实际分块范围切分：每个瓦片都完整落在某一个分块内，
-// 分块边界因此与瓦片边界对齐。每块内部默认约每 1 MiB 一格；超大
-// 文件或分块过多时等比放大每格字节数，保证瓦片总数不超过 maxTiles。
-// 已完成的范围染为绿色；部分完成的范围使用主题的主色；空白范围
-// 使用面板的背景色。
+// 格子与引擎的实际分块一一对应：分块布局随文件大小、线程数、最小分块
+// 大小而变，格子数必须跟着它变，不能用固定粒度的网格去套——否则显示
+// 的块数与实际分块数对不上。已完成的分块染为绿色；部分完成的分块使用
+// 主题的主色；空白范围使用面板的背景色。
 //
 // mygo 没有 Fyne 的 canvas.Raster：整面墙由 ui.Box().Draw 一次画出，
 // 绘制代码在元素画布里直接填矩形。数据变化时只递增 rev 信号，一个
-// ui.Effect 读取它并调用 Repaint——不会为最多 1024 个瓦片分别创建元素。
+// ui.Effect 读取它并调用 Repaint——不会为最多 1024 个格子分别创建元素。
 type chunkMosaic struct {
 	total   int64
-	blockSz int64
 	blocks  int
 	covered []float64
+	layout  mosaicLayout
 	palette chunkMosaicPalette
 
 	// mu 串行化全部内部状态：update/resizeForTotal 会被事件派发与视图
@@ -206,38 +215,82 @@ func (m *chunkMosaic) content() ui.Element {
 	return el
 }
 
+// mosaicGeometry 是瓦片墙在面板里的几何：格子边长、格子缝隙与墙面起点。
+type mosaicGeometry struct {
+	cell float32
+	tile float32
+	gap  float32
+	x0   float32
+	cols int
+}
+
+// mosaicGeometryFor 按布局与面板宽度算出瓦片墙的几何。
+//
+// 格子边长由布局按「列数」算出：格子少时放大、格子多时缩小，始终保持
+// 一面墙的样子。面板比设计宽度窄时整体等比缩小；比设计宽度宽时不放大
+// ——元素高度是按布局尺寸算出来的，放大会把最后一行挤出可视区域。
+func mosaicGeometryFor(layout mosaicLayout, r ui.Rect) mosaicGeometry {
+	cell := layout.cell
+	if cell < 2 {
+		cell = 2
+	}
+	if scale := float64(r.W) / mosaicDesignWidth; scale < 1 {
+		cell = float32(math.Round(float64(cell) * scale))
+		if cell < 2 {
+			cell = 2
+		}
+	}
+	gap := float32(math.Round(float64(cell) / 12))
+	if gap < 1 {
+		gap = 1
+	}
+	tile := cell - gap
+	if tile < 1 {
+		tile = 1
+	}
+	cols := layout.cols
+	if cols < 1 {
+		cols = 1
+	}
+	// 整面墙在面板里水平居中。
+	wallW := float32(cols) * cell
+	x0 := r.X + (r.W-wallW)/2
+	if x0 < r.X {
+		x0 = r.X
+	}
+	return mosaicGeometry{cell: cell, tile: tile, gap: gap, x0: x0, cols: cols}
+}
+
+// rect 返回第 i 格在面板里的矩形。整格落在面板外时返回 false——
+// 调用方据此停止，避免把格子画到可视区域之外。
+func (g mosaicGeometry) rect(i int, r ui.Rect) (ui.Rect, bool) {
+	col := i % g.cols
+	row := i / g.cols
+	x := g.x0 + float32(col)*g.cell
+	y := r.Y + float32(row)*g.cell
+	if x+g.tile > r.X+r.W || y+g.tile > r.Y+r.H {
+		return ui.Rect{}, false
+	}
+	return ui.Rect{X: x, Y: y, W: g.tile, H: g.tile}, true
+}
+
 // paint 把当前覆盖比例画成一格格的方块。r 是元素在窗口里的盒子（DIP）。
 func (m *chunkMosaic) paint(p *ui.Painter, r ui.Rect) {
 	m.mu.Lock()
 	covered := append([]float64(nil), m.covered...)
 	pal := m.palette
+	layout := m.layout
 	m.mu.Unlock()
 
 	p.Fill(r, pal.empty, 0)
 	if len(covered) == 0 || r.W <= 0 || r.H <= 0 {
 		return
 	}
-	// 瓦片按 560 DIP 的设计宽度定义，实际宽度不同就等比缩放。
-	scale := float64(r.W) / 560
-	if scale < 1 {
-		scale = 1
-	}
-	cell := float32(math.Round(float64(tileSize) * scale))
-	if cell < 2 {
-		cell = 2
-	}
-	gap := float32(math.Round(scale))
-	if gap < 1 {
-		gap = 1
-	}
-	tile := cell - gap
+	geo := mosaicGeometryFor(layout, r)
 
 	for i, frac := range covered {
-		col := i % chunkMosaicColumns
-		row := i / chunkMosaicColumns
-		x := r.X + float32(col)*cell
-		y := r.Y + float32(row)*cell
-		if x+tile > r.X+r.W || y+tile > r.Y+r.H {
+		rect, ok := geo.rect(i, r)
+		if !ok {
 			break
 		}
 		fill := pal.empty
@@ -247,51 +300,19 @@ func (m *chunkMosaic) paint(p *ui.Painter, r ui.Rect) {
 		case frac > 0:
 			fill = pal.primary
 		}
-		p.Fill(ui.Rect{X: x, Y: y, W: tile, H: tile}, fill, 0)
+		p.Fill(rect, fill, 0)
 	}
 }
 
-// resizeForTotal 根据文件大小重建分片覆盖数据与显示高度。
+// resizeForTotal 记录文件总大小。
+//
+// 格子数不再由文件大小决定：固定粒度的网格会让显示的块数与引擎实际
+// 分块数对不上（分块数随文件大小、线程数、最小分块大小浮动）。真正的
+// 格子数在 applyLocked 里按分块布局算出，这里只更新总大小。
 func (m *chunkMosaic) resizeForTotal(total int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.resizeLocked(total)
-}
-
-// resizeLocked 是 resizeForTotal 的实现；调用者必须持有 m.mu。
-func (m *chunkMosaic) resizeLocked(total int64) {
-	// 每个瓦片代表 blockSize 字节（对于超大文件可能更多，
-	// 以保证瓦片总数不超过 maxTiles）。
-	if total <= 0 {
-		m.total = 0
-		m.blocks = 0
-		m.blockSz = 0
-		m.covered = nil
-		m.height.Set(float32(tileSize))
-		m.bumpLocked()
-		return
-	}
-	blocks := int(total / blockSize)
-	if total%blockSize != 0 {
-		blocks++
-	}
-	if blocks > maxTiles {
-		blocks = maxTiles
-		m.blockSz = total / int64(maxTiles)
-		if total%int64(maxTiles) != 0 {
-			m.blockSz++
-		}
-	} else {
-		m.blockSz = blockSize
-	}
 	m.total = total
-	m.blocks = blocks
-	m.covered = make([]float64, blocks)
-	rows := (blocks + chunkMosaicColumns - 1) / chunkMosaicColumns
-	if rows <= 0 {
-		rows = 1
-	}
-	m.height.Set(float32(rows * tileSize))
 	m.bumpLocked()
 }
 
@@ -360,119 +381,141 @@ func (m *chunkMosaic) flushPending() {
 	})
 }
 
-// mosaicTile 是瓦片墙里的一格。它只属于一个实际分块，offset 是该瓦片
-// 相对分块起点的字节偏移，length 是该格覆盖的字节数。
-type mosaicTile struct {
-	chunk  int
-	offset int64
-	length int64
+// mosaicSpan 是瓦片墙里一格所代表的实际分块：闭区间 [start,end]，
+// idx 是它在 chunk_progress 数组里的下标。
+type mosaicSpan struct {
+	idx   int
+	start int64
+	end   int64
 }
 
-// mosaicTilesFor 按实际分块范围切分瓦片，使每个瓦片的边界都与分块边界
-// 对齐：每个非空分块至少一格，块内再按约 blockSize 均分；瓦片总数超过
-// maxTiles 时放大每格字节数，直到放得下。范围为空、不连续、未覆盖整个
-// 文件或分块数超过 maxTiles 时返回 nil，由调用方回退到按文件大小均分
-// 的旧布局。
-func mosaicTilesFor(ranges []int64, total int64) []mosaicTile {
+// length 返回该分块的字节数（闭区间）。
+func (s mosaicSpan) length() int64 { return s.end - s.start + 1 }
+
+// spansFromRanges 把引擎给出的分块布局 [start0,end0,start1,end1,...]
+// 解析成分块列表。布局为空、长度不是偶数、区间不连续、未覆盖整个
+// 文件或越过文件末尾时返回 nil，交由调用方走回退路径。
+func spansFromRanges(ranges []int64, total int64) []mosaicSpan {
 	if total <= 0 || len(ranges) == 0 || len(ranges)%2 != 0 {
 		return nil
 	}
 	n := len(ranges) / 2
-	if n > maxTiles {
-		return nil
-	}
-	lengths := make([]int64, n)
+	spans := make([]mosaicSpan, 0, n)
 	cursor := int64(0)
-	nonEmpty := 0
 	for i := 0; i < n; i++ {
 		start, end := ranges[2*i], ranges[2*i+1]
 		if start != cursor {
 			return nil
 		}
 		if end < start {
-			// 零长度占位块(空文件)：不产生瓦片，但仍须与游标对齐。
+			// 零长度占位块(空文件)：不占格子，游标保持不变。
 			continue
 		}
 		if end >= total {
 			return nil
 		}
-		length := end - start + 1
-		lengths[i] = length
+		spans = append(spans, mosaicSpan{idx: i, start: start, end: end})
 		cursor = end + 1
-		nonEmpty++
 	}
-	if cursor != total || nonEmpty == 0 {
+	if cursor != total || len(spans) == 0 {
 		return nil
 	}
-	tilesFor := func(target int64) int {
-		totalTiles := 0
-		for _, l := range lengths {
-			if l <= 0 {
-				continue
-			}
-			k := l / target
-			if l%target != 0 {
-				k++
-			}
-			if k < 1 {
-				k = 1
-			}
-			totalTiles += int(k)
-			if totalTiles > maxTiles {
-				return totalTiles
-			}
-		}
-		return totalTiles
+	return spans
+}
+
+// uniformSpans 把文件按 n 份等分。它是「只知道分块数、不知道每块边界」
+// 时的回退：老版本任务只记录了 chunk_progress，数组长度就是当时的
+// 分块数（引擎按分块数等分整个文件）。
+func uniformSpans(total int64, n int) []mosaicSpan {
+	if total <= 0 || n <= 0 {
+		return nil
 	}
-	target := blockSize
-	if target < 1 {
-		target = 1
+	spans := make([]mosaicSpan, 0, n)
+	base := total / int64(n)
+	rem := total % int64(n)
+	start := int64(0)
+	for i := 0; i < n; i++ {
+		size := base
+		if i == n-1 {
+			size += rem
+		}
+		if size <= 0 {
+			break
+		}
+		spans = append(spans, mosaicSpan{idx: i, start: start, end: start + size - 1})
+		start += size
 	}
-	if tilesFor(target) > maxTiles {
-		// 先按文件总大小估一个等比放大后的粒度；分块边界取整仍可能
-		// 让总数略超上限，再翻倍直到放得下(最差每块一格，必不超限)。
-		scaled := total / int64(maxTiles)
-		if total%int64(maxTiles) != 0 {
-			scaled++
-		}
-		if scaled > target {
-			target = scaled
-		}
-		for tilesFor(target) > maxTiles {
-			if target >= total {
-				return nil
-			}
-			target *= 2
-		}
+	return spans
+}
+
+// groupSpans 把相邻分块合并成不超过 maxGroups 组，每组对应一格。
+// 分块数不多时每块自成一组（一块一格）；只有分块数多于上限时才把
+// 相邻分块合并，组内按字节数汇总进度。
+func groupSpans(spans []mosaicSpan, maxGroups int) [][]mosaicSpan {
+	if len(spans) == 0 {
+		return nil
 	}
-	tiles := make([]mosaicTile, 0, tilesFor(target))
-	for i, l := range lengths {
-		if l <= 0 {
-			continue
+	if len(spans) <= maxGroups {
+		groups := make([][]mosaicSpan, len(spans))
+		for i, sp := range spans {
+			groups[i] = []mosaicSpan{sp}
 		}
-		k := l / target
-		if l%target != 0 {
-			k++
-		}
-		if k < 1 {
-			k = 1
-		}
-		base := l / k
-		rem := l % k
-		offset := int64(0)
-		for j := int64(0); j < k; j++ {
-			size := base
-			if j < rem {
-				size++
-			}
-			tiles = append(tiles, mosaicTile{chunk: i, offset: offset, length: size})
-			offset += size
-		}
+		return groups
 	}
-	return tiles
+	groups := make([][]mosaicSpan, 0, maxGroups)
+	base := len(spans) / maxGroups
+	rem := len(spans) % maxGroups
+	pos := 0
+	for g := 0; g < maxGroups; g++ {
+		size := base
+		if g < rem {
+			size++
+		}
+		groups = append(groups, spans[pos:pos+size])
+		pos += size
+	}
+	return groups
+}
+
+// mosaicLayout 描述瓦片墙的排布：列数、行数与格子边长（DIP）。
+type mosaicLayout struct {
+	cols int
+	rows int
+	cell float32
+}
+
+// layoutFor 按格子数排布瓦片墙。列数不超过 chunkMosaicColumns，行数
+// 取「让最后一行不至于太空」的均衡值；格子边长随列数放大以填满面板，
+// 但不超过 maxCellSize，避免少量分块时出现几个巨大的方块。
+func layoutFor(n int) mosaicLayout {
+	if n <= 0 {
+		return mosaicLayout{cols: 1, rows: 1, cell: tileSize}
+	}
+	cols := chunkMosaicColumns
+	if n < cols {
+		cols = n
+	}
+	rows := (n + cols - 1) / cols
+	if rows < 1 {
+		rows = 1
+	}
+	// 重新均衡列数，让最后一行也有内容。
+	cols = (n + rows - 1) / rows
+	cell := float32(mosaicDesignWidth / cols)
+	if cell < tileSize {
+		cell = tileSize
+	}
+	if cell > maxCellSize {
+		cell = maxCellSize
+	}
+	return mosaicLayout{cols: cols, rows: rows, cell: cell}
 }
 
 // applyLocked 用给定的分块布局和进度重建瓦片。调用者必须持有 m.mu。
+//
+// 格子与实际分块一一对应：格子数 = 分块数，每格的填充比例按该分块
+// 自己的字节进度算。分块布局缺失时退化为「按进度数组长度等分」，
+// 连进度都没有（任务还没开始）时才按文件大小粗略切格子。
 func (m *chunkMosaic) applyLocked(chunkProgress, chunkRanges []int64, totalSize int64) {
 	// chunkProgress 是每个分块自起始位置的偏移；chunkRanges 是成对的
 	// [start0,end0,start1,end1,...]，end 为闭区间。
@@ -481,118 +524,64 @@ func (m *chunkMosaic) applyLocked(chunkProgress, chunkRanges []int64, totalSize 
 	m.appliedProg = append(m.appliedProg[:0], chunkProgress...)
 	m.appliedRanges = append(m.appliedRanges[:0], chunkRanges...)
 	m.palette = currentChunkMosaicPalette()
+	m.total = totalSize
 
-	if totalSize != m.total {
-		m.total = totalSize
-		m.resizeLocked(totalSize)
+	// 正常路径：引擎已给出实际分块布局，一块一格。
+	spans := spansFromRanges(chunkRanges, totalSize)
+	if spans == nil {
+		// 回退路径：没有可用的分块范围(旧版本任务)，按进度数组长度
+		// 假定 N 个等分块——数组长度就是那时的分块数。
+		spans = uniformSpans(totalSize, len(chunkProgress))
 	}
-	if totalSize <= 0 || m.blocks == 0 {
-		return
+	if len(spans) == 0 {
+		// 既没有分块布局也没有进度：只知道文件大小时，按 blockSize
+		// 粗略切格子（任务尚未开始下载时属于这种情况）。
+		if totalSize > 0 {
+			spans = uniformSpans(totalSize, int((totalSize+blockSize-1)/blockSize))
+		}
 	}
-
-	// 正常路径：引擎已给出实际分块布局，瓦片按分块边界对齐。
-	if tiles := mosaicTilesFor(chunkRanges, totalSize); tiles != nil {
-		covered := m.covered
-		if len(covered) != len(tiles) {
-			covered = make([]float64, len(tiles))
-			m.covered = covered
-		}
-		for i, tile := range tiles {
-			var frac float64
-			if tile.chunk < len(chunkProgress) && tile.length > 0 {
-				done := chunkProgress[tile.chunk] - tile.offset
-				switch {
-				case done <= 0:
-					frac = 0
-				case done >= tile.length:
-					frac = 1
-				default:
-					frac = float64(done) / float64(tile.length)
-				}
-			}
-			covered[i] = frac
-		}
-		m.blocks = len(tiles)
-		rows := (m.blocks + chunkMosaicColumns - 1) / chunkMosaicColumns
-		if rows <= 0 {
-			rows = 1
-		}
-		m.height.Set(float32(rows * tileSize))
+	if len(spans) == 0 {
+		m.blocks = 0
+		m.covered = nil
+		m.layout = layoutFor(0)
+		m.height.Set(float32(tileSize))
 		m.bumpLocked()
 		return
 	}
 
-	// 回退路径：没有可用的实际分块范围(旧版本任务)，按文件大小均分
-	// 瓦片，并把进度数组视作等分分块来估算覆盖比例。
-	ranges := chunkRanges
-	progress := chunkProgress
-	if len(ranges) == 0 || len(ranges) != 2*len(progress) {
-		// 回退方案：基于 progress 数组长度假定 N 个均匀分块。
-		threads := len(progress)
-		if threads == 0 {
-			m.covered = make([]float64, m.blocks)
-			m.bumpLocked()
-			return
-		}
-		base := totalSize / int64(threads)
-		rem := totalSize % int64(threads)
-		ranges = make([]int64, 0, 2*threads)
-		cur := int64(0)
-		for ti := 0; ti < threads; ti++ {
-			size := base
-			if ti == threads-1 {
-				size += rem
+	groups := groupSpans(spans, maxTiles)
+	covered := make([]float64, len(groups))
+	for gi, group := range groups {
+		var written, length int64
+		for _, sp := range group {
+			l := sp.length()
+			length += l
+			var p int64
+			if sp.idx < len(chunkProgress) {
+				p = chunkProgress[sp.idx]
 			}
-			ranges = append(ranges, cur, cur+size-1)
-			cur += size
-		}
-	}
-
-	covered := m.covered
-	if len(covered) != m.blocks {
-		covered = make([]float64, m.blocks)
-		m.covered = covered
-	}
-	for b := 0; b < m.blocks; b++ {
-		tileStart := int64(b) * m.blockSz
-		tileEnd := tileStart + m.blockSz
-		if tileEnd > totalSize {
-			tileEnd = totalSize
-		}
-		tileLen := tileEnd - tileStart
-		var coveredBytes int64
-		for i := 0; i+1 < len(ranges); i += 2 {
-			cStart := ranges[i]
-			cEnd := ranges[i+1] + 1
-			if cEnd <= tileStart || cStart >= tileEnd {
-				continue
+			if p < 0 {
+				p = 0
 			}
-			overlapStart := max64(cStart, tileStart)
-			overlapEnd := min64(cEnd, tileEnd)
-			var prog int64
-			if i/2 < len(progress) {
-				prog = progress[i/2]
+			if p > l {
+				p = l
 			}
-			writtenThrough := cStart + prog
-			if writtenThrough <= overlapStart {
-				continue
-			}
-			if writtenThrough >= overlapEnd {
-				coveredBytes += overlapEnd - overlapStart
-			} else {
-				coveredBytes += writtenThrough - overlapStart
-			}
+			written += p
 		}
 		var frac float64
-		if tileLen > 0 {
-			frac = float64(coveredBytes) / float64(tileLen)
+		if length > 0 {
+			frac = float64(written) / float64(length)
 			if frac > 1 {
 				frac = 1
 			}
 		}
-		covered[b] = frac
+		covered[gi] = frac
 	}
 
+	m.covered = covered
+	m.blocks = len(groups)
+	m.layout = layoutFor(len(groups))
+	m.height.Set(float32(m.layout.rows) * m.layout.cell)
 	m.bumpLocked()
 }
 
@@ -617,20 +606,6 @@ func currentChunkMosaicPalette() chunkMosaicPalette {
 		primary: s.Palette.Accent,
 		success: s.Palette.Success,
 	}
-}
-
-func min64(a, b int64) int64 {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func max64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
 }
 
 // uaForTask 返回应用于该任务下载的 User-Agent 字符串。
