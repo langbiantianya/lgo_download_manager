@@ -519,6 +519,15 @@ func (m *Manager) SendShowAddTask(p api.ShowAddTaskParams) error {
 	return nil
 }
 
+// SendShowSettings 让 UI 打开设置页；必要时拉起 UI 子进程。
+func (m *Manager) SendShowSettings() error {
+	if err := m.ensureSession(); err != nil {
+		return fmt.Errorf("uimgr: cannot start UI for show_settings: %w", err)
+	}
+	m.pushControl(api.Message{Kind: api.MessageKindShowSettings})
+	return nil
+}
+
 // ensureSession 确保 UI 会话已建立：已在就直接返回，否则拉起一个并观察它
 // 有没有立刻死掉。
 //

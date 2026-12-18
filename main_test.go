@@ -220,3 +220,29 @@ func TestTrayProcessLinksEngineManager(t *testing.T) {
 	}
 	t.Fatalf("托盘进程必须依赖 %s", pkg)
 }
+
+// TestTrayLimitStateToggle 校验托盘限速开关：开启时用默认双向限速，
+// 关闭后可在同进程内恢复用户原先的自定义限速，旧 BT 独立限速字段清零。
+func TestTrayLimitStateToggle(t *testing.T) {
+	st := &trayLimitState{}
+	on := st.toggle(api.Settings{})
+	if !trayLimitsEnabled(on) || on.DownloadLimitKiB != trayDefaultLimitKiB || on.UploadLimitKiB != trayDefaultLimitKiB {
+		t.Fatalf("首次启用限速 = %+v, want %d/%d", on, trayDefaultLimitKiB, trayDefaultLimitKiB)
+	}
+	if on.BTDownloadLimitKiB != 0 || on.BTUploadLimitKiB != 0 {
+		t.Fatalf("启用限速时应清零旧 BT 限速字段: %+v", on)
+	}
+
+	custom := api.Settings{DownloadLimitKiB: 500, UploadLimitKiB: 200, BTDownloadLimitKiB: 11, BTUploadLimitKiB: 22}
+	off := st.toggle(custom)
+	if trayLimitsEnabled(off) || off.DownloadLimitKiB != 0 || off.UploadLimitKiB != 0 {
+		t.Fatalf("关闭限速后应为不限速: %+v", off)
+	}
+	if off.BTDownloadLimitKiB != 0 || off.BTUploadLimitKiB != 0 {
+		t.Fatalf("关闭限速时应清零旧 BT 限速字段: %+v", off)
+	}
+	restored := st.toggle(off)
+	if restored.DownloadLimitKiB != 500 || restored.UploadLimitKiB != 200 {
+		t.Fatalf("再次开启限速应恢复原先自定义值: %+v", restored)
+	}
+}

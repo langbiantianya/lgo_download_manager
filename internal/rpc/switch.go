@@ -62,22 +62,24 @@ type ResilientClient struct {
 	// gen 是「当前底层客户端」的代号。每次重连自增，回调据此判断自己
 	// 属不属于当前连接——旧连接收尾时触发的 onClose 必须被忽略，否则一次
 	// 重连会被当成又一次断线，反复触发重连。
-	gen          uint64
-	closed       bool
-	reconnecting bool // 重连进行中，避免重复进入
-	hookMu       sync.Mutex
-	onShow       func()
-	onAddTask    func(api.ShowAddTaskParams)
-	onLanguage   func()
-	onClose      func()
-	onResync     func()
+	gen            uint64
+	closed         bool
+	reconnecting   bool // 重连进行中，避免重复进入
+	hookMu         sync.Mutex
+	onShow         func()
+	onAddTask      func(api.ShowAddTaskParams)
+	onShowSettings func()
+	onLanguage     func()
+	onClose        func()
+	onResync       func()
 
 	// pendingAdd 缓存「弹出新建任务对话框」的请求，直到界面注册回调。
 	//
 	// client 那层有同样的机制，但装上「读时取值」的包装之后，那里的队列
 	// 在安装时就被排空了：界面还没注册钩子时到达的转发请求会在包装里被
 	// 丢掉。所以这一层必须自己再兜一次。
-	pendingAdd []api.ShowAddTaskParams
+	pendingAdd      []api.ShowAddTaskParams
+	pendingSettings bool
 
 	subMu sync.Mutex
 	subs  []chan api.Event
@@ -132,6 +134,7 @@ func (s *ResilientClient) install(lc *client, gen uint64) {
 	// 直接当会话结束，重连根本没机会发生。
 	lc.SetOnShow(s.fireShow)
 	lc.SetOnShowAddTask(s.fireAddTask)
+	lc.SetOnShowSettings(s.fireShowSettings)
 	lc.SetOnLanguage(s.fireLanguage)
 	// onClose 必须带 gen：只有「当前连接」断开才算断线，旧连接被换掉时
 	// 触发的那次回调要忽略。
@@ -323,6 +326,18 @@ func (s *ResilientClient) SetOnShowAddTask(f func(api.ShowAddTaskParams)) {
 	}
 }
 
+// SetOnShowSettings 注册「打开设置页」回调，并补发注册前到达的请求。
+func (s *ResilientClient) SetOnShowSettings(f func()) {
+	s.hookMu.Lock()
+	s.onShowSettings = f
+	pending := s.pendingSettings
+	s.pendingSettings = false
+	s.hookMu.Unlock()
+	if pending && f != nil {
+		f()
+	}
+}
+
 // SetOnLanguage 注册「语言变更」回调。
 func (s *ResilientClient) SetOnLanguage(f func()) {
 	s.hookMu.Lock()
@@ -375,6 +390,18 @@ func (s *ResilientClient) fireAddTask(p api.ShowAddTaskParams) {
 	}
 	s.hookMu.Unlock()
 	f(p)
+}
+
+func (s *ResilientClient) fireShowSettings() {
+	s.hookMu.Lock()
+	f := s.onShowSettings
+	if f == nil {
+		s.pendingSettings = true
+		s.hookMu.Unlock()
+		return
+	}
+	s.hookMu.Unlock()
+	f()
 }
 
 func (s *ResilientClient) fireLanguage() {

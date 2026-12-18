@@ -613,7 +613,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [event, show, show_add_task, language, close]
+          enum: [event, show, show_add_task, show_settings, language, close]
         event: { $ref: "#/components/schemas/Event" }
         show_add_task: { $ref: "#/components/schemas/ShowAddTaskParams" }
         language: { type: string }

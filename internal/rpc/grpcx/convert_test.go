@@ -314,6 +314,11 @@ func TestMessageRoundTripMatrix(t *testing.T) {
 			wantKind: api.MessageKindShow,
 		},
 		{
+			name:     "打开设置",
+			in:       api.Message{Kind: api.MessageKindShowSettings},
+			wantKind: api.MessageKindShowSettings,
+		},
+		{
 			name:         "语言变更",
 			in:           api.Message{Kind: api.MessageKindLanguage, Language: "zh"},
 			wantKind:     api.MessageKindLanguage,

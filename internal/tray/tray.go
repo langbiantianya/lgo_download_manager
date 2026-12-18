@@ -46,11 +46,23 @@ type Callbacks struct {
 	// Open 在用户点击 "Open" 菜单项时调用。
 	Open func()
 
+	// NewTask 在用户点击 "新建任务" 时调用。
+	NewTask func()
+
 	// PauseAll 在用户点击 "暂停全部" 时调用。
 	PauseAll func()
 
 	// ResumeAll 在用户点击 "恢复全部" 时调用。
 	ResumeAll func()
+
+	// LimitEnabled 报告当前是否启用了全局限速（决定复选框状态）。
+	LimitEnabled func() bool
+
+	// ToggleLimit 在用户点击 "限速" 复选框时调用。
+	ToggleLimit func()
+
+	// Settings 在用户点击 "设置" 时调用。
+	Settings func()
 
 	// Quit 在用户点击 "退出" 菜单项时调用。
 	// 调用方负责结束托盘进程（并回收 UI 与引擎子进程）。
@@ -122,6 +134,17 @@ func newMenu(cb Callbacks) *mygo.Menu {
 		}
 	}
 
+	newTask := &mygo.MenuItem{
+		ID:      "new-task",
+		Label:   locales.TrayMenuNewTask(),
+		ToolTip: locales.TrayMenuNewTaskTooltip(),
+	}
+	newTask.Click = func(*mygo.MenuItem, *mygo.Window) {
+		if cb.NewTask != nil {
+			cb.NewTask()
+		}
+	}
+
 	pauseAll := &mygo.MenuItem{
 		ID:      "pause-all",
 		Label:   locales.TrayMenuPauseAll(),
@@ -144,6 +167,32 @@ func newMenu(cb Callbacks) *mygo.Menu {
 		}
 	}
 
+	limit := &mygo.MenuItem{
+		ID:      "toggle-limit",
+		Type:    mygo.MenuItemCheckbox,
+		Label:   locales.TrayMenuLimit(),
+		ToolTip: locales.TrayMenuLimitTooltip(),
+	}
+	if cb.LimitEnabled != nil {
+		limit.Checked = cb.LimitEnabled()
+	}
+	limit.Click = func(*mygo.MenuItem, *mygo.Window) {
+		if cb.ToggleLimit != nil {
+			cb.ToggleLimit()
+		}
+	}
+
+	settings := &mygo.MenuItem{
+		ID:      "settings",
+		Label:   locales.TrayMenuSettings(),
+		ToolTip: locales.TrayMenuSettingsTooltip(),
+	}
+	settings.Click = func(*mygo.MenuItem, *mygo.Window) {
+		if cb.Settings != nil {
+			cb.Settings()
+		}
+	}
+
 	quit := &mygo.MenuItem{
 		ID:      "quit",
 		Label:   locales.TrayMenuQuit(),
@@ -155,7 +204,10 @@ func newMenu(cb Callbacks) *mygo.Menu {
 		}
 	}
 
-	return mygo.NewMenu([]*mygo.MenuItem{open, pauseAll, resumeAll, mygo.Separator(), quit})
+	return mygo.NewMenu([]*mygo.MenuItem{
+		open, newTask, pauseAll, resumeAll, limit,
+		mygo.Separator(), settings, mygo.Separator(), quit,
+	})
 }
 
 // Reload 在语言变更后刷新托盘工具提示与菜单文案。

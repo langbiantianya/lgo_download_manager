@@ -1757,6 +1757,26 @@ func (msgs Messages) TrayMenuOpenTooltip() string {
 	return Catalog.Format(msgs.locale, "trayMenuOpenTooltip", nil)
 }
 
+// TrayMenuNewTask says "新建任务"
+// in the language the app shows.
+func TrayMenuNewTask() string { return In(i18n.Locale()).TrayMenuNewTask() }
+
+// TrayMenuNewTask says "新建任务"
+// in the language of msgs.
+func (msgs Messages) TrayMenuNewTask() string {
+	return Catalog.Format(msgs.locale, "trayMenuNewTask", nil)
+}
+
+// TrayMenuNewTaskTooltip says "打开新建下载任务对话框"
+// in the language the app shows.
+func TrayMenuNewTaskTooltip() string { return In(i18n.Locale()).TrayMenuNewTaskTooltip() }
+
+// TrayMenuNewTaskTooltip says "打开新建下载任务对话框"
+// in the language of msgs.
+func (msgs Messages) TrayMenuNewTaskTooltip() string {
+	return Catalog.Format(msgs.locale, "trayMenuNewTaskTooltip", nil)
+}
+
 // TrayMenuPauseAll says "暂停全部"
 // in the language the app shows.
 func TrayMenuPauseAll() string { return In(i18n.Locale()).TrayMenuPauseAll() }
@@ -1795,6 +1815,46 @@ func TrayMenuResumeAllTooltip() string { return In(i18n.Locale()).TrayMenuResume
 // in the language of msgs.
 func (msgs Messages) TrayMenuResumeAllTooltip() string {
 	return Catalog.Format(msgs.locale, "trayMenuResumeAllTooltip", nil)
+}
+
+// TrayMenuLimit says "启用限速"
+// in the language the app shows.
+func TrayMenuLimit() string { return In(i18n.Locale()).TrayMenuLimit() }
+
+// TrayMenuLimit says "启用限速"
+// in the language of msgs.
+func (msgs Messages) TrayMenuLimit() string {
+	return Catalog.Format(msgs.locale, "trayMenuLimit", nil)
+}
+
+// TrayMenuLimitTooltip says "在默认限速（1 MiB/s）与不限速之间切换"
+// in the language the app shows.
+func TrayMenuLimitTooltip() string { return In(i18n.Locale()).TrayMenuLimitTooltip() }
+
+// TrayMenuLimitTooltip says "在默认限速（1 MiB/s）与不限速之间切换"
+// in the language of msgs.
+func (msgs Messages) TrayMenuLimitTooltip() string {
+	return Catalog.Format(msgs.locale, "trayMenuLimitTooltip", nil)
+}
+
+// TrayMenuSettings says "设置"
+// in the language the app shows.
+func TrayMenuSettings() string { return In(i18n.Locale()).TrayMenuSettings() }
+
+// TrayMenuSettings says "设置"
+// in the language of msgs.
+func (msgs Messages) TrayMenuSettings() string {
+	return Catalog.Format(msgs.locale, "trayMenuSettings", nil)
+}
+
+// TrayMenuSettingsTooltip says "打开设置"
+// in the language the app shows.
+func TrayMenuSettingsTooltip() string { return In(i18n.Locale()).TrayMenuSettingsTooltip() }
+
+// TrayMenuSettingsTooltip says "打开设置"
+// in the language of msgs.
+func (msgs Messages) TrayMenuSettingsTooltip() string {
+	return Catalog.Format(msgs.locale, "trayMenuSettingsTooltip", nil)
 }
 
 // TrayMenuQuit says "退出"

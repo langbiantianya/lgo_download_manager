@@ -405,5 +405,6 @@ message Message {
     ShowAddTaskParams show_add_task = 4;
     string language = 5;
     bool close = 6;
+    bool show_settings = 7;
   }
 }

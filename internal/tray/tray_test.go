@@ -14,28 +14,41 @@ import (
 	"lgo_download_manager/locales"
 )
 
-// TestNewMenu_OrderAndLabels 固定菜单结构：Open、PauseAll、ResumeAll、
-// 分隔线、Quit，且文案取自 locales（切语言后 Reload 会用同一函数重建）。
+// TestNewMenu_OrderAndLabels 固定菜单结构：Open、NewTask、PauseAll、
+// ResumeAll、限速复选框、分隔线、Settings、分隔线、Quit，且文案取自
+// locales（切语言后 Reload 会用同一函数重建）。
 func TestNewMenu_OrderAndLabels(t *testing.T) {
 	menu := newMenu(Callbacks{})
 	items := menu.Items()
-	if len(items) != 5 {
-		t.Fatalf("menu has %d items, want 5 (open, pause-all, resume-all, separator, quit)", len(items))
+	if len(items) != 9 {
+		t.Fatalf("menu has %d items, want 9", len(items))
 	}
 	if items[0].Label != locales.TrayMenuOpen() {
 		t.Errorf("open label = %q, want %q", items[0].Label, locales.TrayMenuOpen())
 	}
-	if items[1].Label != locales.TrayMenuPauseAll() {
-		t.Errorf("pause-all label = %q, want %q", items[1].Label, locales.TrayMenuPauseAll())
+	if items[1].Label != locales.TrayMenuNewTask() {
+		t.Errorf("new-task label = %q, want %q", items[1].Label, locales.TrayMenuNewTask())
 	}
-	if items[2].Label != locales.TrayMenuResumeAll() {
-		t.Errorf("resume-all label = %q, want %q", items[2].Label, locales.TrayMenuResumeAll())
+	if items[2].Label != locales.TrayMenuPauseAll() {
+		t.Errorf("pause-all label = %q, want %q", items[2].Label, locales.TrayMenuPauseAll())
 	}
-	if items[3].Type != mygo.MenuItemSeparator {
-		t.Errorf("item 3 type = %q, want separator", items[3].Type)
+	if items[3].Label != locales.TrayMenuResumeAll() {
+		t.Errorf("resume-all label = %q, want %q", items[3].Label, locales.TrayMenuResumeAll())
 	}
-	if items[4].Label != locales.TrayMenuQuit() {
-		t.Errorf("quit label = %q, want %q", items[4].Label, locales.TrayMenuQuit())
+	if items[4].Label != locales.TrayMenuLimit() || items[4].Type != mygo.MenuItemCheckbox {
+		t.Errorf("limit item = label %q type %q, want checkbox %q", items[4].Label, items[4].Type, locales.TrayMenuLimit())
+	}
+	if items[5].Type != mygo.MenuItemSeparator {
+		t.Errorf("item 5 type = %q, want separator", items[5].Type)
+	}
+	if items[6].Label != locales.TrayMenuSettings() {
+		t.Errorf("settings label = %q, want %q", items[6].Label, locales.TrayMenuSettings())
+	}
+	if items[7].Type != mygo.MenuItemSeparator {
+		t.Errorf("item 7 type = %q, want separator", items[7].Type)
+	}
+	if items[8].Label != locales.TrayMenuQuit() {
+		t.Errorf("quit label = %q, want %q", items[8].Label, locales.TrayMenuQuit())
 	}
 }
 
@@ -43,29 +56,43 @@ func TestNewMenu_OrderAndLabels(t *testing.T) {
 // Reload 靠重建菜单来刷新它，因此模板里必须带上。
 func TestNewMenu_QuitItemKeepsTooltip(t *testing.T) {
 	items := newMenu(Callbacks{}).Items()
-	if got, want := items[4].ToolTip, locales.TrayMenuQuitTooltip(); got != want {
+	if got, want := items[8].ToolTip, locales.TrayMenuQuitTooltip(); got != want {
 		t.Errorf("quit tooltip = %q, want %q", got, want)
+	}
+}
+
+// TestNewMenu_LimitCheckboxReflectsState 校验限速复选框读取 LimitEnabled。
+func TestNewMenu_LimitCheckboxReflectsState(t *testing.T) {
+	if got := newMenu(Callbacks{}).Items()[4].Checked; got {
+		t.Fatal("默认（无限速）时复选框应为未勾选")
+	}
+	if got := newMenu(Callbacks{LimitEnabled: func() bool { return true }}).Items()[4].Checked; !got {
+		t.Fatal("LimitEnabled 返回 true 时复选框应勾选")
 	}
 }
 
 // TestNewMenu_ClicksReachCallbacks 保证 Click 闭包接到回调上。
 func TestNewMenu_ClicksReachCallbacks(t *testing.T) {
-	var opens, pauses, resumes, quits int
+	var opens, newTasks, pauses, resumes, limits, settings, quits int
 	items := newMenu(Callbacks{
-		Open:      func() { opens++ },
-		PauseAll:  func() { pauses++ },
-		ResumeAll: func() { resumes++ },
-		Quit:      func() { quits++ },
+		Open:        func() { opens++ },
+		NewTask:     func() { newTasks++ },
+		PauseAll:    func() { pauses++ },
+		ResumeAll:   func() { resumes++ },
+		ToggleLimit: func() { limits++ },
+		Settings:    func() { settings++ },
+		Quit:        func() { quits++ },
 	}).Items()
 
-	items[0].Click(items[0], nil)
-	items[1].Click(items[1], nil)
-	items[2].Click(items[2], nil)
-	if opens != 1 || pauses != 1 || resumes != 1 || quits != 0 {
-		t.Errorf("callbacks after open/pause/resume = %d/%d/%d/%d, want 1/1/1/0", opens, pauses, resumes, quits)
+	for _, i := range []int{0, 1, 2, 3, 4, 6} {
+		items[i].Click(items[i], nil)
+	}
+	if opens != 1 || newTasks != 1 || pauses != 1 || resumes != 1 || limits != 1 || settings != 1 || quits != 0 {
+		t.Errorf("callbacks after menu clicks = %d/%d/%d/%d/%d/%d/%d, want 1/1/1/1/1/1/0",
+			opens, newTasks, pauses, resumes, limits, settings, quits)
 	}
 
-	items[4].Click(items[4], nil)
+	items[8].Click(items[8], nil)
 	if quits != 1 {
 		t.Errorf("quit callback invoked %d times, want 1", quits)
 	}
@@ -80,10 +107,9 @@ func TestNewMenu_NilCallbacksDoNotPanic(t *testing.T) {
 			t.Fatalf("click with nil callbacks panicked: %v", r)
 		}
 	}()
-	items[0].Click(items[0], nil)
-	items[1].Click(items[1], nil)
-	items[2].Click(items[2], nil)
-	items[4].Click(items[4], nil)
+	for _, i := range []int{0, 1, 2, 3, 4, 6, 8} {
+		items[i].Click(items[i], nil)
+	}
 }
 
 // TestReload_BeforeStartIsNoop 托盘就绪前 Reload 必须静默返回：

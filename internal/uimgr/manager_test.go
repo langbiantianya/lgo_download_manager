@@ -161,6 +161,46 @@ func TestSendShowAddTask_LiveSession(t *testing.T) {
 	}
 }
 
+// TestSendShowSettings_LiveSession 验证托盘「设置」控制消息能送到 UI 客户端。
+func TestSendShowSettings_LiveSession(t *testing.T) {
+	for _, transport := range []string{rpc.TransportHTTP, rpc.TransportGRPC} {
+		t.Run(transport, func(t *testing.T) {
+			svc, _ := newTestService(t)
+			m := New(svc)
+			m.mu.Lock()
+			m.sessionActive = true
+			m.mu.Unlock()
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			endpoint := "unix:" + filepath.Join(t.TempDir(), "ui.sock")
+			go func() {
+				_ = rpc.Serve(ctx, rpc.ServerOptions{
+					Transport: transport,
+					Addr:      endpoint,
+					Token:     "test-token",
+				}, svc)
+			}()
+			cli, err := dialWithRetry(ctx, transport, endpoint, "test-token")
+			if err != nil {
+				t.Fatalf("连接失败: %v", err)
+			}
+			defer cli.Close()
+
+			got := make(chan struct{}, 1)
+			cli.SetOnShowSettings(func() { got <- struct{}{} })
+			if err := m.SendShowSettings(); err != nil {
+				t.Fatalf("SendShowSettings: %v", err)
+			}
+			select {
+			case <-got:
+			case <-time.After(5 * time.Second):
+				t.Fatal("show_settings 没有送达客户端")
+			}
+		})
+	}
+}
+
 // markSessionLive 把 Manager 置成「会话已建立」的样子，等价于 Start()
 // 成功之后的状态（sessionActive + 一个未关闭的 waitCh）。
 func markSessionLive(m *Manager) {

@@ -802,6 +802,14 @@ func (m *MainWindow) ShowFromTray() {
 	m.win.Focus()
 }
 
+// ShowSettingsFromTray 在托盘「设置」时显示窗口并切到设置页。
+func (m *MainWindow) ShowSettingsFromTray() {
+	m.ShowFromTray()
+	if m.settingsPage != nil {
+		m.settingsPage.Set(true)
+	}
+}
+
 // Close 清理事件订阅与后台周期任务（进程退出路径）。
 func (m *MainWindow) Close() {
 	if m.searchDebounce != nil {

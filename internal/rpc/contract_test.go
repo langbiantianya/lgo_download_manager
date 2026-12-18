@@ -573,6 +573,8 @@ func contractCases() []contractCase {
 		{"close 控制消息", nil, caseCloseMessage},
 		{"show_add_task 注册后直接投递", nil, caseShowAddTaskDirect},
 		{"show_add_task 注册前补发", nil, caseShowAddTaskReplay},
+		{"show_settings 控制消息", nil, caseShowSettingsMessage},
+		{"show_settings 注册前补发", nil, caseShowSettingsReplay},
 		{"事件通道关闭后控制流继续", nil, caseEventsClosedControlsContinue},
 		{"Close 幂等", nil, caseCloseIdempotent},
 		{"传输层 Close 幂等", nil, caseTransportCloseIdempotent},
@@ -939,6 +941,38 @@ func caseShowAddTaskReplay(t *testing.T, env *contractEnv) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("注册之前到达的 show_add_task 没有被补发")
+	}
+}
+
+// caseShowSettingsMessage 断言托盘「设置」控制消息能触发回调。
+func caseShowSettingsMessage(t *testing.T, env *contractEnv) {
+	got := make(chan struct{}, 1)
+	env.cli.SetOnShowSettings(func() { got <- struct{}{} })
+	env.h.controls <- api.Message{Kind: api.MessageKindShowSettings}
+	select {
+	case <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("show_settings 回调没有触发")
+	}
+}
+
+// caseShowSettingsReplay 断言注册前到达的 show_settings 会在注册后补发。
+func caseShowSettingsReplay(t *testing.T, env *contractEnv) {
+	shown := make(chan struct{}, 1)
+	env.cli.SetOnShow(func() { shown <- struct{}{} })
+	env.h.controls <- api.Message{Kind: api.MessageKindShowSettings}
+	env.h.controls <- api.Message{Kind: api.MessageKindShow}
+	select {
+	case <-shown:
+	case <-time.After(10 * time.Second):
+		t.Fatal("show 哨兵没有触发")
+	}
+	got := make(chan struct{}, 1)
+	env.cli.SetOnShowSettings(func() { got <- struct{}{} })
+	select {
+	case <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("注册之前到达的 show_settings 没有被补发")
 	}
 }
 

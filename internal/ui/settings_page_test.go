@@ -122,3 +122,17 @@ func TestSettingsPageVisualDump(t *testing.T) {
 	tt.Frame()
 	dump("settings")
 }
+
+// TestShowSettingsFromTray 验证托盘「设置」入口会切到设置页。
+func TestShowSettingsFromTray(t *testing.T) {
+	m := newShellOnlyMainWindow(t)
+	m.ShowSettingsFromTray()
+	if !m.settingsPage.Peek() {
+		t.Fatal("托盘设置入口应切到设置页")
+	}
+	m.settingsPage.Set(false)
+	m.ShowSettingsFromTray()
+	if !m.settingsPage.Peek() {
+		t.Fatal("再次从托盘打开设置应切到设置页")
+	}
+}

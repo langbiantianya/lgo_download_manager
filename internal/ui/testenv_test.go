@@ -180,6 +180,7 @@ func (nopClient) SaveSettings(api.Settings) error              { return nil }
 func (nopClient) ResetSourceProfiles() error                   { return nil }
 func (nopClient) SetOnShow(func())                             {}
 func (nopClient) SetOnShowAddTask(func(api.ShowAddTaskParams)) {}
+func (nopClient) SetOnShowSettings(func())                     {}
 func (nopClient) SetOnLanguage(func())                         {}
 func (nopClient) SetOnClose(func())                            {}
 func (nopClient) Close() error                                 { return nil }

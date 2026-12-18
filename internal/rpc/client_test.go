@@ -385,3 +385,39 @@ func TestClientBroadcastUnsubscribeRace(t *testing.T) {
 		wg.Wait()
 	}
 }
+
+// TestClientLateShowSettingsReplay 验证 show_settings 在钩子注册前到达时
+// 不会丢失，注册后补发且只触发一次。
+func TestClientLateShowSettingsReplay(t *testing.T) {
+	tr := &fakeTransport{events: make(chan api.Message, 4)}
+	c, err := newClient(context.Background(), tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.events <- api.Message{Kind: api.MessageKindShowSettings}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		c.hookMu.Lock()
+		pending := c.showSettingsWait
+		c.hookMu.Unlock()
+		if pending {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("show_settings 没有进入待补发状态")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	got := make(chan struct{}, 2)
+	c.SetOnShowSettings(func() { got <- struct{}{} })
+	select {
+	case <-got:
+	case <-time.After(2 * time.Second):
+		t.Fatal("迟到的 show_settings 没有被补发")
+	}
+	select {
+	case <-got:
+		t.Fatal("show_settings 被重复触发")
+	case <-time.After(50 * time.Millisecond):
+	}
+}

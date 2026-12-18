@@ -2619,6 +2619,7 @@ type Message struct {
 	//	*Message_ShowAddTask
 	//	*Message_Language
 	//	*Message_Close
+	//	*Message_ShowSettings
 	Payload       isMessage_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2713,6 +2714,15 @@ func (x *Message) GetClose() bool {
 	return false
 }
 
+func (x *Message) GetShowSettings() bool {
+	if x != nil {
+		if x, ok := x.Payload.(*Message_ShowSettings); ok {
+			return x.ShowSettings
+		}
+	}
+	return false
+}
+
 type isMessage_Payload interface {
 	isMessage_Payload()
 }
@@ -2737,6 +2747,10 @@ type Message_Close struct {
 	Close bool `protobuf:"varint,6,opt,name=close,proto3,oneof"`
 }
 
+type Message_ShowSettings struct {
+	ShowSettings bool `protobuf:"varint,7,opt,name=show_settings,json=showSettings,proto3,oneof"`
+}
+
 func (*Message_Event) isMessage_Payload() {}
 
 func (*Message_Show) isMessage_Payload() {}
@@ -2746,6 +2760,8 @@ func (*Message_ShowAddTask) isMessage_Payload() {}
 func (*Message_Language) isMessage_Payload() {}
 
 func (*Message_Close) isMessage_Payload() {}
+
+func (*Message_ShowSettings) isMessage_Payload() {}
 
 var File_lgdm_v1_lgdm_proto protoreflect.FileDescriptor
 
@@ -2970,14 +2986,15 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ua\x18\x03 \x01(\tR\x02ua\x12\x18\n" +
 	"\acookies\x18\x04 \x01(\tR\acookies\x12\x18\n" +
-	"\aheaders\x18\x05 \x01(\tR\aheaders\"\xde\x01\n" +
+	"\aheaders\x18\x05 \x01(\tR\aheaders\"\x85\x02\n" +
 	"\aMessage\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12&\n" +
 	"\x05event\x18\x02 \x01(\v2\x0e.lgdm.v1.EventH\x00R\x05event\x12\x14\n" +
 	"\x04show\x18\x03 \x01(\bH\x00R\x04show\x12@\n" +
 	"\rshow_add_task\x18\x04 \x01(\v2\x1a.lgdm.v1.ShowAddTaskParamsH\x00R\vshowAddTask\x12\x1c\n" +
 	"\blanguage\x18\x05 \x01(\tH\x00R\blanguage\x12\x16\n" +
-	"\x05close\x18\x06 \x01(\bH\x00R\x05closeB\t\n" +
+	"\x05close\x18\x06 \x01(\bH\x00R\x05close\x12%\n" +
+	"\rshow_settings\x18\a \x01(\bH\x00R\fshowSettingsB\t\n" +
 	"\apayload*\xb2\x01\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
@@ -3161,6 +3178,7 @@ func file_lgdm_v1_lgdm_proto_init() {
 		(*Message_ShowAddTask)(nil),
 		(*Message_Language)(nil),
 		(*Message_Close)(nil),
+		(*Message_ShowSettings)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

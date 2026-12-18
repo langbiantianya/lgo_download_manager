@@ -44,6 +44,8 @@ type Client interface {
 	SetOnShow(f func())
 	// SetOnShowAddTask 注册「弹出新建任务对话框」回调。
 	SetOnShowAddTask(f func(api.ShowAddTaskParams))
+	// SetOnShowSettings 注册「打开设置页」回调。
+	SetOnShowSettings(f func())
 	// SetOnLanguage 注册「语言变更」回调。
 	SetOnLanguage(f func())
 	// SetOnClose 注册「业务侧要求退出 / 连接断开」回调。
@@ -74,11 +76,12 @@ type client struct {
 	subMu sync.Mutex
 	subs  []chan api.Event
 
-	hookMu        sync.Mutex
-	onShow        func()
-	onShowAddTask func(api.ShowAddTaskParams)
-	onLanguage    func()
-	onClose       func()
+	hookMu         sync.Mutex
+	onShow         func()
+	onShowAddTask  func(api.ShowAddTaskParams)
+	onShowSettings func()
+	onLanguage     func()
+	onClose        func()
 
 	// showAddTaskQ 缓存「弹出新建任务对话框」的请求，直到 UI 注册回调。
 	//
@@ -89,7 +92,8 @@ type client struct {
 	// 由 hookMu 保护，与 onShowAddTask 同锁：「读钩子/入队」与
 	// 「设钩子/排空」必须互斥，否则会出现「读到钩子为空 → 对方设好
 	// 钩子并排空空队列 → 才入队」的窗口，消息就永远送不出去。
-	showAddTaskQ []api.ShowAddTaskParams
+	showAddTaskQ     []api.ShowAddTaskParams
+	showSettingsWait bool
 
 	closed bool
 	once   sync.Once
@@ -211,6 +215,16 @@ func (c *client) dispatch(msg api.Message) {
 		}
 		c.hookMu.Unlock()
 		h(*msg.ShowAddTask)
+	case api.MessageKindShowSettings:
+		c.hookMu.Lock()
+		h := c.onShowSettings
+		if h == nil {
+			c.showSettingsWait = true
+			c.hookMu.Unlock()
+			return
+		}
+		c.hookMu.Unlock()
+		h()
 	case api.MessageKindLanguage:
 		if h := c.languageHook(); h != nil {
 			h()
@@ -282,6 +296,17 @@ func (c *client) SetOnShowAddTask(f func(api.ShowAddTaskParams)) {
 		for _, p := range pending {
 			f(p)
 		}
+	}
+}
+
+func (c *client) SetOnShowSettings(f func()) {
+	c.hookMu.Lock()
+	c.onShowSettings = f
+	pending := c.showSettingsWait
+	c.showSettingsWait = false
+	c.hookMu.Unlock()
+	if pending && f != nil {
+		f()
 	}
 }
 

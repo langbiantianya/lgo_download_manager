@@ -609,6 +609,8 @@ func messageToPB(m api.Message) *pb.Message {
 			Cookies: m.ShowAddTask.Cookies,
 			Headers: m.ShowAddTask.Headers,
 		}}
+	case api.MessageKindShowSettings:
+		out.Payload = &pb.Message_ShowSettings{ShowSettings: true}
 	case api.MessageKindLanguage:
 		out.Payload = &pb.Message_Language{Language: m.Language}
 	case api.MessageKindClose:
@@ -637,6 +639,8 @@ func messageFromPB(m *pb.Message) api.Message {
 		}
 	case *pb.Message_Show:
 		// show 没有载荷，类别已经在 kind 里。
+	case *pb.Message_ShowSettings:
+		// show_settings 没有载荷，类别已经在 kind 里。
 	case *pb.Message_ShowAddTask:
 		out.ShowAddTask = &api.ShowAddTaskParams{
 			URL:     p.ShowAddTask.GetUrl(),

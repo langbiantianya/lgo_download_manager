@@ -91,6 +91,10 @@ func RunChild() int {
 			ShowAddTaskDialogForURL(c, p)
 		})
 	})
+	// 托盘「设置」→ 显示主窗口并切到设置页。
+	c.SetOnShowSettings(func() {
+		onMain(m.ShowSettingsFromTray)
+	})
 	// 语言变更：业务进程推 MessageKindLanguage 后重译当前界面的信号。
 	c.SetOnLanguage(func() {
 		onMain(m.applyLanguage)

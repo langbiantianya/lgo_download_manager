@@ -233,6 +233,7 @@ func main() {
 	}
 	cur := eng.Settings()
 	trayTracker := tray.NewTracker()
+	limitState := &trayLimitState{}
 
 	ensureEngine := func() error {
 		ensureCtx, ensureCancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -392,6 +393,45 @@ func main() {
 						return
 					}
 					uim.Open()
+				}()
+			},
+			NewTask: func() {
+				go func() {
+					if err := ensureEngine(); err != nil {
+						logging.Printf("tray: cannot open new-task dialog, download engine unavailable: %v", err)
+						return
+					}
+					if err := uim.SendShowAddTask(api.ShowAddTaskParams{}); err != nil {
+						logging.Printf("tray: cannot show new-task dialog: %v", err)
+					}
+				}()
+			},
+			PauseAll: func() {
+				go pauseAllFromTray(eng)
+			},
+			ResumeAll: func() {
+				go resumeAllFromTray(eng)
+			},
+			LimitEnabled: func() bool {
+				return trayLimitsEnabled(eng.Settings())
+			},
+			ToggleLimit: func() {
+				go func() {
+					if err := toggleLimitFromTray(eng, limitState); err != nil {
+						logging.Printf("tray: toggle speed limit: %v", err)
+					}
+					tray.Reload()
+				}()
+			},
+			Settings: func() {
+				go func() {
+					if err := ensureEngine(); err != nil {
+						logging.Printf("tray: cannot open settings, download engine unavailable: %v", err)
+						return
+					}
+					if err := uim.SendShowSettings(); err != nil {
+						logging.Printf("tray: cannot show settings: %v", err)
+					}
 				}()
 			},
 			Quit: func() {
@@ -662,6 +702,59 @@ func addAndStartFromURL(ctx context.Context, eng *enginemgr.Manager, cur api.Set
 	if err := eng.StartTask(ctx, tk.ID); err != nil {
 		logging.Printf("failed to start task: %v", err)
 	}
+}
+
+// trayDefaultLimitKiB 是托盘限速开关启用时使用的默认上下行限速（KiB/s）。
+const trayDefaultLimitKiB = 1024
+
+// trayLimitState 记住托盘限速开关关闭前的自定义限速，便于同进程内再次
+// 打开时恢复；首次启用或重启后回退到默认值。
+type trayLimitState struct {
+	mu       sync.Mutex
+	down, up int
+}
+
+func trayLimitsEnabled(s api.Settings) bool {
+	return s.DownloadLimitKiB > 0 || s.UploadLimitKiB > 0
+}
+
+// toggle 在「启用限速」与「不限速」之间切换设置快照。
+func (t *trayLimitState) toggle(s api.Settings) api.Settings {
+	if trayLimitsEnabled(s) {
+		t.mu.Lock()
+		if s.DownloadLimitKiB > 0 {
+			t.down = s.DownloadLimitKiB
+		}
+		if s.UploadLimitKiB > 0 {
+			t.up = s.UploadLimitKiB
+		}
+		t.mu.Unlock()
+		s.DownloadLimitKiB = 0
+		s.UploadLimitKiB = 0
+	} else {
+		t.mu.Lock()
+		d, u := t.down, t.up
+		t.mu.Unlock()
+		if d <= 0 {
+			d = trayDefaultLimitKiB
+		}
+		if u <= 0 {
+			u = trayDefaultLimitKiB
+		}
+		s.DownloadLimitKiB = d
+		s.UploadLimitKiB = u
+	}
+	s.BTDownloadLimitKiB = 0
+	s.BTUploadLimitKiB = 0
+	return s
+}
+
+// toggleLimitFromTray 切换全局限速并通过引擎 RPC 持久化。
+func toggleLimitFromTray(eng *enginemgr.Manager, state *trayLimitState) error {
+	s := state.toggle(eng.Settings())
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return eng.Call(ctx, api.MethodSaveSettings, &s, &api.Empty{})
 }
 
 // pauseAllFromTray 通过引擎 RPC 暂停所有下载中/等待中的任务。

@@ -65,6 +65,7 @@ func TestMessageRoundTripMatchesHTTPTransport(t *testing.T) {
 			URL: "http://x", Name: "n", UA: "ua", Cookies: "c",
 		}},
 		{Kind: api.MessageKindShow},
+		{Kind: api.MessageKindShowSettings},
 		{Kind: api.MessageKindLanguage, Language: "zh"},
 		{Kind: api.MessageKindClose},
 		// 未知类别也必须原样保留。
