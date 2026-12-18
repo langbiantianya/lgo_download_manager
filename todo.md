@@ -53,16 +53,20 @@
   用户在「失败」筛选下点「恢复全部」，实际会全库恢复并重试所有失败任务。
   期望：遵循当前筛选/搜索；把「重试失败任务」拆成独立操作。
 
-- [ ] **A5 [P1] 重启后未完成任务被收成 Paused，不自动续传**
+- [x] **A5 [P1] 重启后未完成任务被收成 Paused，不自动续传**
   引擎启动时 `ReclaimDownloadingTasks` 只把残留 Downloading 重置为 Paused
   （`internal/scheduler/scheduler.go:1402-1424`，`cmd/lgdm-engine/main.go:131-135`），
   没有自动 Start，也没有「启动时自动恢复未完成任务」开关。重启后下载静默停止，
   要手动点「恢复全部」。期望：提供开关（默认行为可讨论），至少给用户明确提示。
+  - 已实现：新增持久化开关 `ResumeOnStartup`（默认开启），启动时回收残留 Downloading 并自动
+    Start 残留 Downloading + Pending 任务；设置页「通用」可关闭。
 
-- [ ] **A6 [P1] 关闭主窗口 / 退出托盘没有「仍有 N 个任务在下载」确认**
+- [x] **A6 [P1] 关闭主窗口 / 退出托盘没有「仍有 N 个任务在下载」确认**
   窗口关闭直接退出 UI 子进程或隐藏（`internal/ui/main_window.go:163-176`），
   托盘退出直接走优雅关闭（`main.go:403-424`）。进度不丢（引擎会落盘 Paused），
   但用户不知道下载被暂停了。对比：删除任务有确认框（`task_row.go:505-520`）。
+  - 已实现：关闭窗口与托盘退出时若有 Downloading/Pending 任务，弹确认框显示数量并带
+    「不再提示」复选框；新增持久化开关 `ConfirmBeforeExit`（默认开启）。
 
 ---
 

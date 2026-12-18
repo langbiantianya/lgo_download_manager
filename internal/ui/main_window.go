@@ -15,6 +15,7 @@ package ui
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -135,6 +136,79 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 	return m
 }
 
+// proceedClose 执行真正的关闭动作：轻量模式退出 UI 子进程，否则隐藏窗口。
+func (m *MainWindow) proceedClose(win *mygo.Window) {
+	if GlobalSettings.LightMode {
+		// LightMode（默认）：整个 UI 子进程退出，内存由操作系统彻底
+		// 回收；托盘与引擎不受影响，可随时重新拉起 UI。
+		go func() {
+			m.Close()
+			if mygo.App.IsReady() {
+				mygo.App.Quit()
+			}
+		}()
+		return
+	}
+	// 需要「关闭即隐藏、由托盘恢复」时隐藏窗口。
+	if win != nil {
+		win.Hide()
+	}
+}
+
+// activeTaskCount 统计正在下载或等待中的任务数。
+func activeTaskCount(svc rpc.Client) (int, error) {
+	if svc == nil {
+		return 0, nil
+	}
+	total := 0
+	for _, filter := range []api.StatusFilter{api.FilterDownloading, api.FilterPending} {
+		tasks, err := svc.List(filter, api.SortCreatedDesc)
+		if err != nil {
+			return 0, err
+		}
+		for _, tk := range tasks {
+			if tk == nil {
+				continue
+			}
+			if tk.Status == api.StatusDownloading || tk.Status == api.StatusPending {
+				total++
+			}
+		}
+	}
+	return total, nil
+}
+
+// confirmExitBeforeClose 在关闭主窗口前检查活动下载：有任务时弹确认框，
+// 用户取消则什么也不做；确认后才切回主线程执行 onProceed。
+func confirmExitBeforeClose(parent *mygo.Window, svc rpc.Client, message func(int) string, confirmText string, onProceed func()) {
+	if svc == nil || !GlobalSettings.ConfirmBeforeExit {
+		onProceed()
+		return
+	}
+	go func() {
+		count, err := activeTaskCount(svc)
+		if err != nil {
+			logging.Printf("ui: count active tasks before close: %v", err)
+		}
+		if count == 0 {
+			postMain(onProceed)
+			return
+		}
+		showExitConfirmDialog(parent, locales.ExitConfirmTitle(), message(count), confirmText, func(dontAsk bool) {
+			if dontAsk {
+				GlobalSettings.ConfirmBeforeExit = false
+				snap := GlobalSettings
+				go func() {
+					if err := svc.SaveSettings(snap); err != nil {
+						logging.Printf("ui: persist confirm-before-exit: %v", err)
+					}
+				}()
+			}
+			onProceed()
+		})
+	}()
+}
+
 // post 把这个 MainWindow 的信号写入排到主线程上。
 //
 // 主窗口还没建好时退回 postMain(有窗口就投递,没有就就地执行),这样无头
@@ -171,18 +245,11 @@ func (m *MainWindow) attach(win *mygo.Window) {
 		})
 	})
 	win.OnClose(func(e *mygo.CloseEvent) {
-		if GlobalSettings.LightMode {
-			// LightMode（默认）：整个 UI 子进程退出，内存由操作系统彻底
-			// 回收；托盘与引擎不受影响，可随时重新拉起 UI。
-			go func() {
-				m.Close()
-				mygo.App.Quit()
-			}()
-			return
-		}
-		// 需要「关闭即隐藏、由托盘恢复」时拦下关闭，只隐藏窗口。
 		e.PreventDefault()
-		win.Hide()
+		confirmExitBeforeClose(win, m.svc,
+			func(n int) string { return locales.ExitConfirmWindowMessage(strconv.Itoa(n)) },
+			locales.ExitConfirmCloseBtn(),
+			func() { m.proceedClose(win) })
 	})
 }
 

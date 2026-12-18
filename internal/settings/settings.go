@@ -71,6 +71,9 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 		// 行为符合大多数用户对窗口关闭按钮的直觉。需要「关闭即隐藏、
 		// 托盘随时恢复」的用户可以在「设置」里手动取消。
 		persisted.LightMode = true
+		// 启动时自动恢复上次未完成的下载，并在仍有活动任务时退出前确认。
+		persisted.ResumeOnStartup = true
+		persisted.ConfirmBeforeExit = true
 		// 首次运行:同时下载任务数默认 3,与主流下载器轻量场景对齐。
 		persisted.MaxConcurrent = store.DefaultMaxConcurrent
 		// BitTorrent 默认值:首次启动选一个当前可用的监听端口并持久化,

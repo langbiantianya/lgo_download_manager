@@ -590,5 +590,27 @@
         "type": "String"
       }
     }
+  },
+  "settingsLabelResumeOnStartup": "启动时恢复未完成任务",
+  "settingsLabelConfirmBeforeExit": "退出前确认",
+  "exitConfirmTitle": "退出下载管理器",
+  "exitConfirmTrayMessage": "仍有 {count} 个任务正在下载，退出后将暂停这些任务。",
+  "exitConfirmWindowMessage": "仍有 {count} 个任务正在下载，关闭窗口后下载将在后台继续。",
+  "exitConfirmQuitBtn": "仍要退出",
+  "exitConfirmCloseBtn": "仍要关闭",
+  "exitConfirmDontAsk": "不再提示",
+  "@exitConfirmTrayMessage": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@exitConfirmWindowMessage": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
   }
 }

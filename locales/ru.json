@@ -302,5 +302,13 @@
   "detailsDigest": "Контрольная сумма: {value}",
   "detailsLastModified": "Изменён: {value}",
   "detailsError": "Ошибка: {err}",
-  "detailsETag": "ETag: {etag}"
+  "detailsETag": "ETag: {etag}",
+  "settingsLabelResumeOnStartup": "Возобновлять незавершённые задачи при запуске",
+  "settingsLabelConfirmBeforeExit": "Подтверждать выход",
+  "exitConfirmTitle": "Выход из менеджера загрузок",
+  "exitConfirmTrayMessage": "Ещё {count} задач(и) загружаются. При выходе они будут приостановлены.",
+  "exitConfirmWindowMessage": "Ещё {count} задач(и) загружаются. После закрытия окна загрузка продолжится в фоне.",
+  "exitConfirmQuitBtn": "Всё равно выйти",
+  "exitConfirmCloseBtn": "Всё равно закрыть",
+  "exitConfirmDontAsk": "Больше не спрашивать"
 }

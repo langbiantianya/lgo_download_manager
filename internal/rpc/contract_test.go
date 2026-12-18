@@ -284,6 +284,8 @@ func contractSettings() api.Settings {
 		LightMode:                 true,
 		MaxConcurrent:             5,
 		AutoStart:                 true,
+		ResumeOnStartup:           true,
+		ConfirmBeforeExit:         true,
 		Language:                  "zh-Hans",
 		BTPort:                    6881,
 		BTMaxPeers:                50,

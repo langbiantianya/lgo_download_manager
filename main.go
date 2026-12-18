@@ -43,6 +43,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -61,6 +62,7 @@ import (
 	"lgo_download_manager/internal/urlkind"
 	"lgo_download_manager/internal/urllauncher"
 	"lgo_download_manager/internal/version"
+	"lgo_download_manager/locales"
 )
 
 // memoryLimitBytes 是 Go 运行时的软内存上限（GOMEMLIMIT）。
@@ -383,7 +385,9 @@ func main() {
 					uim.Open()
 				}()
 			},
-			Quit: requestQuit,
+			Quit: func() {
+				go requestQuitWithConfirm(eng, requestQuit)
+			},
 		})
 	})
 
@@ -442,6 +446,75 @@ func main() {
 	// 事件循环已经结束：等收尾真正跑完再返回。
 	requestQuit()
 	<-done
+}
+
+// activeTaskCountFromManager 统计托盘视角下的活动下载任务数。
+func activeTaskCountFromManager(eng *enginemgr.Manager) (int, error) {
+	if eng == nil || !eng.Running() {
+		return 0, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	total := 0
+	for _, filter := range []api.StatusFilter{api.FilterDownloading, api.FilterPending} {
+		var res api.ListResult
+		if err := eng.Call(ctx, api.MethodList, &api.ListParams{Filter: filter}, &res); err != nil {
+			return 0, err
+		}
+		for _, tk := range res.Tasks {
+			if tk != nil && (tk.Status == api.StatusDownloading || tk.Status == api.StatusPending) {
+				total++
+			}
+		}
+	}
+	return total, nil
+}
+
+// requestQuitWithConfirm 在仍有活动下载且未关闭确认时弹框询问，确认后
+// 才触发优雅退出。
+func requestQuitWithConfirm(eng *enginemgr.Manager, quit func()) {
+	if !eng.Settings().ConfirmBeforeExit {
+		quit()
+		return
+	}
+	count, err := activeTaskCountFromManager(eng)
+	if err != nil {
+		logging.Printf("tray: count active tasks before quit: %v", err)
+		quit()
+		return
+	}
+	if count == 0 {
+		quit()
+		return
+	}
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Type:               mygo.MessageQuestion,
+		Title:              locales.ExitConfirmTitle(),
+		Message:            locales.ExitConfirmTrayMessage(strconv.Itoa(count)),
+		Buttons:            []string{locales.ExitConfirmQuitBtn(), locales.CommonCancel()},
+		DefaultButton:      -1,
+		CancelButton:       1,
+		DestructiveButtons: []int{0},
+		CheckboxLabel:      locales.ExitConfirmDontAsk(),
+	})
+	if err != nil {
+		logging.Printf("tray: show exit confirm: %v", err)
+		quit()
+		return
+	}
+	if res.Button != 0 {
+		return
+	}
+	if res.CheckboxChecked {
+		s := eng.Settings()
+		s.ConfirmBeforeExit = false
+		saveCtx, saveCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := eng.Call(saveCtx, api.MethodSaveSettings, &s, &api.Empty{}); err != nil {
+			logging.Printf("tray: persist confirm-before-exit: %v", err)
+		}
+		saveCancel()
+	}
+	quit()
 }
 
 // isOpenArg 判断命令行参数是否是程序接受的外部下载来源：lgom:// 协议 URL

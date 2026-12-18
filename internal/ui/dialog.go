@@ -134,3 +134,35 @@ func showConfirm(parent *mygo.Window, title, message, confirmText string, onConf
 		}
 	}()
 }
+
+// showExitConfirmDialog 在仍有活动下载时弹出退出/关闭确认框，并附带
+// 「不再提示」复选框。抽成变量便于测试替换原生对话框。
+var showExitConfirmDialog = showExitConfirm
+
+func showExitConfirm(parent *mygo.Window, title, message, confirmText string, onConfirm func(dontAsk bool)) {
+	p := errorParent(parent)
+	if p == nil {
+		logging.Printf("ui: no window to show the exit confirm dialog: %q", title)
+		return
+	}
+	go func() {
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:             p,
+			Type:               mygo.MessageQuestion,
+			Title:              title,
+			Message:            message,
+			Buttons:            []string{confirmText, locales.CommonCancel()},
+			DefaultButton:      -1,
+			CancelButton:       1,
+			DestructiveButtons: []int{0},
+			CheckboxLabel:      locales.ExitConfirmDontAsk(),
+		})
+		if err != nil {
+			logging.Printf("ui: show exit confirm dialog: %v", err)
+			return
+		}
+		if res.Button == 0 && onConfirm != nil {
+			postMain(func() { onConfirm(res.CheckboxChecked) })
+		}
+	}()
+}

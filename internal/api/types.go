@@ -67,11 +67,15 @@ type Settings struct {
 	DownloadLimitKiB int `json:"download_limit_kib"`
 	// UploadLimitKiB 是全局上行限速（KiB/s，0=不限速），与
 	// DownloadLimitKiB 彼此独立，约束所有上行流量（BT 上传/做种）。
-	UploadLimitKiB int    `json:"upload_limit_kib"`
-	LightMode      bool   `json:"light_mode"`
-	MaxConcurrent  int    `json:"max_concurrent"`
-	AutoStart      bool   `json:"auto_start"`
-	Language       string `json:"language"`
+	UploadLimitKiB int  `json:"upload_limit_kib"`
+	LightMode      bool `json:"light_mode"`
+	MaxConcurrent  int  `json:"max_concurrent"`
+	AutoStart      bool `json:"auto_start"`
+	// ResumeOnStartup 控制引擎启动时是否自动恢复上次未完成的下载。
+	ResumeOnStartup bool `json:"resume_on_startup"`
+	// ConfirmBeforeExit 控制仍有活动下载时退出前是否弹确认。
+	ConfirmBeforeExit bool   `json:"confirm_before_exit"`
+	Language          string `json:"language"`
 	// RpcTransport 是 UI 与业务进程之间使用的连接协议（grpc / http）。
 	// 业务进程每次只启动这一种协议服务；修改后下次打开界面生效。
 	RpcTransport string `json:"rpc_transport"`

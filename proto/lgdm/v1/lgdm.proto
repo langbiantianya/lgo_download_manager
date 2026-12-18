@@ -280,6 +280,9 @@ message Settings {
   string bandwidth_schedule = 40;
   // 全局上行限速（KiB/s，0=不限速），与 download_limit_kib 彼此独立。
   int32 upload_limit_kib = 41;
+  // 启动时自动恢复未完成任务；退出前确认活动任务。
+  bool resume_on_startup = 42;
+  bool confirm_before_exit = 43;
 }
 
 // GetSettingsResponse 返回设置快照。

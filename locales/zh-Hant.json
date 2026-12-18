@@ -302,5 +302,13 @@
   "detailsDigest": "校驗值: {value}",
   "detailsLastModified": "最後修改: {value}",
   "detailsError": "錯誤: {err}",
-  "detailsETag": "ETag: {etag}"
+  "detailsETag": "ETag: {etag}",
+  "settingsLabelResumeOnStartup": "啟動時恢復未完成任務",
+  "settingsLabelConfirmBeforeExit": "結束前確認",
+  "exitConfirmTitle": "結束下載管理器",
+  "exitConfirmTrayMessage": "仍有 {count} 個任務正在下載，結束後將暫停這些任務。",
+  "exitConfirmWindowMessage": "仍有 {count} 個任務正在下載，關閉視窗後下載將在背景繼續。",
+  "exitConfirmQuitBtn": "仍要結束",
+  "exitConfirmCloseBtn": "仍要關閉",
+  "exitConfirmDontAsk": "不再提示"
 }

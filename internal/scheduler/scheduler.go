@@ -1400,27 +1400,45 @@ func migrateLegacyDownloadToPart(tk *store.Task) error {
 }
 
 // ReclaimDownloadingTasks 把上次进程异常退出后残留的 Downloading 任务
-// 全部重置为 Paused, 保留 chunk_progress 与 downloaded 字节数,
-// 以便用户后续手动「恢复」即可续传。
+// 全部重置为 Paused, 保留 chunk_progress 与 downloaded 字节数, 并返回
+// 被回收的任务 ID 供启动时自动续传使用。
 //
 // 必须在任何 Start 之前调用一次(冷启动路径),否则 UI 会把这些任务显示
 // 为「下载中」却永远没有进度。
-func (s *Scheduler) ReclaimDownloadingTasks() error {
+func (s *Scheduler) ReclaimDownloadingTasks() ([]string, error) {
 	tasks, err := s.st.ListTasks(store.FilterDownloading, store.SortCreatedDesc)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	reclaimed := make([]string, 0, len(tasks))
 	for _, tk := range tasks {
 		if err := s.st.UpdateTaskProgress(tk.ID, tk.Downloaded, tk.ChunkProgress, store.TaskStatus.Paused, ""); err != nil {
-			return err
+			return nil, err
 		}
 		latest, err := s.st.GetTask(tk.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		s.publish(Event{Why: "paused", Task: latest})
+		reclaimed = append(reclaimed, tk.ID)
 	}
-	return nil
+	return reclaimed, nil
+}
+
+// StartupResumeTaskIDs 返回冷启动后需要自动恢复的任务 ID：包含被
+// ReclaimDownloadingTasks 回收的残留 Downloading 任务，以及库里残留的
+// Pending 任务（上次退出时还在排队）。
+func (s *Scheduler) StartupResumeTaskIDs(reclaimed []string) ([]string, error) {
+	pending, err := s.st.ListTasks(store.FilterPending, store.SortCreatedDesc)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(reclaimed)+len(pending))
+	ids = append(ids, reclaimed...)
+	for _, tk := range pending {
+		ids = append(ids, tk.ID)
+	}
+	return ids, nil
 }
 
 // PauseAll 优雅取消所有正在运行的 job, 并阻塞至每个 job 都已落盘 Paused

@@ -37,6 +37,12 @@ func TestLoad_FirstRunDefaults(t *testing.T) {
 	if want := downloaddir.Default(); got.DefaultSaveDir != want {
 		t.Errorf("DefaultSaveDir = %q, want system default %q", got.DefaultSaveDir, want)
 	}
+	if !got.ResumeOnStartup {
+		t.Error("ResumeOnStartup default = false, want true")
+	}
+	if !got.ConfirmBeforeExit {
+		t.Error("ConfirmBeforeExit default = false, want true")
+	}
 }
 
 // TestLoad_BittorrentDefaults 锁定 BT 的首次运行默认值:自动选一个可用

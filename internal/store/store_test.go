@@ -1373,3 +1373,37 @@ func TestListTasksSortExtended(t *testing.T) {
 	check(SortStatusAsc, "bac")
 	check(SortStatusDesc, "cab")
 }
+
+// TestSettingsStartupFlagsRoundTrip 校验启动恢复与退出确认开关的默认值与持久化。
+func TestSettingsStartupFlagsRoundTrip(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	// 第一次读取只建占位行；再读拿到列默认值 1。
+	if _, _, err := s.LoadSettingsEx(); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := s.LoadSettingsEx()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.ResumeOnStartup || !got.ConfirmBeforeExit {
+		t.Errorf("默认值 = %v/%v, want true/true", got.ResumeOnStartup, got.ConfirmBeforeExit)
+	}
+
+	got.ResumeOnStartup = false
+	got.ConfirmBeforeExit = false
+	if err := s.SaveSettings(got); err != nil {
+		t.Fatal(err)
+	}
+	back, _, err := s.LoadSettingsEx()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.ResumeOnStartup || back.ConfirmBeforeExit {
+		t.Errorf("持久化后 = %v/%v, want false/false", back.ResumeOnStartup, back.ConfirmBeforeExit)
+	}
+}

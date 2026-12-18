@@ -1128,8 +1128,12 @@ func TestReclaimDownloadingTasks(t *testing.T) {
 	ch, unsub := sc.Subscribe()
 	defer unsub()
 
-	if err := sc.ReclaimDownloadingTasks(); err != nil {
+	reclaimed, err := sc.ReclaimDownloadingTasks()
+	if err != nil {
 		t.Fatalf("ReclaimDownloadingTasks: %v", err)
+	}
+	if len(reclaimed) != 1 || reclaimed[0] != "dl-stuck" {
+		t.Errorf("reclaimed = %v, want [dl-stuck]", reclaimed)
 	}
 
 	// 1) dl-stuck 现在是 Paused,且字节进度完整保留。
@@ -1189,7 +1193,7 @@ func TestReclaimDownloadingTasks(t *testing.T) {
 	}
 
 	// 4) 幂等:再调一次不会报错也不会留下任何 Downloading。
-	if err := sc.ReclaimDownloadingTasks(); err != nil {
+	if _, err := sc.ReclaimDownloadingTasks(); err != nil {
 		t.Fatalf("second ReclaimDownloadingTasks: %v", err)
 	}
 	tasks, _ := st.ListTasks(store.FilterDownloading, store.SortCreatedDesc)
@@ -1920,5 +1924,63 @@ func TestSubscribeUnsubscribeRace(t *testing.T) {
 			}
 		}()
 		wg.Wait()
+	}
+}
+
+// TestStartupResumeTaskIDs 校验冷启动自动恢复的候选任务：被回收的残留
+// Downloading 任务与库里残留的 Pending 任务都要恢复，已完成/暂停任务不动。
+func TestStartupResumeTaskIDs(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "lgdm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	mk := func(id string, status store.Status) {
+		tk := &store.Task{
+			ID:            id,
+			URL:           "http://example/" + id,
+			SavePath:      filepath.Join(dir, id+".bin"),
+			Protocol:      string(protocol.ProtoHTTP),
+			ChunkCount:    1,
+			ChunkProgress: []int64{0},
+			Status:        status,
+		}
+		if err := st.CreateTask(tk); err != nil {
+			t.Fatal(err)
+		}
+		if status != store.TaskStatus.Pending {
+			if err := st.UpdateTaskProgress(id, 0, tk.ChunkProgress, status, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	mk("dl", store.TaskStatus.Downloading)
+	mk("pending", store.TaskStatus.Pending)
+	mk("paused", store.TaskStatus.Paused)
+	mk("done", store.TaskStatus.Completed)
+
+	sc := New(st)
+	reclaimed, err := sc.ReclaimDownloadingTasks()
+	if err != nil {
+		t.Fatalf("ReclaimDownloadingTasks: %v", err)
+	}
+	ids, err := sc.StartupResumeTaskIDs(reclaimed)
+	if err != nil {
+		t.Fatalf("StartupResumeTaskIDs: %v", err)
+	}
+	got := map[string]bool{}
+	for _, id := range ids {
+		got[id] = true
+	}
+	if !got["dl"] || !got["pending"] {
+		t.Errorf("StartupResumeTaskIDs = %v, want dl and pending", ids)
+	}
+	if got["paused"] || got["done"] {
+		t.Errorf("StartupResumeTaskIDs 不应包含暂停/已完成任务: %v", ids)
+	}
+	if len(ids) != 2 {
+		t.Errorf("StartupResumeTaskIDs 数量 = %d, want 2 (%v)", len(ids), ids)
 	}
 }

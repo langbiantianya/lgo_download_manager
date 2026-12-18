@@ -302,5 +302,13 @@
   "detailsDigest": "Checksum: {value}",
   "detailsLastModified": "Last modified: {value}",
   "detailsError": "Error: {err}",
-  "detailsETag": "ETag: {etag}"
+  "detailsETag": "ETag: {etag}",
+  "settingsLabelResumeOnStartup": "Resume unfinished tasks on startup",
+  "settingsLabelConfirmBeforeExit": "Confirm before exit",
+  "exitConfirmTitle": "Exit Download Manager",
+  "exitConfirmTrayMessage": "{count} task(s) are still downloading. Exiting will pause them.",
+  "exitConfirmWindowMessage": "{count} task(s) are still downloading. Downloads will continue in the background after closing the window.",
+  "exitConfirmQuitBtn": "Exit anyway",
+  "exitConfirmCloseBtn": "Close anyway",
+  "exitConfirmDontAsk": "Don't ask again"
 }

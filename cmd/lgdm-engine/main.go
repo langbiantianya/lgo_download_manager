@@ -129,14 +129,27 @@ func main() {
 	sc.SetBandwidthConfig(scheduler.BandwidthConfigFrom(cur))
 
 	// 冷启动兜底：上次引擎被强杀时残留的 Downloading 任务必须在 Run
-	// 之前回收成 Paused。
-	if err := sc.ReclaimDownloadingTasks(); err != nil {
+	// 之前回收成 Paused。返回的 ID 会在启用自动恢复时重新启动。
+	reclaimed, err := sc.ReclaimDownloadingTasks()
+	if err != nil {
 		logging.Printf("scheduler: reclaim downloading tasks: %v", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go sc.Run(ctx)
+
+	if cur.ResumeOnStartup {
+		resumeIDs, err := sc.StartupResumeTaskIDs(reclaimed)
+		if err != nil {
+			logging.Printf("scheduler: list unfinished tasks for auto resume: %v", err)
+		}
+		for _, id := range resumeIDs {
+			if err := sc.Start(id); err != nil {
+				logging.Printf("scheduler: auto resume %s: %v", id, err)
+			}
+		}
+	}
 
 	svc := appservice.New(st, sc)
 	svc.SetSettings(cur)

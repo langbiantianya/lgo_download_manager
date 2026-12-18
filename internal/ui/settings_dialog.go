@@ -472,6 +472,16 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		GlobalSettings.LightMode = on
 		persist()
 	})
+	resumeOnStartup := ui.NewSignal(GlobalSettings.ResumeOnStartup)
+	watchChange(resumeOnStartup, func(on bool) {
+		GlobalSettings.ResumeOnStartup = on
+		persist()
+	})
+	confirmBeforeExit := ui.NewSignal(GlobalSettings.ConfirmBeforeExit)
+	watchChange(confirmBeforeExit, func(on bool) {
+		GlobalSettings.ConfirmBeforeExit = on
+		persist()
+	})
 
 	// ---- 自适应下载策略 ----
 	adaptiveEnabled := ui.NewSignal(GlobalSettings.AdaptiveEnabled)
@@ -578,6 +588,12 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			})
 			ui.Field(locales.SettingsLabelLightMode(), func() {
 				ui.Switch(lightMode, "")
+			})
+			ui.Field(locales.SettingsLabelResumeOnStartup(), func() {
+				ui.Switch(resumeOnStartup, "")
+			})
+			ui.Field(locales.SettingsLabelConfirmBeforeExit(), func() {
+				ui.Switch(confirmBeforeExit, "")
 			})
 			ui.Field(locales.SettingsLabelSort(), func() {
 				ui.Select(sortSig, sortOpts)

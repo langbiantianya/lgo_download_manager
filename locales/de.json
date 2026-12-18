@@ -302,5 +302,13 @@
   "detailsDigest": "Prüfsumme: {value}",
   "detailsLastModified": "Zuletzt geändert: {value}",
   "detailsError": "Fehler: {err}",
-  "detailsETag": "ETag: {etag}"
+  "detailsETag": "ETag: {etag}",
+  "settingsLabelResumeOnStartup": "Unterbrochene Aufgaben beim Start fortsetzen",
+  "settingsLabelConfirmBeforeExit": "Vor dem Beenden bestätigen",
+  "exitConfirmTitle": "Download-Manager beenden",
+  "exitConfirmTrayMessage": "{count} Aufgabe(n) werden noch heruntergeladen. Beim Beenden werden sie pausiert.",
+  "exitConfirmWindowMessage": "{count} Aufgabe(n) werden noch heruntergeladen. Nach dem Schließen des Fensters läuft der Download im Hintergrund weiter.",
+  "exitConfirmQuitBtn": "Trotzdem beenden",
+  "exitConfirmCloseBtn": "Trotzdem schließen",
+  "exitConfirmDontAsk": "Nicht mehr fragen"
 }
