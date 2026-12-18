@@ -71,16 +71,24 @@ func waitIdle(t *testing.T, tl *taskList) {
 // 其余 rpc.Client 方法由 nopClient 提供。
 type countingService struct {
 	nopClient
-	mu    sync.Mutex
-	calls int
-	tasks []*api.Task
+	mu       sync.Mutex
+	calls    int
+	lastSort api.TaskSort
+	tasks    []*api.Task
 }
 
-func (c *countingService) List(api.StatusFilter, api.TaskSort) ([]*api.Task, error) {
+func (c *countingService) List(_ api.StatusFilter, sort api.TaskSort) ([]*api.Task, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calls++
+	c.lastSort = sort
 	return append([]*api.Task(nil), c.tasks...), nil
+}
+
+func (c *countingService) sortUsed() api.TaskSort {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lastSort
 }
 
 func (c *countingService) listCalls() int {
@@ -517,5 +525,48 @@ func TestTaskListLoadErrorIsNotShownAsEmpty(t *testing.T) {
 	}
 	if !tl.showEmpty.Peek() {
 		t.Fatal("重试成功且无任务时应显示空状态")
+	}
+}
+
+// TestTaskListHeaderSortToggles 校验点击表头切换排序：名称/大小/状态在
+// 正倒序间切换，排序写入设置、触发持久化回调并重新取数。
+func TestTaskListHeaderSortToggles(t *testing.T) {
+	old := GlobalSettings
+	t.Cleanup(func() { GlobalSettings = old })
+	GlobalSettings.TaskSort = api.SortCreatedDesc
+
+	svc := &countingService{}
+	tl := newTaskList(svc, ui.NewSignal(""))
+	var persisted api.TaskSort
+	tl.onSortChange = func(sort api.TaskSort) { persisted = sort }
+
+	tl.toggleSort(tl.headerNameSort())
+	if GlobalSettings.TaskSort != api.SortNameAsc || persisted != api.SortNameAsc {
+		t.Fatalf("名称表头首次点击: settings=%q persisted=%q, want name_asc", GlobalSettings.TaskSort, persisted)
+	}
+	if got := svc.sortUsed(); got != api.SortNameAsc {
+		t.Fatalf("重新取数使用的排序 = %q, want name_asc", got)
+	}
+	tl.toggleSort(tl.headerNameSort())
+	if GlobalSettings.TaskSort != api.SortNameDesc {
+		t.Fatalf("名称表头再次点击 = %q, want name_desc", GlobalSettings.TaskSort)
+	}
+
+	tl.toggleSort(tl.headerSizeSort())
+	if GlobalSettings.TaskSort != api.SortSizeDesc {
+		t.Fatalf("大小表头首次点击 = %q, want size_desc", GlobalSettings.TaskSort)
+	}
+	tl.toggleSort(tl.headerSizeSort())
+	if GlobalSettings.TaskSort != api.SortSizeAsc {
+		t.Fatalf("大小表头再次点击 = %q, want size_asc", GlobalSettings.TaskSort)
+	}
+
+	tl.toggleSort(tl.headerStatusSort())
+	if GlobalSettings.TaskSort != api.SortStatusAsc {
+		t.Fatalf("状态表头首次点击 = %q, want status_asc", GlobalSettings.TaskSort)
+	}
+	tl.toggleSort(tl.headerStatusSort())
+	if GlobalSettings.TaskSort != api.SortStatusDesc {
+		t.Fatalf("状态表头再次点击 = %q, want status_desc", GlobalSettings.TaskSort)
 	}
 }

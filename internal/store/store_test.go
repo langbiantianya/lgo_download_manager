@@ -1330,3 +1330,46 @@ func TestTrafficTotalsSumsDownloadedAndUploaded(t *testing.T) {
 		t.Errorf("累计上传量 = %d, want 2000", up)
 	}
 }
+
+func TestListTasksSortExtended(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	mk := func(id string, size, downloaded int64, priority int, status Status) {
+		if err := s.CreateTask(&Task{
+			ID: id, URL: "u-" + id, SavePath: "/tmp/" + id + ".bin", Protocol: "HTTP",
+			ChunkProgress: []int64{}, Status: TaskStatus.Pending,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(`UPDATE tasks SET total_size=?, downloaded=?, priority=?, status=? WHERE id=?`,
+			size, downloaded, priority, string(status), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("a", 300, 150, 0, TaskStatus.Completed)
+	mk("b", 100, 100, 2, TaskStatus.Downloading)
+	mk("c", 200, 20, 1, TaskStatus.Failed)
+
+	check := func(sort TaskSort, want string) {
+		t.Helper()
+		got, err := s.ListTasks(FilterAll, sort)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ids := gotIDs(got); len(ids) != 3 || ids[0]+ids[1]+ids[2] != want {
+			t.Fatalf("%s order = %v, want %s", sort, ids, want)
+		}
+	}
+	check(SortSizeDesc, "acb")
+	check(SortSizeAsc, "bca")
+	check(SortProgressDesc, "bac")
+	check(SortProgressAsc, "cab")
+	check(SortPriorityDesc, "bca")
+	check(SortStatusAsc, "bac")
+	check(SortStatusDesc, "cab")
+}

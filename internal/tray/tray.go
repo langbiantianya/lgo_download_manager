@@ -46,6 +46,12 @@ type Callbacks struct {
 	// Open 在用户点击 "Open" 菜单项时调用。
 	Open func()
 
+	// PauseAll 在用户点击 "暂停全部" 时调用。
+	PauseAll func()
+
+	// ResumeAll 在用户点击 "恢复全部" 时调用。
+	ResumeAll func()
+
 	// Quit 在用户点击 "退出" 菜单项时调用。
 	// 调用方负责结束托盘进程（并回收 UI 与引擎子进程）。
 	Quit func()
@@ -106,6 +112,28 @@ func newMenu(cb Callbacks) *mygo.Menu {
 		}
 	}
 
+	pauseAll := &mygo.MenuItem{
+		ID:      "pause-all",
+		Label:   locales.TrayMenuPauseAll(),
+		ToolTip: locales.TrayMenuPauseAllTooltip(),
+	}
+	pauseAll.Click = func(*mygo.MenuItem, *mygo.Window) {
+		if cb.PauseAll != nil {
+			cb.PauseAll()
+		}
+	}
+
+	resumeAll := &mygo.MenuItem{
+		ID:      "resume-all",
+		Label:   locales.TrayMenuResumeAll(),
+		ToolTip: locales.TrayMenuResumeAllTooltip(),
+	}
+	resumeAll.Click = func(*mygo.MenuItem, *mygo.Window) {
+		if cb.ResumeAll != nil {
+			cb.ResumeAll()
+		}
+	}
+
 	quit := &mygo.MenuItem{
 		ID:      "quit",
 		Label:   locales.TrayMenuQuit(),
@@ -117,7 +145,7 @@ func newMenu(cb Callbacks) *mygo.Menu {
 		}
 	}
 
-	return mygo.NewMenu([]*mygo.MenuItem{open, mygo.Separator(), quit})
+	return mygo.NewMenu([]*mygo.MenuItem{open, pauseAll, resumeAll, mygo.Separator(), quit})
 }
 
 // Reload 在语言变更后刷新托盘工具提示与菜单文案。

@@ -134,16 +134,32 @@ func (f StatusFilter) String() string { return string(f) }
 type TaskSort string
 
 const (
-	SortCreatedDesc TaskSort = "created_desc" // 按添加时间倒序（默认，最新的在前）
-	SortCreatedAsc  TaskSort = "created_asc"  // 按添加时间正序（最老的在前）
-	SortNameAsc     TaskSort = "name_asc"     // 按文件名正序（A-Z）
-	SortNameDesc    TaskSort = "name_desc"    // 按文件名倒序（Z-A）
+	SortCreatedDesc  TaskSort = "created_desc"  // 按添加时间倒序（默认，最新的在前）
+	SortCreatedAsc   TaskSort = "created_asc"   // 按添加时间正序（最老的在前）
+	SortNameAsc      TaskSort = "name_asc"      // 按文件名正序（A-Z）
+	SortNameDesc     TaskSort = "name_desc"     // 按文件名倒序（Z-A）
+	SortSizeDesc     TaskSort = "size_desc"     // 按总大小倒序（最大在前）
+	SortSizeAsc      TaskSort = "size_asc"      // 按总大小正序（最小在前）
+	SortProgressDesc TaskSort = "progress_desc" // 按进度倒序（最接近完成在前）
+	SortProgressAsc  TaskSort = "progress_asc"  // 按进度正序（刚开始在前）
+	SortPriorityDesc TaskSort = "priority_desc" // 按优先级倒序（紧急在前）
+	SortStatusAsc    TaskSort = "status_asc"    // 按状态顺序
+	SortStatusDesc   TaskSort = "status_desc"   // 按状态倒序
 )
 
 // AllTaskSorts 列出所有可选排序选项，用于 UI 渲染。
 func AllTaskSorts() []TaskSort {
-	return []TaskSort{SortCreatedDesc, SortCreatedAsc, SortNameAsc, SortNameDesc}
+	return []TaskSort{
+		SortCreatedDesc, SortCreatedAsc, SortNameAsc, SortNameDesc,
+		SortSizeDesc, SortSizeAsc, SortProgressDesc, SortProgressAsc,
+		SortPriorityDesc, SortStatusAsc, SortStatusDesc,
+	}
 }
+
+// statusSortRank 是状态排序的语义顺序：活跃任务在前、终态在后。
+const statusSortRank = `CASE status WHEN 'Downloading' THEN 0 WHEN 'Pending' THEN 1 ` +
+	`WHEN 'Seeding' THEN 2 WHEN 'Paused' THEN 3 WHEN 'Completed' THEN 4 ` +
+	`WHEN 'Failed' THEN 5 WHEN 'FileLost' THEN 6 ELSE 7 END`
 
 // orderByClause 把 TaskSort 翻译成 SQL ORDER BY 子句。
 func (s TaskSort) orderByClause() string {
@@ -159,6 +175,20 @@ func (s TaskSort) orderByClause() string {
 		return "ORDER BY save_path ASC, id ASC"
 	case SortNameDesc:
 		return "ORDER BY save_path DESC, id ASC"
+	case SortSizeDesc:
+		return "ORDER BY total_size DESC, id ASC"
+	case SortSizeAsc:
+		return "ORDER BY total_size ASC, id ASC"
+	case SortProgressDesc:
+		return "ORDER BY CASE WHEN total_size > 0 THEN CAST(downloaded AS REAL)/total_size ELSE 0 END DESC, created_at DESC, id ASC"
+	case SortProgressAsc:
+		return "ORDER BY CASE WHEN total_size > 0 THEN CAST(downloaded AS REAL)/total_size ELSE 0 END ASC, created_at DESC, id ASC"
+	case SortPriorityDesc:
+		return "ORDER BY priority DESC, created_at DESC, id ASC"
+	case SortStatusAsc:
+		return "ORDER BY " + statusSortRank + " ASC, created_at DESC, id ASC"
+	case SortStatusDesc:
+		return "ORDER BY " + statusSortRank + " DESC, created_at DESC, id ASC"
 	default:
 		return "ORDER BY created_at DESC, id ASC"
 	}

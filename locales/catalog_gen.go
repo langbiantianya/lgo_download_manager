@@ -841,6 +841,76 @@ func (msgs Messages) SettingsSortNameDesc() string {
 	return Catalog.Format(msgs.locale, "settingsSortNameDesc", nil)
 }
 
+// SettingsSortSizeDesc says "总大小倒序（最大在前）"
+// in the language the app shows.
+func SettingsSortSizeDesc() string { return In(i18n.Locale()).SettingsSortSizeDesc() }
+
+// SettingsSortSizeDesc says "总大小倒序（最大在前）"
+// in the language of msgs.
+func (msgs Messages) SettingsSortSizeDesc() string {
+	return Catalog.Format(msgs.locale, "settingsSortSizeDesc", nil)
+}
+
+// SettingsSortSizeAsc says "总大小正序（最小在前）"
+// in the language the app shows.
+func SettingsSortSizeAsc() string { return In(i18n.Locale()).SettingsSortSizeAsc() }
+
+// SettingsSortSizeAsc says "总大小正序（最小在前）"
+// in the language of msgs.
+func (msgs Messages) SettingsSortSizeAsc() string {
+	return Catalog.Format(msgs.locale, "settingsSortSizeAsc", nil)
+}
+
+// SettingsSortProgressDesc says "进度倒序（最接近完成在前）"
+// in the language the app shows.
+func SettingsSortProgressDesc() string { return In(i18n.Locale()).SettingsSortProgressDesc() }
+
+// SettingsSortProgressDesc says "进度倒序（最接近完成在前）"
+// in the language of msgs.
+func (msgs Messages) SettingsSortProgressDesc() string {
+	return Catalog.Format(msgs.locale, "settingsSortProgressDesc", nil)
+}
+
+// SettingsSortProgressAsc says "进度正序（刚开始在前）"
+// in the language the app shows.
+func SettingsSortProgressAsc() string { return In(i18n.Locale()).SettingsSortProgressAsc() }
+
+// SettingsSortProgressAsc says "进度正序（刚开始在前）"
+// in the language of msgs.
+func (msgs Messages) SettingsSortProgressAsc() string {
+	return Catalog.Format(msgs.locale, "settingsSortProgressAsc", nil)
+}
+
+// SettingsSortPriorityDesc says "优先级倒序（紧急在前）"
+// in the language the app shows.
+func SettingsSortPriorityDesc() string { return In(i18n.Locale()).SettingsSortPriorityDesc() }
+
+// SettingsSortPriorityDesc says "优先级倒序（紧急在前）"
+// in the language of msgs.
+func (msgs Messages) SettingsSortPriorityDesc() string {
+	return Catalog.Format(msgs.locale, "settingsSortPriorityDesc", nil)
+}
+
+// SettingsSortStatusAsc says "状态顺序"
+// in the language the app shows.
+func SettingsSortStatusAsc() string { return In(i18n.Locale()).SettingsSortStatusAsc() }
+
+// SettingsSortStatusAsc says "状态顺序"
+// in the language of msgs.
+func (msgs Messages) SettingsSortStatusAsc() string {
+	return Catalog.Format(msgs.locale, "settingsSortStatusAsc", nil)
+}
+
+// SettingsSortStatusDesc says "状态倒序"
+// in the language the app shows.
+func SettingsSortStatusDesc() string { return In(i18n.Locale()).SettingsSortStatusDesc() }
+
+// SettingsSortStatusDesc says "状态倒序"
+// in the language of msgs.
+func (msgs Messages) SettingsSortStatusDesc() string {
+	return Catalog.Format(msgs.locale, "settingsSortStatusDesc", nil)
+}
+
 // SettingsLabelLanguage says "语言"
 // in the language the app shows.
 func SettingsLabelLanguage() string { return In(i18n.Locale()).SettingsLabelLanguage() }
@@ -1655,6 +1725,46 @@ func TrayMenuOpenTooltip() string { return In(i18n.Locale()).TrayMenuOpenTooltip
 // in the language of msgs.
 func (msgs Messages) TrayMenuOpenTooltip() string {
 	return Catalog.Format(msgs.locale, "trayMenuOpenTooltip", nil)
+}
+
+// TrayMenuPauseAll says "暂停全部"
+// in the language the app shows.
+func TrayMenuPauseAll() string { return In(i18n.Locale()).TrayMenuPauseAll() }
+
+// TrayMenuPauseAll says "暂停全部"
+// in the language of msgs.
+func (msgs Messages) TrayMenuPauseAll() string {
+	return Catalog.Format(msgs.locale, "trayMenuPauseAll", nil)
+}
+
+// TrayMenuPauseAllTooltip says "暂停所有正在下载的任务"
+// in the language the app shows.
+func TrayMenuPauseAllTooltip() string { return In(i18n.Locale()).TrayMenuPauseAllTooltip() }
+
+// TrayMenuPauseAllTooltip says "暂停所有正在下载的任务"
+// in the language of msgs.
+func (msgs Messages) TrayMenuPauseAllTooltip() string {
+	return Catalog.Format(msgs.locale, "trayMenuPauseAllTooltip", nil)
+}
+
+// TrayMenuResumeAll says "恢复全部"
+// in the language the app shows.
+func TrayMenuResumeAll() string { return In(i18n.Locale()).TrayMenuResumeAll() }
+
+// TrayMenuResumeAll says "恢复全部"
+// in the language of msgs.
+func (msgs Messages) TrayMenuResumeAll() string {
+	return Catalog.Format(msgs.locale, "trayMenuResumeAll", nil)
+}
+
+// TrayMenuResumeAllTooltip says "恢复所有已暂停的任务"
+// in the language the app shows.
+func TrayMenuResumeAllTooltip() string { return In(i18n.Locale()).TrayMenuResumeAllTooltip() }
+
+// TrayMenuResumeAllTooltip says "恢复所有已暂停的任务"
+// in the language of msgs.
+func (msgs Messages) TrayMenuResumeAllTooltip() string {
+	return Catalog.Format(msgs.locale, "trayMenuResumeAllTooltip", nil)
 }
 
 // TrayMenuQuit says "退出"
@@ -2633,6 +2743,84 @@ func SettingsBandwidthSchedulePlaceholder() string {
 // in the language of msgs.
 func (msgs Messages) SettingsBandwidthSchedulePlaceholder() string {
 	return Catalog.Format(msgs.locale, "settingsBandwidthSchedulePlaceholder", nil)
+}
+
+// SettingsBandwidthScheduleStart says "开始（时）"
+// in the language the app shows.
+func SettingsBandwidthScheduleStart() string {
+	return In(i18n.Locale()).SettingsBandwidthScheduleStart()
+}
+
+// SettingsBandwidthScheduleStart says "开始（时）"
+// in the language of msgs.
+func (msgs Messages) SettingsBandwidthScheduleStart() string {
+	return Catalog.Format(msgs.locale, "settingsBandwidthScheduleStart", nil)
+}
+
+// SettingsBandwidthScheduleEnd says "结束（时）"
+// in the language the app shows.
+func SettingsBandwidthScheduleEnd() string { return In(i18n.Locale()).SettingsBandwidthScheduleEnd() }
+
+// SettingsBandwidthScheduleEnd says "结束（时）"
+// in the language of msgs.
+func (msgs Messages) SettingsBandwidthScheduleEnd() string {
+	return Catalog.Format(msgs.locale, "settingsBandwidthScheduleEnd", nil)
+}
+
+// SettingsBandwidthScheduleLimit says "限速 (KiB/s)"
+// in the language the app shows.
+func SettingsBandwidthScheduleLimit() string {
+	return In(i18n.Locale()).SettingsBandwidthScheduleLimit()
+}
+
+// SettingsBandwidthScheduleLimit says "限速 (KiB/s)"
+// in the language of msgs.
+func (msgs Messages) SettingsBandwidthScheduleLimit() string {
+	return Catalog.Format(msgs.locale, "settingsBandwidthScheduleLimit", nil)
+}
+
+// SettingsBandwidthScheduleAdd says "添加时段"
+// in the language the app shows.
+func SettingsBandwidthScheduleAdd() string { return In(i18n.Locale()).SettingsBandwidthScheduleAdd() }
+
+// SettingsBandwidthScheduleAdd says "添加时段"
+// in the language of msgs.
+func (msgs Messages) SettingsBandwidthScheduleAdd() string {
+	return Catalog.Format(msgs.locale, "settingsBandwidthScheduleAdd", nil)
+}
+
+// SettingsBandwidthScheduleRemove says "移除"
+// in the language the app shows.
+func SettingsBandwidthScheduleRemove() string {
+	return In(i18n.Locale()).SettingsBandwidthScheduleRemove()
+}
+
+// SettingsBandwidthScheduleRemove says "移除"
+// in the language of msgs.
+func (msgs Messages) SettingsBandwidthScheduleRemove() string {
+	return Catalog.Format(msgs.locale, "settingsBandwidthScheduleRemove", nil)
+}
+
+// SettingsBandwidthScheduleHint says "按本地时间生效；开始=结束表示全天，限速 0 表示不限速。"
+// in the language the app shows.
+func SettingsBandwidthScheduleHint() string { return In(i18n.Locale()).SettingsBandwidthScheduleHint() }
+
+// SettingsBandwidthScheduleHint says "按本地时间生效；开始=结束表示全天，限速 0 表示不限速。"
+// in the language of msgs.
+func (msgs Messages) SettingsBandwidthScheduleHint() string {
+	return Catalog.Format(msgs.locale, "settingsBandwidthScheduleHint", nil)
+}
+
+// SettingsBandwidthScheduleEmpty says "未配置时段限速"
+// in the language the app shows.
+func SettingsBandwidthScheduleEmpty() string {
+	return In(i18n.Locale()).SettingsBandwidthScheduleEmpty()
+}
+
+// SettingsBandwidthScheduleEmpty says "未配置时段限速"
+// in the language of msgs.
+func (msgs Messages) SettingsBandwidthScheduleEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsBandwidthScheduleEmpty", nil)
 }
 
 // AddTaskPriorityLabel says "优先级"

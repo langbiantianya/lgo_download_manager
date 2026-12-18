@@ -67,6 +67,9 @@ type taskList struct {
 	// 后重新取一轮，避免把旧快照盖到新状态上。
 	cacheGen uint64
 
+	// onSortChange 在用户点击表头切换排序后回调，用于把新排序持久化。
+	onSortChange func(api.TaskSort)
+
 	// 后台取数的单飞状态：fetching 表示已有一个取数协程在跑，
 	// fetchWant 是最近一次请求的过滤键。
 	fetching  bool
@@ -400,6 +403,43 @@ func (tl *taskList) applyLanguage() {
 	if err != nil {
 		tl.loadErrorText.Set(locales.TaskListLoadError(err.Error()))
 	}
+}
+
+// headerNameSort 返回点击名称表头应切换到的排序方式。
+func (tl *taskList) headerNameSort() api.TaskSort {
+	if GlobalSettings.TaskSort == api.SortNameAsc {
+		return api.SortNameDesc
+	}
+	return api.SortNameAsc
+}
+
+// headerSizeSort 返回点击大小表头应切换到的排序方式。
+func (tl *taskList) headerSizeSort() api.TaskSort {
+	if GlobalSettings.TaskSort == api.SortSizeDesc {
+		return api.SortSizeAsc
+	}
+	return api.SortSizeDesc
+}
+
+// headerStatusSort 返回点击状态表头应切换到的排序方式。
+func (tl *taskList) headerStatusSort() api.TaskSort {
+	if GlobalSettings.TaskSort == api.SortStatusAsc {
+		return api.SortStatusDesc
+	}
+	return api.SortStatusAsc
+}
+
+// toggleSort 应用点击表头得到的新排序并刷新列表。
+func (tl *taskList) toggleSort(sort api.TaskSort) {
+	if GlobalSettings.TaskSort == sort {
+		return
+	}
+	GlobalSettings.TaskSort = sort
+	if tl.onSortChange != nil {
+		tl.onSortChange(sort)
+	}
+	tl.invalidate()
+	tl.refresh()
 }
 
 // retry 在错误条点「重试」时重新取数。

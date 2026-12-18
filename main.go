@@ -536,6 +536,45 @@ func addAndStartFromURL(ctx context.Context, eng *enginemgr.Manager, cur api.Set
 	}
 }
 
+// pauseAllFromTray 通过引擎 RPC 暂停所有下载中/等待中的任务。
+// 托盘进程刻意不链接调度器，只能走契约层调用。
+func pauseAllFromTray(eng *enginemgr.Manager) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var res api.ListResult
+	if err := eng.Call(ctx, api.MethodList, &api.ListParams{Filter: api.FilterAll}, &res); err != nil {
+		logging.Printf("tray: pause all: list: %v", err)
+		return
+	}
+	for _, tk := range res.Tasks {
+		if tk.Status != api.StatusDownloading && tk.Status != api.StatusPending {
+			continue
+		}
+		if err := eng.Call(ctx, api.MethodPause, &api.TaskRef{ID: tk.ID}, &api.Empty{}); err != nil {
+			logging.Printf("tray: pause %s: %v", tk.ID, err)
+		}
+	}
+}
+
+// resumeAllFromTray 通过引擎 RPC 恢复所有已暂停的任务。
+func resumeAllFromTray(eng *enginemgr.Manager) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var res api.ListResult
+	if err := eng.Call(ctx, api.MethodList, &api.ListParams{Filter: api.FilterPaused}, &res); err != nil {
+		logging.Printf("tray: resume all: list: %v", err)
+		return
+	}
+	for _, tk := range res.Tasks {
+		if tk.Status != api.StatusPaused {
+			continue
+		}
+		if err := eng.Call(ctx, api.MethodStart, &api.TaskRef{ID: tk.ID}, &api.Empty{}); err != nil {
+			logging.Printf("tray: resume %s: %v", tk.ID, err)
+		}
+	}
+}
+
 // defaultConfigPath 返回默认的配置目录(SQLite 与日志都落在它里面)。
 //
 // Windows 上默认值必须落在用户级数据目录,不能是相对路径:安装后

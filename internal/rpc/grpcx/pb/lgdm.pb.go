@@ -164,28 +164,49 @@ func (StatusFilter) EnumDescriptor() ([]byte, []int) {
 type TaskSort int32
 
 const (
-	TaskSort_TASK_SORT_UNSPECIFIED  TaskSort = 0
-	TaskSort_TASK_SORT_CREATED_DESC TaskSort = 1
-	TaskSort_TASK_SORT_CREATED_ASC  TaskSort = 2
-	TaskSort_TASK_SORT_NAME_ASC     TaskSort = 3
-	TaskSort_TASK_SORT_NAME_DESC    TaskSort = 4
+	TaskSort_TASK_SORT_UNSPECIFIED   TaskSort = 0
+	TaskSort_TASK_SORT_CREATED_DESC  TaskSort = 1
+	TaskSort_TASK_SORT_CREATED_ASC   TaskSort = 2
+	TaskSort_TASK_SORT_NAME_ASC      TaskSort = 3
+	TaskSort_TASK_SORT_NAME_DESC     TaskSort = 4
+	TaskSort_TASK_SORT_SIZE_DESC     TaskSort = 5
+	TaskSort_TASK_SORT_SIZE_ASC      TaskSort = 6
+	TaskSort_TASK_SORT_PROGRESS_DESC TaskSort = 7
+	TaskSort_TASK_SORT_PROGRESS_ASC  TaskSort = 8
+	TaskSort_TASK_SORT_PRIORITY_DESC TaskSort = 9
+	TaskSort_TASK_SORT_STATUS_ASC    TaskSort = 10
+	TaskSort_TASK_SORT_STATUS_DESC   TaskSort = 11
 )
 
 // Enum value maps for TaskSort.
 var (
 	TaskSort_name = map[int32]string{
-		0: "TASK_SORT_UNSPECIFIED",
-		1: "TASK_SORT_CREATED_DESC",
-		2: "TASK_SORT_CREATED_ASC",
-		3: "TASK_SORT_NAME_ASC",
-		4: "TASK_SORT_NAME_DESC",
+		0:  "TASK_SORT_UNSPECIFIED",
+		1:  "TASK_SORT_CREATED_DESC",
+		2:  "TASK_SORT_CREATED_ASC",
+		3:  "TASK_SORT_NAME_ASC",
+		4:  "TASK_SORT_NAME_DESC",
+		5:  "TASK_SORT_SIZE_DESC",
+		6:  "TASK_SORT_SIZE_ASC",
+		7:  "TASK_SORT_PROGRESS_DESC",
+		8:  "TASK_SORT_PROGRESS_ASC",
+		9:  "TASK_SORT_PRIORITY_DESC",
+		10: "TASK_SORT_STATUS_ASC",
+		11: "TASK_SORT_STATUS_DESC",
 	}
 	TaskSort_value = map[string]int32{
-		"TASK_SORT_UNSPECIFIED":  0,
-		"TASK_SORT_CREATED_DESC": 1,
-		"TASK_SORT_CREATED_ASC":  2,
-		"TASK_SORT_NAME_ASC":     3,
-		"TASK_SORT_NAME_DESC":    4,
+		"TASK_SORT_UNSPECIFIED":   0,
+		"TASK_SORT_CREATED_DESC":  1,
+		"TASK_SORT_CREATED_ASC":   2,
+		"TASK_SORT_NAME_ASC":      3,
+		"TASK_SORT_NAME_DESC":     4,
+		"TASK_SORT_SIZE_DESC":     5,
+		"TASK_SORT_SIZE_ASC":      6,
+		"TASK_SORT_PROGRESS_DESC": 7,
+		"TASK_SORT_PROGRESS_ASC":  8,
+		"TASK_SORT_PRIORITY_DESC": 9,
+		"TASK_SORT_STATUS_ASC":    10,
+		"TASK_SORT_STATUS_DESC":   11,
 	}
 )
 
@@ -2792,13 +2813,21 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x17STATUS_FILTER_COMPLETED\x10\x05\x12\x18\n" +
 	"\x14STATUS_FILTER_FAILED\x10\x06\x12\x1b\n" +
 	"\x17STATUS_FILTER_FILE_LOST\x10\a\x12\x19\n" +
-	"\x15STATUS_FILTER_SEEDING\x10\b*\x8d\x01\n" +
+	"\x15STATUS_FILTER_SEEDING\x10\b*\xc9\x02\n" +
 	"\bTaskSort\x12\x19\n" +
 	"\x15TASK_SORT_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16TASK_SORT_CREATED_DESC\x10\x01\x12\x19\n" +
 	"\x15TASK_SORT_CREATED_ASC\x10\x02\x12\x16\n" +
 	"\x12TASK_SORT_NAME_ASC\x10\x03\x12\x17\n" +
-	"\x13TASK_SORT_NAME_DESC\x10\x04*n\n" +
+	"\x13TASK_SORT_NAME_DESC\x10\x04\x12\x17\n" +
+	"\x13TASK_SORT_SIZE_DESC\x10\x05\x12\x16\n" +
+	"\x12TASK_SORT_SIZE_ASC\x10\x06\x12\x1b\n" +
+	"\x17TASK_SORT_PROGRESS_DESC\x10\a\x12\x1a\n" +
+	"\x16TASK_SORT_PROGRESS_ASC\x10\b\x12\x1b\n" +
+	"\x17TASK_SORT_PRIORITY_DESC\x10\t\x12\x18\n" +
+	"\x14TASK_SORT_STATUS_ASC\x10\n" +
+	"\x12\x19\n" +
+	"\x15TASK_SORT_STATUS_DESC\x10\v*n\n" +
 	"\tProxyMode\x12\x1a\n" +
 	"\x16PROXY_MODE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11PROXY_MODE_SYSTEM\x10\x01\x12\x17\n" +

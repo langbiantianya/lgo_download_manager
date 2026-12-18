@@ -94,19 +94,33 @@ var filterFromPB = map[pb.StatusFilter]api.StatusFilter{
 
 // 契约层的零值（空串）表示「默认排序」，与 HTTP 传输传空字符串的语义一致。
 var sortToPB = map[api.TaskSort]pb.TaskSort{
-	"":                  pb.TaskSort_TASK_SORT_UNSPECIFIED,
-	api.SortCreatedDesc: pb.TaskSort_TASK_SORT_CREATED_DESC,
-	api.SortCreatedAsc:  pb.TaskSort_TASK_SORT_CREATED_ASC,
-	api.SortNameAsc:     pb.TaskSort_TASK_SORT_NAME_ASC,
-	api.SortNameDesc:    pb.TaskSort_TASK_SORT_NAME_DESC,
+	"":                   pb.TaskSort_TASK_SORT_UNSPECIFIED,
+	api.SortCreatedDesc:  pb.TaskSort_TASK_SORT_CREATED_DESC,
+	api.SortCreatedAsc:   pb.TaskSort_TASK_SORT_CREATED_ASC,
+	api.SortNameAsc:      pb.TaskSort_TASK_SORT_NAME_ASC,
+	api.SortNameDesc:     pb.TaskSort_TASK_SORT_NAME_DESC,
+	api.SortSizeDesc:     pb.TaskSort_TASK_SORT_SIZE_DESC,
+	api.SortSizeAsc:      pb.TaskSort_TASK_SORT_SIZE_ASC,
+	api.SortProgressDesc: pb.TaskSort_TASK_SORT_PROGRESS_DESC,
+	api.SortProgressAsc:  pb.TaskSort_TASK_SORT_PROGRESS_ASC,
+	api.SortPriorityDesc: pb.TaskSort_TASK_SORT_PRIORITY_DESC,
+	api.SortStatusAsc:    pb.TaskSort_TASK_SORT_STATUS_ASC,
+	api.SortStatusDesc:   pb.TaskSort_TASK_SORT_STATUS_DESC,
 }
 
 var sortFromPB = map[pb.TaskSort]api.TaskSort{
-	pb.TaskSort_TASK_SORT_UNSPECIFIED:  "",
-	pb.TaskSort_TASK_SORT_CREATED_DESC: api.SortCreatedDesc,
-	pb.TaskSort_TASK_SORT_CREATED_ASC:  api.SortCreatedAsc,
-	pb.TaskSort_TASK_SORT_NAME_ASC:     api.SortNameAsc,
-	pb.TaskSort_TASK_SORT_NAME_DESC:    api.SortNameDesc,
+	pb.TaskSort_TASK_SORT_UNSPECIFIED:   "",
+	pb.TaskSort_TASK_SORT_CREATED_DESC:  api.SortCreatedDesc,
+	pb.TaskSort_TASK_SORT_CREATED_ASC:   api.SortCreatedAsc,
+	pb.TaskSort_TASK_SORT_NAME_ASC:      api.SortNameAsc,
+	pb.TaskSort_TASK_SORT_NAME_DESC:     api.SortNameDesc,
+	pb.TaskSort_TASK_SORT_SIZE_DESC:     api.SortSizeDesc,
+	pb.TaskSort_TASK_SORT_SIZE_ASC:      api.SortSizeAsc,
+	pb.TaskSort_TASK_SORT_PROGRESS_DESC: api.SortProgressDesc,
+	pb.TaskSort_TASK_SORT_PROGRESS_ASC:  api.SortProgressAsc,
+	pb.TaskSort_TASK_SORT_PRIORITY_DESC: api.SortPriorityDesc,
+	pb.TaskSort_TASK_SORT_STATUS_ASC:    api.SortStatusAsc,
+	pb.TaskSort_TASK_SORT_STATUS_DESC:   api.SortStatusDesc,
 }
 
 // ---- 代理模式映射 ----

@@ -59,15 +59,26 @@ const (
 type TaskSort string
 
 const (
-	SortCreatedDesc TaskSort = "created_desc" // 按添加时间倒序（默认，最新的在前）
-	SortCreatedAsc  TaskSort = "created_asc"  // 按添加时间正序（最老的在前）
-	SortNameAsc     TaskSort = "name_asc"     // 按文件名正序（A-Z）
-	SortNameDesc    TaskSort = "name_desc"    // 按文件名倒序（Z-A）
+	SortCreatedDesc  TaskSort = "created_desc"  // 按添加时间倒序（默认，最新的在前）
+	SortCreatedAsc   TaskSort = "created_asc"   // 按添加时间正序（最老的在前）
+	SortNameAsc      TaskSort = "name_asc"      // 按文件名正序（A-Z）
+	SortNameDesc     TaskSort = "name_desc"     // 按文件名倒序（Z-A）
+	SortSizeDesc     TaskSort = "size_desc"     // 按总大小倒序（最大在前）
+	SortSizeAsc      TaskSort = "size_asc"      // 按总大小正序（最小在前）
+	SortProgressDesc TaskSort = "progress_desc" // 按进度倒序（最接近完成在前）
+	SortProgressAsc  TaskSort = "progress_asc"  // 按进度正序（刚开始在前）
+	SortPriorityDesc TaskSort = "priority_desc" // 按优先级倒序（紧急在前）
+	SortStatusAsc    TaskSort = "status_asc"    // 按状态顺序
+	SortStatusDesc   TaskSort = "status_desc"   // 按状态倒序
 )
 
 // AllTaskSorts 列出所有可选排序选项，用于 UI 渲染。
 func AllTaskSorts() []TaskSort {
-	return []TaskSort{SortCreatedDesc, SortCreatedAsc, SortNameAsc, SortNameDesc}
+	return []TaskSort{
+		SortCreatedDesc, SortCreatedAsc, SortNameAsc, SortNameDesc,
+		SortSizeDesc, SortSizeAsc, SortProgressDesc, SortProgressAsc,
+		SortPriorityDesc, SortStatusAsc, SortStatusDesc,
+	}
 }
 
 // ProxyMode 是代理模式。internal/protocol 那边是 iota 整数枚举，

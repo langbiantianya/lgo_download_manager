@@ -511,9 +511,8 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	bindIntSetting(bwBTDl, minBandwidthWeight, maxBandwidthWeight, func(n int) {
 		GlobalSettings.BandwidthBTDownloadWeight = n
 	}, persist)
-	bwSchedule := ui.NewSignal(GlobalSettings.BandwidthSchedule)
-	watchChange(bwSchedule, func(v string) {
-		GlobalSettings.BandwidthSchedule = v
+	bwScheduleEditor := newBandwidthScheduleEditor(GlobalSettings.BandwidthSchedule, func(raw string) {
+		GlobalSettings.BandwidthSchedule = raw
 		persist()
 	})
 
@@ -636,7 +635,7 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 					// 「BT 上传权重」已随上下行预算拆分下线：上行预算独立后
 					// 当前只有 BT 上传一类上行流量，不再需要权重分配。
 					ui.Field(locales.SettingsLabelBandwidthSchedule(), func() {
-						ui.TextInput(bwSchedule).Placeholder(locales.SettingsBandwidthSchedulePlaceholder())
+						bwScheduleEditor.view()
 					})
 				})
 			})
@@ -804,6 +803,20 @@ func sortLabel(s api.TaskSort) string {
 		return locales.SettingsSortNameAsc()
 	case api.SortNameDesc:
 		return locales.SettingsSortNameDesc()
+	case api.SortSizeDesc:
+		return locales.SettingsSortSizeDesc()
+	case api.SortSizeAsc:
+		return locales.SettingsSortSizeAsc()
+	case api.SortProgressDesc:
+		return locales.SettingsSortProgressDesc()
+	case api.SortProgressAsc:
+		return locales.SettingsSortProgressAsc()
+	case api.SortPriorityDesc:
+		return locales.SettingsSortPriorityDesc()
+	case api.SortStatusAsc:
+		return locales.SettingsSortStatusAsc()
+	case api.SortStatusDesc:
+		return locales.SettingsSortStatusDesc()
 	}
 	return locales.SettingsSortCreatedDesc()
 }

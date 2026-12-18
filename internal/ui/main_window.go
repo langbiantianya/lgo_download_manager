@@ -26,6 +26,7 @@ import (
 
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/diskstat"
+	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/rpc"
 	"lgo_download_manager/internal/urlkind"
 	"lgo_download_manager/locales"
@@ -119,6 +120,15 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 		},
 	}
 	m.taskList = newTaskList(svc, m.filter)
+	m.taskList.onSortChange = func(sort api.TaskSort) {
+		snap := GlobalSettings
+		snap.TaskSort = sort
+		go func() {
+			if err := svc.SaveSettings(snap); err != nil {
+				logging.Printf("ui: persist task sort: %v", err)
+			}
+		}()
+	}
 	m.applyLanguage()
 	// 会起 goroutine 的活（事件订阅、磁盘探测、列表取数）全部留到 attach：
 	// 那时窗口已存在，后台回调才能安全地把信号写入投递回主线程。
