@@ -574,6 +574,15 @@ func (tl *taskList) onEvent(ev api.Event) {
 	}
 }
 
+// setPriorityOptimistic 给定任务 ID 立刻更新其行的优先级并刷新。
+func (tl *taskList) setPriorityOptimistic(taskID string, priority int) {
+	row, ok := tl.rowOf(taskID)
+	if !ok {
+		return
+	}
+	row.setPriorityLocal(priority)
+}
+
 // setOptimistic 给定任务 ID 立刻设置其行的乐观状态并刷新。
 func (tl *taskList) setOptimistic(taskID string, st api.Status) {
 	row, ok := tl.rowOf(taskID)

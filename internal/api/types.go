@@ -219,6 +219,12 @@ type DeleteParams struct {
 	DeleteFiles bool   `json:"delete_files"`
 }
 
+// SetPriorityParams 是设置任务调度优先级的请求（0=普通，1=高，2=紧急）。
+type SetPriorityParams struct {
+	ID       string `json:"id"`
+	Priority int    `json:"priority"`
+}
+
 // ProbeParams 是体积探测的请求。
 type ProbeParams struct {
 	URL string `json:"url"`

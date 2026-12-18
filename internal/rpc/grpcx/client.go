@@ -220,6 +220,19 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 		}
 		return nil
 
+	case api.MethodSetPriority:
+		p, ok := asPtr[api.SetPriorityParams](in)
+		if !ok {
+			return badIn(method, in, "*api.SetPriorityParams")
+		}
+		if _, ok := asPtr[api.Empty](out); !ok {
+			return badOut(method, out, "*api.Empty")
+		}
+		if _, err := c.cli.SetPriority(ctx, &pb.SetPriorityRequest{Id: p.ID, Priority: int32(p.Priority)}); err != nil {
+			return methodErrorf(method, err)
+		}
+		return nil
+
 	case api.MethodResumeSeeding:
 		p, ok := asPtr[api.TaskRef](in)
 		if !ok {

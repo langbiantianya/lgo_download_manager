@@ -332,5 +332,6 @@
   "trayNotifyCompletedBody": "任務「{name}」已完成下載",
   "trayNotifyFailedTitle": "下載失敗",
   "trayNotifyFailedBody": "任務「{name}」下載失敗",
-  "trayNotifyFailedReasonBody": "任務「{name}」下載失敗：{reason}"
+  "trayNotifyFailedReasonBody": "任務「{name}」下載失敗：{reason}",
+  "taskRowActionSetPriority": "設定優先級"
 }

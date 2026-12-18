@@ -1984,3 +1984,76 @@ func TestStartupResumeTaskIDs(t *testing.T) {
 		t.Errorf("StartupResumeTaskIDs 数量 = %d, want 2 (%v)", len(ids), ids)
 	}
 }
+
+// TestSetPriority 校验设置任务优先级会写库、夹取到 0..2、发布 updated
+// 事件，且不存在的任务返回错误。
+func TestSetPriority(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "lgdm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	tk := &store.Task{
+		ID:            "p",
+		URL:           "http://example/p",
+		SavePath:      filepath.Join(dir, "p.bin"),
+		Protocol:      string(protocol.ProtoHTTP),
+		ChunkCount:    1,
+		ChunkProgress: []int64{0},
+		Status:        store.TaskStatus.Pending,
+	}
+	if err := st.CreateTask(tk); err != nil {
+		t.Fatal(err)
+	}
+	sc := New(st)
+	ch, unsub := sc.Subscribe()
+	defer unsub()
+
+	waitUpdated := func(want int) {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		for {
+			select {
+			case ev := <-ch:
+				if ev.Why == "updated" && ev.Task != nil && ev.Task.ID == "p" {
+					if ev.Task.Priority != want {
+						t.Fatalf("updated 事件优先级 = %d, want %d", ev.Task.Priority, want)
+					}
+					return
+				}
+			case <-deadline:
+				t.Fatalf("没有收到 priority=%d 的 updated 事件", want)
+			}
+		}
+	}
+
+	if err := sc.SetPriority("p", 1); err != nil {
+		t.Fatalf("SetPriority: %v", err)
+	}
+	if got, _ := st.GetTask("p"); got.Priority != 1 {
+		t.Fatalf("库内优先级 = %d, want 1", got.Priority)
+	}
+	waitUpdated(1)
+
+	if err := sc.SetPriority("p", 99); err != nil {
+		t.Fatalf("SetPriority 上越界: %v", err)
+	}
+	if got, _ := st.GetTask("p"); got.Priority != 2 {
+		t.Fatalf("上越界夹取 = %d, want 2", got.Priority)
+	}
+	waitUpdated(2)
+
+	if err := sc.SetPriority("p", -3); err != nil {
+		t.Fatalf("SetPriority 下越界: %v", err)
+	}
+	if got, _ := st.GetTask("p"); got.Priority != 0 {
+		t.Fatalf("下越界夹取 = %d, want 0", got.Priority)
+	}
+	waitUpdated(0)
+
+	if err := sc.SetPriority("missing", 1); err == nil {
+		t.Fatal("不存在的任务应返回错误")
+	}
+}

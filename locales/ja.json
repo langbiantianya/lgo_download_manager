@@ -332,5 +332,6 @@
   "trayNotifyCompletedBody": "タスク「{name}」のダウンロードが完了しました",
   "trayNotifyFailedTitle": "ダウンロード失敗",
   "trayNotifyFailedBody": "タスク「{name}」のダウンロードに失敗しました",
-  "trayNotifyFailedReasonBody": "タスク「{name}」のダウンロードに失敗しました：{reason}"
+  "trayNotifyFailedReasonBody": "タスク「{name}」のダウンロードに失敗しました：{reason}",
+  "taskRowActionSetPriority": "優先度を設定"
 }

@@ -703,5 +703,6 @@
         "type": "String"
       }
     }
-  }
+  },
+  "taskRowActionSetPriority": "设置优先级"
 }

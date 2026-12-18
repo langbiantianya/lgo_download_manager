@@ -450,6 +450,14 @@ func (s *ResilientClient) Delete(taskID string, deleteFiles bool) error {
 	return c.Delete(taskID, deleteFiles)
 }
 
+func (s *ResilientClient) SetPriority(taskID string, priority int) error {
+	c := s.current()
+	if c == nil {
+		return errResilientClosed
+	}
+	return c.SetPriority(taskID, priority)
+}
+
 func (s *ResilientClient) ResumeSeeding(taskID string) error {
 	c := s.current()
 	if c == nil {

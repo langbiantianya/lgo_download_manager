@@ -48,6 +48,7 @@ var dtoSchemas = []struct {
 	{"ListResult", api.ListResult{}},
 	{"TaskRef", api.TaskRef{}},
 	{"DeleteParams", api.DeleteParams{}},
+	{"SetPriorityParams", api.SetPriorityParams{}},
 	{"BoolResult", api.BoolResult{}},
 	{"BTFileEntry", api.BTFileEntry{}},
 	{"ProbeParams", api.ProbeParams{}},

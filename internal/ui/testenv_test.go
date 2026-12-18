@@ -168,6 +168,7 @@ func (nopClient) AddTask(api.AddTaskInput) (*api.Task, error)  { return nil, nil
 func (nopClient) Start(string) error                           { return nil }
 func (nopClient) Pause(string) error                           { return nil }
 func (nopClient) Delete(string, bool) error                    { return nil }
+func (nopClient) SetPriority(string, int) error                { return nil }
 func (nopClient) ResumeSeeding(string) error                   { return nil }
 func (nopClient) StopSeeding(string) error                     { return nil }
 func (nopClient) IsPreparing(string) bool                      { return false }

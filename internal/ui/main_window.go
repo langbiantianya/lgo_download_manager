@@ -406,6 +406,17 @@ func (m *MainWindow) viewSelectionBar() {
 			ui.Button(locales.TaskRowActionDelete()).OnClick(func() {
 				m.confirmDeleteSelected()
 			})
+			ui.Button("").Label(locales.TaskRowActionSetPriority()).Menu(func(menu *ui.Menu) {
+				menu.Item(locales.AddTaskPriorityNormal()).OnClick(func() {
+					go m.setSelectedPriority(0)
+				})
+				menu.Item(locales.AddTaskPriorityHigh()).OnClick(func() {
+					go m.setSelectedPriority(1)
+				})
+				menu.Item(locales.AddTaskPriorityUrgent()).OnClick(func() {
+					go m.setSelectedPriority(2)
+				})
+			})
 			ui.Spacer()
 			ui.Button(locales.MainSelectionClear()).OnClick(func() {
 				m.taskList.clearSelection()
@@ -1087,6 +1098,34 @@ func (m *MainWindow) toggleSelectedTasks() {
 		id := tk.ID
 		m.post(func() { m.taskList.setOptimistic(id, api.StatusDownloading) })
 		if err := m.svc.Start(id); err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", displayName(tk), err))
+		}
+	}
+	m.reportBulkFailures(failures)
+	if len(failures) == 0 && changed {
+		m.post(m.clearSelection)
+	}
+}
+
+// setSelectedPriority 批量设置选中任务的优先级。
+func (m *MainWindow) setSelectedPriority(priority int) {
+	tasks, err := m.loadSelectedTasks()
+	if err != nil {
+		m.reportBulkFailures([]string{err.Error()})
+		return
+	}
+	var failures []string
+	changed := false
+	for _, tk := range tasks {
+		if tk.Priority == priority {
+			continue
+		}
+		changed = true
+		id := tk.ID
+		m.post(func() { m.taskList.setPriorityOptimistic(id, priority) })
+		if err := m.svc.SetPriority(id, priority); err != nil {
+			old := tk.Priority
+			m.post(func() { m.taskList.setPriorityOptimistic(id, old) })
 			failures = append(failures, fmt.Sprintf("%s: %v", displayName(tk), err))
 		}
 	}

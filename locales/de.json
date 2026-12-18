@@ -332,5 +332,6 @@
   "trayNotifyCompletedBody": "Aufgabe „{name}“ wurde heruntergeladen",
   "trayNotifyFailedTitle": "Download fehlgeschlagen",
   "trayNotifyFailedBody": "Aufgabe „{name}“ konnte nicht heruntergeladen werden",
-  "trayNotifyFailedReasonBody": "Aufgabe „{name}“ fehlgeschlagen: {reason}"
+  "trayNotifyFailedReasonBody": "Aufgabe „{name}“ fehlgeschlagen: {reason}",
+  "taskRowActionSetPriority": "Priorität festlegen"
 }

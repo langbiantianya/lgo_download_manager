@@ -103,6 +103,9 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		call.TaskID = p.ID
 	case *api.DeleteParams:
 		call.TaskID = p.ID
+	case *api.SetPriorityParams:
+		call.TaskID = p.ID
+		call.Priority = p.Priority
 	case *api.ProbeParams:
 		call.URL = p.URL
 	case *api.AddTaskInput:
@@ -149,7 +152,7 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		s.mu.Lock()
 		*out.(*api.BTDetail) = s.btDetail
 		s.mu.Unlock()
-	case api.MethodStart, api.MethodPause, api.MethodDelete,
+	case api.MethodStart, api.MethodPause, api.MethodDelete, api.MethodSetPriority,
 		api.MethodResumeSeeding, api.MethodStopSeeding, api.MethodResetSourceProfiles:
 		// 无负载：调用序列本身就是断言对象。
 	}
@@ -663,6 +666,9 @@ func caseStartPauseDelete(t *testing.T, env *contractEnv) {
 	if err := env.cli.Delete("t1", true); err != nil {
 		t.Fatal(err)
 	}
+	if err := env.cli.SetPriority("t1", 2); err != nil {
+		t.Fatal(err)
+	}
 	if err := env.cli.ResumeSeeding("t1"); err != nil {
 		t.Fatal(err)
 	}
@@ -670,7 +676,7 @@ func caseStartPauseDelete(t *testing.T, env *contractEnv) {
 		t.Fatal(err)
 	}
 	want := []string{api.MethodStart, api.MethodPause, api.MethodDelete,
-		api.MethodResumeSeeding, api.MethodStopSeeding}
+		api.MethodSetPriority, api.MethodResumeSeeding, api.MethodStopSeeding}
 	got := env.h.methodSequence()
 	if len(got) != len(want) {
 		t.Fatalf("调用序列不对: %v", got)
@@ -685,6 +691,9 @@ func caseStartPauseDelete(t *testing.T, env *contractEnv) {
 		if len(calls) != 1 || calls[0].TaskID != "t1" {
 			t.Fatalf("%s 没把任务 id 原样送到服务端: %+v", m, calls)
 		}
+	}
+	if calls := env.h.callsOf(api.MethodSetPriority); len(calls) != 1 || calls[0].Priority != 2 {
+		t.Fatalf("set_priority 没把优先级原样送到服务端: %+v", calls)
 	}
 }
 

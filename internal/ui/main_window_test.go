@@ -44,7 +44,15 @@ type bulkActionService struct {
 	started          []string
 	deleted          []string
 	deletedWithFiles []bool
+	priorities       []int
+	priorityIDs      []string
 	lastFilter       api.StatusFilter
+}
+
+func (s *bulkActionService) SetPriority(id string, priority int) error {
+	s.priorityIDs = append(s.priorityIDs, id)
+	s.priorities = append(s.priorities, priority)
+	return nil
 }
 
 func (s *bulkActionService) Delete(id string, deleteFiles bool) error {

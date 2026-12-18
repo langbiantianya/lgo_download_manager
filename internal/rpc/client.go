@@ -27,6 +27,7 @@ type Client interface {
 	Start(taskID string) error
 	Pause(taskID string) error
 	Delete(taskID string, deleteFiles bool) error
+	SetPriority(taskID string, priority int) error
 	ResumeSeeding(taskID string) error
 	StopSeeding(taskID string) error
 	IsPreparing(taskID string) bool
@@ -345,6 +346,11 @@ func (c *client) Pause(taskID string) error {
 // Delete 删除任务。deleteFiles 为真时同时删除已下载数据。
 func (c *client) Delete(taskID string, deleteFiles bool) error {
 	return c.call(c.session(), api.MethodDelete, &api.DeleteParams{ID: taskID, DeleteFiles: deleteFiles}, &api.Empty{})
+}
+
+// SetPriority 设置任务调度优先级（0=普通，1=高，2=紧急）。
+func (c *client) SetPriority(taskID string, priority int) error {
+	return c.call(c.session(), api.MethodSetPriority, &api.SetPriorityParams{ID: taskID, Priority: priority}, &api.Empty{})
 }
 
 // ResumeSeeding 手动恢复 BT 任务做种（忽略分享率限制）。

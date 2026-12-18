@@ -3462,3 +3462,13 @@ func TrayNotifyFailedReasonBody(name string, reason string) string {
 func (msgs Messages) TrayNotifyFailedReasonBody(name string, reason string) string {
 	return Catalog.Format(msgs.locale, "trayNotifyFailedReasonBody", map[string]any{"name": name, "reason": reason})
 }
+
+// TaskRowActionSetPriority says "设置优先级"
+// in the language the app shows.
+func TaskRowActionSetPriority() string { return In(i18n.Locale()).TaskRowActionSetPriority() }
+
+// TaskRowActionSetPriority says "设置优先级"
+// in the language of msgs.
+func (msgs Messages) TaskRowActionSetPriority() string {
+	return Catalog.Format(msgs.locale, "taskRowActionSetPriority", nil)
+}

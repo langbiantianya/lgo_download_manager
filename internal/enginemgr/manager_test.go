@@ -107,6 +107,8 @@ func (h *helperEngine) Call(ctx context.Context, method string, in, out any) err
 			t.Status = api.StatusPaused
 		}
 		return nil
+	case api.MethodSetPriority:
+		return nil
 	case api.MethodDelete:
 		id := in.(*api.DeleteParams).ID
 		for i, t := range h.tasks {

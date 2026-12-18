@@ -475,6 +475,16 @@ func (m *Manager) Call(ctx context.Context, method string, in, out any) error {
 			}
 			return c.Delete(p.ID, p.DeleteFiles)
 
+		case api.MethodSetPriority:
+			p, ok := in.(*api.SetPriorityParams)
+			if !ok {
+				return fmt.Errorf("enginemgr: set_priority 参数类型不对")
+			}
+			if _, ok := out.(*api.Empty); !ok {
+				return fmt.Errorf("enginemgr: set_priority 结果类型不对")
+			}
+			return c.SetPriority(p.ID, p.Priority)
+
 		case api.MethodResumeSeeding:
 			p, ok := in.(*api.TaskRef)
 			if !ok {

@@ -58,6 +58,22 @@ func TestSelectedBatchActions(t *testing.T) {
 		t.Error("批量重试成功后未清空选择")
 	}
 
+	svc.priorityIDs = nil
+	svc.priorities = nil
+	tl.selected.Replace("run", "paused")
+	m.setSelectedPriority(2)
+	if got, want := strings.Join(svc.priorityIDs, ","), "run,paused"; got != want {
+		t.Fatalf("批量设置优先级任务 = %q, want %q", got, want)
+	}
+	for i, p := range svc.priorities {
+		if p != 2 {
+			t.Fatalf("第 %d 个批量优先级 = %d, want 2", i, p)
+		}
+	}
+	if tl.selected.PeekLen() != 0 {
+		t.Error("批量设置优先级成功后未清空选择")
+	}
+
 	tl.selected.Replace("run", "paused", "fail")
 	m.deleteSelectedTasks(true)
 	if got, want := strings.Join(svc.deleted, ","), "run,paused,fail"; got != want {

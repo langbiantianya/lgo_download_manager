@@ -332,5 +332,6 @@
   "trayNotifyCompletedBody": "Task \"{name}\" finished downloading",
   "trayNotifyFailedTitle": "Download failed",
   "trayNotifyFailedBody": "Task \"{name}\" failed to download",
-  "trayNotifyFailedReasonBody": "Task \"{name}\" failed: {reason}"
+  "trayNotifyFailedReasonBody": "Task \"{name}\" failed: {reason}",
+  "taskRowActionSetPriority": "Set priority"
 }

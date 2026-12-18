@@ -1441,6 +1441,35 @@ func (s *Scheduler) StartupResumeTaskIDs(reclaimed []string) ([]string, error) {
 	return ids, nil
 }
 
+// SetPriority 更新任务调度优先级（0=普通，1=高，2=紧急）并发布 updated
+// 事件，让 UI 行立即反映新优先级。
+func (s *Scheduler) SetPriority(taskID string, priority int) error {
+	if priority < 0 {
+		priority = 0
+	}
+	if priority > 2 {
+		priority = 2
+	}
+	if _, err := s.st.GetTask(taskID); err != nil {
+		return err
+	}
+	if err := s.st.UpdateTaskPriority(taskID, priority); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	rj := s.jobs[taskID]
+	s.mu.Unlock()
+	if rj != nil {
+		rj.dirtyMu.Lock()
+		rj.task.Priority = priority
+		rj.dirtyMu.Unlock()
+	}
+	if tk, err := s.st.GetTask(taskID); err == nil {
+		s.publish(Event{Why: "updated", Task: tk})
+	}
+	return nil
+}
+
 // PauseAll 优雅取消所有正在运行的 job, 并阻塞至每个 job 都已落盘 Paused
 //
 // ctx 用于控制最大阻塞时间——若 ctx 被取消(典型用法是 5s 超时),函数立即

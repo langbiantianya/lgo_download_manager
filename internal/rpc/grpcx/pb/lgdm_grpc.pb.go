@@ -30,6 +30,7 @@ const (
 	DownloadService_StartTask_FullMethodName           = "/lgdm.v1.DownloadService/StartTask"
 	DownloadService_PauseTask_FullMethodName           = "/lgdm.v1.DownloadService/PauseTask"
 	DownloadService_DeleteTask_FullMethodName          = "/lgdm.v1.DownloadService/DeleteTask"
+	DownloadService_SetPriority_FullMethodName         = "/lgdm.v1.DownloadService/SetPriority"
 	DownloadService_ResumeSeeding_FullMethodName       = "/lgdm.v1.DownloadService/ResumeSeeding"
 	DownloadService_StopSeeding_FullMethodName         = "/lgdm.v1.DownloadService/StopSeeding"
 	DownloadService_IsPreparing_FullMethodName         = "/lgdm.v1.DownloadService/IsPreparing"
@@ -57,6 +58,7 @@ type DownloadServiceClient interface {
 	StartTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	PauseTask(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	DeleteTask(ctx context.Context, in *DeleteRequest, opts ...grpc.CallOption) (*Empty, error)
+	SetPriority(ctx context.Context, in *SetPriorityRequest, opts ...grpc.CallOption) (*Empty, error)
 	ResumeSeeding(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	StopSeeding(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	IsPreparing(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*BoolResponse, error)
@@ -120,6 +122,16 @@ func (c *downloadServiceClient) DeleteTask(ctx context.Context, in *DeleteReques
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Empty)
 	err := c.cc.Invoke(ctx, DownloadService_DeleteTask_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *downloadServiceClient) SetPriority(ctx context.Context, in *SetPriorityRequest, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, DownloadService_SetPriority_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -241,6 +253,7 @@ type DownloadServiceServer interface {
 	StartTask(context.Context, *TaskRef) (*Empty, error)
 	PauseTask(context.Context, *TaskRef) (*Empty, error)
 	DeleteTask(context.Context, *DeleteRequest) (*Empty, error)
+	SetPriority(context.Context, *SetPriorityRequest) (*Empty, error)
 	ResumeSeeding(context.Context, *TaskRef) (*Empty, error)
 	StopSeeding(context.Context, *TaskRef) (*Empty, error)
 	IsPreparing(context.Context, *TaskRef) (*BoolResponse, error)
@@ -274,6 +287,9 @@ func (UnimplementedDownloadServiceServer) PauseTask(context.Context, *TaskRef) (
 }
 func (UnimplementedDownloadServiceServer) DeleteTask(context.Context, *DeleteRequest) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteTask not implemented")
+}
+func (UnimplementedDownloadServiceServer) SetPriority(context.Context, *SetPriorityRequest) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetPriority not implemented")
 }
 func (UnimplementedDownloadServiceServer) ResumeSeeding(context.Context, *TaskRef) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResumeSeeding not implemented")
@@ -409,6 +425,24 @@ func _DownloadService_DeleteTask_Handler(srv interface{}, ctx context.Context, d
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DownloadServiceServer).DeleteTask(ctx, req.(*DeleteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DownloadService_SetPriority_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetPriorityRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DownloadServiceServer).SetPriority(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DownloadService_SetPriority_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DownloadServiceServer).SetPriority(ctx, req.(*SetPriorityRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -594,6 +628,10 @@ var DownloadService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteTask",
 			Handler:    _DownloadService_DeleteTask_Handler,
+		},
+		{
+			MethodName: "SetPriority",
+			Handler:    _DownloadService_SetPriority_Handler,
 		},
 		{
 			MethodName: "ResumeSeeding",

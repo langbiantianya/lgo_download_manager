@@ -38,6 +38,14 @@ type rowActionSvc struct {
 	paused           []string
 	resumedSeeding   []string
 	stoppedSeeding   []string
+	priorities       []int
+}
+
+func (s *rowActionSvc) SetPriority(id string, priority int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.priorities = append(s.priorities, priority)
+	return nil
 }
 
 func (s *rowActionSvc) Delete(id string, deleteFiles bool) error {
@@ -118,6 +126,11 @@ var errStartBoom = errors.New("start failed: boom")
 
 // failingActionSvc 让 Start/Pause 必定失败，用来验证乐观状态会回滚。
 type failingActionSvc struct{ nopClient }
+
+// failingPrioritySvc 让 SetPriority 必定失败，用来验证优先级回滚。
+type failingPrioritySvc struct{ nopClient }
+
+func (failingPrioritySvc) SetPriority(string, int) error { return errStartBoom }
 
 func (failingActionSvc) Start(string) error         { return errStartBoom }
 func (failingActionSvc) Pause(string) error         { return errStartBoom }
@@ -689,5 +702,66 @@ func TestTaskRowContextMenu_CopyLinkAndInfoHash(t *testing.T) {
 	}
 	if len(copied) != 2 || copied[1] != "0123456789abcdef0123456789abcdef01234567" {
 		t.Fatalf("copy infohash clipboard = %v", copied)
+	}
+}
+
+// TestTaskRowContextMenu_SetPriority 验证右键菜单的「设置优先级」子菜单能切换
+// 优先级并通知服务端，行的优先级标记随之刷新。
+func TestTaskRowContextMenu_SetPriority(t *testing.T) {
+	setTestLocale(t, "en")
+	svc := &rowActionSvc{}
+	task := &api.Task{
+		ID: "t1", URL: "https://example.com/demo.bin", SavePath: "/tmp/demo",
+		Status: api.StatusPaused, Priority: 0,
+	}
+	row := newTaskRowSignals(task, svc)
+
+	tt := ui.NewTester(func() { buildTaskRow(row) }, 900, 220)
+	tt.Frame()
+	if err := tt.RightClick("demo"); err != nil {
+		t.Fatalf("right click row: %v", err)
+	}
+	labels := tt.Menu()
+	hasMenu := false
+	for _, l := range labels {
+		if l == locales.TaskRowActionSetPriority() {
+			hasMenu = true
+		}
+	}
+	if !hasMenu {
+		t.Fatalf("右键菜单缺少设置优先级入口: %v", labels)
+	}
+	if err := tt.ChooseMenuItem(locales.TaskRowActionSetPriority(), locales.AddTaskPriorityUrgent()); err != nil {
+		t.Fatalf("choose urgent priority: %v", err)
+	}
+	svc.mu.Lock()
+	got := append([]int(nil), svc.priorities...)
+	svc.mu.Unlock()
+	if len(got) != 1 || got[0] != 2 {
+		t.Fatalf("SetPriority 调用 = %v, want [2]", got)
+	}
+	if row.task.Priority != 2 {
+		t.Fatalf("本地任务优先级 = %d, want 2", row.task.Priority)
+	}
+	if got := row.priority.Get(); got != locales.AddTaskPriorityUrgent() {
+		t.Fatalf("行优先级标记 = %q, want %q", got, locales.AddTaskPriorityUrgent())
+	}
+}
+
+// TestTaskRowSetPriorityRollsBackOnFailure 验证设置优先级失败时本地快照与
+// 标记回滚到原值。
+func TestTaskRowSetPriorityRollsBackOnFailure(t *testing.T) {
+	setTestLocale(t, "en")
+	task := &api.Task{
+		ID: "t1", URL: "https://example.com/demo.bin", SavePath: "/tmp/demo",
+		Status: api.StatusPaused, Priority: 0,
+	}
+	row := newTaskRowSignals(task, failingPrioritySvc{})
+	row.setPriority(2)
+	if row.task.Priority != 0 {
+		t.Fatalf("失败后本地优先级 = %d, want 0", row.task.Priority)
+	}
+	if got := row.priority.Get(); got != "" {
+		t.Fatalf("失败后优先级标记 = %q, want 空", got)
 	}
 }

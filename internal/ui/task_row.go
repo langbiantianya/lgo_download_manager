@@ -448,6 +448,35 @@ func (s *taskRowSignals) stopSeeding() {
 	}
 }
 
+// setPriorityLocal 只改本地快照并刷新，供乐观更新与批量操作复用。
+func (s *taskRowSignals) setPriorityLocal(priority int) {
+	t := s.task
+	if t == nil || t.Priority == priority {
+		return
+	}
+	clone := *t
+	clone.Priority = priority
+	s.task = &clone
+	s.refresh()
+}
+
+// setPriority 设置任务优先级；失败时回滚本地快照。
+func (s *taskRowSignals) setPriority(priority int) {
+	t := s.task
+	if t == nil || s.svc == nil {
+		return
+	}
+	old := t
+	s.setPriorityLocal(priority)
+	if err := s.svc.SetPriority(old.ID, priority); err != nil {
+		if s.task != nil && s.task.ID == old.ID {
+			s.task = old
+			s.refresh()
+		}
+		showError(globalWin, err)
+	}
+}
+
 func (s *taskRowSignals) showDetails() {
 	if t := s.task; t != nil {
 		showChunkDetails(t, s.svc, globalWin)
@@ -511,6 +540,20 @@ func (s *taskRowSignals) buildContextMenu(m *ui.Menu) {
 			m.Item(locales.TaskRowActionResumeSeeding()).OnClick(func() { s.resumeSeeding() })
 		}
 	}
+	m.Submenu(locales.TaskRowActionSetPriority(), func(sub *ui.Menu) {
+		cur := t.Priority
+		for _, opt := range []struct {
+			value int
+			label string
+		}{
+			{0, locales.AddTaskPriorityNormal()},
+			{1, locales.AddTaskPriorityHigh()},
+			{2, locales.AddTaskPriorityUrgent()},
+		} {
+			opt := opt
+			sub.Item(opt.label).Checked(cur == opt.value).OnClick(func() { s.setPriority(opt.value) })
+		}
+	})
 	m.Item(locales.TaskRowActionDetails()).OnClick(func() { s.showDetails() })
 	m.Separator()
 	m.Item(locales.TaskRowActionDelete()).Danger().OnClick(func() { s.deleteSelf() })

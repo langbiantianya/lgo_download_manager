@@ -183,7 +183,7 @@ func (s *Service) Events() (<-chan api.Event, func()) {
 func needsScheduler(method string) bool {
 	switch method {
 	case api.MethodList, api.MethodAdd, api.MethodStart, api.MethodPause,
-		api.MethodDelete, api.MethodResumeSeeding, api.MethodStopSeeding,
+		api.MethodDelete, api.MethodSetPriority, api.MethodResumeSeeding, api.MethodStopSeeding,
 		api.MethodIsPreparing, api.MethodBTInfo,
 		api.MethodResetSourceProfiles:
 		return true
@@ -277,6 +277,13 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			return fmt.Errorf("appservice: delete 参数类型不对")
 		}
 		return s.sc.Delete(p.ID, p.DeleteFiles)
+
+	case api.MethodSetPriority:
+		p, ok := in.(*api.SetPriorityParams)
+		if !ok {
+			return fmt.Errorf("appservice: set_priority 参数类型不对")
+		}
+		return s.sc.SetPriority(p.ID, p.Priority)
 
 	case api.MethodResumeSeeding:
 		p, ok := in.(*api.TaskRef)

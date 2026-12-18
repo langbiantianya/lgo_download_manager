@@ -332,5 +332,6 @@
   "trayNotifyCompletedBody": "Задача «{name}» загружена",
   "trayNotifyFailedTitle": "Ошибка загрузки",
   "trayNotifyFailedBody": "Задача «{name}» не загружена",
-  "trayNotifyFailedReasonBody": "Задача «{name}»: ошибка — {reason}"
+  "trayNotifyFailedReasonBody": "Задача «{name}»: ошибка — {reason}",
+  "taskRowActionSetPriority": "Задать приоритет"
 }
