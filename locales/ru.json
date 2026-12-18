@@ -28,6 +28,8 @@
   "mainStatusDiskError": "Недоступно ({err})",
   "mainStatusSpeedDownFormat": "Загрузка {speed}",
   "mainStatusSpeedUpFormat": "Отдача {speed}",
+  "mainStatusTotalDownFormat": "Загружено всего {size}",
+  "mainStatusTotalUpFormat": "Отдано всего {size}",
   "settingsHeaderTitle": "Настройки",
   "settingsHeaderBack": "Назад",
   "settingsTabGeneral": "Общие",

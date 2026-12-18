@@ -28,6 +28,8 @@
   "mainStatusDiskError": "不可用 ({err})",
   "mainStatusSpeedDownFormat": "下行 {speed}",
   "mainStatusSpeedUpFormat": "上行 {speed}",
+  "mainStatusTotalDownFormat": "下载总量 {size}",
+  "mainStatusTotalUpFormat": "上传总量 {size}",
   "settingsHeaderTitle": "设置",
   "settingsHeaderBack": "返回",
   "settingsTabGeneral": "通用",
@@ -241,6 +243,20 @@
   "@mainStatusSpeedUpFormat": {
     "placeholders": {
       "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "@mainStatusTotalDownFormat": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "@mainStatusTotalUpFormat": {
+    "placeholders": {
+      "size": {
         "type": "String"
       }
     }

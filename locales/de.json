@@ -28,6 +28,8 @@
   "mainStatusDiskError": "Nicht verfügbar ({err})",
   "mainStatusSpeedDownFormat": "Download {speed}",
   "mainStatusSpeedUpFormat": "Upload {speed}",
+  "mainStatusTotalDownFormat": "Download gesamt {size}",
+  "mainStatusTotalUpFormat": "Upload gesamt {size}",
   "settingsHeaderTitle": "Einstellungen",
   "settingsHeaderBack": "Zurück",
   "settingsTabGeneral": "Allgemein",

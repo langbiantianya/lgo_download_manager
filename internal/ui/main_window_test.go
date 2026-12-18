@@ -25,6 +25,7 @@
 package ui
 
 import (
+	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -221,6 +222,109 @@ func TestSpeedEventUpdatesStatusBar(t *testing.T) {
 	}
 	if got := m.speedUp.Peek(); got != "Up 0 B/s" {
 		t.Errorf("零速度上行 = %q, want Up 0 B/s", got)
+	}
+}
+
+// TestTrafficTotalsUpdateStatusBar 校验状态栏最左侧的「下载总量/上传
+// 总量」：speed 事件带来的累计字节数要写进信号，切语言后按最新值重写。
+func TestTrafficTotalsUpdateStatusBar(t *testing.T) {
+	oldSettings := GlobalSettings
+	t.Cleanup(func() { GlobalSettings = oldSettings })
+	GlobalSettings = api.Settings{DefaultSaveDir: ""}
+
+	m := &MainWindow{
+		settingsPage: ui.NewSignal(false),
+		diskLabel:    ui.NewSignal(""),
+		diskPct:      ui.NewSignal(0.0),
+		speedDown:    ui.NewSignal(""),
+		speedUp:      ui.NewSignal(""),
+		totalDown:    ui.NewSignal(""),
+		totalUp:      ui.NewSignal(""),
+		taskList:     newTaskList(nopClient{}, ui.NewSignal("all")),
+	}
+
+	setTestLocale(t, "zh-Hans")
+	m.applyLanguage()
+	m.handleEvent(api.Event{
+		Why:             "speed",
+		TotalDownloaded: 1536,
+		TotalUploaded:   2 << 20,
+	})
+	if got := m.totalDown.Peek(); got != "下载总量 1.5 KB" {
+		t.Errorf("zh-Hans 下载总量 = %q, want 下载总量 1.5 KB", got)
+	}
+	if got := m.totalUp.Peek(); got != "上传总量 2.0 MB" {
+		t.Errorf("zh-Hans 上传总量 = %q, want 上传总量 2.0 MB", got)
+	}
+
+	setTestLocale(t, "en")
+	m.applyLanguage()
+	if got := m.totalDown.Peek(); got != "Downloaded 1.5 KB" {
+		t.Errorf("en 下载总量 = %q, want Downloaded 1.5 KB", got)
+	}
+	if got := m.totalUp.Peek(); got != "Uploaded 2.0 MB" {
+		t.Errorf("en 上传总量 = %q, want Uploaded 2.0 MB", got)
+	}
+
+	// 归零时不能滞留旧值。
+	m.handleEvent(api.Event{Why: "speed"})
+	if got := m.totalDown.Peek(); got != "Downloaded 0 B" {
+		t.Errorf("零总量下载 = %q, want Downloaded 0 B", got)
+	}
+	if got := m.totalUp.Peek(); got != "Uploaded 0 B" {
+		t.Errorf("零总量上传 = %q, want Uploaded 0 B", got)
+	}
+}
+
+// TestStatusBarTotalsAreLeftmost 锁定状态栏的排布：最左边是「下载总量/
+// 上传总量」，之后才是上下行速度，磁盘信息仍在最右侧。
+func TestStatusBarTotalsAreLeftmost(t *testing.T) {
+	oldSettings := GlobalSettings
+	t.Cleanup(func() { GlobalSettings = oldSettings })
+	GlobalSettings = api.Settings{DefaultSaveDir: ""}
+
+	m := newShellOnlyMainWindow(t)
+	m.totalDown.Set("TOTAL-DOWN")
+	m.totalUp.Set("TOTAL-UP")
+	m.speedDown.Set("DOWN-SPEED")
+	m.speedUp.Set("UP-SPEED")
+	m.diskLabel.Set("DISK")
+	tt := ui.NewTester(func() { m.view() }, 1000, 640)
+
+	type item struct {
+		name string
+		x    float32
+	}
+	// 状态栏是最下面一行：取纵向位置最低的那批元素。
+	maxY := float32(-1)
+	for _, a := range tt.AccessAll() {
+		if a.Name == "" || a.Bounds.H <= 0 {
+			continue
+		}
+		if a.Bounds.Y > maxY {
+			maxY = a.Bounds.Y
+		}
+	}
+	var row []item
+	for _, a := range tt.AccessAll() {
+		if a.Name == "" || a.Bounds.H <= 0 || a.Bounds.Y != maxY {
+			continue
+		}
+		row = append(row, item{name: a.Name, x: a.Bounds.X})
+	}
+	sort.Slice(row, func(i, j int) bool { return row[i].x < row[j].x })
+	got := make([]string, 0, len(row))
+	for _, it := range row {
+		got = append(got, it.name)
+	}
+	want := []string{"TOTAL-DOWN", "TOTAL-UP", "DOWN-SPEED", "UP-SPEED", "DISK"}
+	if len(got) != len(want) {
+		t.Fatalf("状态栏文本 = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("状态栏第 %d 项 = %q, want %q（整行 %v）", i, got[i], want[i], got)
+		}
 	}
 }
 

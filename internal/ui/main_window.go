@@ -70,6 +70,14 @@ type MainWindow struct {
 	downBPS   float64
 	upBPS     float64
 
+	// 状态栏最左侧的全局累计流量：所有任务已下载/已上传的总量。
+	// totalDownBytes/totalUpBytes 保存最近一次 speed 事件带来的字节数，
+	// 切语言时按它们重写两个信号。
+	totalDown      *ui.Signal[string]
+	totalUp        *ui.Signal[string]
+	totalDownBytes int64
+	totalUpBytes   int64
+
 	// suppressPersist 用于在重建设置页期间屏蔽其内控件的写回。
 	// 重建（切语言时）会重新写入一次信号，若不挡住就会把刚切完的语言
 	// 再写回一次，业务侧 dispatch → SetLanguage → 语言控制消息 →
@@ -104,6 +112,8 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 		diskPct:       ui.NewSignal(0.0),
 		speedDown:     ui.NewSignal(""),
 		speedUp:       ui.NewSignal(""),
+		totalDown:     ui.NewSignal(locales.MainStatusTotalDownFormat(formatBytes(0))),
+		totalUp:       ui.NewSignal(locales.MainStatusTotalUpFormat(formatBytes(0))),
 		searchDebounce: &debouncer{
 			delay: searchDebounceDelay,
 		},
@@ -192,9 +202,14 @@ func (m *MainWindow) viewMain() {
 			m.taskList.view()
 		})
 	})
-	// 状态栏：左侧全局上下行速度，右侧磁盘空间文案 + 占用条
+	// 状态栏：最左侧是全局累计流量（下载总量/上传总量），接着是全局
+	// 上下行速度，右侧磁盘空间文案 + 占用条
 	ui.Divider()
 	ui.Row().Style(s.Of(s.Gap(12), s.Padding(s.Pad(4, 12)), s.Align(s.Center))).Children(func() {
+		ui.Text(func() string { return m.totalDown.Get() }).
+			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
+		ui.Text(func() string { return m.totalUp.Get() }).
+			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
 		ui.Text(func() string { return m.speedDown.Get() }).
 			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
 		ui.Text(func() string { return m.speedUp.Get() }).
@@ -413,6 +428,7 @@ func (m *MainWindow) applyLanguage() {
 	m.taskList.applyLanguage()
 	m.refreshDiskSpace()
 	m.refreshSpeedLabels()
+	m.refreshTotalLabels()
 	if m.settingsPage.Peek() {
 		// 设置页的表单文案是在视图里写死的，切语言时需要重建。
 		m.suppressPersist = true
@@ -430,6 +446,8 @@ func (m *MainWindow) resync() {
 	applyConfiguredLanguage(GlobalSettings.Language)
 	// 断线期间速度读数已经过期，等下一次 speed 事件再刷新。
 	m.setTrafficSpeed(0, 0)
+	// 累计流量同理：它跟着 speed 事件一起下发，等下一次事件刷新。
+	m.setTrafficTotals(0, 0)
 	m.taskList.invalidate()
 	m.taskList.refresh()
 }
@@ -557,9 +575,28 @@ func (m *MainWindow) handleEvent(ev api.Event) {
 	// 不能交给 taskList：那会把它当成集合变化触发一次整表重取。
 	if ev.Why == "speed" {
 		m.setTrafficSpeed(ev.SpeedBPS, ev.UploadBPS)
+		m.setTrafficTotals(ev.TotalDownloaded, ev.TotalUploaded)
 		return
 	}
 	m.taskList.onEvent(ev)
+}
+
+// setTrafficTotals 记录全局累计流量（字节）并刷新状态栏文案。
+// 只能在主线程调用：事件经事件泵投递，语言切换也在主线程。
+func (m *MainWindow) setTrafficTotals(downloaded, uploaded int64) {
+	m.totalDownBytes, m.totalUpBytes = downloaded, uploaded
+	m.refreshTotalLabels()
+}
+
+// refreshTotalLabels 按当前语言与最新的累计流量重写状态栏信号。
+// 视图只跑一次，切语言时靠它把文案换成新语言。
+func (m *MainWindow) refreshTotalLabels() {
+	if m.totalDown != nil {
+		m.totalDown.Set(locales.MainStatusTotalDownFormat(formatBytes(m.totalDownBytes)))
+	}
+	if m.totalUp != nil {
+		m.totalUp.Set(locales.MainStatusTotalUpFormat(formatBytes(m.totalUpBytes)))
+	}
 }
 
 // setTrafficSpeed 记录全局上下行速度（字节/秒）并刷新状态栏文案。

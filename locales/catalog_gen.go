@@ -323,6 +323,30 @@ func (msgs Messages) MainStatusSpeedUpFormat(speed string) string {
 	return Catalog.Format(msgs.locale, "mainStatusSpeedUpFormat", map[string]any{"speed": speed})
 }
 
+// MainStatusTotalDownFormat says "下载总量 {size}"
+// in the language the app shows.
+func MainStatusTotalDownFormat(size string) string {
+	return In(i18n.Locale()).MainStatusTotalDownFormat(size)
+}
+
+// MainStatusTotalDownFormat says "下载总量 {size}"
+// in the language of msgs.
+func (msgs Messages) MainStatusTotalDownFormat(size string) string {
+	return Catalog.Format(msgs.locale, "mainStatusTotalDownFormat", map[string]any{"size": size})
+}
+
+// MainStatusTotalUpFormat says "上传总量 {size}"
+// in the language the app shows.
+func MainStatusTotalUpFormat(size string) string {
+	return In(i18n.Locale()).MainStatusTotalUpFormat(size)
+}
+
+// MainStatusTotalUpFormat says "上传总量 {size}"
+// in the language of msgs.
+func (msgs Messages) MainStatusTotalUpFormat(size string) string {
+	return Catalog.Format(msgs.locale, "mainStatusTotalUpFormat", map[string]any{"size": size})
+}
+
 // SettingsHeaderTitle says "设置"
 // in the language the app shows.
 func SettingsHeaderTitle() string { return In(i18n.Locale()).SettingsHeaderTitle() }

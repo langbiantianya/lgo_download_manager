@@ -28,6 +28,8 @@
   "mainStatusDiskError": "取得できません ({err})",
   "mainStatusSpeedDownFormat": "下り {speed}",
   "mainStatusSpeedUpFormat": "上り {speed}",
+  "mainStatusTotalDownFormat": "ダウンロード合計 {size}",
+  "mainStatusTotalUpFormat": "アップロード合計 {size}",
   "settingsHeaderTitle": "設定",
   "settingsHeaderBack": "戻る",
   "settingsTabGeneral": "一般",
