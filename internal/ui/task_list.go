@@ -110,11 +110,14 @@ func (tl *taskList) view() {
 		// 表头
 		ui.Row().Style(s.Of(s.Gap(8), s.Padding(s.Pad(8, 12)))).Children(func() {
 			ui.Text(func() string { return tl.headerName.Get() }).
-				Style(s.Of(s.Grow(1), s.FontWeight(s.Bold)))
+				Style(s.Of(s.Grow(1), s.FontWeight(s.Bold))).
+				OnClick(func() { tl.toggleSort(tl.headerNameSort()) })
 			ui.Text(func() string { return tl.headerSize.Get() }).
-				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true)))
+				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true))).
+				OnClick(func() { tl.toggleSort(tl.headerSizeSort()) })
 			ui.Text(func() string { return tl.headerStatus.Get() }).
-				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true)))
+				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true))).
+				OnClick(func() { tl.toggleSort(tl.headerStatusSort()) })
 		})
 		ui.Divider()
 		// 取数失败：错误条 + 重试入口，避免把「连不上引擎」显示成「暂无任务」。

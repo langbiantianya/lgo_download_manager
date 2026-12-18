@@ -67,6 +67,8 @@ const (
 	SortSizeAsc      TaskSort = "size_asc"      // 按总大小正序（最小在前）
 	SortProgressDesc TaskSort = "progress_desc" // 按进度倒序（最接近完成在前）
 	SortProgressAsc  TaskSort = "progress_asc"  // 按进度正序（刚开始在前）
+	SortSpeedDesc    TaskSort = "speed_desc"    // 按当前下载速度倒序（最快在前）
+	SortSpeedAsc     TaskSort = "speed_asc"     // 按当前下载速度正序（最慢在前）
 	SortPriorityDesc TaskSort = "priority_desc" // 按优先级倒序（紧急在前）
 	SortStatusAsc    TaskSort = "status_asc"    // 按状态顺序
 	SortStatusDesc   TaskSort = "status_desc"   // 按状态倒序
@@ -77,7 +79,7 @@ func AllTaskSorts() []TaskSort {
 	return []TaskSort{
 		SortCreatedDesc, SortCreatedAsc, SortNameAsc, SortNameDesc,
 		SortSizeDesc, SortSizeAsc, SortProgressDesc, SortProgressAsc,
-		SortPriorityDesc, SortStatusAsc, SortStatusDesc,
+		SortSpeedDesc, SortSpeedAsc, SortPriorityDesc, SortStatusAsc, SortStatusDesc,
 	}
 }
 

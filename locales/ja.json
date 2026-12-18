@@ -83,6 +83,8 @@
   "settingsSortSizeAsc": "サイズ昇順（小から）",
   "settingsSortProgressDesc": "進捗降順（完了に近い順）",
   "settingsSortProgressAsc": "進捗昇順（序盤から）",
+  "settingsSortSpeedDesc": "ダウンロード速度降順（速い順）",
+  "settingsSortSpeedAsc": "ダウンロード速度昇順（遅い順）",
   "settingsSortPriorityDesc": "優先度降順（緊急から）",
   "settingsSortStatusAsc": "状態順",
   "settingsSortStatusDesc": "状態逆順",

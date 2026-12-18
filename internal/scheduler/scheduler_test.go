@@ -20,6 +20,7 @@ import (
 	"github.com/anacrolix/torrent/metainfo"
 
 	"lgo_download_manager/internal/bittorrent"
+	"lgo_download_manager/internal/engine"
 	"lgo_download_manager/internal/prealloc"
 	"lgo_download_manager/internal/protocol"
 	"lgo_download_manager/internal/store"
@@ -2145,5 +2146,67 @@ func TestExportTorrent(t *testing.T) {
 	}
 	if _, err := sc.ExportTorrent(context.Background(), "missing"); err == nil {
 		t.Fatal("不存在的任务应返回错误")
+	}
+}
+
+// TestListSortsByLiveSpeed 校验速度排序按运行中任务的实时下载速度排序，
+// 无速度/未运行任务视为 0；正倒序与状态筛选都保留。
+func TestListSortsByLiveSpeed(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "lgdm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	base := time.Now().UTC()
+	for i, id := range []string{"slow", "fast", "mid", "idle"} {
+		status := store.TaskStatus.Downloading
+		if id == "idle" {
+			status = store.TaskStatus.Paused
+		}
+		tk := &store.Task{
+			ID: id, URL: "http://example/" + id, SavePath: filepath.Join(dir, id+".bin"),
+			Protocol: string(protocol.ProtoHTTP), ChunkCount: 1, ChunkProgress: []int64{0},
+			Status: status, CreatedAt: base.Add(time.Duration(i) * time.Second),
+		}
+		if err := st.CreateTask(tk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sc := New(st)
+	for id, speed := range map[string]float64{"slow": 100, "fast": 900, "mid": 400} {
+		rj := &runningJob{task: &store.Task{ID: id}}
+		rj.lastSnapshot = engine.Progress{SpeedBPS: speed}
+		sc.jobs[id] = rj
+	}
+
+	ids := func(tasks []*store.Task) string {
+		out := make([]string, 0, len(tasks))
+		for _, tk := range tasks {
+			out = append(out, tk.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	desc, err := sc.List(store.FilterAll, store.SortSpeedDesc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(desc), "fast,mid,slow,idle"; got != want {
+		t.Fatalf("速度倒序 = %q, want %q", got, want)
+	}
+	asc, err := sc.List(store.FilterAll, store.SortSpeedAsc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(asc), "idle,slow,mid,fast"; got != want {
+		t.Fatalf("速度正序 = %q, want %q", got, want)
+	}
+	filtered, err := sc.List(store.FilterDownloading, store.SortSpeedDesc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(filtered), "fast,mid,slow"; got != want {
+		t.Fatalf("筛选+速度倒序 = %q, want %q", got, want)
 	}
 }

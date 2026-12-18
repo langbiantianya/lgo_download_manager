@@ -142,6 +142,8 @@ const (
 	SortSizeAsc      TaskSort = "size_asc"      // 按总大小正序（最小在前）
 	SortProgressDesc TaskSort = "progress_desc" // 按进度倒序（最接近完成在前）
 	SortProgressAsc  TaskSort = "progress_asc"  // 按进度正序（刚开始在前）
+	SortSpeedDesc    TaskSort = "speed_desc"    // 按当前下载速度倒序（最快在前）
+	SortSpeedAsc     TaskSort = "speed_asc"     // 按当前下载速度正序（最慢在前）
 	SortPriorityDesc TaskSort = "priority_desc" // 按优先级倒序（紧急在前）
 	SortStatusAsc    TaskSort = "status_asc"    // 按状态顺序
 	SortStatusDesc   TaskSort = "status_desc"   // 按状态倒序
@@ -152,7 +154,7 @@ func AllTaskSorts() []TaskSort {
 	return []TaskSort{
 		SortCreatedDesc, SortCreatedAsc, SortNameAsc, SortNameDesc,
 		SortSizeDesc, SortSizeAsc, SortProgressDesc, SortProgressAsc,
-		SortPriorityDesc, SortStatusAsc, SortStatusDesc,
+		SortSpeedDesc, SortSpeedAsc, SortPriorityDesc, SortStatusAsc, SortStatusDesc,
 	}
 }
 
@@ -183,6 +185,10 @@ func (s TaskSort) orderByClause() string {
 		return "ORDER BY CASE WHEN total_size > 0 THEN CAST(downloaded AS REAL)/total_size ELSE 0 END DESC, created_at DESC, id ASC"
 	case SortProgressAsc:
 		return "ORDER BY CASE WHEN total_size > 0 THEN CAST(downloaded AS REAL)/total_size ELSE 0 END ASC, created_at DESC, id ASC"
+	case SortSpeedDesc, SortSpeedAsc:
+		// 速度是运行期指标，不落库；调度器在内存中完成实际排序，
+		// 这里保留稳定的创建时间倒序作为基线（直接调用存储层时使用）。
+		return "ORDER BY created_at DESC, id ASC"
 	case SortPriorityDesc:
 		return "ORDER BY priority DESC, created_at DESC, id ASC"
 	case SortStatusAsc:

@@ -335,6 +335,8 @@ func TestSortLabel(t *testing.T) {
 		api.SortSizeAsc:      locales.SettingsSortSizeAsc,
 		api.SortProgressDesc: locales.SettingsSortProgressDesc,
 		api.SortProgressAsc:  locales.SettingsSortProgressAsc,
+		api.SortSpeedDesc:    locales.SettingsSortSpeedDesc,
+		api.SortSpeedAsc:     locales.SettingsSortSpeedAsc,
 		api.SortPriorityDesc: locales.SettingsSortPriorityDesc,
 		api.SortStatusAsc:    locales.SettingsSortStatusAsc,
 		api.SortStatusDesc:   locales.SettingsSortStatusDesc,

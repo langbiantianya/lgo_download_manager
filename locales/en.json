@@ -83,6 +83,8 @@
   "settingsSortSizeAsc": "Size (smallest first)",
   "settingsSortProgressDesc": "Progress (most complete first)",
   "settingsSortProgressAsc": "Progress (least complete first)",
+  "settingsSortSpeedDesc": "Download speed (fastest first)",
+  "settingsSortSpeedAsc": "Download speed (slowest first)",
   "settingsSortPriorityDesc": "Priority (urgent first)",
   "settingsSortStatusAsc": "Status (A-Z)",
   "settingsSortStatusDesc": "Status (Z-A)",

@@ -83,6 +83,8 @@
   "settingsSortSizeAsc": "Размер по возрастанию",
   "settingsSortProgressDesc": "Прогресс по убыванию",
   "settingsSortProgressAsc": "Прогресс по возрастанию",
+  "settingsSortSpeedDesc": "Скорость загрузки (сначала быстрые)",
+  "settingsSortSpeedAsc": "Скорость загрузки (сначала медленные)",
   "settingsSortPriorityDesc": "Приоритет по убыванию",
   "settingsSortStatusAsc": "Статус по возрастанию",
   "settingsSortStatusDesc": "Статус по убыванию",

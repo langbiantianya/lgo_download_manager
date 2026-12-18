@@ -881,6 +881,26 @@ func (msgs Messages) SettingsSortProgressAsc() string {
 	return Catalog.Format(msgs.locale, "settingsSortProgressAsc", nil)
 }
 
+// SettingsSortSpeedDesc says "下载速度倒序（最快在前）"
+// in the language the app shows.
+func SettingsSortSpeedDesc() string { return In(i18n.Locale()).SettingsSortSpeedDesc() }
+
+// SettingsSortSpeedDesc says "下载速度倒序（最快在前）"
+// in the language of msgs.
+func (msgs Messages) SettingsSortSpeedDesc() string {
+	return Catalog.Format(msgs.locale, "settingsSortSpeedDesc", nil)
+}
+
+// SettingsSortSpeedAsc says "下载速度正序（最慢在前）"
+// in the language the app shows.
+func SettingsSortSpeedAsc() string { return In(i18n.Locale()).SettingsSortSpeedAsc() }
+
+// SettingsSortSpeedAsc says "下载速度正序（最慢在前）"
+// in the language of msgs.
+func (msgs Messages) SettingsSortSpeedAsc() string {
+	return Catalog.Format(msgs.locale, "settingsSortSpeedAsc", nil)
+}
+
 // SettingsSortPriorityDesc says "优先级倒序（紧急在前）"
 // in the language the app shows.
 func SettingsSortPriorityDesc() string { return In(i18n.Locale()).SettingsSortPriorityDesc() }

@@ -835,6 +835,10 @@ func sortLabel(s api.TaskSort) string {
 		return locales.SettingsSortProgressDesc()
 	case api.SortProgressAsc:
 		return locales.SettingsSortProgressAsc()
+	case api.SortSpeedDesc:
+		return locales.SettingsSortSpeedDesc()
+	case api.SortSpeedAsc:
+		return locales.SettingsSortSpeedAsc()
 	case api.SortPriorityDesc:
 		return locales.SettingsSortPriorityDesc()
 	case api.SortStatusAsc:

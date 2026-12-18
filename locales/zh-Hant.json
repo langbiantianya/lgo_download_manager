@@ -83,6 +83,8 @@
   "settingsSortSizeAsc": "總大小正序（最小在前）",
   "settingsSortProgressDesc": "進度倒序（最接近完成在前）",
   "settingsSortProgressAsc": "進度正序（剛開始在前）",
+  "settingsSortSpeedDesc": "下載速度倒序（最快在前）",
+  "settingsSortSpeedAsc": "下載速度正序（最慢在前）",
   "settingsSortPriorityDesc": "優先級倒序（緊急在前）",
   "settingsSortStatusAsc": "狀態順序",
   "settingsSortStatusDesc": "狀態倒序",

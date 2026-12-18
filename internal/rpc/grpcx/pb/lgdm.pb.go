@@ -176,6 +176,8 @@ const (
 	TaskSort_TASK_SORT_PRIORITY_DESC TaskSort = 9
 	TaskSort_TASK_SORT_STATUS_ASC    TaskSort = 10
 	TaskSort_TASK_SORT_STATUS_DESC   TaskSort = 11
+	TaskSort_TASK_SORT_SPEED_DESC    TaskSort = 12
+	TaskSort_TASK_SORT_SPEED_ASC     TaskSort = 13
 )
 
 // Enum value maps for TaskSort.
@@ -193,6 +195,8 @@ var (
 		9:  "TASK_SORT_PRIORITY_DESC",
 		10: "TASK_SORT_STATUS_ASC",
 		11: "TASK_SORT_STATUS_DESC",
+		12: "TASK_SORT_SPEED_DESC",
+		13: "TASK_SORT_SPEED_ASC",
 	}
 	TaskSort_value = map[string]int32{
 		"TASK_SORT_UNSPECIFIED":   0,
@@ -207,6 +211,8 @@ var (
 		"TASK_SORT_PRIORITY_DESC": 9,
 		"TASK_SORT_STATUS_ASC":    10,
 		"TASK_SORT_STATUS_DESC":   11,
+		"TASK_SORT_SPEED_DESC":    12,
+		"TASK_SORT_SPEED_ASC":     13,
 	}
 )
 
@@ -2991,7 +2997,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x17STATUS_FILTER_COMPLETED\x10\x05\x12\x18\n" +
 	"\x14STATUS_FILTER_FAILED\x10\x06\x12\x1b\n" +
 	"\x17STATUS_FILTER_FILE_LOST\x10\a\x12\x19\n" +
-	"\x15STATUS_FILTER_SEEDING\x10\b*\xc9\x02\n" +
+	"\x15STATUS_FILTER_SEEDING\x10\b*\xfc\x02\n" +
 	"\bTaskSort\x12\x19\n" +
 	"\x15TASK_SORT_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16TASK_SORT_CREATED_DESC\x10\x01\x12\x19\n" +
@@ -3005,7 +3011,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x17TASK_SORT_PRIORITY_DESC\x10\t\x12\x18\n" +
 	"\x14TASK_SORT_STATUS_ASC\x10\n" +
 	"\x12\x19\n" +
-	"\x15TASK_SORT_STATUS_DESC\x10\v*n\n" +
+	"\x15TASK_SORT_STATUS_DESC\x10\v\x12\x18\n" +
+	"\x14TASK_SORT_SPEED_DESC\x10\f\x12\x17\n" +
+	"\x13TASK_SORT_SPEED_ASC\x10\r*n\n" +
 	"\tProxyMode\x12\x1a\n" +
 	"\x16PROXY_MODE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11PROXY_MODE_SYSTEM\x10\x01\x12\x17\n" +

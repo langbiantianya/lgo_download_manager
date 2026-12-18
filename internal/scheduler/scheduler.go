@@ -1626,8 +1626,50 @@ func (s *Scheduler) Delete(taskID string, deleteFiles bool) error {
 
 // UI 侧边栏应当传 FilterAll 或其它 StatusFilter 来获取子集。
 // 做种中已是持久化状态，直接由 store 在 SQL 层按状态过滤。
-func (s *Scheduler) List(filter store.StatusFilter, sort store.TaskSort) ([]*store.Task, error) {
-	return s.st.ListTasks(filter, sort)
+func (s *Scheduler) List(filter store.StatusFilter, order store.TaskSort) ([]*store.Task, error) {
+	if order == store.SortSpeedDesc || order == store.SortSpeedAsc {
+		tasks, err := s.st.ListTasks(filter, store.SortCreatedDesc)
+		if err != nil {
+			return nil, err
+		}
+		speeds := s.currentTaskSpeeds()
+		desc := order == store.SortSpeedDesc
+		sort.SliceStable(tasks, func(i, j int) bool {
+			si, sj := speeds[tasks[i].ID], speeds[tasks[j].ID]
+			if si == sj {
+				return false
+			}
+			if desc {
+				return si > sj
+			}
+			return si < sj
+		})
+		return tasks, nil
+	}
+	return s.st.ListTasks(filter, order)
+}
+
+// currentTaskSpeeds 采样各运行中任务的当前下载速度（字节/秒）。没有进度
+// 上报或已不在运行的任务视为 0。
+func (s *Scheduler) currentTaskSpeeds() map[string]float64 {
+	s.mu.Lock()
+	jobs := make(map[string]*runningJob, len(s.jobs))
+	for id, rj := range s.jobs {
+		if rj != nil {
+			jobs[id] = rj
+		}
+	}
+	s.mu.Unlock()
+	speeds := make(map[string]float64, len(jobs))
+	for id, rj := range jobs {
+		rj.dirtyMu.Lock()
+		sp := rj.lastSnapshot.SpeedBPS
+		rj.dirtyMu.Unlock()
+		if sp > 0 {
+			speeds[id] = sp
+		}
+	}
+	return speeds
 }
 
 // running 报告任务当前是否占着 slot（含准备阶段）。
