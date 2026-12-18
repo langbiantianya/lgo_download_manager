@@ -33,6 +33,7 @@ const (
 	DownloadService_DeleteTask_FullMethodName          = "/lgdm.v1.DownloadService/DeleteTask"
 	DownloadService_SetPriority_FullMethodName         = "/lgdm.v1.DownloadService/SetPriority"
 	DownloadService_EditTask_FullMethodName            = "/lgdm.v1.DownloadService/EditTask"
+	DownloadService_SetBTFiles_FullMethodName          = "/lgdm.v1.DownloadService/SetBTFiles"
 	DownloadService_ExportTorrent_FullMethodName       = "/lgdm.v1.DownloadService/ExportTorrent"
 	DownloadService_ResumeSeeding_FullMethodName       = "/lgdm.v1.DownloadService/ResumeSeeding"
 	DownloadService_StopSeeding_FullMethodName         = "/lgdm.v1.DownloadService/StopSeeding"
@@ -65,6 +66,7 @@ type DownloadServiceClient interface {
 	DeleteTask(ctx context.Context, in *DeleteRequest, opts ...grpc.CallOption) (*Empty, error)
 	SetPriority(ctx context.Context, in *SetPriorityRequest, opts ...grpc.CallOption) (*Empty, error)
 	EditTask(ctx context.Context, in *EditTaskRequest, opts ...grpc.CallOption) (*Empty, error)
+	SetBTFiles(ctx context.Context, in *SetBTFilesRequest, opts ...grpc.CallOption) (*Empty, error)
 	ExportTorrent(ctx context.Context, in *ExportTorrentRequest, opts ...grpc.CallOption) (*ExportTorrentResponse, error)
 	ResumeSeeding(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
 	StopSeeding(ctx context.Context, in *TaskRef, opts ...grpc.CallOption) (*Empty, error)
@@ -160,6 +162,16 @@ func (c *downloadServiceClient) EditTask(ctx context.Context, in *EditTaskReques
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Empty)
 	err := c.cc.Invoke(ctx, DownloadService_EditTask_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *downloadServiceClient) SetBTFiles(ctx context.Context, in *SetBTFilesRequest, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, DownloadService_SetBTFiles_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -304,6 +316,7 @@ type DownloadServiceServer interface {
 	DeleteTask(context.Context, *DeleteRequest) (*Empty, error)
 	SetPriority(context.Context, *SetPriorityRequest) (*Empty, error)
 	EditTask(context.Context, *EditTaskRequest) (*Empty, error)
+	SetBTFiles(context.Context, *SetBTFilesRequest) (*Empty, error)
 	ExportTorrent(context.Context, *ExportTorrentRequest) (*ExportTorrentResponse, error)
 	ResumeSeeding(context.Context, *TaskRef) (*Empty, error)
 	StopSeeding(context.Context, *TaskRef) (*Empty, error)
@@ -348,6 +361,9 @@ func (UnimplementedDownloadServiceServer) SetPriority(context.Context, *SetPrior
 }
 func (UnimplementedDownloadServiceServer) EditTask(context.Context, *EditTaskRequest) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method EditTask not implemented")
+}
+func (UnimplementedDownloadServiceServer) SetBTFiles(context.Context, *SetBTFilesRequest) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetBTFiles not implemented")
 }
 func (UnimplementedDownloadServiceServer) ExportTorrent(context.Context, *ExportTorrentRequest) (*ExportTorrentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ExportTorrent not implemented")
@@ -543,6 +559,24 @@ func _DownloadService_EditTask_Handler(srv interface{}, ctx context.Context, dec
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DownloadServiceServer).EditTask(ctx, req.(*EditTaskRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DownloadService_SetBTFiles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetBTFilesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DownloadServiceServer).SetBTFiles(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DownloadService_SetBTFiles_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DownloadServiceServer).SetBTFiles(ctx, req.(*SetBTFilesRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -776,6 +810,10 @@ var DownloadService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "EditTask",
 			Handler:    _DownloadService_EditTask_Handler,
+		},
+		{
+			MethodName: "SetBTFiles",
+			Handler:    _DownloadService_SetBTFiles_Handler,
 		},
 		{
 			MethodName: "ExportTorrent",

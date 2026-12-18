@@ -88,6 +88,7 @@ type stubCall struct {
 	SavePath   string
 	ChunkCount int
 	Mirrors    []string
+	Files      []string
 	Auth       api.AuthOptions
 	Filter     api.StatusFilter
 	Sort       api.TaskSort
@@ -119,6 +120,9 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		call.Auth = p.Auth
 	case *api.ExportTorrentParams:
 		call.TaskID = p.ID
+	case *api.SetBTFilesParams:
+		call.TaskID = p.TaskID
+		call.Files = append([]string(nil), p.Files...)
 	case *api.ProbeParams:
 		call.URL = p.URL
 	case *api.AddTaskInput:
@@ -173,7 +177,7 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 	case api.MethodExportTorrent:
 		out.(*api.ExportTorrentResult).Data = []byte{0x00, 0x01, 0xfe, 0xff, 't', 'o', 'r'}
 	case api.MethodStart, api.MethodPause, api.MethodResetTask, api.MethodDelete, api.MethodSetPriority,
-		api.MethodEditTask,
+		api.MethodEditTask, api.MethodSetBTFiles,
 		api.MethodResumeSeeding, api.MethodStopSeeding, api.MethodResetSourceProfiles:
 		// 无负载：调用序列本身就是断言对象。
 	}
@@ -361,7 +365,7 @@ func contractBTDetail() api.BTDetail {
 		Seeding:              true,
 		Complete:             false,
 		Files: []api.FileProgress{
-			{Path: "ubuntu.iso", Length: 4096, Completed: 1024},
+			{Path: "ubuntu.iso", Length: 4096, Completed: 1024, Selected: true},
 		},
 		Trackers: []string{"udp://tracker.example.com:6969"},
 	}
@@ -582,6 +586,7 @@ func contractCases() []contractCase {
 		{"BT 详情", nil, caseBTInfo},
 		{"编辑任务", nil, caseEditTask},
 		{"导出种子", nil, caseExportTorrent},
+		{"设置 BT 文件", nil, caseSetBTFiles},
 		{"重置源画像", nil, caseResetSourceProfiles},
 		{"保存设置往返", nil, caseSaveSettings},
 		{"恢复默认设置", nil, caseResetSettings},
@@ -810,6 +815,21 @@ func caseExportTorrent(t *testing.T, env *contractEnv) {
 	calls := env.h.callsOf(api.MethodExportTorrent)
 	if len(calls) != 1 || calls[0].TaskID != "t1" {
 		t.Fatalf("导出种子参数没原样送到服务端: %+v", calls)
+	}
+}
+
+// caseSetBTFiles 断言选择性下载文件列表能原样穿过线格式。
+func caseSetBTFiles(t *testing.T, env *contractEnv) {
+	files := []string{"docs/a.bin", "docs/b.bin"}
+	if err := env.cli.SetBTFiles("t1", files); err != nil {
+		t.Fatal(err)
+	}
+	calls := env.h.callsOf(api.MethodSetBTFiles)
+	if len(calls) != 1 || calls[0].TaskID != "t1" {
+		t.Fatalf("set_bt_files 参数没原样送到服务端: %+v", calls)
+	}
+	if len(calls[0].Files) != len(files) || calls[0].Files[0] != files[0] || calls[0].Files[1] != files[1] {
+		t.Fatalf("set_bt_files files = %v, want %v", calls[0].Files, files)
 	}
 }
 

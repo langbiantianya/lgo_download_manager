@@ -182,6 +182,25 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /lgdm.v1.DownloadService/set_bt_files:
+    post:
+      summary: 更新 BT 任务的选择性下载文件列表
+      operationId: setBtFiles
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetBTFilesParams" }
+      responses:
+        "200":
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/InternalError" }
   /lgdm.v1.DownloadService/export_torrent:
     post:
       summary: 导出 BT 任务的 .torrent 文件
@@ -455,6 +474,14 @@ components:
           type: array
           items: { type: string }
         auth: { $ref: "#/components/schemas/AuthOptions" }
+    SetBTFilesParams:
+      type: object
+      required: [task_id]
+      properties:
+        task_id: { type: string }
+        files:
+          type: array
+          items: { type: string }
     ExportTorrentParams:
       type: object
       required: [id]
@@ -640,6 +667,7 @@ components:
         path: { type: string }
         length: { type: integer, format: int64 }
         completed: { type: integer, format: int64 }
+        selected: { type: boolean }
     PeerInfo:
       type: object
       properties:

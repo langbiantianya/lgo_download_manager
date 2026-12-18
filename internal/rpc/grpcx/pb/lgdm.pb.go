@@ -607,6 +607,59 @@ func (x *EditTaskRequest) GetAuth() *AuthOptions {
 	return nil
 }
 
+// SetBTFilesRequest 是更新 BT 任务选择性下载文件列表的请求。
+type SetBTFilesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Files         []string               `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetBTFilesRequest) Reset() {
+	*x = SetBTFilesRequest{}
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetBTFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetBTFilesRequest) ProtoMessage() {}
+
+func (x *SetBTFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetBTFilesRequest.ProtoReflect.Descriptor instead.
+func (*SetBTFilesRequest) Descriptor() ([]byte, []int) {
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *SetBTFilesRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *SetBTFilesRequest) GetFiles() []string {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
 // ExportTorrentRequest 是导出 BT 任务 .torrent 的请求。
 type ExportTorrentRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -617,7 +670,7 @@ type ExportTorrentRequest struct {
 
 func (x *ExportTorrentRequest) Reset() {
 	*x = ExportTorrentRequest{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[5]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -629,7 +682,7 @@ func (x *ExportTorrentRequest) String() string {
 func (*ExportTorrentRequest) ProtoMessage() {}
 
 func (x *ExportTorrentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[5]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -642,7 +695,7 @@ func (x *ExportTorrentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportTorrentRequest.ProtoReflect.Descriptor instead.
 func (*ExportTorrentRequest) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{5}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ExportTorrentRequest) GetId() string {
@@ -662,7 +715,7 @@ type ExportTorrentResponse struct {
 
 func (x *ExportTorrentResponse) Reset() {
 	*x = ExportTorrentResponse{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[6]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -674,7 +727,7 @@ func (x *ExportTorrentResponse) String() string {
 func (*ExportTorrentResponse) ProtoMessage() {}
 
 func (x *ExportTorrentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[6]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -687,7 +740,7 @@ func (x *ExportTorrentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportTorrentResponse.ProtoReflect.Descriptor instead.
 func (*ExportTorrentResponse) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{6}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ExportTorrentResponse) GetData() []byte {
@@ -707,7 +760,7 @@ type BoolResponse struct {
 
 func (x *BoolResponse) Reset() {
 	*x = BoolResponse{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[7]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -719,7 +772,7 @@ func (x *BoolResponse) String() string {
 func (*BoolResponse) ProtoMessage() {}
 
 func (x *BoolResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[7]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -732,7 +785,7 @@ func (x *BoolResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BoolResponse.ProtoReflect.Descriptor instead.
 func (*BoolResponse) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{7}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *BoolResponse) GetValue() bool {
@@ -752,7 +805,7 @@ type ProbeRequest struct {
 
 func (x *ProbeRequest) Reset() {
 	*x = ProbeRequest{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[8]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -764,7 +817,7 @@ func (x *ProbeRequest) String() string {
 func (*ProbeRequest) ProtoMessage() {}
 
 func (x *ProbeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[8]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -777,7 +830,7 @@ func (x *ProbeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeRequest.ProtoReflect.Descriptor instead.
 func (*ProbeRequest) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{8}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ProbeRequest) GetUrl() string {
@@ -798,7 +851,7 @@ type BTFileEntry struct {
 
 func (x *BTFileEntry) Reset() {
 	*x = BTFileEntry{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[9]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -810,7 +863,7 @@ func (x *BTFileEntry) String() string {
 func (*BTFileEntry) ProtoMessage() {}
 
 func (x *BTFileEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[9]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -823,7 +876,7 @@ func (x *BTFileEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BTFileEntry.ProtoReflect.Descriptor instead.
 func (*BTFileEntry) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{9}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *BTFileEntry) GetPath() string {
@@ -854,7 +907,7 @@ type ProbeResponse struct {
 
 func (x *ProbeResponse) Reset() {
 	*x = ProbeResponse{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[10]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -866,7 +919,7 @@ func (x *ProbeResponse) String() string {
 func (*ProbeResponse) ProtoMessage() {}
 
 func (x *ProbeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[10]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -879,7 +932,7 @@ func (x *ProbeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeResponse.ProtoReflect.Descriptor instead.
 func (*ProbeResponse) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{10}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ProbeResponse) GetTotalSize() int64 {
@@ -924,7 +977,7 @@ type ListRequest struct {
 
 func (x *ListRequest) Reset() {
 	*x = ListRequest{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[11]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -936,7 +989,7 @@ func (x *ListRequest) String() string {
 func (*ListRequest) ProtoMessage() {}
 
 func (x *ListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[11]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -949,7 +1002,7 @@ func (x *ListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRequest.ProtoReflect.Descriptor instead.
 func (*ListRequest) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{11}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListRequest) GetFilter() StatusFilter {
@@ -976,7 +1029,7 @@ type ListResponse struct {
 
 func (x *ListResponse) Reset() {
 	*x = ListResponse{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[12]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -988,7 +1041,7 @@ func (x *ListResponse) String() string {
 func (*ListResponse) ProtoMessage() {}
 
 func (x *ListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[12]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1001,7 +1054,7 @@ func (x *ListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResponse.ProtoReflect.Descriptor instead.
 func (*ListResponse) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{12}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListResponse) GetTasks() []*Task {
@@ -1034,7 +1087,7 @@ type AuthOptions struct {
 
 func (x *AuthOptions) Reset() {
 	*x = AuthOptions{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[13]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1046,7 +1099,7 @@ func (x *AuthOptions) String() string {
 func (*AuthOptions) ProtoMessage() {}
 
 func (x *AuthOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[13]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1059,7 +1112,7 @@ func (x *AuthOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthOptions.ProtoReflect.Descriptor instead.
 func (*AuthOptions) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{13}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AuthOptions) GetUsername() string {
@@ -1168,7 +1221,7 @@ type AddTaskRequest struct {
 
 func (x *AddTaskRequest) Reset() {
 	*x = AddTaskRequest{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[14]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1180,7 +1233,7 @@ func (x *AddTaskRequest) String() string {
 func (*AddTaskRequest) ProtoMessage() {}
 
 func (x *AddTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[14]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1193,7 +1246,7 @@ func (x *AddTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddTaskRequest.ProtoReflect.Descriptor instead.
 func (*AddTaskRequest) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{14}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AddTaskRequest) GetUrl() string {
@@ -1276,7 +1329,7 @@ type AddTaskResponse struct {
 
 func (x *AddTaskResponse) Reset() {
 	*x = AddTaskResponse{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[15]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1288,7 +1341,7 @@ func (x *AddTaskResponse) String() string {
 func (*AddTaskResponse) ProtoMessage() {}
 
 func (x *AddTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[15]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1301,7 +1354,7 @@ func (x *AddTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddTaskResponse.ProtoReflect.Descriptor instead.
 func (*AddTaskResponse) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{15}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AddTaskResponse) GetTask() *Task {
@@ -1365,7 +1418,7 @@ type Task struct {
 
 func (x *Task) Reset() {
 	*x = Task{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[16]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1377,7 +1430,7 @@ func (x *Task) String() string {
 func (*Task) ProtoMessage() {}
 
 func (x *Task) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[16]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1390,7 +1443,7 @@ func (x *Task) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Task.ProtoReflect.Descriptor instead.
 func (*Task) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{16}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Task) GetId() string {
@@ -1706,7 +1759,7 @@ type Settings struct {
 
 func (x *Settings) Reset() {
 	*x = Settings{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[17]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1718,7 +1771,7 @@ func (x *Settings) String() string {
 func (*Settings) ProtoMessage() {}
 
 func (x *Settings) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[17]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1731,7 +1784,7 @@ func (x *Settings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Settings.ProtoReflect.Descriptor instead.
 func (*Settings) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{17}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Settings) GetDefaultSaveDir() string {
@@ -2059,7 +2112,7 @@ type GetSettingsResponse struct {
 
 func (x *GetSettingsResponse) Reset() {
 	*x = GetSettingsResponse{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[18]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2071,7 +2124,7 @@ func (x *GetSettingsResponse) String() string {
 func (*GetSettingsResponse) ProtoMessage() {}
 
 func (x *GetSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[18]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2084,7 +2137,7 @@ func (x *GetSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSettingsResponse.ProtoReflect.Descriptor instead.
 func (*GetSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{18}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GetSettingsResponse) GetSettings() *Settings {
@@ -2104,7 +2157,7 @@ type SaveSettingsRequest struct {
 
 func (x *SaveSettingsRequest) Reset() {
 	*x = SaveSettingsRequest{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[19]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2116,7 +2169,7 @@ func (x *SaveSettingsRequest) String() string {
 func (*SaveSettingsRequest) ProtoMessage() {}
 
 func (x *SaveSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[19]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2129,7 +2182,7 @@ func (x *SaveSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveSettingsRequest.ProtoReflect.Descriptor instead.
 func (*SaveSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{19}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *SaveSettingsRequest) GetSettings() *Settings {
@@ -2149,7 +2202,7 @@ type BTInfoRequest struct {
 
 func (x *BTInfoRequest) Reset() {
 	*x = BTInfoRequest{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[20]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2161,7 +2214,7 @@ func (x *BTInfoRequest) String() string {
 func (*BTInfoRequest) ProtoMessage() {}
 
 func (x *BTInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[20]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2174,7 +2227,7 @@ func (x *BTInfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BTInfoRequest.ProtoReflect.Descriptor instead.
 func (*BTInfoRequest) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{20}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *BTInfoRequest) GetTaskId() string {
@@ -2190,13 +2243,14 @@ type FileProgress struct {
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	Length        int64                  `protobuf:"varint,2,opt,name=length,proto3" json:"length,omitempty"`
 	Completed     int64                  `protobuf:"varint,3,opt,name=completed,proto3" json:"completed,omitempty"`
+	Selected      bool                   `protobuf:"varint,4,opt,name=selected,proto3" json:"selected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FileProgress) Reset() {
 	*x = FileProgress{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[21]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2208,7 +2262,7 @@ func (x *FileProgress) String() string {
 func (*FileProgress) ProtoMessage() {}
 
 func (x *FileProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[21]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2221,7 +2275,7 @@ func (x *FileProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileProgress.ProtoReflect.Descriptor instead.
 func (*FileProgress) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{21}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *FileProgress) GetPath() string {
@@ -2245,6 +2299,13 @@ func (x *FileProgress) GetCompleted() int64 {
 	return 0
 }
 
+func (x *FileProgress) GetSelected() bool {
+	if x != nil {
+		return x.Selected
+	}
+	return false
+}
+
 // PeerInfo 是当前已连接 peer 的实时快照。
 type PeerInfo struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2262,7 +2323,7 @@ type PeerInfo struct {
 
 func (x *PeerInfo) Reset() {
 	*x = PeerInfo{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[22]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2274,7 +2335,7 @@ func (x *PeerInfo) String() string {
 func (*PeerInfo) ProtoMessage() {}
 
 func (x *PeerInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[22]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2287,7 +2348,7 @@ func (x *PeerInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerInfo.ProtoReflect.Descriptor instead.
 func (*PeerInfo) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{22}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PeerInfo) GetAddr() string {
@@ -2360,7 +2421,7 @@ type TrackerStatus struct {
 
 func (x *TrackerStatus) Reset() {
 	*x = TrackerStatus{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[23]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2372,7 +2433,7 @@ func (x *TrackerStatus) String() string {
 func (*TrackerStatus) ProtoMessage() {}
 
 func (x *TrackerStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[23]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2385,7 +2446,7 @@ func (x *TrackerStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrackerStatus.ProtoReflect.Descriptor instead.
 func (*TrackerStatus) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{23}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *TrackerStatus) GetUrl() string {
@@ -2457,7 +2518,7 @@ type BTDetail struct {
 
 func (x *BTDetail) Reset() {
 	*x = BTDetail{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[24]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2469,7 +2530,7 @@ func (x *BTDetail) String() string {
 func (*BTDetail) ProtoMessage() {}
 
 func (x *BTDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[24]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2482,7 +2543,7 @@ func (x *BTDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BTDetail.ProtoReflect.Descriptor instead.
 func (*BTDetail) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{24}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *BTDetail) GetName() string {
@@ -2656,7 +2717,7 @@ type BTDetailResponse struct {
 
 func (x *BTDetailResponse) Reset() {
 	*x = BTDetailResponse{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[25]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2668,7 +2729,7 @@ func (x *BTDetailResponse) String() string {
 func (*BTDetailResponse) ProtoMessage() {}
 
 func (x *BTDetailResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[25]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2681,7 +2742,7 @@ func (x *BTDetailResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BTDetailResponse.ProtoReflect.Descriptor instead.
 func (*BTDetailResponse) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{25}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *BTDetailResponse) GetDetail() *BTDetail {
@@ -2713,7 +2774,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[26]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2725,7 +2786,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[26]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2738,7 +2799,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{26}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *Event) GetWhy() string {
@@ -2818,7 +2879,7 @@ type ShowAddTaskParams struct {
 
 func (x *ShowAddTaskParams) Reset() {
 	*x = ShowAddTaskParams{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[27]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2830,7 +2891,7 @@ func (x *ShowAddTaskParams) String() string {
 func (*ShowAddTaskParams) ProtoMessage() {}
 
 func (x *ShowAddTaskParams) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[27]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2843,7 +2904,7 @@ func (x *ShowAddTaskParams) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShowAddTaskParams.ProtoReflect.Descriptor instead.
 func (*ShowAddTaskParams) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{27}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ShowAddTaskParams) GetUrl() string {
@@ -2911,7 +2972,7 @@ type Message struct {
 
 func (x *Message) Reset() {
 	*x = Message{}
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[28]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2923,7 +2984,7 @@ func (x *Message) String() string {
 func (*Message) ProtoMessage() {}
 
 func (x *Message) ProtoReflect() protoreflect.Message {
-	mi := &file_lgdm_v1_lgdm_proto_msgTypes[28]
+	mi := &file_lgdm_v1_lgdm_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2936,7 +2997,7 @@ func (x *Message) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Message.ProtoReflect.Descriptor instead.
 func (*Message) Descriptor() ([]byte, []int) {
-	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{28}
+	return file_lgdm_v1_lgdm_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Message) GetKind() string {
@@ -3068,7 +3129,10 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"chunkCount\x12\x1a\n" +
 	"\bpriority\x18\x04 \x01(\x05R\bpriority\x12\x18\n" +
 	"\amirrors\x18\x05 \x03(\tR\amirrors\x12(\n" +
-	"\x04auth\x18\x06 \x01(\v2\x14.lgdm.v1.AuthOptionsR\x04auth\"&\n" +
+	"\x04auth\x18\x06 \x01(\v2\x14.lgdm.v1.AuthOptionsR\x04auth\"B\n" +
+	"\x11SetBTFilesRequest\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
+	"\x05files\x18\x02 \x03(\tR\x05files\"&\n" +
 	"\x14ExportTorrentRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"+\n" +
 	"\x15ExportTorrentResponse\x12\x12\n" +
@@ -3229,11 +3293,12 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x13SaveSettingsRequest\x12-\n" +
 	"\bsettings\x18\x01 \x01(\v2\x11.lgdm.v1.SettingsR\bsettings\"(\n" +
 	"\rBTInfoRequest\x12\x17\n" +
-	"\atask_id\x18\x01 \x01(\tR\x06taskId\"X\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\"t\n" +
 	"\fFileProgress\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06length\x18\x02 \x01(\x03R\x06length\x12\x1c\n" +
-	"\tcompleted\x18\x03 \x01(\x03R\tcompleted\"\xd6\x01\n" +
+	"\tcompleted\x18\x03 \x01(\x03R\tcompleted\x12\x1a\n" +
+	"\bselected\x18\x04 \x01(\bR\bselected\"\xd6\x01\n" +
 	"\bPeerInfo\x12\x12\n" +
 	"\x04addr\x18\x01 \x01(\tR\x04addr\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x18\n" +
@@ -3348,7 +3413,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x13PROTOCOL_KIND_HTTPS\x10\x02\x12\x15\n" +
 	"\x11PROTOCOL_KIND_FTP\x10\x03\x12\x18\n" +
 	"\x14PROTOCOL_KIND_WEBDAV\x10\x04\x12\x14\n" +
-	"\x10PROTOCOL_KIND_BT\x10\x052\xc7\b\n" +
+	"\x10PROTOCOL_KIND_BT\x10\x052\x81\t\n" +
 	"\x0fDownloadService\x123\n" +
 	"\x04List\x12\x14.lgdm.v1.ListRequest\x1a\x15.lgdm.v1.ListResponse\x12<\n" +
 	"\aAddTask\x12\x17.lgdm.v1.AddTaskRequest\x1a\x18.lgdm.v1.AddTaskResponse\x12-\n" +
@@ -3358,7 +3423,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\n" +
 	"DeleteTask\x12\x16.lgdm.v1.DeleteRequest\x1a\x0e.lgdm.v1.Empty\x12:\n" +
 	"\vSetPriority\x12\x1b.lgdm.v1.SetPriorityRequest\x1a\x0e.lgdm.v1.Empty\x124\n" +
-	"\bEditTask\x12\x18.lgdm.v1.EditTaskRequest\x1a\x0e.lgdm.v1.Empty\x12N\n" +
+	"\bEditTask\x12\x18.lgdm.v1.EditTaskRequest\x1a\x0e.lgdm.v1.Empty\x128\n" +
+	"\n" +
+	"SetBTFiles\x12\x1a.lgdm.v1.SetBTFilesRequest\x1a\x0e.lgdm.v1.Empty\x12N\n" +
 	"\rExportTorrent\x12\x1d.lgdm.v1.ExportTorrentRequest\x1a\x1e.lgdm.v1.ExportTorrentResponse\x121\n" +
 	"\rResumeSeeding\x12\x10.lgdm.v1.TaskRef\x1a\x0e.lgdm.v1.Empty\x12/\n" +
 	"\vStopSeeding\x12\x10.lgdm.v1.TaskRef\x1a\x0e.lgdm.v1.Empty\x126\n" +
@@ -3384,7 +3451,7 @@ func file_lgdm_v1_lgdm_proto_rawDescGZIP() []byte {
 }
 
 var file_lgdm_v1_lgdm_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_lgdm_v1_lgdm_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_lgdm_v1_lgdm_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_lgdm_v1_lgdm_proto_goTypes = []any{
 	(Status)(0),                   // 0: lgdm.v1.Status
 	(StatusFilter)(0),             // 1: lgdm.v1.StatusFilter
@@ -3396,93 +3463,96 @@ var file_lgdm_v1_lgdm_proto_goTypes = []any{
 	(*DeleteRequest)(nil),         // 7: lgdm.v1.DeleteRequest
 	(*SetPriorityRequest)(nil),    // 8: lgdm.v1.SetPriorityRequest
 	(*EditTaskRequest)(nil),       // 9: lgdm.v1.EditTaskRequest
-	(*ExportTorrentRequest)(nil),  // 10: lgdm.v1.ExportTorrentRequest
-	(*ExportTorrentResponse)(nil), // 11: lgdm.v1.ExportTorrentResponse
-	(*BoolResponse)(nil),          // 12: lgdm.v1.BoolResponse
-	(*ProbeRequest)(nil),          // 13: lgdm.v1.ProbeRequest
-	(*BTFileEntry)(nil),           // 14: lgdm.v1.BTFileEntry
-	(*ProbeResponse)(nil),         // 15: lgdm.v1.ProbeResponse
-	(*ListRequest)(nil),           // 16: lgdm.v1.ListRequest
-	(*ListResponse)(nil),          // 17: lgdm.v1.ListResponse
-	(*AuthOptions)(nil),           // 18: lgdm.v1.AuthOptions
-	(*AddTaskRequest)(nil),        // 19: lgdm.v1.AddTaskRequest
-	(*AddTaskResponse)(nil),       // 20: lgdm.v1.AddTaskResponse
-	(*Task)(nil),                  // 21: lgdm.v1.Task
-	(*Settings)(nil),              // 22: lgdm.v1.Settings
-	(*GetSettingsResponse)(nil),   // 23: lgdm.v1.GetSettingsResponse
-	(*SaveSettingsRequest)(nil),   // 24: lgdm.v1.SaveSettingsRequest
-	(*BTInfoRequest)(nil),         // 25: lgdm.v1.BTInfoRequest
-	(*FileProgress)(nil),          // 26: lgdm.v1.FileProgress
-	(*PeerInfo)(nil),              // 27: lgdm.v1.PeerInfo
-	(*TrackerStatus)(nil),         // 28: lgdm.v1.TrackerStatus
-	(*BTDetail)(nil),              // 29: lgdm.v1.BTDetail
-	(*BTDetailResponse)(nil),      // 30: lgdm.v1.BTDetailResponse
-	(*Event)(nil),                 // 31: lgdm.v1.Event
-	(*ShowAddTaskParams)(nil),     // 32: lgdm.v1.ShowAddTaskParams
-	(*Message)(nil),               // 33: lgdm.v1.Message
+	(*SetBTFilesRequest)(nil),     // 10: lgdm.v1.SetBTFilesRequest
+	(*ExportTorrentRequest)(nil),  // 11: lgdm.v1.ExportTorrentRequest
+	(*ExportTorrentResponse)(nil), // 12: lgdm.v1.ExportTorrentResponse
+	(*BoolResponse)(nil),          // 13: lgdm.v1.BoolResponse
+	(*ProbeRequest)(nil),          // 14: lgdm.v1.ProbeRequest
+	(*BTFileEntry)(nil),           // 15: lgdm.v1.BTFileEntry
+	(*ProbeResponse)(nil),         // 16: lgdm.v1.ProbeResponse
+	(*ListRequest)(nil),           // 17: lgdm.v1.ListRequest
+	(*ListResponse)(nil),          // 18: lgdm.v1.ListResponse
+	(*AuthOptions)(nil),           // 19: lgdm.v1.AuthOptions
+	(*AddTaskRequest)(nil),        // 20: lgdm.v1.AddTaskRequest
+	(*AddTaskResponse)(nil),       // 21: lgdm.v1.AddTaskResponse
+	(*Task)(nil),                  // 22: lgdm.v1.Task
+	(*Settings)(nil),              // 23: lgdm.v1.Settings
+	(*GetSettingsResponse)(nil),   // 24: lgdm.v1.GetSettingsResponse
+	(*SaveSettingsRequest)(nil),   // 25: lgdm.v1.SaveSettingsRequest
+	(*BTInfoRequest)(nil),         // 26: lgdm.v1.BTInfoRequest
+	(*FileProgress)(nil),          // 27: lgdm.v1.FileProgress
+	(*PeerInfo)(nil),              // 28: lgdm.v1.PeerInfo
+	(*TrackerStatus)(nil),         // 29: lgdm.v1.TrackerStatus
+	(*BTDetail)(nil),              // 30: lgdm.v1.BTDetail
+	(*BTDetailResponse)(nil),      // 31: lgdm.v1.BTDetailResponse
+	(*Event)(nil),                 // 32: lgdm.v1.Event
+	(*ShowAddTaskParams)(nil),     // 33: lgdm.v1.ShowAddTaskParams
+	(*Message)(nil),               // 34: lgdm.v1.Message
 }
 var file_lgdm_v1_lgdm_proto_depIdxs = []int32{
-	18, // 0: lgdm.v1.EditTaskRequest.auth:type_name -> lgdm.v1.AuthOptions
-	14, // 1: lgdm.v1.ProbeResponse.bt_files:type_name -> lgdm.v1.BTFileEntry
+	19, // 0: lgdm.v1.EditTaskRequest.auth:type_name -> lgdm.v1.AuthOptions
+	15, // 1: lgdm.v1.ProbeResponse.bt_files:type_name -> lgdm.v1.BTFileEntry
 	1,  // 2: lgdm.v1.ListRequest.filter:type_name -> lgdm.v1.StatusFilter
 	2,  // 3: lgdm.v1.ListRequest.sort:type_name -> lgdm.v1.TaskSort
-	21, // 4: lgdm.v1.ListResponse.tasks:type_name -> lgdm.v1.Task
+	22, // 4: lgdm.v1.ListResponse.tasks:type_name -> lgdm.v1.Task
 	3,  // 5: lgdm.v1.AuthOptions.proxy_mode:type_name -> lgdm.v1.ProxyMode
 	4,  // 6: lgdm.v1.AddTaskRequest.protocol:type_name -> lgdm.v1.ProtocolKind
-	18, // 7: lgdm.v1.AddTaskRequest.auth:type_name -> lgdm.v1.AuthOptions
-	21, // 8: lgdm.v1.AddTaskResponse.task:type_name -> lgdm.v1.Task
+	19, // 7: lgdm.v1.AddTaskRequest.auth:type_name -> lgdm.v1.AuthOptions
+	22, // 8: lgdm.v1.AddTaskResponse.task:type_name -> lgdm.v1.Task
 	0,  // 9: lgdm.v1.Task.status:type_name -> lgdm.v1.Status
 	2,  // 10: lgdm.v1.Settings.task_sort:type_name -> lgdm.v1.TaskSort
 	3,  // 11: lgdm.v1.Settings.proxy_mode:type_name -> lgdm.v1.ProxyMode
-	22, // 12: lgdm.v1.GetSettingsResponse.settings:type_name -> lgdm.v1.Settings
-	22, // 13: lgdm.v1.SaveSettingsRequest.settings:type_name -> lgdm.v1.Settings
-	26, // 14: lgdm.v1.BTDetail.files:type_name -> lgdm.v1.FileProgress
-	27, // 15: lgdm.v1.BTDetail.peer_list:type_name -> lgdm.v1.PeerInfo
-	28, // 16: lgdm.v1.BTDetail.tracker_statuses:type_name -> lgdm.v1.TrackerStatus
-	29, // 17: lgdm.v1.BTDetailResponse.detail:type_name -> lgdm.v1.BTDetail
-	21, // 18: lgdm.v1.Event.task:type_name -> lgdm.v1.Task
-	31, // 19: lgdm.v1.Message.event:type_name -> lgdm.v1.Event
-	32, // 20: lgdm.v1.Message.show_add_task:type_name -> lgdm.v1.ShowAddTaskParams
-	16, // 21: lgdm.v1.DownloadService.List:input_type -> lgdm.v1.ListRequest
-	19, // 22: lgdm.v1.DownloadService.AddTask:input_type -> lgdm.v1.AddTaskRequest
+	23, // 12: lgdm.v1.GetSettingsResponse.settings:type_name -> lgdm.v1.Settings
+	23, // 13: lgdm.v1.SaveSettingsRequest.settings:type_name -> lgdm.v1.Settings
+	27, // 14: lgdm.v1.BTDetail.files:type_name -> lgdm.v1.FileProgress
+	28, // 15: lgdm.v1.BTDetail.peer_list:type_name -> lgdm.v1.PeerInfo
+	29, // 16: lgdm.v1.BTDetail.tracker_statuses:type_name -> lgdm.v1.TrackerStatus
+	30, // 17: lgdm.v1.BTDetailResponse.detail:type_name -> lgdm.v1.BTDetail
+	22, // 18: lgdm.v1.Event.task:type_name -> lgdm.v1.Task
+	32, // 19: lgdm.v1.Message.event:type_name -> lgdm.v1.Event
+	33, // 20: lgdm.v1.Message.show_add_task:type_name -> lgdm.v1.ShowAddTaskParams
+	17, // 21: lgdm.v1.DownloadService.List:input_type -> lgdm.v1.ListRequest
+	20, // 22: lgdm.v1.DownloadService.AddTask:input_type -> lgdm.v1.AddTaskRequest
 	6,  // 23: lgdm.v1.DownloadService.StartTask:input_type -> lgdm.v1.TaskRef
 	6,  // 24: lgdm.v1.DownloadService.PauseTask:input_type -> lgdm.v1.TaskRef
 	6,  // 25: lgdm.v1.DownloadService.ResetTask:input_type -> lgdm.v1.TaskRef
 	7,  // 26: lgdm.v1.DownloadService.DeleteTask:input_type -> lgdm.v1.DeleteRequest
 	8,  // 27: lgdm.v1.DownloadService.SetPriority:input_type -> lgdm.v1.SetPriorityRequest
 	9,  // 28: lgdm.v1.DownloadService.EditTask:input_type -> lgdm.v1.EditTaskRequest
-	10, // 29: lgdm.v1.DownloadService.ExportTorrent:input_type -> lgdm.v1.ExportTorrentRequest
-	6,  // 30: lgdm.v1.DownloadService.ResumeSeeding:input_type -> lgdm.v1.TaskRef
-	6,  // 31: lgdm.v1.DownloadService.StopSeeding:input_type -> lgdm.v1.TaskRef
-	6,  // 32: lgdm.v1.DownloadService.IsPreparing:input_type -> lgdm.v1.TaskRef
-	13, // 33: lgdm.v1.DownloadService.Probe:input_type -> lgdm.v1.ProbeRequest
-	5,  // 34: lgdm.v1.DownloadService.GetSettings:input_type -> lgdm.v1.Empty
-	24, // 35: lgdm.v1.DownloadService.SaveSettings:input_type -> lgdm.v1.SaveSettingsRequest
-	5,  // 36: lgdm.v1.DownloadService.ResetSettings:input_type -> lgdm.v1.Empty
-	5,  // 37: lgdm.v1.DownloadService.ResetSourceProfiles:input_type -> lgdm.v1.Empty
-	25, // 38: lgdm.v1.DownloadService.BTTaskDetail:input_type -> lgdm.v1.BTInfoRequest
-	5,  // 39: lgdm.v1.DownloadService.StreamMessages:input_type -> lgdm.v1.Empty
-	17, // 40: lgdm.v1.DownloadService.List:output_type -> lgdm.v1.ListResponse
-	20, // 41: lgdm.v1.DownloadService.AddTask:output_type -> lgdm.v1.AddTaskResponse
-	5,  // 42: lgdm.v1.DownloadService.StartTask:output_type -> lgdm.v1.Empty
-	5,  // 43: lgdm.v1.DownloadService.PauseTask:output_type -> lgdm.v1.Empty
-	5,  // 44: lgdm.v1.DownloadService.ResetTask:output_type -> lgdm.v1.Empty
-	5,  // 45: lgdm.v1.DownloadService.DeleteTask:output_type -> lgdm.v1.Empty
-	5,  // 46: lgdm.v1.DownloadService.SetPriority:output_type -> lgdm.v1.Empty
-	5,  // 47: lgdm.v1.DownloadService.EditTask:output_type -> lgdm.v1.Empty
-	11, // 48: lgdm.v1.DownloadService.ExportTorrent:output_type -> lgdm.v1.ExportTorrentResponse
-	5,  // 49: lgdm.v1.DownloadService.ResumeSeeding:output_type -> lgdm.v1.Empty
-	5,  // 50: lgdm.v1.DownloadService.StopSeeding:output_type -> lgdm.v1.Empty
-	12, // 51: lgdm.v1.DownloadService.IsPreparing:output_type -> lgdm.v1.BoolResponse
-	15, // 52: lgdm.v1.DownloadService.Probe:output_type -> lgdm.v1.ProbeResponse
-	23, // 53: lgdm.v1.DownloadService.GetSettings:output_type -> lgdm.v1.GetSettingsResponse
-	5,  // 54: lgdm.v1.DownloadService.SaveSettings:output_type -> lgdm.v1.Empty
-	23, // 55: lgdm.v1.DownloadService.ResetSettings:output_type -> lgdm.v1.GetSettingsResponse
-	5,  // 56: lgdm.v1.DownloadService.ResetSourceProfiles:output_type -> lgdm.v1.Empty
-	30, // 57: lgdm.v1.DownloadService.BTTaskDetail:output_type -> lgdm.v1.BTDetailResponse
-	33, // 58: lgdm.v1.DownloadService.StreamMessages:output_type -> lgdm.v1.Message
-	40, // [40:59] is the sub-list for method output_type
-	21, // [21:40] is the sub-list for method input_type
+	10, // 29: lgdm.v1.DownloadService.SetBTFiles:input_type -> lgdm.v1.SetBTFilesRequest
+	11, // 30: lgdm.v1.DownloadService.ExportTorrent:input_type -> lgdm.v1.ExportTorrentRequest
+	6,  // 31: lgdm.v1.DownloadService.ResumeSeeding:input_type -> lgdm.v1.TaskRef
+	6,  // 32: lgdm.v1.DownloadService.StopSeeding:input_type -> lgdm.v1.TaskRef
+	6,  // 33: lgdm.v1.DownloadService.IsPreparing:input_type -> lgdm.v1.TaskRef
+	14, // 34: lgdm.v1.DownloadService.Probe:input_type -> lgdm.v1.ProbeRequest
+	5,  // 35: lgdm.v1.DownloadService.GetSettings:input_type -> lgdm.v1.Empty
+	25, // 36: lgdm.v1.DownloadService.SaveSettings:input_type -> lgdm.v1.SaveSettingsRequest
+	5,  // 37: lgdm.v1.DownloadService.ResetSettings:input_type -> lgdm.v1.Empty
+	5,  // 38: lgdm.v1.DownloadService.ResetSourceProfiles:input_type -> lgdm.v1.Empty
+	26, // 39: lgdm.v1.DownloadService.BTTaskDetail:input_type -> lgdm.v1.BTInfoRequest
+	5,  // 40: lgdm.v1.DownloadService.StreamMessages:input_type -> lgdm.v1.Empty
+	18, // 41: lgdm.v1.DownloadService.List:output_type -> lgdm.v1.ListResponse
+	21, // 42: lgdm.v1.DownloadService.AddTask:output_type -> lgdm.v1.AddTaskResponse
+	5,  // 43: lgdm.v1.DownloadService.StartTask:output_type -> lgdm.v1.Empty
+	5,  // 44: lgdm.v1.DownloadService.PauseTask:output_type -> lgdm.v1.Empty
+	5,  // 45: lgdm.v1.DownloadService.ResetTask:output_type -> lgdm.v1.Empty
+	5,  // 46: lgdm.v1.DownloadService.DeleteTask:output_type -> lgdm.v1.Empty
+	5,  // 47: lgdm.v1.DownloadService.SetPriority:output_type -> lgdm.v1.Empty
+	5,  // 48: lgdm.v1.DownloadService.EditTask:output_type -> lgdm.v1.Empty
+	5,  // 49: lgdm.v1.DownloadService.SetBTFiles:output_type -> lgdm.v1.Empty
+	12, // 50: lgdm.v1.DownloadService.ExportTorrent:output_type -> lgdm.v1.ExportTorrentResponse
+	5,  // 51: lgdm.v1.DownloadService.ResumeSeeding:output_type -> lgdm.v1.Empty
+	5,  // 52: lgdm.v1.DownloadService.StopSeeding:output_type -> lgdm.v1.Empty
+	13, // 53: lgdm.v1.DownloadService.IsPreparing:output_type -> lgdm.v1.BoolResponse
+	16, // 54: lgdm.v1.DownloadService.Probe:output_type -> lgdm.v1.ProbeResponse
+	24, // 55: lgdm.v1.DownloadService.GetSettings:output_type -> lgdm.v1.GetSettingsResponse
+	5,  // 56: lgdm.v1.DownloadService.SaveSettings:output_type -> lgdm.v1.Empty
+	24, // 57: lgdm.v1.DownloadService.ResetSettings:output_type -> lgdm.v1.GetSettingsResponse
+	5,  // 58: lgdm.v1.DownloadService.ResetSourceProfiles:output_type -> lgdm.v1.Empty
+	31, // 59: lgdm.v1.DownloadService.BTTaskDetail:output_type -> lgdm.v1.BTDetailResponse
+	34, // 60: lgdm.v1.DownloadService.StreamMessages:output_type -> lgdm.v1.Message
+	41, // [41:61] is the sub-list for method output_type
+	21, // [21:41] is the sub-list for method input_type
 	21, // [21:21] is the sub-list for extension type_name
 	21, // [21:21] is the sub-list for extension extendee
 	0,  // [0:21] is the sub-list for field type_name
@@ -3493,7 +3563,7 @@ func file_lgdm_v1_lgdm_proto_init() {
 	if File_lgdm_v1_lgdm_proto != nil {
 		return
 	}
-	file_lgdm_v1_lgdm_proto_msgTypes[28].OneofWrappers = []any{
+	file_lgdm_v1_lgdm_proto_msgTypes[29].OneofWrappers = []any{
 		(*Message_Event)(nil),
 		(*Message_Show)(nil),
 		(*Message_ShowAddTask)(nil),
@@ -3507,7 +3577,7 @@ func file_lgdm_v1_lgdm_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgdm_v1_lgdm_proto_rawDesc), len(file_lgdm_v1_lgdm_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   29,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

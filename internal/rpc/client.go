@@ -30,6 +30,7 @@ type Client interface {
 	Delete(taskID string, deleteFiles bool) error
 	SetPriority(taskID string, priority int) error
 	EditTask(params api.EditTaskParams) error
+	SetBTFiles(taskID string, files []string) error
 	ExportTorrent(taskID string) ([]byte, error)
 	ResumeSeeding(taskID string) error
 	StopSeeding(taskID string) error
@@ -385,6 +386,11 @@ func (c *client) SetPriority(taskID string, priority int) error {
 // EditTask 修改任务可编辑参数。
 func (c *client) EditTask(params api.EditTaskParams) error {
 	return c.call(c.session(), api.MethodEditTask, &params, &api.Empty{})
+}
+
+// SetBTFiles 更新 BT 任务的选择性下载文件列表。
+func (c *client) SetBTFiles(taskID string, files []string) error {
+	return c.call(c.session(), api.MethodSetBTFiles, &api.SetBTFilesParams{TaskID: taskID, Files: files}, &api.Empty{})
 }
 
 // ExportTorrent 返回 BT 任务可导出的 .torrent 文件内容。

@@ -25,6 +25,7 @@ service DownloadService {
   rpc DeleteTask(DeleteRequest) returns (Empty);
   rpc SetPriority(SetPriorityRequest) returns (Empty);
   rpc EditTask(EditTaskRequest) returns (Empty);
+  rpc SetBTFiles(SetBTFilesRequest) returns (Empty);
   rpc ExportTorrent(ExportTorrentRequest) returns (ExportTorrentResponse);
   rpc ResumeSeeding(TaskRef) returns (Empty);
   rpc StopSeeding(TaskRef) returns (Empty);
@@ -120,6 +121,12 @@ message EditTaskRequest {
   int32 priority = 4;
   repeated string mirrors = 5;
   AuthOptions auth = 6;
+}
+
+// SetBTFilesRequest 是更新 BT 任务选择性下载文件列表的请求。
+message SetBTFilesRequest {
+  string task_id = 1;
+  repeated string files = 2;
 }
 
 // ExportTorrentRequest 是导出 BT 任务 .torrent 的请求。
@@ -336,6 +343,7 @@ message FileProgress {
   string path = 1;
   int64 length = 2;
   int64 completed = 3;
+  bool selected = 4;
 }
 
 // PeerInfo 是当前已连接 peer 的实时快照。

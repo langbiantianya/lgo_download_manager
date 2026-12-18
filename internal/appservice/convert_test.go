@@ -139,7 +139,7 @@ func TestToAPIBTDetail(t *testing.T) {
 		SpeedBPS: 2, UploadBPS: 3, Peers: 4, TotalPeers: 5, Seeders: 6,
 		Leechers: 7, PieceLength: 8, Pieces: 9, PiecesDone: 10,
 		PieceBuckets: []uint8{1, 2}, CompletePieceBuckets: []uint8{0, 2}, Seeding: true, Complete: true,
-		Files:           []bittorrent.FileProgress{{Path: "p", Length: 1, Completed: 2}},
+		Files:           []bittorrent.FileProgress{{Path: "p", Length: 1, Completed: 2, Selected: true}},
 		Trackers:        []string{"t"},
 		PeerList:        []bittorrent.PeerInfo{{Addr: "a", Source: "s", Network: "tcp", DownBPS: 1, UpBPS: 2, Downloaded: 3, Uploaded: 4, Pieces: 5}},
 		TrackerStatuses: []bittorrent.TrackerStatus{{URL: "t", Status: "working", Message: "m", Successes: 2, Failures: 1}},
@@ -147,7 +147,7 @@ func TestToAPIBTDetail(t *testing.T) {
 	}
 	got := toAPIBTDetail(src)
 	if got.InfoHash != "h" || got.PieceBuckets[1] != 2 || got.CompletePieceBuckets[1] != 2 || got.Files[0].Path != "p" ||
-		got.State != "downloading" || got.PeerList[0].Addr != "a" || got.TrackerStatuses[0].Status != "working" {
+		got.State != "downloading" || !got.Files[0].Selected || got.PeerList[0].Addr != "a" || got.TrackerStatuses[0].Status != "working" {
 		t.Fatalf("BT 详情转换不对: %+v", got)
 	}
 }

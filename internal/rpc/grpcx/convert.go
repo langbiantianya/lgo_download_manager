@@ -483,6 +483,7 @@ func btDetailToPB(d *api.BTDetail) *pb.BTDetail {
 			Path:      f.Path,
 			Length:    f.Length,
 			Completed: f.Completed,
+			Selected:  f.Selected,
 		})
 	}
 	buckets := make([]uint32, 0, len(d.PieceBuckets))
@@ -554,6 +555,7 @@ func btDetailFromPB(d *pb.BTDetail) *api.BTDetail {
 			Path:      f.GetPath(),
 			Length:    f.GetLength(),
 			Completed: f.GetCompleted(),
+			Selected:  f.GetSelected(),
 		})
 	}
 	buckets := make([]uint8, 0, len(d.GetPieceBuckets()))

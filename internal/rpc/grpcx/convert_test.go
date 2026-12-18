@@ -171,7 +171,7 @@ func TestBTDetailRoundTrip(t *testing.T) {
 		Leechers: 7, PieceLength: 8, Pieces: 9, PiecesDone: 10,
 		PieceBuckets: []uint8{1, 2}, CompletePieceBuckets: []uint8{0, 2},
 		Seeding: true, Complete: true,
-		Files:           []api.FileProgress{{Path: "p", Length: 1, Completed: 2}},
+		Files:           []api.FileProgress{{Path: "p", Length: 1, Completed: 2, Selected: true}},
 		Trackers:        []string{"t"},
 		PeerList:        []api.PeerInfo{{Addr: "a", Source: "s", Network: "tcp", DownBPS: 1, UpBPS: 2, Downloaded: 3, Uploaded: 4, Pieces: 5}},
 		TrackerStatuses: []api.TrackerStatus{{URL: "t", Status: "working", Message: "m", Successes: 2, Failures: 1}},

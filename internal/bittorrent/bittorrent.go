@@ -142,6 +142,16 @@ const (
 	btStateSeeding     = "seeding"
 )
 
+// Detail.State 的导出取值，供调度器重建离线详情时复用。
+const (
+	StateMetadata    = btStateMetadata
+	StateSearching   = btStateSearching
+	StateStalled     = btStateStalled
+	StateDownloading = btStateDownloading
+	StateCompleted   = btStateCompleted
+	StateSeeding     = btStateSeeding
+)
+
 // trackerStateBook 记录客户端最近的 tracker announce 状态。回调可能在
 // anacrolix 持有客户端锁时触发,因此使用独立互斥锁,不在锁内调用客户端。
 type trackerStateBook struct {
@@ -301,6 +311,8 @@ type FileProgress struct {
 	// Length 是文件字节数;Completed 是已完成字节数。
 	Length    int64
 	Completed int64
+	// Selected 表示该文件是否在选择性下载范围内（未设置选择时全部为 true）。
+	Selected bool
 }
 
 // PeerInfo 是当前已连接 peer 的实时快照。
@@ -1258,20 +1270,34 @@ func (h *Handle) Detail() Detail {
 	d.PieceBuckets = h.pieceBuckets(info.PieceLength, info.TotalLength(), info.NumPieces())
 	d.CompletePieceBuckets = h.completeBuckets(info.PieceLength, info.TotalLength(), info.NumPieces())
 
-	files, selActive, selRanges := h.selectedFilesForRead()
-	d.Files = make([]FileProgress, 0, len(files))
-	for _, f := range files {
+	h.optsMu.Lock()
+	wantFiles := append([]string(nil), h.files...)
+	h.optsMu.Unlock()
+	allFiles, chosenFiles, selActive, selRanges, _ := selectTorrentFiles(h.t, wantFiles)
+	chosenSet := make(map[*torrent.File]struct{}, len(chosenFiles))
+	for _, f := range chosenFiles {
+		chosenSet[f] = struct{}{}
+	}
+	d.Files = make([]FileProgress, 0, len(allFiles))
+	for _, f := range allFiles {
+		selected := true
+		if selActive {
+			_, selected = chosenSet[f]
+		}
 		length := f.Length()
 		done := f.BytesCompleted()
 		if done > length {
 			done = length
 		}
-		d.Total += length
-		d.Downloaded += done
+		if selected {
+			d.Total += length
+			d.Downloaded += done
+		}
 		d.Files = append(d.Files, FileProgress{
 			Path:      filepath.ToSlash(f.Path()),
 			Length:    length,
 			Completed: done,
+			Selected:  selected,
 		})
 	}
 

@@ -122,6 +122,13 @@ func (m *mockHandler) Call(ctx context.Context, method string, in, out any) erro
 		if _, ok := out.(*api.Empty); !ok {
 			return errors.New("mock: 响应类型不对")
 		}
+	case api.MethodSetBTFiles:
+		if _, ok := in.(*api.SetBTFilesParams); !ok {
+			return errors.New("mock: 请求类型不对")
+		}
+		if _, ok := out.(*api.Empty); !ok {
+			return errors.New("mock: 响应类型不对")
+		}
 	case api.MethodExportTorrent:
 		o, ok := out.(*api.ExportTorrentResult)
 		if !ok {
@@ -747,6 +754,7 @@ func TestCallRejectsWrongTypesForEveryMethod(t *testing.T) {
 		{api.MethodDelete, &api.DeleteParams{}, &api.Empty{}},
 		{api.MethodSetPriority, &api.SetPriorityParams{}, &api.Empty{}},
 		{api.MethodEditTask, &api.EditTaskParams{}, &api.Empty{}},
+		{api.MethodSetBTFiles, &api.SetBTFilesParams{}, &api.Empty{}},
 		{api.MethodExportTorrent, &api.ExportTorrentParams{}, &api.ExportTorrentResult{}},
 		{api.MethodResumeSeeding, &api.TaskRef{}, &api.Empty{}},
 		{api.MethodStopSeeding, &api.TaskRef{}, &api.Empty{}},

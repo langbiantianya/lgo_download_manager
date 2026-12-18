@@ -297,6 +297,44 @@ func (s *Scheduler) ExportTorrent(ctx context.Context, taskID string) ([]byte, e
 	return nil, fmt.Errorf("scheduler: torrent metadata for task %s is not available yet", taskID)
 }
 
+// SetBTFiles 更新 BT 任务的选择性下载文件列表并立即应用到活动句柄。
+// files 为空表示下载种子内全部文件；只允许修改尚未完成/做种的任务。
+func (s *Scheduler) SetBTFiles(taskID string, files []string) error {
+	if s == nil || s.st == nil {
+		return errors.New("scheduler: unavailable")
+	}
+	normalized, err := normalizeBTFiles(files)
+	if err != nil {
+		return err
+	}
+	tk, err := s.st.GetTask(taskID)
+	if err != nil {
+		return fmt.Errorf("scheduler: %w", err)
+	}
+	if !IsBittorrentTask(tk) {
+		return fmt.Errorf("scheduler: task %s is not a bittorrent task", taskID)
+	}
+	if tk.Status == store.TaskStatus.Completed || tk.Status == store.TaskStatus.Seeding {
+		return errors.New("scheduler: cannot change file selection after completion")
+	}
+	s.btTasksMu.Lock()
+	h := s.btTasks[taskID]
+	s.btTasksMu.Unlock()
+	if h == nil || h.Closed() {
+		return fmt.Errorf("scheduler: bt task %s is not active", taskID)
+	}
+	if err := s.st.UpdateTaskBTFiles(taskID, normalized); err != nil {
+		return fmt.Errorf("scheduler: persist bt files: %w", err)
+	}
+	if err := h.SetFilePriority(normalized); err != nil {
+		return err
+	}
+	if fresh, ferr := s.st.GetTask(taskID); ferr == nil && fresh != nil {
+		s.publish(Event{Why: "updated", Task: fresh.Clone()})
+	}
+	return nil
+}
+
 // BTTaskDetail 返回 BT 任务的实时详情快照(种子哈希、分片、上下行速度、
 // peer 构成、tracker 与文件清单)。
 //
@@ -346,6 +384,8 @@ func cloneBTDetail(d *bittorrent.Detail) *bittorrent.Detail {
 	c.CompletePieceBuckets = append([]uint8(nil), d.CompletePieceBuckets...)
 	c.Files = append([]bittorrent.FileProgress(nil), d.Files...)
 	c.Trackers = append([]string(nil), d.Trackers...)
+	c.TrackerStatuses = append([]bittorrent.TrackerStatus(nil), d.TrackerStatuses...)
+	c.PeerList = append([]bittorrent.PeerInfo(nil), d.PeerList...)
 	return &c
 }
 
@@ -406,6 +446,7 @@ func (s *Scheduler) completedBTDetail(taskID string, tk *store.Task) *bittorrent
 		d.UploadBPS = 0
 		d.Seeding = false
 		d.Complete = true
+		d.State = bittorrent.StateCompleted
 		// 缓存里的上传量是缓存那一刻的累计值,库里记的是最新的累计值
 		// (做种停止时才落库),取较大的那个。
 		if tk != nil && tk.BTUploaded > d.Uploaded {
@@ -439,7 +480,7 @@ func (s *Scheduler) btDetailFromStore(tk *store.Task) *bittorrent.Detail {
 		d.PieceLength = sum.PieceLength
 		d.Pieces = sum.Pieces
 		d.Total = sum.Total
-		// 选择性下载只展示选中的文件(与实时 Detail 口径一致)。
+		// 列出全部文件并标记选中状态;进度统计仍只累计选中的文件。
 		allow := make(map[string]struct{}, len(tk.BTFiles))
 		for _, f := range tk.BTFiles {
 			rel := strings.TrimPrefix(strings.ReplaceAll(f, "\\", "/"), "./")
@@ -451,32 +492,36 @@ func (s *Scheduler) btDetailFromStore(tk *store.Task) *bittorrent.Detail {
 			if d.Name != "" {
 				rel = strings.TrimPrefix(f.Path, strings.TrimSuffix(d.Name, "/")+"/")
 			}
-			if len(allow) > 0 {
-				if _, ok := allow[rel]; !ok {
-					if _, ok2 := allow[f.Path]; !ok2 {
-						continue
-					}
+			selected := len(allow) == 0
+			if !selected {
+				if _, ok := allow[rel]; ok {
+					selected = true
+				} else if _, ok2 := allow[f.Path]; ok2 {
+					selected = true
 				}
 			}
 			done := int64(0)
-			if tk.Status == store.TaskStatus.Completed || tk.Status == store.TaskStatus.Seeding {
-				done = f.Length
-			} else if progressIdx < len(tk.ChunkProgress) {
-				done = tk.ChunkProgress[progressIdx]
-				if done < 0 {
-					done = 0
-				}
-				if done > f.Length {
+			if selected {
+				if tk.Status == store.TaskStatus.Completed || tk.Status == store.TaskStatus.Seeding {
 					done = f.Length
+				} else if progressIdx < len(tk.ChunkProgress) {
+					done = tk.ChunkProgress[progressIdx]
+					if done < 0 {
+						done = 0
+					}
+					if done > f.Length {
+						done = f.Length
+					}
 				}
+				progressIdx++
+				d.Downloaded += done
 			}
-			progressIdx++
 			d.Files = append(d.Files, bittorrent.FileProgress{
 				Path:      f.Path,
 				Length:    f.Length,
 				Completed: done,
+				Selected:  selected,
 			})
-			d.Downloaded += done
 		}
 	}
 	if d.Name == "" {
@@ -490,6 +535,7 @@ func (s *Scheduler) btDetailFromStore(tk *store.Task) *bittorrent.Detail {
 	d.Uploaded = tk.BTUploaded
 	if tk.Status == store.TaskStatus.Completed || tk.Status == store.TaskStatus.Seeding {
 		d.Complete = true
+		d.State = bittorrent.StateCompleted
 		if tk.TotalSize > 0 {
 			d.Downloaded = tk.TotalSize
 		} else if d.Downloaded == 0 && tk.Downloaded > 0 {

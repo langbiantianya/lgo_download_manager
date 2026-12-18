@@ -33,10 +33,23 @@ type btStubService struct {
 	nopClient
 	detail *api.BTDetail
 	err    error
+
+	setCalls []btSetCall
+	setErr   error
+}
+
+type btSetCall struct {
+	taskID string
+	files  []string
 }
 
 func (s *btStubService) BTTaskDetail(string) (*api.BTDetail, error) {
 	return s.detail, s.err
+}
+
+func (s *btStubService) SetBTFiles(taskID string, files []string) error {
+	s.setCalls = append(s.setCalls, btSetCall{taskID: taskID, files: append([]string(nil), files...)})
+	return s.setErr
 }
 
 // samplePieceBuckets 造一份分片热力图数据:前面四成已经下完,中间三成
@@ -123,8 +136,8 @@ func sampleBTDetail() *api.BTDetail {
 		// 完整分片刻意少于字节进度:前四成已校验,其余虽下满但未校验。
 		CompletePieceBuckets: sampleCompletePieceBuckets(),
 		Files: []api.FileProgress{
-			{Path: "debian-13.7.0-amd64-netinst.iso", Length: 1000, Completed: 400},
-			{Path: "README", Length: 100, Completed: 100},
+			{Path: "debian-13.7.0-amd64-netinst.iso", Length: 1000, Completed: 400, Selected: true},
+			{Path: "README", Length: 100, Completed: 100, Selected: true},
 		},
 	}
 }
@@ -203,6 +216,89 @@ func TestBTDetailsPanelShowsTorrentFacts(t *testing.T) {
 	}
 	if got := p.fileRows[1].frac.Peek(); got != 1 {
 		t.Errorf("file 1 progress = %v, want 1", got)
+	}
+}
+
+// TestBTDetailsPanelShowsSelectedFlags 校验文件清单展示后端的选中标记。
+func TestBTDetailsPanelShowsSelectedFlags(t *testing.T) {
+	setTestLocale(t, "zh-Hans")
+
+	p := newBTDetailsPanel(&api.Task{ID: "bt-1", Protocol: "BT", Status: api.StatusDownloading})
+	p.update(&api.BTDetail{Files: []api.FileProgress{
+		{Path: "a.bin", Length: 10, Completed: 5, Selected: true},
+		{Path: "b.bin", Length: 10, Completed: 0, Selected: false},
+	}})
+	if len(p.fileRows) != 2 {
+		t.Fatalf("file rows = %d, want 2", len(p.fileRows))
+	}
+	if !p.fileRows[0].selected.Peek() || p.fileRows[1].selected.Peek() {
+		t.Errorf("selected = %v/%v, want true/false", p.fileRows[0].selected.Peek(), p.fileRows[1].selected.Peek())
+	}
+	if !p.canSelectFiles.Peek() {
+		t.Error("下载中任务应当允许切换文件选择")
+	}
+	p.updateTask(&api.Task{ID: "bt-1", Protocol: "BT", Status: api.StatusPaused})
+	if p.canSelectFiles.Peek() {
+		t.Error("暂停任务不应允许切换文件选择")
+	}
+}
+
+// TestBTDetailsPanelToggleFileSelection 校验运行时切换选择性下载:
+// 取消勾选会提交剩余文件列表;全部选中时提交空列表表示下载全部;
+// 取消最后一个已被选中文件时回滚勾选并报错,不发请求。
+func TestBTDetailsPanelToggleFileSelection(t *testing.T) {
+	setTestLocale(t, "zh-Hans")
+
+	tk := &api.Task{ID: "bt-1", Protocol: "BT", Status: api.StatusDownloading}
+	svc := &btStubService{}
+	p := newBTDetailsPanel(tk)
+	p.svc = svc
+	p.update(&api.BTDetail{Files: []api.FileProgress{
+		{Path: "a.bin", Length: 10, Completed: 5, Selected: true},
+		{Path: "b.bin", Length: 10, Completed: 0, Selected: true},
+	}})
+
+	// 模拟 checkbox 取消勾选 b.bin。
+	p.fileRows[1].selected.Set(false)
+	p.toggleBTFile("b.bin")
+	if len(svc.setCalls) != 1 || svc.setCalls[0].taskID != "bt-1" {
+		t.Fatalf("set_bt_files calls = %+v", svc.setCalls)
+	}
+	if got := svc.setCalls[0].files; len(got) != 1 || got[0] != "a.bin" {
+		t.Fatalf("提交的文件列表 = %v, want [a.bin]", got)
+	}
+	if got := p.task.BTFiles; len(got) != 1 || got[0] != "a.bin" {
+		t.Fatalf("本地 BTFiles = %v, want [a.bin]", got)
+	}
+
+	// 重新勾选 b.bin:全部选中 → 空列表表示下载全部。
+	p.fileRows[1].selected.Set(true)
+	p.toggleBTFile("b.bin")
+	if len(svc.setCalls) != 2 || len(svc.setCalls[1].files) != 0 {
+		t.Fatalf("全选提交 = %+v, want 空列表", svc.setCalls)
+	}
+	if len(p.task.BTFiles) != 0 {
+		t.Fatalf("本地 BTFiles 应为空: %v", p.task.BTFiles)
+	}
+
+	// 取消最后一个选中文件:回滚勾选，不提交。
+	p.fileRows[0].selected.Set(false)
+	p.fileRows[1].selected.Set(false)
+	p.toggleBTFile("a.bin")
+	if len(svc.setCalls) != 2 {
+		t.Fatalf("取消最后一个文件不应提交: %+v", svc.setCalls)
+	}
+	if !p.fileRows[0].selected.Peek() {
+		t.Error("拒绝取消后应回滚勾选状态")
+	}
+
+	// 服务端失败时回滚勾选。
+	p.fileRows[1].selected.Set(true)
+	svc.setErr = errors.New("boom")
+	p.fileRows[1].selected.Set(false)
+	p.toggleBTFile("b.bin")
+	if !p.fileRows[1].selected.Peek() {
+		t.Error("提交失败后应回滚勾选状态")
 	}
 }
 

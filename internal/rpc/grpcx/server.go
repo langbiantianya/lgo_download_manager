@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 
 	"google.golang.org/grpc"
@@ -238,6 +239,16 @@ func (s *server) SetPriority(ctx context.Context, req *pb.SetPriorityRequest) (*
 func (s *server) EditTask(ctx context.Context, req *pb.EditTaskRequest) (*pb.Empty, error) {
 	in := editTaskParamsFromPB(req)
 	if err := s.h.Call(ctx, api.MethodEditTask, in, &api.Empty{}); err != nil {
+		return nil, internalErr(err)
+	}
+	return &pb.Empty{}, nil
+}
+
+func (s *server) SetBTFiles(ctx context.Context, req *pb.SetBTFilesRequest) (*pb.Empty, error) {
+	if err := s.h.Call(ctx, api.MethodSetBTFiles, &api.SetBTFilesParams{
+		TaskID: req.GetTaskId(),
+		Files:  slices.Clone(req.GetFiles()),
+	}, &api.Empty{}); err != nil {
 		return nil, internalErr(err)
 	}
 	return &pb.Empty{}, nil

@@ -529,6 +529,16 @@ func (m *Manager) Call(ctx context.Context, method string, in, out any) error {
 			}
 			return c.EditTask(*p)
 
+		case api.MethodSetBTFiles:
+			p, ok := in.(*api.SetBTFilesParams)
+			if !ok {
+				return fmt.Errorf("enginemgr: set_bt_files 参数类型不对")
+			}
+			if _, ok := out.(*api.Empty); !ok {
+				return fmt.Errorf("enginemgr: set_bt_files 结果类型不对")
+			}
+			return c.SetBTFiles(p.TaskID, p.Files)
+
 		case api.MethodExportTorrent:
 			p, ok := in.(*api.ExportTorrentParams)
 			if !ok {

@@ -7,6 +7,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -94,6 +95,7 @@ type btDetailsPanel struct {
 	showPause         *ui.Signal[bool]
 	showResumeSeeding *ui.Signal[bool]
 	showStopSeeding   *ui.Signal[bool]
+	canSelectFiles    *ui.Signal[bool]
 
 	// 打开窗口时的静态快照。api.Task 不会被后续刷新改写,所以这几个
 	// 字段只在视图里读一次。
@@ -126,9 +128,10 @@ func (p *btDetailsPanel) stop() {
 
 // btFileRow 是文件清单里的一行:文件名 + 进度条 + 尺寸/进度文本。
 type btFileRow struct {
-	path string
-	frac *ui.Signal[float64]
-	info *ui.Signal[string]
+	path     string
+	selected *ui.Signal[bool]
+	frac     *ui.Signal[float64]
+	info     *ui.Signal[string]
 }
 
 // btPeerRow 是已连接 peer 列表的一行:地址 + 速率/分片/来源。
@@ -230,6 +233,7 @@ func newBTDetailsPanel(t *api.Task) *btDetailsPanel {
 		showPause:         ui.NewSignal(false),
 		showResumeSeeding: ui.NewSignal(false),
 		showStopSeeding:   ui.NewSignal(false),
+		canSelectFiles:    ui.NewSignal(false),
 		post:              func(f func()) { f() },
 		done:              make(chan struct{}),
 	}
@@ -254,6 +258,7 @@ func (p *btDetailsPanel) applyTaskStatus(status api.Status) {
 	p.showPause.Set(status == api.StatusDownloading)
 	p.showResumeSeeding.Set(status == api.StatusCompleted)
 	p.showStopSeeding.Set(status == api.StatusSeeding)
+	p.canSelectFiles.Set(status == api.StatusDownloading)
 }
 
 // updateTask 用事件里的任务快照更新操作按钮状态。
@@ -469,14 +474,19 @@ func (p *btDetailsPanel) infoView() {
 		ui.Divider()
 
 		btSectionLabel(locales.DetailsBtSectionFiles())
-		// 文件清单用原生虚拟化列表;固定高度让它在一个滚动容器里也有界。
+		// 文件清单用原生虚拟化列表;运行中可通过复选框切换选择性下载。
 		ui.List(p.files, func(r *btFileRow) *btFileRow { return r }, func(r *btFileRow, _ ui.ListRow) {
-			ui.Column().Style(s.Of(s.Gap(2), s.Padding(2, 0))).Children(func() {
-				ui.Text(r.path).Style(s.Of(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true)))
-				ui.ProgressBar(r.frac).Style(s.Height(6))
-				ui.Text(r.info).Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)))
+			ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Padding(2, 0))).Children(func() {
+				ui.Checkbox(r.selected, "").
+					Disabled(func() bool { return !p.canSelectFiles.Get() }).
+					OnChange(func() { p.toggleBTFile(r.path) })
+				ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
+					ui.Text(r.path).Style(s.Of(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true)))
+					ui.ProgressBar(r.frac).Style(s.Height(6))
+					ui.Text(r.info).Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)))
+				})
 			})
-		}).RowHeight(56).Style(s.Height(180))
+		}).RowHeight(64).Style(s.Height(220))
 
 		ui.Text(func() string { return p.lblNote.Get() }).
 			Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Italic(true)))
@@ -739,6 +749,48 @@ func btTrackerStatusText(ts api.TrackerStatus) string {
 	}
 }
 
+// toggleBTFile 把文件勾选状态变化提交给业务侧。至少保留一个选中文件
+// （全部选中时提交空列表以表示下载全部）。
+func (p *btDetailsPanel) toggleBTFile(path string) {
+	if p.svc == nil || p.task == nil {
+		return
+	}
+	p.mu.Lock()
+	rows := append([]*btFileRow(nil), p.fileRows...)
+	p.mu.Unlock()
+	var clicked *btFileRow
+	chosen := make([]string, 0, len(rows))
+	allSelected := true
+	for _, r := range rows {
+		if r.path == path {
+			clicked = r
+		}
+		if r.selected.Peek() {
+			chosen = append(chosen, r.path)
+		} else {
+			allSelected = false
+		}
+	}
+	if clicked == nil {
+		return
+	}
+	if len(chosen) == 0 {
+		clicked.selected.Set(true)
+		showError(p.win, errors.New(locales.AddTaskBtFilesRequired()))
+		return
+	}
+	var payload []string
+	if !allSelected {
+		payload = chosen
+	}
+	if err := p.svc.SetBTFiles(p.task.ID, payload); err != nil {
+		clicked.selected.Set(!clicked.selected.Peek())
+		showError(p.win, err)
+		return
+	}
+	p.task.BTFiles = append([]string(nil), payload...)
+}
+
 // updateFiles 刷新种子内的文件清单。文件数不变时只更新进度,避免重建
 // 行对象;元数据刚到(文件数从 0 变成 N)时才整体重建。
 func (p *btDetailsPanel) updateFiles(files []api.FileProgress) {
@@ -763,8 +815,9 @@ func (p *btDetailsPanel) updateFiles(files []api.FileProgress) {
 // newBTFileRow 构造一行文件条目。
 func newBTFileRow() *btFileRow {
 	return &btFileRow{
-		frac: ui.NewSignal(0.0),
-		info: ui.NewSignal(""),
+		selected: ui.NewSignal(true),
+		frac:     ui.NewSignal(0.0),
+		info:     ui.NewSignal(""),
 	}
 }
 
@@ -781,6 +834,7 @@ func (r *btFileRow) update(f api.FileProgress) {
 	if frac > 1 {
 		frac = 1
 	}
+	r.selected.Set(f.Selected)
 	r.frac.Set(frac)
 	r.info.Set(locales.DetailsBtFileProgress(
 		formatBytes(f.Completed),

@@ -155,6 +155,7 @@ type FileProgress struct {
 	Path      string `json:"path"`
 	Length    int64  `json:"length"`
 	Completed int64  `json:"completed"`
+	Selected  bool   `json:"selected"`
 }
 
 // PeerInfo 是当前已连接 peer 的实时快照。
@@ -261,6 +262,12 @@ type EditTaskParams struct {
 	Priority   int         `json:"priority"`
 	Mirrors    []string    `json:"mirrors,omitempty"`
 	Auth       AuthOptions `json:"auth"`
+}
+
+// SetBTFilesParams 是更新 BT 任务选择性下载文件列表的请求。
+type SetBTFilesParams struct {
+	TaskID string   `json:"task_id"`
+	Files  []string `json:"files"`
 }
 
 // ExportTorrentParams 是导出 BT 任务 .torrent 文件的请求。

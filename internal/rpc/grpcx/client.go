@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -255,6 +256,19 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 			return badOut(method, out, "*api.Empty")
 		}
 		if _, err := c.cli.EditTask(ctx, editTaskParamsToPB(*p)); err != nil {
+			return methodErrorf(method, err)
+		}
+		return nil
+
+	case api.MethodSetBTFiles:
+		p, ok := asPtr[api.SetBTFilesParams](in)
+		if !ok {
+			return badIn(method, in, "*api.SetBTFilesParams")
+		}
+		if _, ok := asPtr[api.Empty](out); !ok {
+			return badOut(method, out, "*api.Empty")
+		}
+		if _, err := c.cli.SetBTFiles(ctx, &pb.SetBTFilesRequest{TaskId: p.TaskID, Files: slices.Clone(p.Files)}); err != nil {
 			return methodErrorf(method, err)
 		}
 		return nil

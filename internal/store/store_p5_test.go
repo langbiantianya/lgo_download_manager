@@ -71,6 +71,28 @@ func TestTaskP5FieldsRoundtrip(t *testing.T) {
 		t.Errorf("FinalURL after update = %q", got.FinalURL)
 	}
 
+	// UpdateTaskBTFiles 能更新并清空选择性下载文件列表。
+	if err := s.UpdateTaskBTFiles(tk.ID, []string{"docs/a.bin"}); err != nil {
+		t.Fatalf("UpdateTaskBTFiles: %v", err)
+	}
+	got, err = s.GetTask(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.BTFiles) != 1 || got.BTFiles[0] != "docs/a.bin" {
+		t.Fatalf("BTFiles after update = %v, want [docs/a.bin]", got.BTFiles)
+	}
+	if err := s.UpdateTaskBTFiles(tk.ID, nil); err != nil {
+		t.Fatalf("UpdateTaskBTFiles(nil): %v", err)
+	}
+	got, _ = s.GetTask(tk.ID)
+	if len(got.BTFiles) != 0 {
+		t.Fatalf("BTFiles after clear = %v, want empty", got.BTFiles)
+	}
+	if err := s.UpdateTaskBTFiles("missing", []string{"a.bin"}); err != sql.ErrNoRows {
+		t.Fatalf("UpdateTaskBTFiles(missing) = %v, want sql.ErrNoRows", err)
+	}
+
 	// 未设置 BT 选项的任务读回为默认值。
 	plain := &Task{
 		ID: "plain-p5", URL: "https://example.com/b", SavePath: filepath.Join(dir, "b"),

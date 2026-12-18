@@ -195,8 +195,11 @@ func TestSelectiveDownloadSnapshot(t *testing.T) {
 		t.Error("selected file reported complete before any data arrived")
 	}
 	detail := h.Detail()
-	if detail.Total != int64(len(a)) || len(detail.Files) != 1 {
-		t.Errorf("detail total=%d files=%d, want %d/1", detail.Total, len(detail.Files), len(a))
+	if detail.Total != int64(len(a)) || len(detail.Files) != 2 {
+		t.Fatalf("detail total=%d files=%d, want %d/2 (完整文件列表 + 选中标记)", detail.Total, len(detail.Files), len(a))
+	}
+	if !detail.Files[0].Selected || detail.Files[1].Selected {
+		t.Errorf("detail 选中标记 = %v/%v, want true/false", detail.Files[0].Selected, detail.Files[1].Selected)
 	}
 
 	// 用带种子名目录的完整路径也能命中同一文件。

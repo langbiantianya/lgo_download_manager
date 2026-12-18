@@ -493,6 +493,14 @@ func (s *ResilientClient) EditTask(params api.EditTaskParams) error {
 	return c.EditTask(params)
 }
 
+func (s *ResilientClient) SetBTFiles(taskID string, files []string) error {
+	c := s.current()
+	if c == nil {
+		return errResilientClosed
+	}
+	return c.SetBTFiles(taskID, files)
+}
+
 func (s *ResilientClient) ExportTorrent(taskID string) ([]byte, error) {
 	c := s.current()
 	if c == nil {

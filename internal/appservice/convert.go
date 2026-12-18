@@ -236,6 +236,7 @@ func toAPIBTDetail(d *bittorrent.Detail) *api.BTDetail {
 			Path:      f.Path,
 			Length:    f.Length,
 			Completed: f.Completed,
+			Selected:  f.Selected,
 		})
 	}
 	peers := make([]api.PeerInfo, 0, len(d.PeerList))

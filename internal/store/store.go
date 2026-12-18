@@ -1024,6 +1024,28 @@ func (s *Store) UpdateTaskBTFile(id, rel string) error {
 	return err
 }
 
+// UpdateTaskBTFiles 持久化 BT 选择性下载文件列表（空列表表示全部文件）。
+func (s *Store) UpdateTaskBTFiles(id string, files []string) error {
+	if files == nil {
+		files = []string{}
+	}
+	blob, err := json.Marshal(files)
+	if err != nil {
+		return fmt.Errorf("store marshal bt files: %w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`UPDATE tasks SET bt_files=?, updated_at=? WHERE id=?`,
+		string(blob), time.Now().UTC(), id)
+	if err != nil {
+		return fmt.Errorf("store update bt files: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
 // UpdateTaskBTUploaded 持久化 BT 任务累计已上传字节数，供重启后接续
 // 做种分享率判断。
 func (s *Store) UpdateTaskBTUploaded(id string, uploaded int64) error {

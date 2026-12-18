@@ -184,7 +184,7 @@ func needsScheduler(method string) bool {
 	switch method {
 	case api.MethodList, api.MethodAdd, api.MethodStart, api.MethodPause,
 		api.MethodResetTask, api.MethodDelete, api.MethodSetPriority, api.MethodEditTask,
-		api.MethodExportTorrent, api.MethodResumeSeeding, api.MethodStopSeeding,
+		api.MethodSetBTFiles, api.MethodExportTorrent, api.MethodResumeSeeding, api.MethodStopSeeding,
 		api.MethodIsPreparing, api.MethodBTInfo,
 		api.MethodResetSourceProfiles:
 		return true
@@ -311,6 +311,16 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			Mirrors:    p.Mirrors,
 			Auth:       toProtocolAuthOptions(p.Auth),
 		})
+
+	case api.MethodSetBTFiles:
+		p, ok := in.(*api.SetBTFilesParams)
+		if !ok {
+			return fmt.Errorf("appservice: set_bt_files 参数类型不对")
+		}
+		if _, ok := out.(*api.Empty); !ok {
+			return fmt.Errorf("appservice: set_bt_files 结果类型不对")
+		}
+		return s.sc.SetBTFiles(p.TaskID, p.Files)
 
 	case api.MethodExportTorrent:
 		p, ok := in.(*api.ExportTorrentParams)
