@@ -56,6 +56,7 @@ import (
 	"lgo_download_manager/internal/enginemgr"
 	"lgo_download_manager/internal/handoff"
 	"lgo_download_manager/internal/logging"
+	"lgo_download_manager/internal/postaction"
 	"lgo_download_manager/internal/rpc"
 	"lgo_download_manager/internal/tray"
 	"lgo_download_manager/internal/uimgr"
@@ -444,7 +445,7 @@ func main() {
 				go requestQuitWithConfirm(eng, requestQuit)
 			},
 		})
-		go watchTrayStatus(ctx, eng, trayTracker)
+		go watchTrayStatus(ctx, eng, trayTracker, requestQuit)
 		go syncTrayStatus(eng, trayTracker)
 	})
 
@@ -522,12 +523,14 @@ func syncTrayStatus(eng *enginemgr.Manager, tr *tray.Tracker) {
 }
 
 // watchTrayStatus 订阅引擎事件流并实时更新托盘工具提示与状态图标。
-func watchTrayStatus(ctx context.Context, eng *enginemgr.Manager, tr *tray.Tracker) {
+func watchTrayStatus(ctx context.Context, eng *enginemgr.Manager, tr *tray.Tracker, onExit func()) {
 	if eng == nil || tr == nil {
 		return
 	}
 	evCh, unsub := eng.Events()
 	defer unsub()
+	actionTracker := postaction.NewTracker()
+	var terminalOnce sync.Once
 	for {
 		select {
 		case <-ctx.Done():
@@ -541,13 +544,47 @@ func watchTrayStatus(ctx context.Context, eng *enginemgr.Manager, tr *tray.Track
 				continue
 			}
 			tray.UpdateStatus(tr.Apply(ev))
-			if eng.Settings().DesktopNotifications {
+			cur := eng.Settings()
+			if cur.DesktopNotifications {
 				if content, ok := tray.TaskNotification(ev); ok {
 					go tray.ShowTaskNotification(content)
 				}
 			}
+			runPostDownloadAction(cur, ev, actionTracker,
+				postaction.Hooks{OnExit: onExit}, &terminalOnce)
 		}
 	}
+}
+
+// runPostDownloadAction 根据设置对完成事件执行完成后动作；退出/关机这类
+// 终止性动作通过 terminalOnce 保证一个托盘会话内只触发一次。
+func runPostDownloadAction(cur api.Settings, ev api.Event, tracker *postaction.Tracker, hooks postaction.Hooks, terminalOnce *sync.Once) {
+	if !tracker.ShouldRun(ev) || ev.Task == nil {
+		return
+	}
+	cfg := postaction.Config{
+		Action: cur.PostDownloadAction,
+		Script: cur.PostDownloadScript,
+	}
+	action := postaction.ParseAction(cfg.Action)
+	if action == api.PostDownloadActionNone {
+		return
+	}
+	task := *ev.Task
+	run := func() {
+		if err := postaction.Run(cfg, &task, hooks); err != nil {
+			logging.Printf("post-download action %s failed for task %s: %v", action, task.ID, err)
+		}
+	}
+	if action == api.PostDownloadActionExit || action == api.PostDownloadActionShutdown {
+		if terminalOnce == nil {
+			go run()
+			return
+		}
+		terminalOnce.Do(func() { go run() })
+		return
+	}
+	go run()
 }
 
 // activeTaskCountFromManager 统计托盘视角下的活动下载任务数。

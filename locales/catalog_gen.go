@@ -3769,6 +3769,126 @@ func (msgs Messages) SettingsClipboardWatchDesc() string {
 	return Catalog.Format(msgs.locale, "settingsClipboardWatchDesc", nil)
 }
 
+// SettingsLabelPostDownloadAction says "下载完成后动作"
+// in the language the app shows.
+func SettingsLabelPostDownloadAction() string {
+	return In(i18n.Locale()).SettingsLabelPostDownloadAction()
+}
+
+// SettingsLabelPostDownloadAction says "下载完成后动作"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelPostDownloadAction() string {
+	return Catalog.Format(msgs.locale, "settingsLabelPostDownloadAction", nil)
+}
+
+// SettingsPostDownloadActionNone says "无"
+// in the language the app shows.
+func SettingsPostDownloadActionNone() string {
+	return In(i18n.Locale()).SettingsPostDownloadActionNone()
+}
+
+// SettingsPostDownloadActionNone says "无"
+// in the language of msgs.
+func (msgs Messages) SettingsPostDownloadActionNone() string {
+	return Catalog.Format(msgs.locale, "settingsPostDownloadActionNone", nil)
+}
+
+// SettingsPostDownloadActionOpenFile says "打开文件"
+// in the language the app shows.
+func SettingsPostDownloadActionOpenFile() string {
+	return In(i18n.Locale()).SettingsPostDownloadActionOpenFile()
+}
+
+// SettingsPostDownloadActionOpenFile says "打开文件"
+// in the language of msgs.
+func (msgs Messages) SettingsPostDownloadActionOpenFile() string {
+	return Catalog.Format(msgs.locale, "settingsPostDownloadActionOpenFile", nil)
+}
+
+// SettingsPostDownloadActionOpenFolder says "打开文件夹"
+// in the language the app shows.
+func SettingsPostDownloadActionOpenFolder() string {
+	return In(i18n.Locale()).SettingsPostDownloadActionOpenFolder()
+}
+
+// SettingsPostDownloadActionOpenFolder says "打开文件夹"
+// in the language of msgs.
+func (msgs Messages) SettingsPostDownloadActionOpenFolder() string {
+	return Catalog.Format(msgs.locale, "settingsPostDownloadActionOpenFolder", nil)
+}
+
+// SettingsPostDownloadActionRunScript says "运行脚本"
+// in the language the app shows.
+func SettingsPostDownloadActionRunScript() string {
+	return In(i18n.Locale()).SettingsPostDownloadActionRunScript()
+}
+
+// SettingsPostDownloadActionRunScript says "运行脚本"
+// in the language of msgs.
+func (msgs Messages) SettingsPostDownloadActionRunScript() string {
+	return Catalog.Format(msgs.locale, "settingsPostDownloadActionRunScript", nil)
+}
+
+// SettingsPostDownloadActionPlaySound says "播放提示音"
+// in the language the app shows.
+func SettingsPostDownloadActionPlaySound() string {
+	return In(i18n.Locale()).SettingsPostDownloadActionPlaySound()
+}
+
+// SettingsPostDownloadActionPlaySound says "播放提示音"
+// in the language of msgs.
+func (msgs Messages) SettingsPostDownloadActionPlaySound() string {
+	return Catalog.Format(msgs.locale, "settingsPostDownloadActionPlaySound", nil)
+}
+
+// SettingsPostDownloadActionExit says "退出程序"
+// in the language the app shows.
+func SettingsPostDownloadActionExit() string {
+	return In(i18n.Locale()).SettingsPostDownloadActionExit()
+}
+
+// SettingsPostDownloadActionExit says "退出程序"
+// in the language of msgs.
+func (msgs Messages) SettingsPostDownloadActionExit() string {
+	return Catalog.Format(msgs.locale, "settingsPostDownloadActionExit", nil)
+}
+
+// SettingsPostDownloadActionShutdown says "关闭计算机"
+// in the language the app shows.
+func SettingsPostDownloadActionShutdown() string {
+	return In(i18n.Locale()).SettingsPostDownloadActionShutdown()
+}
+
+// SettingsPostDownloadActionShutdown says "关闭计算机"
+// in the language of msgs.
+func (msgs Messages) SettingsPostDownloadActionShutdown() string {
+	return Catalog.Format(msgs.locale, "settingsPostDownloadActionShutdown", nil)
+}
+
+// SettingsLabelPostDownloadScript says "脚本路径"
+// in the language the app shows.
+func SettingsLabelPostDownloadScript() string {
+	return In(i18n.Locale()).SettingsLabelPostDownloadScript()
+}
+
+// SettingsLabelPostDownloadScript says "脚本路径"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelPostDownloadScript() string {
+	return Catalog.Format(msgs.locale, "settingsLabelPostDownloadScript", nil)
+}
+
+// SettingsPostDownloadScriptPlaceholder says "脚本路径（接收文件/目录/名称/URL 参数与 LGDM_TASK_* 环境变量）"
+// in the language the app shows.
+func SettingsPostDownloadScriptPlaceholder() string {
+	return In(i18n.Locale()).SettingsPostDownloadScriptPlaceholder()
+}
+
+// SettingsPostDownloadScriptPlaceholder says "脚本路径（接收文件/目录/名称/URL 参数与 LGDM_TASK_* 环境变量）"
+// in the language of msgs.
+func (msgs Messages) SettingsPostDownloadScriptPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsPostDownloadScriptPlaceholder", nil)
+}
+
 // TrayNotifyCompletedTitle says "下载完成"
 // in the language the app shows.
 func TrayNotifyCompletedTitle() string { return In(i18n.Locale()).TrayNotifyCompletedTitle() }

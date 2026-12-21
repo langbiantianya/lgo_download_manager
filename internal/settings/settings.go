@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 
 	"lgo_download_manager/internal/adaptive"
+	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/autostart"
 	"lgo_download_manager/internal/downloaddir"
 	"lgo_download_manager/internal/logging"
@@ -96,6 +97,8 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 	// 的默认行为。放在这里而不是 store 层:UI 与库里的值都可能不合规,
 	// 归一逻辑只该有一处。
 	persisted.RpcTransport = NormalizeRPCTransport(persisted.RpcTransport)
+	persisted.PostDownloadAction = normalizePostDownloadAction(persisted.PostDownloadAction)
+	persisted.PostDownloadScript = strings.TrimSpace(persisted.PostDownloadScript)
 	persisted.LogLevel = logging.NormalizeLevel(persisted.LogLevel)
 	// 非首次运行、但下载目录为空时的兜底:只补这一个字段,其余设置是
 	// 用户自己配的,一个字都不能动。旧版本把「目录为空」当成首次运行,
@@ -221,6 +224,8 @@ func pickAvailableBTPort() int {
 // Save 与调用方（appservice 的权威快照）共用同一份结果。
 func Normalize(s store.Settings) store.Settings {
 	s.RpcTransport = NormalizeRPCTransport(s.RpcTransport)
+	s.PostDownloadAction = normalizePostDownloadAction(s.PostDownloadAction)
+	s.PostDownloadScript = strings.TrimSpace(s.PostDownloadScript)
 	s.LogLevel = logging.NormalizeLevel(s.LogLevel)
 	// 内存相关参数夹到 [Min, Max]:UI 之外的调用方(RPC 直连、旧版本
 	// 客户端)可能提交越界值,不能让它们原样落库。
@@ -261,6 +266,16 @@ func Save(st *store.Store, s store.Settings) error {
 		logging.Printf("settings: apply autostart: %v", err)
 	}
 	return st.SaveSettings(s)
+}
+
+func normalizePostDownloadAction(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	for _, action := range api.AllPostDownloadActions() {
+		if trimmed == action {
+			return action
+		}
+	}
+	return api.PostDownloadActionNone
 }
 
 // normalizeBandwidthSchedule 校验时段限速表 JSON：非法内容（坏 JSON、

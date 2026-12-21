@@ -588,6 +588,8 @@ components:
         confirm_before_exit: { type: boolean }
         desktop_notifications: { type: boolean }
         clipboard_watch: { type: boolean }
+        post_download_action: { type: string }
+        post_download_script: { type: string }
         log_level: { type: string }
         language: { type: string }
         # UI 首选的连接协议（grpc / http）。业务进程两种都讲，它只决定

@@ -163,6 +163,8 @@ func TestLoad_BittorrentPersistedWins(t *testing.T) {
 	cur.ClipboardWatch = true
 	cur.MaxRetries = 5
 	cur.StallTimeoutSec = 120
+	cur.PostDownloadAction = "open_folder"
+	cur.PostDownloadScript = "/tmp/hook.sh"
 	cur.BTMaxSeeding = 3
 	cur.BTMaxConcurrent = 4
 	cur.BTTrackers = "udp://tracker.example.com:6969/announce"
@@ -194,6 +196,9 @@ func TestLoad_BittorrentPersistedWins(t *testing.T) {
 	if got.MaxRetries != 5 || got.StallTimeoutSec != 120 {
 		t.Errorf("tuning = %d/%d, want 5/120", got.MaxRetries, got.StallTimeoutSec)
 	}
+	if got.PostDownloadAction != "open_folder" || got.PostDownloadScript != "/tmp/hook.sh" {
+		t.Errorf("post action = %q/%q, want open_folder//tmp/hook.sh", got.PostDownloadAction, got.PostDownloadScript)
+	}
 	if got.BTTrackers != "udp://tracker.example.com:6969/announce" {
 		t.Errorf("BTTrackers = %q", got.BTTrackers)
 	}
@@ -216,6 +221,21 @@ func TestNormalizeDownloadTuning(t *testing.T) {
 	got = Normalize(store.Settings{MaxRetries: 4, StallTimeoutSec: 180})
 	if got.MaxRetries != 4 || got.StallTimeoutSec != 180 {
 		t.Fatalf("valid tuning = %d/%d, want 4/180", got.MaxRetries, got.StallTimeoutSec)
+	}
+}
+
+// TestNormalizePostDownloadAction 校验未知动作回落为无动作、脚本路径去空白。
+func TestNormalizePostDownloadAction(t *testing.T) {
+	got := Normalize(store.Settings{PostDownloadAction: "bogus", PostDownloadScript: "  /tmp/a.sh  "})
+	if got.PostDownloadAction != "" {
+		t.Fatalf("unknown action = %q, want empty", got.PostDownloadAction)
+	}
+	if got.PostDownloadScript != "/tmp/a.sh" {
+		t.Fatalf("script = %q, want trimmed", got.PostDownloadScript)
+	}
+	got = Normalize(store.Settings{PostDownloadAction: " open_file "})
+	if got.PostDownloadAction != "open_file" {
+		t.Fatalf("action = %q, want open_file", got.PostDownloadAction)
 	}
 }
 

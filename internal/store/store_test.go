@@ -398,8 +398,10 @@ func TestSettingsRoundtrip(t *testing.T) {
 		Prealloc:        true,
 		TaskSort:        SortNameAsc,
 		MaxConcurrent:   5,
-		MaxRetries:      5,
-		StallTimeoutSec: 120,
+		MaxRetries:         5,
+		StallTimeoutSec:    120,
+		PostDownloadAction: "run_script",
+		PostDownloadScript: "/tmp/hook.sh",
 	}
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatal(err)
@@ -432,6 +434,10 @@ func TestSettingsRoundtrip(t *testing.T) {
 	if got.MaxRetries != want.MaxRetries || got.StallTimeoutSec != want.StallTimeoutSec {
 		t.Fatalf("tuning: got %d/%d want %d/%d",
 			got.MaxRetries, got.StallTimeoutSec, want.MaxRetries, want.StallTimeoutSec)
+	}
+	if got.PostDownloadAction != want.PostDownloadAction || got.PostDownloadScript != want.PostDownloadScript {
+		t.Fatalf("post action: got %q/%q want %q/%q",
+			got.PostDownloadAction, got.PostDownloadScript, want.PostDownloadAction, want.PostDownloadScript)
 	}
 }
 

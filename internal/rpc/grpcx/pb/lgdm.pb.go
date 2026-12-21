@@ -1780,8 +1780,12 @@ type Settings struct {
 	MaxRetries int32 `protobuf:"varint,49,opt,name=max_retries,json=maxRetries,proto3" json:"max_retries,omitempty"`
 	// 下载连接连续无新字节的停滞超时（秒，默认 60）。
 	StallTimeoutSec int32 `protobuf:"varint,50,opt,name=stall_timeout_sec,json=stallTimeoutSec,proto3" json:"stall_timeout_sec,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// 下载完成后动作：空串/打开文件/打开文件夹/运行脚本/提示音/退出/关机。
+	PostDownloadAction string `protobuf:"bytes,51,opt,name=post_download_action,json=postDownloadAction,proto3" json:"post_download_action,omitempty"`
+	// 运行脚本动作使用的脚本路径。
+	PostDownloadScript string `protobuf:"bytes,52,opt,name=post_download_script,json=postDownloadScript,proto3" json:"post_download_script,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -2162,6 +2166,20 @@ func (x *Settings) GetStallTimeoutSec() int32 {
 		return x.StallTimeoutSec
 	}
 	return 0
+}
+
+func (x *Settings) GetPostDownloadAction() string {
+	if x != nil {
+		return x.PostDownloadAction
+	}
+	return ""
+}
+
+func (x *Settings) GetPostDownloadScript() string {
+	if x != nil {
+		return x.PostDownloadScript
+	}
+	return ""
 }
 
 // GetSettingsResponse 返回设置快照。
@@ -3299,7 +3317,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x10bt_force_seeding\x18# \x01(\bR\x0ebtForceSeeding\x12&\n" +
 	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\x12\x1f\n" +
 	"\vbt_trackers\x18% \x03(\tR\n" +
-	"btTrackers\"\x8f\x10\n" +
+	"btTrackers\"\xf3\x10\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -3359,7 +3377,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x0fclipboard_watch\x180 \x01(\bR\x0eclipboardWatch\x12\x1f\n" +
 	"\vmax_retries\x181 \x01(\x05R\n" +
 	"maxRetries\x12*\n" +
-	"\x11stall_timeout_sec\x182 \x01(\x05R\x0fstallTimeoutSec\"D\n" +
+	"\x11stall_timeout_sec\x182 \x01(\x05R\x0fstallTimeoutSec\x120\n" +
+	"\x14post_download_action\x183 \x01(\tR\x12postDownloadAction\x120\n" +
+	"\x14post_download_script\x184 \x01(\tR\x12postDownloadScript\"D\n" +
 	"\x13GetSettingsResponse\x12-\n" +
 	"\bsettings\x18\x01 \x01(\v2\x11.lgdm.v1.SettingsR\bsettings\"D\n" +
 	"\x13SaveSettingsRequest\x12-\n" +

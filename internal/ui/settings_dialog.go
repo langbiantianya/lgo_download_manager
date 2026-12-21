@@ -510,6 +510,19 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		GlobalSettings.ClipboardWatch = on
 		persist()
 	})
+	postActionOpts, postActionLabelToValue := postDownloadActionOptions()
+	postAction := ui.NewSignal(postDownloadActionLabel(GlobalSettings.PostDownloadAction))
+	watchChange(postAction, func(lbl string) {
+		if action, ok := postActionLabelToValue[lbl]; ok {
+			GlobalSettings.PostDownloadAction = action
+			persist()
+		}
+	})
+	postScript := ui.NewSignal(GlobalSettings.PostDownloadScript)
+	watchChange(postScript, func(v string) {
+		GlobalSettings.PostDownloadScript = strings.TrimSpace(v)
+		persist()
+	})
 
 	// ---- 自适应下载策略 ----
 	adaptiveEnabled := ui.NewSignal(GlobalSettings.AdaptiveEnabled)
@@ -638,6 +651,16 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 				ui.Switch(clipboardWatch, "")
 			}).Description(func() string {
 				return locales.SettingsClipboardWatchDesc()
+			})
+			ui.Field(locales.SettingsLabelPostDownloadAction(), func() {
+				ui.Select(postAction, postActionOpts)
+			})
+			ui.Show(func() bool {
+				return postAction.Get() == locales.SettingsPostDownloadActionRunScript()
+			}, func() {
+				ui.Field(locales.SettingsLabelPostDownloadScript(), func() {
+					ui.TextInput(postScript).Placeholder(locales.SettingsPostDownloadScriptPlaceholder())
+				})
 			})
 			ui.Field(locales.SettingsLabelSort(), func() {
 				ui.Select(sortSig, sortOpts)

@@ -322,6 +322,8 @@ func contractSettings() api.Settings {
 		ConfirmBeforeExit:         true,
 		DesktopNotifications:      true,
 		ClipboardWatch:            true,
+		PostDownloadAction:        api.PostDownloadActionRunScript,
+		PostDownloadScript:        "/tmp/hook.sh",
 		Language:                  "zh-Hans",
 		BTPort:                    6881,
 		BTMaxPeers:                50,

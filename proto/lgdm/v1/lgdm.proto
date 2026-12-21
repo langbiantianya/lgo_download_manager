@@ -334,6 +334,10 @@ message Settings {
   int32 max_retries = 49;
   // 下载连接连续无新字节的停滞超时（秒，默认 60）。
   int32 stall_timeout_sec = 50;
+  // 下载完成后动作：空串/打开文件/打开文件夹/运行脚本/提示音/退出/关机。
+  string post_download_action = 51;
+  // 运行脚本动作使用的脚本路径。
+  string post_download_script = 52;
 }
 
 // GetSettingsResponse 返回设置快照。

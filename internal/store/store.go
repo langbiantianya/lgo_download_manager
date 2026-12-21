@@ -491,6 +491,12 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if err := s.addColumnIfMissing("settings", "clipboard_watch", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
+	if err := s.addColumnIfMissing("settings", "post_download_action", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "post_download_script", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
 	if err := s.addColumnIfMissing("settings", "log_level", `TEXT NOT NULL DEFAULT 'info'`); err != nil {
 		return err
 	}
@@ -1451,6 +1457,11 @@ type Settings struct {
 	// 新建任务窗口。默认关闭。
 	ClipboardWatch bool
 
+	// PostDownloadAction 是任务完成后执行的动作（空串表示无动作）。
+	PostDownloadAction string
+	// PostDownloadScript 是 run_script 动作对应的脚本路径。
+	PostDownloadScript string
+
 	// LogLevel 是运行期日志级别（debug/info/warn/error），默认 info。
 	LogLevel string
 
@@ -1792,6 +1803,8 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		confirmBeforeExit   int
 		desktopNotify       int
 		clipboardWatch      int
+		postDownloadAction  string
+		postDownloadScript  string
 		logLevel            string
 		language            string
 		btPort              int
@@ -1836,6 +1849,8 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(confirm_before_exit, 1),
 		COALESCE(desktop_notifications, 1),
 		COALESCE(clipboard_watch, 0),
+		COALESCE(post_download_action, ''),
+		COALESCE(post_download_script, ''),
 		COALESCE(log_level, 'info'),
 		COALESCE(language, ''),
 		COALESCE(rpc_transport, 'grpc'),
@@ -1867,7 +1882,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		FROM settings WHERE id=1`,
 	).Scan(&saveDir, &threads, &minChunk, &ua, &cookies, &passive, &prealloc, &taskSort,
 		&proxyMode, &proxyURL, &proxyBypass, &proxyPACURL, &downloadLimit, &uploadLimit,
-		&lightMode, &maxConc, &maxRetries, &stallTimeoutSec, &autoStart, &startMinimized, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &clipboardWatch, &logLevel, &language, &rpcTransport,
+		&lightMode, &maxConc, &maxRetries, &stallTimeoutSec, &autoStart, &startMinimized, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &clipboardWatch, &postDownloadAction, &postDownloadScript, &logLevel, &language, &rpcTransport,
 		&btPort, &btMaxPeers, &btDlLimit, &btUlLimit, &btDHT, &btPEX, &btSeedRatio, &btSeedTimeLimit, &btMaxSeeding, &btMaxConcurrent, &btTrackers,
 		&btMaxUnverified, &btMaxPeerReq, &btPeersHigh,
 		&adaptiveEnabled, &adaptiveConc, &adaptiveRetry, &multiSource, &bandwidthBroker,
@@ -1950,6 +1965,8 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		ConfirmBeforeExit:    confirmBeforeExit != 0,
 		DesktopNotifications: desktopNotify != 0,
 		ClipboardWatch:       clipboardWatch != 0,
+		PostDownloadAction:   postDownloadAction,
+		PostDownloadScript:   postDownloadScript,
 		LogLevel:             logLevel,
 		// language 列缺省值为空:settings.Load 把空值视为「未设置」,
 		// 走系统语言兜底;校验/兜底都在 settings 层,这里只透传原始值。
@@ -2003,9 +2020,10 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		adaptive_enabled, adaptive_concurrency, adaptive_retry, multi_source, bandwidth_broker,
 		adaptive_min_concurrency, adaptive_max_concurrency,
 		bandwidth_bt_download_weight, bandwidth_bt_upload_weight, bandwidth_schedule,
-		resume_on_startup, confirm_before_exit, desktop_notifications, clipboard_watch, log_level,
+		resume_on_startup, confirm_before_exit, desktop_notifications, clipboard_watch,
+		post_download_action, post_download_script, log_level,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -2058,6 +2076,8 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			confirm_before_exit=excluded.confirm_before_exit,
 			desktop_notifications=excluded.desktop_notifications,
 			clipboard_watch=excluded.clipboard_watch,
+			post_download_action=excluded.post_download_action,
+			post_download_script=excluded.post_download_script,
 			log_level=excluded.log_level,
 			initialized=excluded.initialized`,
 		s2.DefaultSaveDir, s2.DefaultThreads, s2.MinChunkSize,
@@ -2102,6 +2122,8 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		boolToInt(s2.ConfirmBeforeExit),
 		boolToInt(s2.DesktopNotifications),
 		boolToInt(s2.ClipboardWatch),
+		s2.PostDownloadAction,
+		s2.PostDownloadScript,
 		s2.LogLevel,
 	)
 	if err != nil {

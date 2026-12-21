@@ -167,6 +167,8 @@ func TestConfigBackupRoundTrip(t *testing.T) {
 		ClipboardWatch:     true,
 		MaxRetries:         6,
 		StallTimeoutSec:    90,
+		PostDownloadAction: "run_script",
+		PostDownloadScript: "/tmp/hook.sh",
 		BTSeedRatio:        1.5,
 		BTSeedTimeLimitMin: 30,
 	}

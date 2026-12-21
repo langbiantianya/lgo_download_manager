@@ -84,6 +84,10 @@ type Settings struct {
 	DesktopNotifications bool `json:"desktop_notifications"`
 	// ClipboardWatch 控制是否监视剪贴板中的下载链接并自动打开新建任务窗口。
 	ClipboardWatch bool `json:"clipboard_watch"`
+	// PostDownloadAction 控制任务完成后执行的动作；空串表示无动作。
+	PostDownloadAction string `json:"post_download_action"`
+	// PostDownloadScript 是 run_script 动作的脚本路径。
+	PostDownloadScript string `json:"post_download_script"`
 	// LogLevel 是运行期日志级别（debug/info/warn/error）。
 	LogLevel string `json:"log_level"`
 	Language string `json:"language"`

@@ -12,10 +12,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/downloaddir"
+	"lgo_download_manager/internal/postaction"
 )
 
 // TestBusinessProcessDoesNotLinkUI 守住「托盘主进程不链接 internal/ui」这条
@@ -255,5 +258,31 @@ func TestTrayLimitStateToggle(t *testing.T) {
 	restored := st.toggle(off)
 	if restored.DownloadLimitKiB != 500 || restored.UploadLimitKiB != 200 {
 		t.Fatalf("再次开启限速应恢复原先自定义值: %+v", restored)
+	}
+}
+
+func TestRunPostDownloadActionTerminalOnce(t *testing.T) {
+	tracker := postaction.NewTracker()
+	var once sync.Once
+	exits := make(chan struct{}, 2)
+	hooks := postaction.Hooks{OnExit: func() { exits <- struct{}{} }}
+	cur := api.Settings{PostDownloadAction: api.PostDownloadActionExit}
+	first := &api.Task{ID: "t1"}
+	second := &api.Task{ID: "t2"}
+
+	runPostDownloadAction(cur, api.Event{Why: "started", Task: first}, tracker, hooks, &once)
+	runPostDownloadAction(cur, api.Event{Why: "completed", Task: first}, tracker, hooks, &once)
+	runPostDownloadAction(cur, api.Event{Why: "completed", Task: first}, tracker, hooks, &once)
+	runPostDownloadAction(cur, api.Event{Why: "completed", Task: second}, tracker, hooks, &once)
+	select {
+	case <-exits:
+	case <-time.After(2 * time.Second):
+		t.Fatal("post download exit action did not run")
+	}
+	time.Sleep(30 * time.Millisecond)
+	select {
+	case <-exits:
+		t.Fatal("terminal post download action ran more than once")
+	default:
 	}
 }

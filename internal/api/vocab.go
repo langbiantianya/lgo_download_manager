@@ -86,6 +86,30 @@ const (
 	ProxyModeManual   ProxyMode = "manual"
 )
 
+// 下载完成后动作的取值。空串表示不执行动作。
+const (
+	PostDownloadActionNone       = ""
+	PostDownloadActionOpenFile   = "open_file"
+	PostDownloadActionOpenFolder = "open_folder"
+	PostDownloadActionRunScript  = "run_script"
+	PostDownloadActionPlaySound  = "play_sound"
+	PostDownloadActionExit       = "exit_app"
+	PostDownloadActionShutdown   = "shutdown"
+)
+
+// AllPostDownloadActions 列出所有可选完成后动作。
+func AllPostDownloadActions() []string {
+	return []string{
+		PostDownloadActionNone,
+		PostDownloadActionOpenFile,
+		PostDownloadActionOpenFolder,
+		PostDownloadActionRunScript,
+		PostDownloadActionPlaySound,
+		PostDownloadActionExit,
+		PostDownloadActionShutdown,
+	}
+}
+
 // BT 详情状态取值，与 internal/bittorrent 采样结果对齐。
 const (
 	BTStateMetadata    = "metadata"
