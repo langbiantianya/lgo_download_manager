@@ -127,7 +127,7 @@ func TestBuildEditTaskParamsSchedule(t *testing.T) {
 	start := time.Now().Add(time.Hour).Truncate(time.Minute)
 	stop := start.Add(time.Hour)
 	params, err := buildEditTaskParams(task, "/tmp/a.bin", "2", locales.AddTaskPriorityNormal(),
-		"", "", "", "", "", "", "", "", start.Format(taskScheduleLayout), stop.Format(taskScheduleLayout), "", false)
+		"", "", "", "", "", "", "", "", start.Format(taskScheduleLayout), stop.Format(taskScheduleLayout), "", "", "", false)
 	if err != nil {
 		t.Fatalf("buildEditTaskParams schedule: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestBuildEditTaskParamsSchedule(t *testing.T) {
 		t.Fatalf("params schedule = %v / %v", params.ScheduledStartAt, params.ScheduledStopAt)
 	}
 	if _, err := buildEditTaskParams(task, "/tmp/a.bin", "2", locales.AddTaskPriorityNormal(),
-		"", "", "", "", "", "", "", "", "bad", "", "", false); err == nil {
+		"", "", "", "", "", "", "", "", "bad", "", "", "", "", false); err == nil {
 		t.Fatal("invalid schedule input should fail")
 	}
 }

@@ -40,6 +40,8 @@ type editTaskForm struct {
 	scheduleStart *ui.Signal[string]
 	scheduleStop  *ui.Signal[string]
 	group         *ui.Signal[string]
+	downloadLimit *ui.Signal[string]
+	uploadLimit   *ui.Signal[string]
 	mirrors       *ui.Signal[string]
 	trackers      *ui.Signal[string]
 	userAgent     *ui.Signal[string]
@@ -145,7 +147,7 @@ func decodeTaskAuth(blob string) api.AuthOptions {
 
 // buildEditTaskParams 把表单输入组装成 EditTask 参数。保留任务原有认证
 // 中的其它字段，覆盖界面上可改的 UA/Cookies/认证头/TLS 选项。
-func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors, trackers, ua, cookies, username, password, referer, headers, scheduleStart, scheduleStop, group string, insecure bool) (api.EditTaskParams, error) {
+func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors, trackers, ua, cookies, username, password, referer, headers, scheduleStart, scheduleStop, group, downloadLimit, uploadLimit string, insecure bool) (api.EditTaskParams, error) {
 	if t == nil {
 		return api.EditTaskParams{}, errors.New("ui: nil task")
 	}
@@ -174,6 +176,14 @@ func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors,
 	if err != nil {
 		return api.EditTaskParams{}, err
 	}
+	downloadLimitKiB, err := parseTaskLimitKiB(downloadLimit)
+	if err != nil {
+		return api.EditTaskParams{}, err
+	}
+	uploadLimitKiB, err := parseTaskLimitKiB(uploadLimit)
+	if err != nil {
+		return api.EditTaskParams{}, err
+	}
 	auth := decodeTaskAuth(t.AuthData)
 	auth.UserAgent = ua
 	auth.Cookies = cookies
@@ -193,6 +203,8 @@ func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors,
 		ScheduledStartAt: startAt,
 		ScheduledStopAt:  stopAt,
 		Group:            strings.TrimSpace(group),
+		DownloadLimitKiB: downloadLimitKiB,
+		UploadLimitKiB:   uploadLimitKiB,
 	}, nil
 }
 
@@ -217,6 +229,8 @@ func newEditTaskForm(parent *mygo.Window, t *api.Task, svc rpc.Client) *editTask
 		scheduleStart: ui.NewSignal(formatTaskSchedule(t.ScheduledStartAt)),
 		scheduleStop:  ui.NewSignal(formatTaskSchedule(t.ScheduledStopAt)),
 		group:         ui.NewSignal(t.Group),
+		downloadLimit: ui.NewSignal(strconv.Itoa(t.DownloadLimitKiB)),
+		uploadLimit:   ui.NewSignal(strconv.Itoa(t.UploadLimitKiB)),
 		mirrors:       ui.NewSignal(strings.Join(t.Mirrors, "\n")),
 		trackers:      ui.NewSignal(strings.Join(t.BTTrackers, "\n")),
 		userAgent:     ui.NewSignal(auth.UserAgent),
@@ -290,6 +304,15 @@ func (f *editTaskForm) view() {
 						ui.TextInput(f.group).
 							Placeholder(locales.AddTaskGroupPlaceholder())
 					})
+
+					ui.Field(locales.AddTaskDownloadLimitLabel(), func() {
+						ui.TextInput(f.downloadLimit).
+							Placeholder(locales.AddTaskLimitPlaceholder())
+					})
+					ui.Field(locales.AddTaskUploadLimitLabel(), func() {
+						ui.TextInput(f.uploadLimit).
+							Placeholder(locales.AddTaskLimitPlaceholder())
+					}).Description(func() string { return locales.AddTaskLimitHint() })
 
 					ui.DynamicOn(f.showMirrors.Get, func(show bool) {
 						if !show {
@@ -405,6 +428,8 @@ func (f *editTaskForm) submit() {
 		f.scheduleStart.Peek(),
 		f.scheduleStop.Peek(),
 		f.group.Peek(),
+		f.downloadLimit.Peek(),
+		f.uploadLimit.Peek(),
 		f.insecure.Peek(),
 	)
 	if err != nil {

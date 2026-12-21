@@ -56,12 +56,21 @@ func TestBuildEditTaskParams(t *testing.T) {
 	}
 	params, err := buildEditTaskParams(task, " /tmp/b.bin ", " 8 ", locales.AddTaskPriorityUrgent(),
 		"https://mirror.example.com/b.bin\nhttps://mirror2.example.com/b.bin", "udp://ignored.example:6969/announce",
-		"UA/2", "sid=2", " u2 ", "p2", " https://ref2 ", "X-B: c", "", "", " Work ", true)
+		"UA/2", "sid=2", " u2 ", "p2", " https://ref2 ", "X-B: c", "", "", " Work ", "100", "50", true)
 	if err != nil {
 		t.Fatalf("buildEditTaskParams: %v", err)
 	}
 	if params.ID != "t1" || params.SavePath != "/tmp/b.bin" || params.ChunkCount != 8 || params.Priority != 2 || params.Group != "Work" {
 		t.Fatalf("params = %+v", params)
+	}
+	if params.DownloadLimitKiB != 100 || params.UploadLimitKiB != 50 {
+		t.Fatalf("params limits = %d/%d, want 100/50", params.DownloadLimitKiB, params.UploadLimitKiB)
+	}
+	if _, err := buildEditTaskParams(task, "/tmp/x", "4", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", "", "", "", "-1", "", false); err == nil {
+		t.Fatal("负下载限速应报错")
+	}
+	if _, err := buildEditTaskParams(task, "/tmp/x", "4", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", "", "", "", "", "bad", false); err == nil {
+		t.Fatal("非法上传限速应报错")
 	}
 	if len(params.Mirrors) != 2 || params.Mirrors[0] != "https://mirror.example.com/b.bin" || params.Mirrors[1] != "https://mirror2.example.com/b.bin" {
 		t.Fatalf("Mirrors = %v", params.Mirrors)
@@ -80,13 +89,13 @@ func TestBuildEditTaskParams(t *testing.T) {
 		t.Fatalf("UA/Cookies 未更新: %+v", params.Auth)
 	}
 
-	if _, err := buildEditTaskParams(task, "  ", "4", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", "", "", "", false); err == nil {
+	if _, err := buildEditTaskParams(task, "  ", "4", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", "", "", "", "", "", false); err == nil {
 		t.Fatal("空保存路径应报错")
 	}
-	if _, err := buildEditTaskParams(task, "/tmp/x", "zero", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", "", "", "", false); err == nil {
+	if _, err := buildEditTaskParams(task, "/tmp/x", "zero", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", "", "", "", "", "", false); err == nil {
 		t.Fatal("非法线程数应报错")
 	}
-	if _, err := buildEditTaskParams(task, "/tmp/x", "0", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", "", "", "", false); err == nil {
+	if _, err := buildEditTaskParams(task, "/tmp/x", "0", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", "", "", "", "", "", false); err == nil {
 		t.Fatal("线程数为 0 应报错")
 	}
 
@@ -96,7 +105,7 @@ func TestBuildEditTaskParams(t *testing.T) {
 	}
 	bp, err := buildEditTaskParams(bt, "/tmp/bt2", "99", locales.AddTaskPriorityHigh(),
 		"https://mirror.example.com/x", "udp://task.example:6969/announce\nudp://task.example:6969/announce\nhttp://task2.example/announce",
-		"UA", "c=1", "", "", "", "", "", "", "", false)
+		"UA", "c=1", "", "", "", "", "", "", "", "", "", false)
 	if err != nil {
 		t.Fatalf("BT buildEditTaskParams: %v", err)
 	}
@@ -156,6 +165,8 @@ func TestEditTaskFormSubmit(t *testing.T) {
 	f.referer.Set("https://ref2")
 	f.headers.Set("X-B: c")
 	f.group.Set("Movies")
+	f.downloadLimit.Set("120")
+	f.uploadLimit.Set("30")
 	f.insecure.Set(true)
 
 	done := make(chan struct{})
@@ -177,6 +188,9 @@ func TestEditTaskFormSubmit(t *testing.T) {
 	}
 	if got.ID != "t1" || got.SavePath != "/tmp/b.bin" || got.ChunkCount != 6 || got.Priority != 1 || got.Group != "Movies" {
 		t.Fatalf("提交参数 = %+v", got)
+	}
+	if got.DownloadLimitKiB != 120 || got.UploadLimitKiB != 30 {
+		t.Fatalf("提交限速 = %d/%d, want 120/30", got.DownloadLimitKiB, got.UploadLimitKiB)
 	}
 	if got.Auth.UserAgent != "UA/2" || got.Auth.Cookies != "sid=2" ||
 		got.Auth.Username != "u2" || got.Auth.Password != "p2" ||

@@ -49,10 +49,15 @@ type Task struct {
 	ScheduledStartAt time.Time `json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
 	// Group 是用户自定义的任务分组/分类名；空串表示未分组。
-	Group      string `json:"group,omitempty"`
-	ETASeconds int64  `json:"eta_seconds,omitempty"`
-	ETALow     int64  `json:"eta_low,omitempty"`
-	ETAHigh    int64  `json:"eta_high,omitempty"`
+	Group string `json:"group,omitempty"`
+	// DownloadLimitKiB / UploadLimitKiB 是单任务限速（KiB/s，0 表示不限速）。
+	// 下载限速对 HTTP/FTP/WebDAV 与 BT 下载生效；上传限速仅对 BT 上传/做种
+	// 生效。与全局限速同时存在时取更严格的那个。
+	DownloadLimitKiB int   `json:"download_limit_kib,omitempty"`
+	UploadLimitKiB   int   `json:"upload_limit_kib,omitempty"`
+	ETASeconds       int64 `json:"eta_seconds,omitempty"`
+	ETALow           int64 `json:"eta_low,omitempty"`
+	ETAHigh          int64 `json:"eta_high,omitempty"`
 }
 
 // Settings 是权威设置快照，字段与 internal/store.Settings 一一对应。
@@ -245,6 +250,9 @@ type AddTaskInput struct {
 	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
 	// Group 可选，自定义任务分组/分类名。
 	Group string `json:"group,omitempty"`
+	// DownloadLimitKiB / UploadLimitKiB 可选，单任务限速（KiB/s，0 或留空不限速）。
+	DownloadLimitKiB int `json:"download_limit_kib,omitempty"`
+	UploadLimitKiB   int `json:"upload_limit_kib,omitempty"`
 }
 
 // ListParams 是列表查询参数，语义与 store.ListTasks 的筛选一致。
@@ -291,6 +299,9 @@ type EditTaskParams struct {
 	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
 	// Group 是任务分组/分类名；空串表示未分组。
 	Group string `json:"group,omitempty"`
+	// DownloadLimitKiB / UploadLimitKiB 是单任务限速（KiB/s，0 表示不限速）。
+	DownloadLimitKiB int `json:"download_limit_kib,omitempty"`
+	UploadLimitKiB   int `json:"upload_limit_kib,omitempty"`
 }
 
 // SetBTFilesParams 是更新 BT 任务选择性下载文件列表的请求。

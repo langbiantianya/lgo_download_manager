@@ -56,9 +56,10 @@ func BittorrentConfigFrom(s store.Settings) bittorrent.Config {
 		ListenPort:         s.BTPort,
 		MaxPeersPerTorrent: s.EffectiveBTMaxPeers(),
 		// BT 下载/上传限速不再来自独立的 BT 设置：BT 下载与 HTTP 任务
-		// 共享全局下行预算，BT 上传使用独立的全局上行预算，均由带宽
-		// 预算器通过 Manager.SetLimits 按分配下发。这里保持 0（不限速），
-		// 避免客户端首次构造时应用旧语义的独立限速。
+		// 共享全局下行预算，BT 上传使用独立的全局上行预算；调度器在
+		// 每次带宽重算时通过每个种子的 Handle.SetLimits 下发分配额与
+		// 单任务限速。这里保持 0（不限速），避免客户端首次构造时应用
+		// 旧语义的独立限速。
 		DownloadLimit:      0,
 		UploadLimit:        0,
 		EnableDHT:          s.BTDHT,
@@ -608,7 +609,17 @@ func (s *Scheduler) keepSeedingAt(taskID string, h *bittorrent.Handle, total, ba
 		s.btSeeds = map[string]*seedEntry{}
 	}
 	old := s.removeSeedLocked(taskID)
-	entry := &seedEntry{handle: h, total: total, baseUploaded: baseUploaded, startedAt: startedAt, force: force}
+	downloadLimitKiB, uploadLimitKiB := 0, 0
+	if s.st != nil {
+		if tk, err := s.st.GetTask(taskID); err == nil && tk != nil {
+			downloadLimitKiB = tk.DownloadLimitKiB
+			uploadLimitKiB = tk.UploadLimitKiB
+		}
+	}
+	entry := &seedEntry{
+		handle: h, total: total, baseUploaded: baseUploaded, startedAt: startedAt, force: force,
+		downloadLimitKiB: downloadLimitKiB, uploadLimitKiB: uploadLimitKiB,
+	}
 	s.btSeeds[taskID] = entry
 	queued := len(s.btSeedOrder) >= limit
 	if queued {
@@ -653,6 +664,8 @@ func (s *Scheduler) activeSeedingTaskIDs() map[string]struct{} {
 // 仍能重新取数确认。
 func (s *Scheduler) notifySeedingChanged() {
 	s.publish(Event{Why: "seeding"})
+	// 做种集合变化会改变 BT 上传预算的分摊对象，立即重算一次限速。
+	s.rebalanceBandwidth()
 }
 
 // removeSeedLocked 从活动集合与等待队列中删除记录;调用方需持有 seedsMu。

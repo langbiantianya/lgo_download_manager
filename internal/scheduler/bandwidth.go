@@ -28,6 +28,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"lgo_download_manager/internal/adaptive"
+	"lgo_download_manager/internal/bittorrent"
 	"lgo_download_manager/internal/engine"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/store"
@@ -102,15 +103,19 @@ func (s *Scheduler) bandwidthSnapshot() (adaptive.BandwidthConfig, *adaptive.Ban
 	return s.bandwidthCfg, s.broker
 }
 
-// newTaskLimiter 为一个刚启动的非 BT 任务创建独立限速器。初值先按当前
-// 全局下行限速兜底，引擎启动前 rebalanceBandwidth 会把预算分配写进来。
-// 无论自适应加权是否开启，每个任务都要独立限速器：由预算器把全局
-// 下行限速在所有下行任务与 BT 下载间分配，而不是每个任务各自拿一份
-// 全局下行限速。
-func (s *Scheduler) newTaskLimiter() *rate.Limiter {
+// newTaskLimiter 为一个刚启动的非 BT 任务创建独立限速器。初值取全局
+// 下行限速与单任务限速中更严格的那个，引擎启动前 rebalanceBandwidth 会
+// 把预算分配写进来。无论自适应加权是否开启，每个任务都要独立限速器：
+// 由预算器把全局下行限速在所有下行任务与 BT 下载间分配，单任务限速
+// 则作为每个任务自己的上限叠加在分配结果之上。
+func (s *Scheduler) newTaskLimiter(downloadLimitKiB int) *rate.Limiter {
 	cfg, _ := s.bandwidthSnapshot()
 	l := rate.NewLimiter(rate.Inf, 1)
-	applyLimiterRate(l, int64(cfg.DownloadLimitKiB)*1024)
+	limitKiB := cfg.DownloadLimitKiB
+	if downloadLimitKiB > 0 && (limitKiB <= 0 || downloadLimitKiB < limitKiB) {
+		limitKiB = downloadLimitKiB
+	}
+	applyLimiterRate(l, int64(limitKiB)*1024)
 	return l
 }
 
@@ -167,6 +172,19 @@ func (s *Scheduler) rebalanceBandwidth() {
 
 	s.seedsMu.Lock()
 	btSeeding := len(s.btSeedOrder) > 0 || len(s.btSeeds) > 0
+	seedSnapshots := make([]btSeedSnapshot, 0, len(s.btSeedOrder))
+	for _, id := range s.btSeedOrder {
+		e := s.btSeeds[id]
+		if e == nil || e.handle == nil || e.handle.Closed() {
+			continue
+		}
+		seedSnapshots = append(seedSnapshots, btSeedSnapshot{
+			taskID:           id,
+			handle:           e.handle,
+			downloadLimitKiB: e.downloadLimitKiB,
+			uploadLimitKiB:   e.uploadLimitKiB,
+		})
+	}
 	s.seedsMu.Unlock()
 	// BT 下载过程中也会向其他 peer 上传已有分片，因此有下载中的 BT
 	// 任务同样属于上行活动，需要套用全局上行限速。
@@ -174,8 +192,10 @@ func (s *Scheduler) rebalanceBandwidth() {
 
 	tasks := make([]adaptive.BandwidthTask, 0, len(jobs))
 	taskIDByRJ := make(map[*runningJob]string, len(jobs))
+	taskLimits := make(map[string][2]int, len(jobs))
+	btDownloadJobs := make(map[string]struct{})
 	for _, ref := range limiterRefs {
-		if ref.bt || ref.task == nil {
+		if ref.task == nil {
 			continue
 		}
 		rj := ref.rj
@@ -184,7 +204,15 @@ func (s *Scheduler) rebalanceBandwidth() {
 		priority := ref.task.Priority
 		total := ref.task.TotalSize
 		downloaded := ref.task.Downloaded
+		downloadLimitKiB := ref.task.DownloadLimitKiB
+		uploadLimitKiB := ref.task.UploadLimitKiB
 		rj.dirtyMu.Unlock()
+		// [0] 下载限速，[1] 上传限速（KiB/s，0=不限速）。
+		taskLimits[taskID] = [2]int{downloadLimitKiB, uploadLimitKiB}
+		if ref.bt {
+			btDownloadJobs[taskID] = struct{}{}
+			continue
+		}
 		remain := int64(0)
 		if total > 0 {
 			remain = total - downloaded
@@ -207,27 +235,123 @@ func (s *Scheduler) rebalanceBandwidth() {
 	res := broker.Allocate(tasks, btDownloading, btUploading)
 	s.logBandwidthDecision(cfg, res, tasks)
 
-	// 应用 HTTP 侧限速：每个任务拿到的都是全局下行限速的一部分，所有
-	// 任务与 BT 下载的额度合计等于全局下行限速（不限速时全为 0）。
+	// 应用 HTTP 侧限速：每个任务拿到的都是全局下行限速的一部分，再叠加
+	// 单任务下载限速；所有任务与 BT 下载的额度合计不超过全局下行限速。
 	for _, ref := range limiterRefs {
 		if ref.bt || ref.limiter == nil {
 			continue
 		}
 		if id, ok := taskIDByRJ[ref.rj]; ok {
 			if alloc, ok := res.Tasks[id]; ok {
-				applyLimiterRate(ref.limiter, alloc.RateBPS)
+				taskLimitBPS := int64(taskLimits[id][0]) * 1024
+				applyLimiterRate(ref.limiter, effectiveTaskRateBPS(alloc.RateBPS, taskLimitBPS))
 			}
 		}
 	}
 
-	// 应用 BT 整体限速（客户端级，SetLimits 可原地生效）。BT 下载额度
-	// 来自全局下行预算，BT 上传额度来自独立的全局上行预算；没有对应
-	// 活动时分配为 0，表示不限速（此时本就没有该类流量）。
-	s.btMu.Lock()
-	m := s.bt
-	s.btMu.Unlock()
-	if m != nil {
-		m.SetLimits(res.BTDownloadBPS, res.BTUploadBPS)
+	// 应用 BT 限速：BT 整体仍由预算器分到一块预算，再把该预算按活跃
+	// 种子均分并叠加各自的单任务限速，写入每个种子独立的限速器。
+	s.applyBTLimits(res, btDownloadJobs, taskLimits, seedSnapshots)
+}
+
+// btSeedSnapshot 是重算 BT 限速时对活动做种任务拍的只读快照。
+type btSeedSnapshot struct {
+	taskID           string
+	handle           *bittorrent.Handle
+	downloadLimitKiB int
+	uploadLimitKiB   int
+}
+
+// applyBTLimits 把 BT 整体预算分配到每个活动种子的独立限速器上。
+// 下载方向只分配给正在下载的 BT 任务，上传方向覆盖下载中的 BT 任务与
+// 活动做种任务；单任务限速作为每个种子自己的上限参与均分。
+func (s *Scheduler) applyBTLimits(res adaptive.BandwidthResult, btDownloadJobs map[string]struct{}, taskLimits map[string][2]int, seeds []btSeedSnapshot) {
+	type target struct {
+		handle         *bittorrent.Handle
+		downloading    bool
+		seeding        bool
+		downloadCapBPS int64
+		uploadCapBPS   int64
+	}
+	targets := make(map[string]*target, len(btDownloadJobs)+len(seeds))
+	for id := range btDownloadJobs {
+		limits := taskLimits[id]
+		targets[id] = &target{
+			downloading:    true,
+			downloadCapBPS: int64(limits[0]) * 1024,
+			uploadCapBPS:   int64(limits[1]) * 1024,
+		}
+	}
+	for _, seed := range seeds {
+		t, ok := targets[seed.taskID]
+		if !ok {
+			t = &target{
+				downloadCapBPS: int64(seed.downloadLimitKiB) * 1024,
+				uploadCapBPS:   int64(seed.uploadLimitKiB) * 1024,
+			}
+			targets[seed.taskID] = t
+		}
+		t.seeding = true
+		t.handle = seed.handle
+	}
+	if len(targets) == 0 {
+		return
+	}
+	// 下载中的 BT 任务句柄登记在 btTasks 表里；做种句柄则直接来自
+	// seedEntry（部分任务可能在切换窗口里两边都有，以做种句柄为准）。
+	s.btTasksMu.Lock()
+	handles := make(map[string]*bittorrent.Handle, len(targets))
+	for id := range targets {
+		if h := s.btTasks[id]; h != nil && !h.Closed() {
+			handles[id] = h
+		}
+	}
+	s.btTasksMu.Unlock()
+
+	ids := make([]string, 0, len(targets))
+	for id, t := range targets {
+		if t.handle == nil {
+			t.handle = handles[id]
+		}
+		if t.handle != nil && !t.handle.Closed() {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	if len(ids) == 0 {
+		return
+	}
+	dlIDs := make([]string, 0, len(ids))
+	dlCaps := make([]int64, 0, len(ids))
+	ulIDs := make([]string, 0, len(ids))
+	ulCaps := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		t := targets[id]
+		if t.downloading {
+			dlIDs = append(dlIDs, id)
+			dlCaps = append(dlCaps, t.downloadCapBPS)
+		}
+		if t.downloading || t.seeding {
+			ulIDs = append(ulIDs, id)
+			ulCaps = append(ulCaps, t.uploadCapBPS)
+		}
+	}
+	dlRates := splitBTBPS(res.BTDownloadBPS, dlCaps)
+	ulRates := splitBTBPS(res.BTUploadBPS, ulCaps)
+	dlByID := make(map[string]int64, len(dlIDs))
+	for i, id := range dlIDs {
+		dlByID[id] = dlRates[i]
+	}
+	ulByID := make(map[string]int64, len(ulIDs))
+	for i, id := range ulIDs {
+		ulByID[id] = ulRates[i]
+	}
+	for _, id := range ids {
+		h := targets[id].handle
+		if h == nil || h.Closed() {
+			continue
+		}
+		h.SetLimits(dlByID[id], ulByID[id])
 	}
 }
 

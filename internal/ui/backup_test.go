@@ -109,6 +109,8 @@ func TestTaskBackupRoundTrip(t *testing.T) {
 			ScheduledStartAt: startAt,
 			ScheduledStopAt:  stopAt,
 			Group:            "Work",
+			DownloadLimitKiB: 128,
+			UploadLimitKiB:   64,
 		},
 	}
 	data, err := encodeTaskBackup(tasks)
@@ -129,7 +131,7 @@ func TestTaskBackupRoundTrip(t *testing.T) {
 		!e.BTSequential || len(e.BTFiles) != 1 || e.BTFiles[0] != "a.bin" ||
 		len(e.BTTrackers) != 1 || len(e.Mirrors) != 1 ||
 		!e.ScheduledStartAt.Equal(startAt) || !e.ScheduledStopAt.Equal(stopAt) ||
-		e.Group != "Work" {
+		e.Group != "Work" || e.DownloadLimitKiB != 128 || e.UploadLimitKiB != 64 {
 		t.Fatalf("decoded entry mismatch: %+v", e)
 	}
 	if e.Auth.Username != "alice" || e.Auth.Password != "secret" ||
@@ -233,6 +235,8 @@ func TestImportTaskBackupsSkipsDuplicatesAndEditsBT(t *testing.T) {
 			Auth:             api.AuthOptions{Referer: "https://bt.example/"},
 			ScheduledStartAt: time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC),
 			ScheduledStopAt:  time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC),
+			DownloadLimitKiB: 256,
+			UploadLimitKiB:   128,
 		},
 		{URL: "https://bad.example/x", SavePath: "/tmp/x"},
 	}
@@ -263,7 +267,8 @@ func TestImportTaskBackupsSkipsDuplicatesAndEditsBT(t *testing.T) {
 	if btIn.Protocol != api.ProtoBT || !btIn.BTSequential ||
 		len(btIn.BTFiles) != 1 || btIn.BTFiles[0] != "x.bin" ||
 		btIn.Auth.Referer != "https://bt.example/" ||
-		btIn.ScheduledStartAt.IsZero() || btIn.ScheduledStopAt.IsZero() {
+		btIn.ScheduledStartAt.IsZero() || btIn.ScheduledStopAt.IsZero() ||
+		btIn.DownloadLimitKiB != 256 || btIn.UploadLimitKiB != 128 {
 		t.Fatalf("second AddTask input = %+v", btIn)
 	}
 	if len(svc.edited) != 1 {
@@ -274,7 +279,8 @@ func TestImportTaskBackupsSkipsDuplicatesAndEditsBT(t *testing.T) {
 		edit.Priority != 2 || len(edit.BTTrackers) != 1 ||
 		edit.BTTrackers[0] != "udp://tracker.example:80/announce" ||
 		edit.Auth.Referer != "https://bt.example/" ||
-		edit.ScheduledStartAt.IsZero() || edit.ScheduledStopAt.IsZero() {
+		edit.ScheduledStartAt.IsZero() || edit.ScheduledStopAt.IsZero() ||
+		edit.DownloadLimitKiB != 256 || edit.UploadLimitKiB != 128 {
 		t.Fatalf("EditTask params = %+v", edit)
 	}
 

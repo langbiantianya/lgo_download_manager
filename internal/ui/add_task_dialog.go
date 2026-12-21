@@ -223,6 +223,10 @@ type addTaskForm struct {
 	// group 是可选的任务分组/分类名。
 	group *ui.Signal[string]
 
+	// downloadLimit / uploadLimit 是单任务限速输入（KiB/s，留空或 0 不限速）。
+	downloadLimit *ui.Signal[string]
+	uploadLimit   *ui.Signal[string]
+
 	// mirrors 是用户手动填写的镜像源（每行/逗号分隔）。BT 任务与批量
 	// 任务不显示该字段；showMirrors 控制可见性。
 	mirrors     *ui.Signal[string]
@@ -310,6 +314,8 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 		scheduleStart: ui.NewSignal(""),
 		scheduleStop:  ui.NewSignal(""),
 		group:         ui.NewSignal(""),
+		downloadLimit: ui.NewSignal(""),
+		uploadLimit:   ui.NewSignal(""),
 		mirrors:       ui.NewSignal(""),
 		showMirrors:   ui.NewSignal(true),
 		username:      ui.NewSignal(""),
@@ -411,6 +417,15 @@ func (f *addTaskForm) view() {
 						ui.TextInput(f.group).
 							Placeholder(locales.AddTaskGroupPlaceholder())
 					})
+
+					ui.Field(locales.AddTaskDownloadLimitLabel(), func() {
+						ui.TextInput(f.downloadLimit).
+							Placeholder(locales.AddTaskLimitPlaceholder())
+					})
+					ui.Field(locales.AddTaskUploadLimitLabel(), func() {
+						ui.TextInput(f.uploadLimit).
+							Placeholder(locales.AddTaskLimitPlaceholder())
+					}).Description(func() string { return locales.AddTaskLimitHint() })
 
 					ui.DynamicOn(f.showMirrors.Get, func(show bool) {
 						if !show {
@@ -945,6 +960,18 @@ func (f *addTaskForm) startDownload() {
 		showError(f.parent, err)
 		return
 	}
+	downloadLimitKiB, err := parseTaskLimitKiB(f.downloadLimit.Peek())
+	if err != nil {
+		release()
+		showError(f.parent, err)
+		return
+	}
+	uploadLimitKiB, err := parseTaskLimitKiB(f.uploadLimit.Peek())
+	if err != nil {
+		release()
+		showError(f.parent, err)
+		return
+	}
 	directory := len(urls) > 1 || savePath == GlobalSettings.DefaultSaveDir
 
 	// 用 GlobalSettings 预填默认 UA/Cookie:用户改设置后再开对话框,
@@ -1102,6 +1129,8 @@ func (f *addTaskForm) startDownload() {
 				ScheduledStartAt: scheduledStart,
 				ScheduledStopAt:  scheduledStop,
 				Group:            group,
+				DownloadLimitKiB: downloadLimitKiB,
+				UploadLimitKiB:   uploadLimitKiB,
 			})
 			if err == nil && tk != nil && startNow {
 				err = svc.Start(tk.ID)

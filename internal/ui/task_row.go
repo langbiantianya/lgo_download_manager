@@ -67,6 +67,7 @@ type taskRowSignals struct {
 	created  *ui.Signal[string]
 	schedule *ui.Signal[string]
 	group    *ui.Signal[string]
+	limit    *ui.Signal[string]
 	status   *ui.Signal[string]
 
 	// 第二行：进度条。
@@ -104,6 +105,7 @@ func newTaskRowSignals(t *api.Task, svc rpc.Client) *taskRowSignals {
 		created:           ui.NewSignal(v.created),
 		schedule:          ui.NewSignal(v.schedule),
 		group:             ui.NewSignal(v.group),
+		limit:             ui.NewSignal(v.limit),
 		status:            ui.NewSignal(v.status),
 		pct:               ui.NewSignal(v.pct),
 		speed:             ui.NewSignal(v.speed),
@@ -197,11 +199,11 @@ func (s *taskRowSignals) isPreparingCached(id string) bool {
 // 里写，不能在视图体/effect 里写。所以「算值」与「写信号」分两步：
 // 构造行时用算出来的初始值直接建信号（不需要写），之后由事件触发 apply。
 type rowValues struct {
-	name, priority, size, created, schedule, group, status, speed, eta string
-	pct                                                                float64
-	startKind                                                          startKind
-	showStart, showPause, showResumeSeeding, showStopSeeding           bool
-	showRedownload, showFolder, showFile, showSpeed                    bool
+	name, priority, size, created, schedule, group, limit, status, speed, eta string
+	pct                                                                       float64
+	startKind                                                                 startKind
+	showStart, showPause, showResumeSeeding, showStopSeeding                  bool
+	showRedownload, showFolder, showFile, showSpeed                           bool
 }
 
 // computeValues 纯计算，不碰任何信号。
@@ -232,6 +234,14 @@ func (s *taskRowSignals) computeValues() rowValues {
 	if g := strings.TrimSpace(t.Group); g != "" {
 		v.group = locales.TaskRowGroupPrefix() + g
 	}
+	var limits []string
+	if t.DownloadLimitKiB > 0 {
+		limits = append(limits, locales.TaskRowDownloadLimit(formatTaskLimitKiB(t.DownloadLimitKiB)))
+	}
+	if t.UploadLimitKiB > 0 {
+		limits = append(limits, locales.TaskRowUploadLimit(formatTaskLimitKiB(t.UploadLimitKiB)))
+	}
+	v.limit = strings.Join(limits, " · ")
 	v.size = taskRowSizeText(t)
 	if t.TotalSize > 0 {
 		v.pct = float64(t.Downloaded) / float64(t.TotalSize)
@@ -309,6 +319,7 @@ func (s *taskRowSignals) apply(v rowValues) {
 	s.created.Set(v.created)
 	s.schedule.Set(v.schedule)
 	s.group.Set(v.group)
+	s.limit.Set(v.limit)
 	s.status.Set(v.status)
 	s.pct.Set(v.pct)
 	s.speed.Set(v.speed)
@@ -383,6 +394,9 @@ func buildTaskRow(s *taskRowSignals) {
 				})
 				ui.Show(func() bool { return s.group.Get() != "" }, func() {
 					ui.Text(func() string { return s.group.Get() }).Style(muted, st.NoWrap(true))
+				})
+				ui.Show(func() bool { return s.limit.Get() != "" }, func() {
+					ui.Text(func() string { return s.limit.Get() }).Style(muted, st.NoWrap(true))
 				})
 				ui.Show(func() bool { return s.schedule.Get() != "" }, func() {
 					ui.Text(func() string { return s.schedule.Get() }).Style(muted, st.NoWrap(true))

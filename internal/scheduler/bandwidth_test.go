@@ -482,8 +482,8 @@ func TestNewTaskLimiterAlwaysIndependentAndSharesGlobalLimit(t *testing.T) {
 		BTUploadWeight:   1,
 		MaxConcurrency:   4,
 	})
-	l1 := sc.newTaskLimiter()
-	l2 := sc.newTaskLimiter()
+	l1 := sc.newTaskLimiter(0)
+	l2 := sc.newTaskLimiter(0)
 	if l1 == l2 {
 		t.Fatal("每个任务应有独立限速器，由预算器分配全局限速的一部分")
 	}

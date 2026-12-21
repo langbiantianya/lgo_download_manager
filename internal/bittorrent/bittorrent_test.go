@@ -479,11 +479,8 @@ func TestApplyConfigRestart(t *testing.T) {
 	if m.cl != first {
 		t.Error("client was recreated for a limit-only change")
 	}
-	if got := m.dl.Limit(); got != rate.Limit(4096) {
-		t.Errorf("download limiter = %v, want 4096", got)
-	}
-	if got := m.ul.Limit(); got != rate.Limit(2048) {
-		t.Errorf("upload limiter = %v, want 2048", got)
+	if m.cfg.DownloadLimit != 4096 || m.cfg.UploadLimit != 2048 {
+		t.Errorf("cfg limits = %d/%d, want 4096/2048", m.cfg.DownloadLimit, m.cfg.UploadLimit)
 	}
 
 	// 构造期参数变化 + 无活动种子:立即重建。
@@ -499,6 +496,12 @@ func TestApplyConfigRestart(t *testing.T) {
 	h, err := m.AddTorrentBytes(context.Background(), data, t.TempDir())
 	if err != nil {
 		t.Fatalf("AddTorrentBytes: %v", err)
+	}
+	if got := h.dl.Limit(); got != rate.Limit(4096) {
+		t.Errorf("handle download limiter = %v, want 4096", got)
+	}
+	if got := h.ul.Limit(); got != rate.Limit(2048) {
+		t.Errorf("handle upload limiter = %v, want 2048", got)
 	}
 	deferred := bigger
 	deferred.MaxPeersPerTorrent = 64
@@ -534,12 +537,6 @@ func TestSetLimitsUpdatesInPlace(t *testing.T) {
 	if m.cl != first {
 		t.Error("SetLimits must not recreate the client")
 	}
-	if got := m.dl.Limit(); got != rate.Limit(12000) {
-		t.Errorf("download limiter = %v, want 12000", got)
-	}
-	if got := m.ul.Limit(); got != rate.Limit(3000) {
-		t.Errorf("upload limiter = %v, want 3000", got)
-	}
 	if m.cfg.DownloadLimit != 12000 || m.cfg.UploadLimit != 3000 {
 		t.Errorf("cfg limits = %d/%d, want 12000/3000", m.cfg.DownloadLimit, m.cfg.UploadLimit)
 	}
@@ -551,19 +548,29 @@ func TestSetLimitsUpdatesInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restartLocked: %v", err)
 	}
-	if got := m.dl.Limit(); got != rate.Limit(12000) {
-		t.Errorf("after restart download limiter = %v, want 12000", got)
-	}
-	if got := m.ul.Limit(); got != rate.Limit(3000) {
-		t.Errorf("after restart upload limiter = %v, want 3000", got)
+	if m.cfg.DownloadLimit != 12000 || m.cfg.UploadLimit != 3000 {
+		t.Errorf("after restart cfg limits = %d/%d, want 12000/3000", m.cfg.DownloadLimit, m.cfg.UploadLimit)
 	}
 
-	// <=0 表示不限速。
+	// 新建的句柄沿用管理器配置；之后管理器限速变化原地生效。
+	h, err := m.AddMagnet(context.Background(), "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Limits", t.TempDir())
+	if err != nil {
+		t.Fatalf("AddMagnet: %v", err)
+	}
+	defer h.Close()
+	if got := h.dl.Limit(); got != rate.Limit(12000) {
+		t.Errorf("new handle download limiter = %v, want 12000", got)
+	}
+	if got := h.ul.Limit(); got != rate.Limit(3000) {
+		t.Errorf("new handle upload limiter = %v, want 3000", got)
+	}
+
+	// <=0 表示不限速，并作用到活动句柄。
 	m.SetLimits(0, -1)
-	if got := m.dl.Limit(); got != rate.Inf {
+	if got := h.dl.Limit(); got != rate.Inf {
 		t.Errorf("download limiter = %v, want Inf", got)
 	}
-	if got := m.ul.Limit(); got != rate.Inf {
+	if got := h.ul.Limit(); got != rate.Inf {
 		t.Errorf("upload limiter = %v, want Inf", got)
 	}
 	if m.cfg.DownloadLimit != 0 || m.cfg.UploadLimit != -1 {
@@ -575,6 +582,53 @@ func TestSetLimitsUpdatesInPlace(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 	m.SetLimits(4096, 4096)
+}
+
+// TestHandleSetLimitsIndependent 验证每个种子持有独立限速器，单任务限速
+// 只影响目标句柄，不会改动其他种子或管理器默认配置。
+func TestHandleSetLimitsIndependent(t *testing.T) {
+	requireLoopback(t)
+	m, err := New(Config{ListenPort: 0, MaxPeersPerTorrent: 8, EnableDHT: false, EnablePEX: false})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer m.Close()
+	h1, err := m.AddMagnet(context.Background(), "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=One", t.TempDir())
+	if err != nil {
+		t.Fatalf("AddMagnet h1: %v", err)
+	}
+	defer h1.Close()
+	h2, err := m.AddMagnet(context.Background(), "magnet:?xt=urn:btih:89abcdef0123456789abcdef0123456789abcdef&dn=Two", t.TempDir())
+	if err != nil {
+		t.Fatalf("AddMagnet h2: %v", err)
+	}
+	defer h2.Close()
+	if h1.dl == h2.dl || h1.ul == h2.ul {
+		t.Fatal("每个种子必须持有自己的限速器")
+	}
+	h1.SetLimits(12345, 6789)
+	if got := h1.dl.Limit(); got != rate.Limit(12345) {
+		t.Errorf("h1 download limiter = %v, want 12345", got)
+	}
+	if got := h1.ul.Limit(); got != rate.Limit(6789) {
+		t.Errorf("h1 upload limiter = %v, want 6789", got)
+	}
+	if got := h2.dl.Limit(); got != rate.Inf {
+		t.Errorf("h2 download limiter = %v, want Inf", got)
+	}
+	if got := h2.ul.Limit(); got != rate.Inf {
+		t.Errorf("h2 upload limiter = %v, want Inf", got)
+	}
+	if m.cfg.DownloadLimit != 0 || m.cfg.UploadLimit != 0 {
+		t.Errorf("单任务限速不应改动管理器配置: %d/%d", m.cfg.DownloadLimit, m.cfg.UploadLimit)
+	}
+	h1.SetLimits(0, 0)
+	if got := h1.dl.Limit(); got != rate.Inf {
+		t.Errorf("cleared download limiter = %v, want Inf", got)
+	}
+	if got := h1.ul.Limit(); got != rate.Inf {
+		t.Errorf("cleared upload limiter = %v, want Inf", got)
+	}
 }
 
 // TestRequiresRestartCoversMemoryParams 校验内存相关参数属于客户端构造期

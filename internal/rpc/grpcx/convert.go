@@ -186,6 +186,8 @@ func editTaskParamsToPB(p api.EditTaskParams) *pb.EditTaskRequest {
 		ScheduledStartAt: formatTime(p.ScheduledStartAt),
 		ScheduledStopAt:  formatTime(p.ScheduledStopAt),
 		Group:            p.Group,
+		DownloadLimitKib: int32(p.DownloadLimitKiB),
+		UploadLimitKib:   int32(p.UploadLimitKiB),
 	}
 }
 
@@ -205,6 +207,8 @@ func editTaskParamsFromPB(r *pb.EditTaskRequest) *api.EditTaskParams {
 		ScheduledStartAt: parseTime(r.GetScheduledStartAt()),
 		ScheduledStopAt:  parseTime(r.GetScheduledStopAt()),
 		Group:            r.GetGroup(),
+		DownloadLimitKiB: int(r.GetDownloadLimitKib()),
+		UploadLimitKiB:   int(r.GetUploadLimitKib()),
 	}
 }
 
@@ -254,6 +258,8 @@ func taskToPB(t *api.Task) *pb.Task {
 		ScheduledStartAt: formatTime(t.ScheduledStartAt),
 		ScheduledStopAt:  formatTime(t.ScheduledStopAt),
 		Group:            t.Group,
+		DownloadLimitKib: int32(t.DownloadLimitKiB),
+		UploadLimitKib:   int32(t.UploadLimitKiB),
 	}
 }
 
@@ -303,6 +309,8 @@ func taskFromPB(t *pb.Task) *api.Task {
 		ScheduledStartAt: parseTime(t.GetScheduledStartAt()),
 		ScheduledStopAt:  parseTime(t.GetScheduledStopAt()),
 		Group:            t.GetGroup(),
+		DownloadLimitKiB: int(t.GetDownloadLimitKib()),
+		UploadLimitKiB:   int(t.GetUploadLimitKib()),
 	}
 }
 
@@ -483,6 +491,8 @@ func addTaskInputToPB(in *api.AddTaskInput) *pb.AddTaskRequest {
 		ScheduledStartAt: formatTime(in.ScheduledStartAt),
 		ScheduledStopAt:  formatTime(in.ScheduledStopAt),
 		Group:            in.Group,
+		DownloadLimitKib: int32(in.DownloadLimitKiB),
+		UploadLimitKib:   int32(in.UploadLimitKiB),
 	}
 }
 
@@ -505,6 +515,8 @@ func addTaskInputFromPB(r *pb.AddTaskRequest) *api.AddTaskInput {
 		ScheduledStartAt: parseTime(r.GetScheduledStartAt()),
 		ScheduledStopAt:  parseTime(r.GetScheduledStopAt()),
 		Group:            r.GetGroup(),
+		DownloadLimitKiB: int(r.GetDownloadLimitKib()),
+		UploadLimitKiB:   int(r.GetUploadLimitKib()),
 	}
 }
 

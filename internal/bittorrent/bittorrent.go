@@ -239,6 +239,13 @@ func (b *trackerStateBook) snapshot(infoHash string, urls []string) []TrackerSta
 	return out
 }
 
+// torrentLimiters 是单个种子独有的一对限速器。每个任务各自持有一份，
+// 调度器通过 Handle.SetLimits 按「单任务限速 + 全局分配」写入速率，
+// 不会再出现多个种子共享同一限速器导致无法单独限速的问题。
+type torrentLimiters struct {
+	dl, ul *rate.Limiter
+}
+
 // Manager 拥有进程内共享的 BT 客户端。
 //
 // 并发安全:所有导出方法都可以从多个 goroutine 调用。
@@ -247,10 +254,10 @@ type Manager struct {
 	// cfg 是最近一次生效的配置;重启客户端的延迟重建也以它为准。
 	cfg Config
 	cl  *torrent.Client
-	// dl/ul 是客户端持有的共享限速器指针（每个种子通过 SetRateLimiters
-	// 共用它们），原地 SetLimit 即可动态改限速，因此不必为了改限速重建
-	// 客户端。
-	dl, ul *rate.Limiter
+	// limMu 保护 torrentLimiters:活动种子到其独立限速器的映射。
+	// 锁序固定为 m.mu -> limMu（需要同时持有时先取 m.mu）。
+	limMu           sync.RWMutex
+	torrentLimiters map[*torrent.Torrent]*torrentLimiters
 	// active 是当前已加入客户端的种子数(下载中 + 做种中)。
 	active int
 	// restartPending 表示配置里存在只能在客户端构造期生效的改动,
@@ -267,6 +274,10 @@ type Handle struct {
 	t   *torrent.Torrent
 	dir string
 	st  storage.ClientImplCloser
+	// dl/ul 是该种子独有的限速器（不是客户端共享的）。上游会同时检查
+	// 种子级与客户端级限速器；这里把客户端下载限速保持 nil，避免限速
+	// 耗尽令牌时拒绝新连接，因此单任务与全局 BT 分配都写在这一对上。
+	dl, ul *rate.Limiter
 
 	once sync.Once
 	// done 在 Close 时关闭,用于让「等元数据再标记下载」的 goroutine 退出。
@@ -425,7 +436,9 @@ func (m *Manager) ApplyConfig(cfg Config) {
 	if m.cl == nil || m.closed {
 		return
 	}
-	m.applyLimitsLocked()
+	if old.DownloadLimit != cfg.DownloadLimit || old.UploadLimit != cfg.UploadLimit {
+		m.setAllTorrentLimitsLocked(cfg.DownloadLimit, cfg.UploadLimit)
+	}
 	if requiresRestart(old, cfg) {
 		if m.active == 0 {
 			if err := m.restartLocked(); err != nil {
@@ -437,9 +450,9 @@ func (m *Manager) ApplyConfig(cfg Config) {
 	}
 }
 
-// SetLimits 原地调整客户端级下载/上传限速（字节/秒，<=0 表示不限速）。
-// 它同时更新 cfg 中的限速字段，使后续 ApplyConfig 不会用旧限速覆盖当前
-// 分配，也保证客户端重建后沿用最新值。供全局带宽预算器按节拍调用。
+// SetLimits 原地调整管理器级下载/上传限速（字节/秒，<=0 表示不限速），
+// 对当前所有活动种子生效，并写入 cfg 供后续新种子沿用。按任务限速由
+// 调度器直接调用 Handle.SetLimits 下发，不经过这里。
 func (m *Manager) SetLimits(dl, ul int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -448,8 +461,7 @@ func (m *Manager) SetLimits(dl, ul int64) {
 	if m.cl == nil || m.closed {
 		return
 	}
-	setLimit(m.dl, dl, 1<<20)
-	setLimit(m.ul, ul, 1<<17)
+	m.setAllTorrentLimitsLocked(dl, ul)
 }
 
 // Close 关闭底层客户端并结束所有任务。之后不应再调用其它方法。
@@ -540,19 +552,18 @@ func (m *Manager) startClientLocked() error {
 	}
 	trackerState := newTrackerStateBook()
 	tc.Callbacks.StatusUpdated = append(tc.Callbacks.StatusUpdated, trackerState.handle)
-	m.dl = newLimiter(cfg.DownloadLimit, 1<<20)
-	m.ul = newLimiter(cfg.UploadLimit, 1<<17)
-	// 限速器挂到每个种子（addSpec 中 SetRateLimiters），而不是客户端的
-	// DownloadRateLimiter/UploadRateLimiter：上游在客户端级下载限速器
-	// tokens 耗尽时会拒绝所有新连接（newConnsAllowed），限速期间连下载
-	// 中的上传也会被阻断。per-torrent 共享同一对限速器仍保持全局合计
-	// 限速。客户端级下载限速器保持 nil；上传限速器保持默认的非 nil
-	// 不限速（上游上传路径直接对客户端上传限速器 ReserveN）。
+	// 限速器挂到每个种子自己的那一对（addSpec 中 SetRateLimiters），
+	// 而不是客户端的 DownloadRateLimiter/UploadRateLimiter：上游在
+	// 客户端级下载限速器 tokens 耗尽时会拒绝所有新连接（newConnsAllowed），
+	// 限速期间连下载中的上传也会被阻断。客户端级下载限速器保持 nil；
+	// 上传限速器保持默认的非 nil 不限速（上游上传路径直接对客户端上传
+	// 限速器 ReserveN）。
 	tc.DownloadRateLimiter = nil
 	// 磁力链接拿到元数据后会合并其中的 webseed（UrlList）；上游默认
 	// 合并时用客户端下载限速器（此时为 nil）作为 webseed 限速，这里改为
-	// 挂共享的 m.dl，避免元数据里的 webseed 绕过全局限速。
-	tc.MetainfoSourcesMerger = mergeMetaInfoWithWebseedLimit(m.dl)
+	// 查找该种子自己的下载限速器，避免元数据里的 webseed 绕过单任务/全局
+	// 预算。
+	tc.MetainfoSourcesMerger = mergeMetaInfoWithWebseedLimit(m.downLimiterForTorrent)
 
 	cl, err := torrent.NewClient(tc)
 	if err != nil {
@@ -567,10 +578,32 @@ func (m *Manager) startClientLocked() error {
 	return nil
 }
 
-// applyLimitsLocked 把当前 cfg 的限速值原地写进限速器(无需重建客户端)。
-func (m *Manager) applyLimitsLocked() {
-	setLimit(m.dl, m.cfg.DownloadLimit, 1<<20)
-	setLimit(m.ul, m.cfg.UploadLimit, 1<<17)
+// downLimiterForTorrent 返回某个活动种子自己的下载限速器。找不到时
+// 返回 nil（webseed 不受限），避免在客户端回调里阻塞或 panic。
+func (m *Manager) downLimiterForTorrent(t *torrent.Torrent) *rate.Limiter {
+	if m == nil || t == nil {
+		return nil
+	}
+	m.limMu.RLock()
+	defer m.limMu.RUnlock()
+	if l := m.torrentLimiters[t]; l != nil {
+		return l.dl
+	}
+	return nil
+}
+
+// setAllTorrentLimitsLocked 把管理器级限速写进全部活动种子自己的限速器。
+// 调用方须持有 m.mu。
+func (m *Manager) setAllTorrentLimitsLocked(dl, ul int64) {
+	m.limMu.RLock()
+	defer m.limMu.RUnlock()
+	for _, l := range m.torrentLimiters {
+		if l == nil {
+			continue
+		}
+		setLimit(l.dl, dl, 1<<20)
+		setLimit(l.ul, ul, 1<<17)
+	}
 }
 
 // requiresRestart 报告从 old 到 cfg 是否有必须重建客户端的字段。
@@ -621,9 +654,15 @@ func (m *Manager) clientLocked() (*torrent.Client, error) {
 	return m.cl, nil
 }
 
-// release 在句柄关闭后调用:active 归零且有待生效的配置时重建客户端。
-func (m *Manager) release() {
+// release 在句柄关闭后调用:清理该种子的限速器登记,active 归零且有待
+// 生效的配置时重建客户端。
+func (m *Manager) release(h *Handle) {
 	m.mu.Lock()
+	if h != nil && h.t != nil {
+		m.limMu.Lock()
+		delete(m.torrentLimiters, h.t)
+		m.limMu.Unlock()
+	}
 	if m.active > 0 {
 		m.active--
 	}
@@ -893,9 +932,9 @@ func InfoBytesFromTorrentFile(data []byte) ([]byte, error) {
 }
 
 // mergeMetaInfoWithWebseedLimit 与上游默认的 MetainfoSourcesMerger 相同，
-// 但把元数据里带的 webseed 挂到共享下载限速器上，而不是用可能为 nil 的
-// 客户端级下载限速器。
-func mergeMetaInfoWithWebseedLimit(dl *rate.Limiter) func(*torrent.Torrent, *metainfo.MetaInfo) error {
+// 但把元数据里带的 webseed 挂到该种子自己的下载限速器上，而不是用可能
+// 为 nil 的客户端级下载限速器。
+func mergeMetaInfoWithWebseedLimit(dlFor func(*torrent.Torrent) *rate.Limiter) func(*torrent.Torrent, *metainfo.MetaInfo) error {
 	return func(t *torrent.Torrent, mi *metainfo.MetaInfo) error {
 		spec, err := torrent.TorrentSpecFromMetaInfoErr(mi)
 		if err != nil {
@@ -907,6 +946,10 @@ func mergeMetaInfoWithWebseedLimit(dl *rate.Limiter) func(*torrent.Torrent, *met
 			return err
 		}
 		if len(webseeds) > 0 {
+			var dl *rate.Limiter
+			if dlFor != nil {
+				dl = dlFor(t)
+			}
 			t.AddWebSeeds(webseeds, torrent.WebSeedResponseBodyRateLimiter(dl))
 		}
 		return nil
@@ -951,9 +994,17 @@ func (m *Manager) addSpec(ctx context.Context, spec *torrent.TorrentSpec, dir st
 		_ = st.Close()
 		return nil, ErrAlreadyAdded
 	}
-	t.SetRateLimiters(m.dl, m.ul)
+	dl := newLimiter(m.cfg.DownloadLimit, 1<<20)
+	ul := newLimiter(m.cfg.UploadLimit, 1<<17)
+	t.SetRateLimiters(dl, ul)
+	m.limMu.Lock()
+	if m.torrentLimiters == nil {
+		m.torrentLimiters = map[*torrent.Torrent]*torrentLimiters{}
+	}
+	m.torrentLimiters[t] = &torrentLimiters{dl: dl, ul: ul}
+	m.limMu.Unlock()
 	if len(webseeds) > 0 {
-		t.AddWebSeeds(webseeds, torrent.WebSeedResponseBodyRateLimiter(m.dl))
+		t.AddWebSeeds(webseeds, torrent.WebSeedResponseBodyRateLimiter(dl))
 	}
 	m.active++
 	return &Handle{
@@ -961,6 +1012,8 @@ func (m *Manager) addSpec(ctx context.Context, spec *torrent.TorrentSpec, dir st
 		t:              t,
 		dir:            dir,
 		st:             st,
+		dl:             dl,
+		ul:             ul,
 		done:           make(chan struct{}),
 		wake:           make(chan struct{}, 1),
 		lastSample:     time.Now(),
@@ -1046,6 +1099,17 @@ func (h *Handle) DisallowUpload() {
 		return
 	}
 	h.t.DisallowDataUpload()
+}
+
+// SetLimits 原地设置该任务自己的下载/上传限速（字节/秒，<=0 表示不限速）。
+// 只影响当前种子，不重建客户端；并发安全，供调度器按单任务限速与全局
+// 预算分配下发。
+func (h *Handle) SetLimits(downloadBPS, uploadBPS int64) {
+	if h == nil || h.Closed() {
+		return
+	}
+	setLimit(h.dl, downloadBPS, 1<<20)
+	setLimit(h.ul, uploadBPS, 1<<17)
 }
 
 // InfoBytes 返回种子的 info 字典(未拿到元数据时为 nil),供持久化缓存。
@@ -1610,7 +1674,7 @@ func (h *Handle) Close() {
 		if h.st != nil {
 			_ = h.st.Close()
 		}
-		h.m.release()
+		h.m.release(h)
 	})
 }
 

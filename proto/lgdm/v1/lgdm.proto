@@ -127,6 +127,9 @@ message EditTaskRequest {
   string scheduled_stop_at = 9;
   // 任务分组/分类名；空串表示未分组。
   string group = 10;
+  // 单任务限速（KiB/s，0 表示不限速）；上传限速仅对 BT 生效。
+  int32 download_limit_kib = 11;
+  int32 upload_limit_kib = 12;
 }
 
 // SetBTFilesRequest 是更新 BT 任务选择性下载文件列表的请求。
@@ -222,6 +225,9 @@ message AddTaskRequest {
   string scheduled_stop_at = 12;
   // 任务分组/分类名；空串表示未分组。
   string group = 13;
+  // 单任务限速（KiB/s，0 表示不限速）；上传限速仅对 BT 生效。
+  int32 download_limit_kib = 14;
+  int32 upload_limit_kib = 15;
 }
 
 // AddTaskResponse 返回新建的任务。
@@ -283,6 +289,9 @@ message Task {
   string scheduled_stop_at = 39;
   // 任务分组/分类名；空串表示未分组。
   string group = 40;
+  // 单任务限速（KiB/s，0 表示不限速）。
+  int32 download_limit_kib = 41;
+  int32 upload_limit_kib = 42;
 }
 
 // Settings 是权威设置快照。

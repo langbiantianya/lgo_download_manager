@@ -98,6 +98,9 @@ type stubCall struct {
 	ScheduledStartAt time.Time
 	ScheduledStopAt  time.Time
 	Group            string
+	// 单任务限速字段同样需要穿过线格式。
+	DownloadLimitKiB int
+	UploadLimitKiB   int
 }
 
 // Call 是一次服务端调用。
@@ -127,6 +130,8 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		call.ScheduledStartAt = p.ScheduledStartAt
 		call.ScheduledStopAt = p.ScheduledStopAt
 		call.Group = p.Group
+		call.DownloadLimitKiB = p.DownloadLimitKiB
+		call.UploadLimitKiB = p.UploadLimitKiB
 	case *api.ExportTorrentParams:
 		call.TaskID = p.ID
 	case *api.SetBTFilesParams:
@@ -141,6 +146,8 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		call.ScheduledStartAt = p.ScheduledStartAt
 		call.ScheduledStopAt = p.ScheduledStopAt
 		call.Group = p.Group
+		call.DownloadLimitKiB = p.DownloadLimitKiB
+		call.UploadLimitKiB = p.UploadLimitKiB
 	case *api.ListParams:
 		call.Filter, call.Sort = p.Filter, p.Sort
 	case *api.BTInfoParams:
@@ -177,6 +184,8 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		t.ScheduledStartAt = in.ScheduledStartAt
 		t.ScheduledStopAt = in.ScheduledStopAt
 		t.Group = in.Group
+		t.DownloadLimitKiB = in.DownloadLimitKiB
+		t.UploadLimitKiB = in.UploadLimitKiB
 		t.Status = api.StatusPending
 	case api.MethodIsPreparing:
 		out.(*api.BoolResult).Value = true
@@ -304,6 +313,8 @@ func contractTasks() []*api.Task {
 		ScheduledStartAt: created.Add(time.Hour),
 		ScheduledStopAt:  created.Add(2 * time.Hour),
 		Group:            "Work",
+		DownloadLimitKiB: 777,
+		UploadLimitKiB:   333,
 	}}
 }
 
@@ -699,6 +710,8 @@ func caseAddTask(t *testing.T, env *contractEnv) {
 		ScheduledStartAt: start,
 		ScheduledStopAt:  stop,
 		Group:            "Media",
+		DownloadLimitKiB: 256,
+		UploadLimitKiB:   128,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -724,6 +737,11 @@ func caseAddTask(t *testing.T, env *contractEnv) {
 	}
 	if calls[0].Group != "Media" || task.Group != "Media" {
 		t.Fatalf("添加参数分组没原样往返: call=%q task=%q", calls[0].Group, task.Group)
+	}
+	if calls[0].DownloadLimitKiB != 256 || calls[0].UploadLimitKiB != 128 ||
+		task.DownloadLimitKiB != 256 || task.UploadLimitKiB != 128 {
+		t.Fatalf("添加参数限速没原样往返: call=%d/%d task=%d/%d",
+			calls[0].DownloadLimitKiB, calls[0].UploadLimitKiB, task.DownloadLimitKiB, task.UploadLimitKiB)
 	}
 }
 
@@ -823,6 +841,8 @@ func caseEditTask(t *testing.T, env *contractEnv) {
 		ScheduledStartAt: start,
 		ScheduledStopAt:  stop,
 		Group:            "Movies",
+		DownloadLimitKiB: 512,
+		UploadLimitKiB:   64,
 		Auth: api.AuthOptions{
 			UserAgent: "Test-UA/1.0",
 			Cookies:   "sid=abc",
@@ -854,6 +874,9 @@ func caseEditTask(t *testing.T, env *contractEnv) {
 	}
 	if got.Group != "Movies" {
 		t.Fatalf("edit_task 分组不一致: %q", got.Group)
+	}
+	if got.DownloadLimitKiB != 512 || got.UploadLimitKiB != 64 {
+		t.Fatalf("edit_task 限速不一致: %d/%d", got.DownloadLimitKiB, got.UploadLimitKiB)
 	}
 }
 

@@ -160,6 +160,10 @@ type seedEntry struct {
 	baseUploaded int64     // 本次进程启动前已持久化的累计上传字节数
 	startedAt    time.Time // 做种起始时间；有落库完成时间时沿用，跨重启有效
 	force        bool      // 用户手动恢复做种：忽略分享率、做种开关与时长上限
+	// 单任务限速（KiB/s，0=不限速），登记做种时从任务表带入，供带宽
+	// 重算时对该种子单独限速；编辑任务要求先暂停，做种中不会被修改。
+	downloadLimitKiB int
+	uploadLimitKiB   int
 }
 
 type runningJob struct {
@@ -525,6 +529,9 @@ type AddTaskInput struct {
 	ScheduledStopAt  time.Time
 	// Group 是任务分组/分类名；空串表示未分组。
 	Group string
+	// DownloadLimitKiB / UploadLimitKiB 是单任务限速（KiB/s，0=不限速）。
+	DownloadLimitKiB int
+	UploadLimitKiB   int
 }
 
 // EditTaskInput 是编辑已有任务可修改参数的输入。
@@ -538,6 +545,8 @@ type EditTaskInput struct {
 	ScheduledStartAt time.Time
 	ScheduledStopAt  time.Time
 	Group            string
+	DownloadLimitKiB int
+	UploadLimitKiB   int
 }
 
 // Add 在 store 中记录一个新任务并返回其自动生成的 ID。
@@ -595,6 +604,8 @@ func (s *Scheduler) Add(in AddTaskInput) (*store.Task, error) {
 		ScheduledStartAt: in.ScheduledStartAt,
 		ScheduledStopAt:  in.ScheduledStopAt,
 		Group:            strings.TrimSpace(in.Group),
+		DownloadLimitKiB: normalizeTaskLimitKiB(in.DownloadLimitKiB),
+		UploadLimitKiB:   normalizeTaskLimitKiB(in.UploadLimitKiB),
 		Status:           store.TaskStatus.Pending,
 		ChunkProgress:    []int64{},
 		AuthData:         string(authBlob),
@@ -1004,7 +1015,7 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 		resumeRanges = tk.ChunkRanges
 	}
 
-	taskLimiter := s.newTaskLimiter()
+	taskLimiter := s.newTaskLimiter(tk.DownloadLimitKiB)
 	jobOpts := engine.Options{
 		ChunkCount:    tk.ChunkCount,
 		ChunkSizes:    resumeRanges,
@@ -1570,6 +1581,8 @@ func (s *Scheduler) EditTask(taskID string, in EditTaskInput) error {
 		ScheduledStartAt: in.ScheduledStartAt,
 		ScheduledStopAt:  in.ScheduledStopAt,
 		Group:            strings.TrimSpace(in.Group),
+		DownloadLimitKiB: normalizeTaskLimitKiB(in.DownloadLimitKiB),
+		UploadLimitKiB:   normalizeTaskLimitKiB(in.UploadLimitKiB),
 	}); err != nil {
 		return err
 	}

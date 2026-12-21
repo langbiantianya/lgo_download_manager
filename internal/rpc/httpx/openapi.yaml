@@ -480,6 +480,8 @@ components:
         scheduled_start_at: { type: string, format: date-time }
         scheduled_stop_at: { type: string, format: date-time }
         group: { type: string }
+        download_limit_kib: { type: integer }
+        upload_limit_kib: { type: integer }
     SetBTFilesParams:
       type: object
       required: [task_id]
@@ -552,6 +554,8 @@ components:
         scheduled_start_at: { type: string, format: date-time }
         scheduled_stop_at: { type: string, format: date-time }
         group: { type: string }
+        download_limit_kib: { type: integer }
+        upload_limit_kib: { type: integer }
     AuthOptions:
       type: object
       properties:
@@ -678,6 +682,8 @@ components:
         scheduled_start_at: { type: string, format: date-time }
         scheduled_stop_at: { type: string, format: date-time }
         group: { type: string }
+        download_limit_kib: { type: integer }
+        upload_limit_kib: { type: integer }
     BTInfoParams:
       type: object
       required: [task_id]

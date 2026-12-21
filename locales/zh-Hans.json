@@ -155,6 +155,22 @@
   "taskListHeaderStatus": "状态",
   "taskRowCreatedAtPrefix": "添加于: ",
   "taskRowGroupPrefix": "分组: ",
+  "taskRowDownloadLimit": "下载限速 {limit}",
+  "@taskRowDownloadLimit": {
+    "placeholders": {
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
+  "taskRowUploadLimit": "上传限速 {limit}",
+  "@taskRowUploadLimit": {
+    "placeholders": {
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
   "taskRowScheduledStart": "定时开始 {time}",
   "@taskRowScheduledStart": {
     "placeholders": {
@@ -818,6 +834,11 @@
   "addTaskStartNowCheck": "立即开始下载",
   "addTaskGroupLabel": "分组",
   "addTaskGroupPlaceholder": "可选，例如 工作 / 电影",
+  "addTaskDownloadLimitLabel": "下载限速",
+  "addTaskUploadLimitLabel": "上传限速",
+  "addTaskLimitPlaceholder": "0 或留空表示不限速",
+  "addTaskLimitHint": "单任务限速（KiB/s）；留空或 0 不限速；上传限速仅对 BitTorrent 生效",
+  "taskLimitInvalid": "限速必须为非负整数（0 表示不限速）",
   "addTaskScheduleStartLabel": "定时开始",
   "addTaskScheduleStopLabel": "定时暂停",
   "addTaskSchedulePlaceholder": "YYYY-MM-DD HH:MM（留空不启用）",

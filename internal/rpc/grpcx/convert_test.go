@@ -81,8 +81,9 @@ func TestTaskRoundTrip(t *testing.T) {
 		Status: api.StatusDownloading, AuthData: "{}", ErrorMessage: "m",
 		ErrorKind: "k", CreatedAt: testTime, UpdatedAt: testTime,
 		CompletedAt: testTime, BTFile: "f",
-		Mirrors:    []string{"https://m1.example/a", "https://m2.example/a"},
-		BTTrackers: []string{"udp://task.example:6969/announce"},
+		Mirrors:          []string{"https://m1.example/a", "https://m2.example/a"},
+		BTTrackers:       []string{"udp://task.example:6969/announce"},
+		DownloadLimitKiB: 512, UploadLimitKiB: 256,
 	}
 	got := taskFromPB(taskToPB(&in))
 	if !reflect.DeepEqual(normTask(got), normTask(&in)) {
@@ -432,7 +433,8 @@ func TestAddTaskInputRoundTrip(t *testing.T) {
 			ProxyURL: "http://p", ProxyBypass: "b", ProxyAutoConfigURL: "u",
 		},
 		ChunkCount: 8, MinChunkSize: 1024,
-		Mirrors: []string{"https://m1.example/x"},
+		Mirrors:          []string{"https://m1.example/x"},
+		DownloadLimitKiB: 300, UploadLimitKiB: 150,
 	}
 	got := addTaskInputFromPB(addTaskInputToPB(&in))
 	if !reflect.DeepEqual(*got, in) {

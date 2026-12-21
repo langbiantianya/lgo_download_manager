@@ -57,6 +57,8 @@ func toAPITask(t *store.Task) *api.Task {
 		ScheduledStartAt: t.ScheduledStartAt,
 		ScheduledStopAt:  t.ScheduledStopAt,
 		Group:            t.Group,
+		DownloadLimitKiB: t.DownloadLimitKiB,
+		UploadLimitKiB:   t.UploadLimitKiB,
 		ETASeconds:       t.ETASeconds,
 		ETALow:           t.ETALow,
 		ETAHigh:          t.ETAHigh,

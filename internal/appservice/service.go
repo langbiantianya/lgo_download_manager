@@ -251,6 +251,8 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			ScheduledStartAt: p.ScheduledStartAt,
 			ScheduledStopAt:  p.ScheduledStopAt,
 			Group:            p.Group,
+			DownloadLimitKiB: p.DownloadLimitKiB,
+			UploadLimitKiB:   p.UploadLimitKiB,
 		})
 		if err != nil {
 			return err
@@ -318,6 +320,8 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			ScheduledStartAt: p.ScheduledStartAt,
 			ScheduledStopAt:  p.ScheduledStopAt,
 			Group:            p.Group,
+			DownloadLimitKiB: p.DownloadLimitKiB,
+			UploadLimitKiB:   p.UploadLimitKiB,
 		})
 
 	case api.MethodSetBTFiles:

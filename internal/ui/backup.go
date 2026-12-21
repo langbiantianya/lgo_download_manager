@@ -55,6 +55,8 @@ type taskBackupEntry struct {
 	ScheduledStartAt time.Time `json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
 	Group            string    `json:"group,omitempty"`
+	DownloadLimitKiB int       `json:"download_limit_kib,omitempty"`
+	UploadLimitKiB   int       `json:"upload_limit_kib,omitempty"`
 }
 
 // configBackupFile 是配置导出文件的顶层结构。
@@ -99,6 +101,8 @@ func backupTaskEntryFromTask(t *api.Task) taskBackupEntry {
 		ScheduledStartAt: t.ScheduledStartAt,
 		ScheduledStopAt:  t.ScheduledStopAt,
 		Group:            t.Group,
+		DownloadLimitKiB: t.DownloadLimitKiB,
+		UploadLimitKiB:   t.UploadLimitKiB,
 	}
 }
 
@@ -227,6 +231,8 @@ func importTaskBackups(entries []taskBackupEntry, svc rpc.Client) (taskImportSum
 			ScheduledStartAt: e.ScheduledStartAt,
 			ScheduledStopAt:  e.ScheduledStopAt,
 			Group:            e.Group,
+			DownloadLimitKiB: e.DownloadLimitKiB,
+			UploadLimitKiB:   e.UploadLimitKiB,
 		}
 		tk, err := svc.AddTask(input)
 		if err != nil {
@@ -249,6 +255,8 @@ func importTaskBackups(entries []taskBackupEntry, svc rpc.Client) (taskImportSum
 					ScheduledStartAt: e.ScheduledStartAt,
 					ScheduledStopAt:  e.ScheduledStopAt,
 					Group:            e.Group,
+					DownloadLimitKiB: e.DownloadLimitKiB,
+					UploadLimitKiB:   e.UploadLimitKiB,
 				}); err != nil {
 					sum.Failures = append(sum.Failures, fmt.Sprintf("%s: %v", e.URL, err))
 				}

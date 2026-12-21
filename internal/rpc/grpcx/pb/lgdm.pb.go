@@ -536,9 +536,12 @@ type EditTaskRequest struct {
 	ScheduledStartAt string `protobuf:"bytes,8,opt,name=scheduled_start_at,json=scheduledStartAt,proto3" json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  string `protobuf:"bytes,9,opt,name=scheduled_stop_at,json=scheduledStopAt,proto3" json:"scheduled_stop_at,omitempty"`
 	// 任务分组/分类名；空串表示未分组。
-	Group         string `protobuf:"bytes,10,opt,name=group,proto3" json:"group,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Group string `protobuf:"bytes,10,opt,name=group,proto3" json:"group,omitempty"`
+	// 单任务限速（KiB/s，0 表示不限速）；上传限速仅对 BT 生效。
+	DownloadLimitKib int32 `protobuf:"varint,11,opt,name=download_limit_kib,json=downloadLimitKib,proto3" json:"download_limit_kib,omitempty"`
+	UploadLimitKib   int32 `protobuf:"varint,12,opt,name=upload_limit_kib,json=uploadLimitKib,proto3" json:"upload_limit_kib,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *EditTaskRequest) Reset() {
@@ -639,6 +642,20 @@ func (x *EditTaskRequest) GetGroup() string {
 		return x.Group
 	}
 	return ""
+}
+
+func (x *EditTaskRequest) GetDownloadLimitKib() int32 {
+	if x != nil {
+		return x.DownloadLimitKib
+	}
+	return 0
+}
+
+func (x *EditTaskRequest) GetUploadLimitKib() int32 {
+	if x != nil {
+		return x.UploadLimitKib
+	}
+	return 0
 }
 
 // SetBTFilesRequest 是更新 BT 任务选择性下载文件列表的请求。
@@ -1253,9 +1270,12 @@ type AddTaskRequest struct {
 	ScheduledStartAt string `protobuf:"bytes,11,opt,name=scheduled_start_at,json=scheduledStartAt,proto3" json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  string `protobuf:"bytes,12,opt,name=scheduled_stop_at,json=scheduledStopAt,proto3" json:"scheduled_stop_at,omitempty"`
 	// 任务分组/分类名；空串表示未分组。
-	Group         string `protobuf:"bytes,13,opt,name=group,proto3" json:"group,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Group string `protobuf:"bytes,13,opt,name=group,proto3" json:"group,omitempty"`
+	// 单任务限速（KiB/s，0 表示不限速）；上传限速仅对 BT 生效。
+	DownloadLimitKib int32 `protobuf:"varint,14,opt,name=download_limit_kib,json=downloadLimitKib,proto3" json:"download_limit_kib,omitempty"`
+	UploadLimitKib   int32 `protobuf:"varint,15,opt,name=upload_limit_kib,json=uploadLimitKib,proto3" json:"upload_limit_kib,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *AddTaskRequest) Reset() {
@@ -1379,6 +1399,20 @@ func (x *AddTaskRequest) GetGroup() string {
 	return ""
 }
 
+func (x *AddTaskRequest) GetDownloadLimitKib() int32 {
+	if x != nil {
+		return x.DownloadLimitKib
+	}
+	return 0
+}
+
+func (x *AddTaskRequest) GetUploadLimitKib() int32 {
+	if x != nil {
+		return x.UploadLimitKib
+	}
+	return 0
+}
+
 // AddTaskResponse 返回新建的任务。
 type AddTaskResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1478,9 +1512,12 @@ type Task struct {
 	ScheduledStartAt string `protobuf:"bytes,38,opt,name=scheduled_start_at,json=scheduledStartAt,proto3" json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  string `protobuf:"bytes,39,opt,name=scheduled_stop_at,json=scheduledStopAt,proto3" json:"scheduled_stop_at,omitempty"`
 	// 任务分组/分类名；空串表示未分组。
-	Group         string `protobuf:"bytes,40,opt,name=group,proto3" json:"group,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Group string `protobuf:"bytes,40,opt,name=group,proto3" json:"group,omitempty"`
+	// 单任务限速（KiB/s，0 表示不限速）。
+	DownloadLimitKib int32 `protobuf:"varint,41,opt,name=download_limit_kib,json=downloadLimitKib,proto3" json:"download_limit_kib,omitempty"`
+	UploadLimitKib   int32 `protobuf:"varint,42,opt,name=upload_limit_kib,json=uploadLimitKib,proto3" json:"upload_limit_kib,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Task) Reset() {
@@ -1791,6 +1828,20 @@ func (x *Task) GetGroup() string {
 		return x.Group
 	}
 	return ""
+}
+
+func (x *Task) GetDownloadLimitKib() int32 {
+	if x != nil {
+		return x.DownloadLimitKib
+	}
+	return 0
+}
+
+func (x *Task) GetUploadLimitKib() int32 {
+	if x != nil {
+		return x.UploadLimitKib
+	}
+	return 0
 }
 
 // Settings 是权威设置快照。
@@ -3279,7 +3330,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\fdelete_files\x18\x02 \x01(\bR\vdeleteFiles\"@\n" +
 	"\x12SetPriorityRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
-	"\bpriority\x18\x02 \x01(\x05R\bpriority\"\xd0\x02\n" +
+	"\bpriority\x18\x02 \x01(\x05R\bpriority\"\xa8\x03\n" +
 	"\x0fEditTaskRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tsave_path\x18\x02 \x01(\tR\bsavePath\x12\x1f\n" +
@@ -3293,7 +3344,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x12scheduled_start_at\x18\b \x01(\tR\x10scheduledStartAt\x12*\n" +
 	"\x11scheduled_stop_at\x18\t \x01(\tR\x0fscheduledStopAt\x12\x14\n" +
 	"\x05group\x18\n" +
-	" \x01(\tR\x05group\"B\n" +
+	" \x01(\tR\x05group\x12,\n" +
+	"\x12download_limit_kib\x18\v \x01(\x05R\x10downloadLimitKib\x12(\n" +
+	"\x10upload_limit_kib\x18\f \x01(\x05R\x0euploadLimitKib\"B\n" +
 	"\x11SetBTFilesRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
 	"\x05files\x18\x02 \x03(\tR\x05files\"&\n" +
@@ -3335,7 +3388,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x15proxy_auto_config_url\x18\n" +
 	" \x01(\tR\x12proxyAutoConfigUrl\x12\x18\n" +
 	"\aheaders\x18\v \x01(\tR\aheaders\x120\n" +
-	"\x14insecure_skip_verify\x18\f \x01(\bR\x12insecureSkipVerify\"\xc9\x03\n" +
+	"\x14insecure_skip_verify\x18\f \x01(\bR\x12insecureSkipVerify\"\xa1\x04\n" +
 	"\x0eAddTaskRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1b\n" +
 	"\tsave_path\x18\x02 \x01(\tR\bsavePath\x121\n" +
@@ -3351,9 +3404,11 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	" \x03(\tR\abtFiles\x12,\n" +
 	"\x12scheduled_start_at\x18\v \x01(\tR\x10scheduledStartAt\x12*\n" +
 	"\x11scheduled_stop_at\x18\f \x01(\tR\x0fscheduledStopAt\x12\x14\n" +
-	"\x05group\x18\r \x01(\tR\x05group\"4\n" +
+	"\x05group\x18\r \x01(\tR\x05group\x12,\n" +
+	"\x12download_limit_kib\x18\x0e \x01(\x05R\x10downloadLimitKib\x12(\n" +
+	"\x10upload_limit_kib\x18\x0f \x01(\x05R\x0euploadLimitKib\"4\n" +
 	"\x0fAddTaskResponse\x12!\n" +
-	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\x88\n" +
+	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\xe0\n" +
 	"\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
@@ -3406,7 +3461,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"btTrackers\x12,\n" +
 	"\x12scheduled_start_at\x18& \x01(\tR\x10scheduledStartAt\x12*\n" +
 	"\x11scheduled_stop_at\x18' \x01(\tR\x0fscheduledStopAt\x12\x14\n" +
-	"\x05group\x18( \x01(\tR\x05group\"\xf3\x10\n" +
+	"\x05group\x18( \x01(\tR\x05group\x12,\n" +
+	"\x12download_limit_kib\x18) \x01(\x05R\x10downloadLimitKib\x12(\n" +
+	"\x10upload_limit_kib\x18* \x01(\x05R\x0euploadLimitKib\"\xf3\x10\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +

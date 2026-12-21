@@ -141,12 +141,12 @@ func TestUploadWhileDownloadingWithDownloadLimit(t *testing.T) {
 		if snap.Complete {
 			t.Fatalf("downloaded completed before upload check: %+v", snap)
 		}
-		if snap.Downloaded >= 1<<20 && m.dl.Tokens() <= 0 {
+		if snap.Downloaded >= 1<<20 && h.dl.Tokens() <= 0 {
 			break
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("download limiter never drained: downloaded=%d tokens=%f",
-				snap.Downloaded, m.dl.Tokens())
+				snap.Downloaded, h.dl.Tokens())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -176,7 +176,7 @@ func TestUploadWhileDownloadingWithDownloadLimit(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("downloading torrent did not upload to new peer: downloaded=%d uploaded=%d peerRead=%d tokens=%f managerPeers=%d leecherPeers=%d",
-				h.Snapshot().Downloaded, h.UploadedData(), rawDL, m.dl.Tokens(),
+				h.Snapshot().Downloaded, h.UploadedData(), rawDL, h.dl.Tokens(),
 				len(h.t.PeerConns()), len(t2.PeerConns()))
 		}
 		time.Sleep(50 * time.Millisecond)

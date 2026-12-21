@@ -1417,6 +1417,26 @@ func (msgs Messages) TaskRowGroupPrefix() string {
 	return Catalog.Format(msgs.locale, "taskRowGroupPrefix", nil)
 }
 
+// TaskRowDownloadLimit says "下载限速 {limit}"
+// in the language the app shows.
+func TaskRowDownloadLimit(limit string) string { return In(i18n.Locale()).TaskRowDownloadLimit(limit) }
+
+// TaskRowDownloadLimit says "下载限速 {limit}"
+// in the language of msgs.
+func (msgs Messages) TaskRowDownloadLimit(limit string) string {
+	return Catalog.Format(msgs.locale, "taskRowDownloadLimit", map[string]any{"limit": limit})
+}
+
+// TaskRowUploadLimit says "上传限速 {limit}"
+// in the language the app shows.
+func TaskRowUploadLimit(limit string) string { return In(i18n.Locale()).TaskRowUploadLimit(limit) }
+
+// TaskRowUploadLimit says "上传限速 {limit}"
+// in the language of msgs.
+func (msgs Messages) TaskRowUploadLimit(limit string) string {
+	return Catalog.Format(msgs.locale, "taskRowUploadLimit", map[string]any{"limit": limit})
+}
+
 // TaskRowScheduledStart says "定时开始 {time}"
 // in the language the app shows.
 func TaskRowScheduledStart(time_ string) string {
@@ -4245,6 +4265,56 @@ func AddTaskGroupPlaceholder() string { return In(i18n.Locale()).AddTaskGroupPla
 // in the language of msgs.
 func (msgs Messages) AddTaskGroupPlaceholder() string {
 	return Catalog.Format(msgs.locale, "addTaskGroupPlaceholder", nil)
+}
+
+// AddTaskDownloadLimitLabel says "下载限速"
+// in the language the app shows.
+func AddTaskDownloadLimitLabel() string { return In(i18n.Locale()).AddTaskDownloadLimitLabel() }
+
+// AddTaskDownloadLimitLabel says "下载限速"
+// in the language of msgs.
+func (msgs Messages) AddTaskDownloadLimitLabel() string {
+	return Catalog.Format(msgs.locale, "addTaskDownloadLimitLabel", nil)
+}
+
+// AddTaskUploadLimitLabel says "上传限速"
+// in the language the app shows.
+func AddTaskUploadLimitLabel() string { return In(i18n.Locale()).AddTaskUploadLimitLabel() }
+
+// AddTaskUploadLimitLabel says "上传限速"
+// in the language of msgs.
+func (msgs Messages) AddTaskUploadLimitLabel() string {
+	return Catalog.Format(msgs.locale, "addTaskUploadLimitLabel", nil)
+}
+
+// AddTaskLimitPlaceholder says "0 或留空表示不限速"
+// in the language the app shows.
+func AddTaskLimitPlaceholder() string { return In(i18n.Locale()).AddTaskLimitPlaceholder() }
+
+// AddTaskLimitPlaceholder says "0 或留空表示不限速"
+// in the language of msgs.
+func (msgs Messages) AddTaskLimitPlaceholder() string {
+	return Catalog.Format(msgs.locale, "addTaskLimitPlaceholder", nil)
+}
+
+// AddTaskLimitHint says "单任务限速（KiB/s）；留空或 0 不限速；上传限速仅对 BitTorrent 生效"
+// in the language the app shows.
+func AddTaskLimitHint() string { return In(i18n.Locale()).AddTaskLimitHint() }
+
+// AddTaskLimitHint says "单任务限速（KiB/s）；留空或 0 不限速；上传限速仅对 BitTorrent 生效"
+// in the language of msgs.
+func (msgs Messages) AddTaskLimitHint() string {
+	return Catalog.Format(msgs.locale, "addTaskLimitHint", nil)
+}
+
+// TaskLimitInvalid says "限速必须为非负整数（0 表示不限速）"
+// in the language the app shows.
+func TaskLimitInvalid() string { return In(i18n.Locale()).TaskLimitInvalid() }
+
+// TaskLimitInvalid says "限速必须为非负整数（0 表示不限速）"
+// in the language of msgs.
+func (msgs Messages) TaskLimitInvalid() string {
+	return Catalog.Format(msgs.locale, "taskLimitInvalid", nil)
 }
 
 // AddTaskScheduleStartLabel says "定时开始"
