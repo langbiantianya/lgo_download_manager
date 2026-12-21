@@ -16,7 +16,8 @@
 - 系统、手动和 PAC/WPAD 代理。
 - 浏览器扩展本地端口接力，以及 `lgom://` URL 协议。
 - Windows MSI/EXE 与 Linux Flatpak 安装包。
-- 中英文等多语言界面、托盘常驻、开机自启和并发任务 FIFO 调度。
+- 中英文等多语言界面、托盘常驻与托盘快捷菜单、开机自启、全局/单任务限速、时段限速与并发任务调度。
+- 多选批量操作、右键菜单与快捷键、任务分组/定时开始暂停、任务编辑、详情面板、导入导出备份、剪贴板监视与下载完成后动作。
 
 ## 快速开始
 
@@ -43,11 +44,10 @@ go build -o bin/lgdm-engine ./cmd/lgdm-engine
 
 | 文档 | 内容 |
 | --- | --- |
-| [使用指南](docs/usage.md) | 启动方式、命令行参数、运行时目录 |
+| [使用指南](docs/usage.md) | 启动方式、命令行参数、界面功能、运行时目录 |
 | [整体架构](docs/architecture.md) | 系统架构图、进程模型、分层、模块职责与数据流 |
-| [开发与构建](docs/development.md) | 本地构建、版本元数据与开发入口 |
-| [测试指南](scripts/TESTING.md) | 全量与分模块测试、FTP 测试服务器 |
-| [Windows 安装包](installer/README.md) | MSI/EXE 构建、C/C++ 工具链、安装与排错 |
+| [开发与构建](docs/development.md) | 本地构建、版本元数据、全量与分模块测试、FTP 测试服务器 |
+| [Windows 安装包](installer/README.md) | MSI/EXE 构建、环境要求、安装与排错 |
 | [Flatpak 安装包](flatpak/README.md) | 多架构打包、沙箱行为与排错 |
 | [持续集成](.github/workflows/README.md) | Windows/Flatpak/扩展的 CI job 与发布流程 |
 

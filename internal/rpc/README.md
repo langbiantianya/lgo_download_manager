@@ -36,15 +36,20 @@ HTTP 传输适合 curl、Swagger UI 和协议调试。gRPC 契约权威源是
 
 同一通道承载三类内容：
 
-- **调用**：UI → 托盘（经 `enginemgr` 转发到引擎）。共 11 个方法：`list`、`add`、`start`、`pause`、`delete`、
-  `is_preparing`、`probe`、`get_settings`、`save_settings`、`bt_info`、
+- **调用**：UI → 托盘（经 `enginemgr` 转发到引擎）。共有 19 个普通调用方法：
+  `list`、`add`、`start`、`pause`、`reset_task`、`delete`、`set_priority`、
+  `edit_task`、`set_bt_files`、`export_torrent`、`resume_seeding`、
+  `stop_seeding`、`is_preparing`、`probe`、`get_settings`、`save_settings`、
+  `reset_settings`、`bt_info`、`reset_source_profiles`；另有 1 个流式方法
   `stream_messages`。请求/响应由 `api.Spec(method)` 固定，两种传输调用前都做类型
-  校验。
+  校验；完整清单以 `internal/api/methods.go` 和 `internal/rpc/httpx/openapi.yaml`
+  为准。
 - **事件流**：引擎 → 托盘 → UI。scheduler 事件（added、started、progress、paused、
-  completed、failed、updated、speed）在 HTTP 下是 NDJSON 长连接，在 gRPC 下是
-  server-streaming。`speed` 是每秒一次的全局上下行速度事件，`task` 为空，
-  `speed_bps` 是全局下载速度、`upload_bps` 是全局上传速度。
-- **控制消息**：托盘 → UI。包括「显示窗口」、语言变更和退出。
+  completed、failed、updated、deleted、seeding、speed）在 HTTP 下是 NDJSON 长连接，
+  在 gRPC 下是 server-streaming。`speed` 是每秒一次的全局上下行速度事件，`task`
+  为空，`speed_bps` 是全局下载速度、`upload_bps` 是全局上传速度，并携带所有任务的
+  累计 `total_downloaded` / `total_uploaded`。
+- **控制消息**：托盘 → UI。包括「显示窗口」、语言变更、打开设置和退出。
 
 握手使用 token，HTTP 为 `Authorization: Bearer <token>`，gRPC 放在 metadata 中。
 每次调用都校验 token。
@@ -108,7 +113,7 @@ Swagger UI 的静态资源已打进二进制，不引用外链。规范文件是
 curl -i -X POST http://127.0.0.1:17830/lgdm.v1.DownloadService/list \
   -H 'Authorization: Bearer <token>' \
   -H 'Content-Type: application/json' \
-  -d '{}'
+  -d '{"filter":"all"}'
 ```
 
 缺少正确 token 时返回 401 是预期行为。

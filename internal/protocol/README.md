@@ -9,6 +9,9 @@
 - FTP 使用 `SIZE` 与 `MDTM` 探测大小和版本，支持被动/主动模式。
 - Range、摘要校验、半开连接检测和失败重规划由引擎统一执行。
 - HTTP/WebDAV 请求显式使用 `Accept-Encoding: identity`。
+- 每个任务可携带独立认证与请求选项：用户名/密码（Basic）、Referer、自定义请求头、
+  Cookie/User-Agent、忽略 HTTPS 证书校验，以及任务级代理覆盖；URL 内嵌凭据由 UI
+  提取到认证字段并从保存的 URL 中剥离。
 
 ## 代理模式
 
@@ -16,8 +19,9 @@
 
 - **使用系统代理**（默认）：优先读取 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`
   和 `NO_PROXY`；当前协议没有环境代理时，再读取桌面会话设置。HTTP 与 HTTPS
-  可分别选择代理端点，系统 bypass 与 `NO_PROXY` 同时生效。桌面代理快照缓存
-  30 秒，设置变化后无需重启客户端即可重新探测。
+  可分别选择代理端点，系统 bypass 与 `NO_PROXY` 同时生效。桌面代理成功结果缓存
+  30 秒，探测失败短缓存 2 秒并保留最近一次成功值，设置变化后无需重启客户端即可
+  重新探测。
 - **不使用代理**：始终直连，忽略环境变量和系统设置。
 - **手动设置代理**：填写 `http://`、`https://` 或 `socks5://` URL，并可用
   逗号分隔主机名、CIDR 或通配符作为绕过列表，例如 `*.lan`、`192.168.*`、
@@ -55,4 +59,4 @@ go test -v ./internal/protocol/
 ```
 
 HTTP/WebDAV 使用 `net/http/httptest`。FTP 的在线用例自动启动纯 Go 测试服务器
-`scripts/ftp_test_server/ftpd.go`，不依赖外部服务。完整测试清单见 [scripts/TESTING.md](../../scripts/TESTING.md)。
+`scripts/ftp_test_server/ftpd.go`，不依赖外部服务。完整测试清单见 [开发与构建](../../docs/development.md)。

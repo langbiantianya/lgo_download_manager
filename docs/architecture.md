@@ -163,7 +163,8 @@ REST 风格路径、NDJSON 事件流和内置 OpenAPI/Swagger UI。详细说明�
 
 ```text
 main.go                        托盘主进程入口
-  ├── internal/tray              常驻托盘
+  ├── internal/tray              常驻托盘与任务完成/失败通知
+  ├── internal/postaction        下载完成后动作（打开、脚本、提示音、退出/关机）
   ├── internal/urllauncher       lgom:// 解析、单实例锁与 URL 转发
   ├── internal/handoff           浏览器扩展本地端口接力
   ├── internal/uimgr             UI 子进程与会话管理

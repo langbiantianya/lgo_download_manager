@@ -5,24 +5,38 @@
 大多数字段立即生效；自适应策略只影响之后启动的任务，UI 连接协议在下次打开 UI
 会话时生效。
 
-## 常规与下载
+## 通用与界面
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| Language | 跟随系统 | 界面语言；保存后同步托盘与 UI 进程 |
+| Language | 跟随系统 | 界面语言，支持 zh-Hans / zh-Hant / en / ja / de / ru |
 | RPC transport | `grpc` | 托盘 ↔ UI 会话协议（`grpc` / `http`），下次打开 UI 生效 |
 | Auto start | `false` | 系统登录后自动启动托盘，详见 [autostart](../autostart/README.md) |
-| Start minimized | `false` | 启动时只保留托盘与后台任务，不拉起主窗口 |
+| Start minimized | `false` | 启动时只保留托盘与后台任务，不拉起主窗口；与开机自启独立 |
 | Light mode | `true` | 关闭主窗口时退出 UI 子进程并释放内存；关闭后改为隐藏窗口到托盘 |
-| Task sort | 创建时间降序 | 任务列表默认排序 |
-| Default save dir | 系统默认下载目录 | Windows Known Folder / Linux XDG / macOS 下载目录 |
+| Resume on startup | `true` | 引擎启动时自动恢复残留下载中与等待中的未完成下载 |
+| Confirm before exit | `true` | 仍有活动任务时关闭窗口或退出托盘前弹出确认 |
+| Desktop notifications | `true` | 任务完成/失败时发送系统桌面通知 |
+| Clipboard watch | `false` | 监视剪贴板中的受支持链接并自动打开新建任务窗口 |
+| Post-download action | 无动作 | `open_file` / `open_folder` / `run_script` / `play_sound` / `exit_app` / `shutdown` |
+| Post-download script | `""` | `run_script` 动作使用的脚本路径 |
+| Log level | `info` | 运行期日志级别：`debug` / `info` / `warn` / `error` |
+| Task sort | 添加时间倒序 | 任务列表默认排序：名称/添加时间/完成时间各正倒序 |
+
+## 下载
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| Default save dir | 系统默认下载目录 | Windows Known Folder / Linux XDG / macOS 下载目录，不允许为空 |
 | Default threads | 4 | 单任务最大并发连接数，上限 64 |
 | Min chunk size | 10 MiB | 分片尺寸下限，上限 1024 MiB |
 | Max concurrent | 3 | 同时下载任务数上限，超额任务排队 |
+| Max retries | 8 | 单分片/单流连续失败重试预算，范围 1–32 |
+| Stall timeout | 60 秒 | 连接连续无新数据的停滞超时，范围 5–3600 秒 |
 | FTP passive mode | `true` | FTP 被动模式；关闭后使用主动模式 |
 | Disk preallocation | `true` | 下载前预分配 `.part`；关闭后按实际写入增长 |
-| User-Agent | `Wget/1.21.3` | 每次请求附带 |
-| Cookies | `""` | Cookie 请求头 |
+| User-Agent | `Wget/1.21.3` | 默认请求 UA；单个任务可在新建/编辑窗口覆盖 |
+| Cookies | `""` | 默认 Cookie 请求头 |
 
 ## 限速与带宽
 
@@ -31,12 +45,17 @@
 | Download limit | 0（不限） | 全局下行限速，KiB/s；HTTP/HTTPS/WebDAV/FTP 与 BT 下载共享 |
 | Upload limit | 0（不限） | 全局上行限速，KiB/s；BT 上传/做种共享，与下行彼此独立 |
 | Bandwidth broker | `true` | 启用自适应加权分配、优先级/SRTF 偏置与时段表 |
-| BT download weight | 2 | BT 下载在全局下行预算中的权重（普通 HTTP 任务基准为 4） |
+| BT download weight | 2 | BT 下载在全局下行预算中的权重（普通 HTTP 任务基准为 1，范围 1–16） |
 | Bandwidth schedule | `""` | 时段限速表 JSON，命中时覆盖全局下行限速，不影响上行 |
 
-时段表格式为 `[{"start_hour":22,"end_hour":8,"limit_kib":512}]`：`start_hour >
-end_hour` 表示跨午夜，`start_hour == end_hour` 表示全天，`limit_kib=0` 表示不限速。
+时段表也可在设置页用可视化行编辑，格式为
+`[{"start_hour":22,"end_hour":8,"limit_kib":512}]`：`start_hour > end_hour`
+表示跨午夜，`start_hour == end_hour` 表示全天，`limit_kib=0` 表示不限速。
 非法 JSON 或越界值会被归一为空串并记录日志。
+
+全局限速与单任务限速同时存在时取更严格值。单任务上下行限速保存在任务字段
+`download_limit_kib` / `upload_limit_kib`（KiB/s，0=不限速，上限 1 GiB/s），在
+新建/编辑任务窗口配置；上传限速仅对 BT 生效。
 
 ## 网络代理
 
@@ -54,16 +73,20 @@ end_hour` 表示跨午夜，`start_hour == end_hour` 表示全天，`limit_kib=0
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | BT listen port | 首次启动自动选择 | BT 监听端口；0 表示每次随机分配 |
-| BT max concurrent | 2 | BT 同时下载上限 |
+| BT max concurrent | 2 | BT 同时下载上限，与全局并发上限独立 |
 | BT max seeding | 2 | 同时做种上限 |
 | BT seeding ratio | 2 | 分享率上限；0 表示下载完成后不做种 |
-| BT max peers | 50 | 单种子最大 peer 数 |
-| Unverified data limit | 32 MiB | 跨所有种子共享的未校验数据上限（下限 16 MiB） |
-| Peer request buffer | 256 KiB | 每连接请求缓冲上限（下限 256 KiB） |
-| Candidate peer high water | 200 | 每种子候选 peer 地址上限（下限 100） |
+| BT seeding time limit | 0 | 单个任务自下载完成起最长做种分钟数；0 不限制，手动恢复做种不受限 |
+| BT max peers | 50 | 单种子最大已连接 peer 数，上限 1000 |
+| Unverified data limit | 32 MiB | 跨所有种子共享的未校验数据上限（范围 16–4096 MiB） |
+| Peer request buffer | 256 KiB | 每连接请求缓冲上限（范围 256 KiB–64 MiB） |
+| Candidate peer high water | 200 | 每种子候选 peer 地址上限（范围 100–10000） |
 | DHT | `true` | 启用 DHT |
 | PEX | `true` | 启用节点交换 |
-| Extra trackers | `""` | 每行一个 tracker，追加到每个 BT 任务 |
+| Extra trackers | `""` | 每行一个 tracker，追加到每个 BT 任务；任务级 tracker 可在编辑窗口覆盖/追加 |
+
+旧版本保存的 `bt_download_limit_kib` / `bt_upload_limit_kib` 仅在全局对应字段未
+设置时作为迁移回退来源，不再作为独立限速生效。
 
 ## 自适应下载策略
 
@@ -80,5 +103,5 @@ end_hour` 表示跨午夜，`start_hour == end_hour` 表示全天，`limit_kib=0
 ≤ 64、BT peer 数 ≤ 1000；超限或越界的输入会被夹到合法范围。BT 监听端口会在后台
 同时探测 TCP 与 UDP 占用；默认保存目录不允许为空。
 
-旧版本保存的 `bt_download_limit_kib` / `bt_upload_limit_kib` 仅在全局对应字段未
-设置时作为迁移回退来源，不再作为独立限速生效。
+`bandwidth_bt_upload_weight` 仅作为契约兼容保留：全局上行预算独立后只有 BT 上传
+一类上行流量，不再参与权重分配。
