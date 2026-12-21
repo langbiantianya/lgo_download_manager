@@ -1123,6 +1123,16 @@ func (msgs Messages) TaskListHeaderName() string {
 	return Catalog.Format(msgs.locale, "taskListHeaderName", nil)
 }
 
+// TaskListHeaderPriority says "优先级"
+// in the language the app shows.
+func TaskListHeaderPriority() string { return In(i18n.Locale()).TaskListHeaderPriority() }
+
+// TaskListHeaderPriority says "优先级"
+// in the language of msgs.
+func (msgs Messages) TaskListHeaderPriority() string {
+	return Catalog.Format(msgs.locale, "taskListHeaderPriority", nil)
+}
+
 // TaskListHeaderSize says "大小"
 // in the language the app shows.
 func TaskListHeaderSize() string { return In(i18n.Locale()).TaskListHeaderSize() }
@@ -3647,6 +3657,26 @@ func EditTaskCookiesLabel() string { return In(i18n.Locale()).EditTaskCookiesLab
 // in the language of msgs.
 func (msgs Messages) EditTaskCookiesLabel() string {
 	return Catalog.Format(msgs.locale, "editTaskCookiesLabel", nil)
+}
+
+// EditTaskTrackersLabel says "任务 Tracker"
+// in the language the app shows.
+func EditTaskTrackersLabel() string { return In(i18n.Locale()).EditTaskTrackersLabel() }
+
+// EditTaskTrackersLabel says "任务 Tracker"
+// in the language of msgs.
+func (msgs Messages) EditTaskTrackersLabel() string {
+	return Catalog.Format(msgs.locale, "editTaskTrackersLabel", nil)
+}
+
+// EditTaskTrackersPlaceholder says "每行一个 tracker 地址，留空表示不追加"
+// in the language the app shows.
+func EditTaskTrackersPlaceholder() string { return In(i18n.Locale()).EditTaskTrackersPlaceholder() }
+
+// EditTaskTrackersPlaceholder says "每行一个 tracker 地址，留空表示不追加"
+// in the language of msgs.
+func (msgs Messages) EditTaskTrackersPlaceholder() string {
+	return Catalog.Format(msgs.locale, "editTaskTrackersPlaceholder", nil)
 }
 
 // TaskAuthUsernameLabel says "用户名"

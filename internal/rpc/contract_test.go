@@ -89,6 +89,7 @@ type stubCall struct {
 	ChunkCount int
 	Mirrors    []string
 	Files      []string
+	BTTrackers []string
 	Auth       api.AuthOptions
 	Filter     api.StatusFilter
 	Sort       api.TaskSort
@@ -117,6 +118,7 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		call.ChunkCount = p.ChunkCount
 		call.Priority = p.Priority
 		call.Mirrors = append([]string(nil), p.Mirrors...)
+		call.BTTrackers = append([]string(nil), p.BTTrackers...)
 		call.Auth = p.Auth
 	case *api.ExportTorrentParams:
 		call.TaskID = p.ID
@@ -285,6 +287,7 @@ func contractTasks() []*api.Task {
 		ETALow:          30,
 		ETAHigh:         90,
 		Mirrors:         []string{"https://mirror.example.com/a"},
+		BTTrackers:      []string{"udp://task-tracker.example:6969/announce"},
 	}}
 }
 
@@ -779,6 +782,7 @@ func caseEditTask(t *testing.T, env *contractEnv) {
 		ChunkCount: 6,
 		Priority:   2,
 		Mirrors:    []string{"https://mirror.example.com/edited.bin"},
+		BTTrackers: []string{"udp://task-tracker.example:6969/announce"},
 		Auth: api.AuthOptions{
 			UserAgent: "Test-UA/1.0",
 			Cookies:   "sid=abc",
@@ -798,6 +802,9 @@ func caseEditTask(t *testing.T, env *contractEnv) {
 	}
 	if len(got.Mirrors) != 1 || got.Mirrors[0] != "https://mirror.example.com/edited.bin" {
 		t.Fatalf("edit_task Mirrors 不一致: %v", got.Mirrors)
+	}
+	if len(got.BTTrackers) != 1 || got.BTTrackers[0] != "udp://task-tracker.example:6969/announce" {
+		t.Fatalf("edit_task BTTrackers 不一致: %v", got.BTTrackers)
 	}
 	if got.Auth != params.Auth {
 		t.Fatalf("edit_task Auth = %+v, want %+v", got.Auth, params.Auth)

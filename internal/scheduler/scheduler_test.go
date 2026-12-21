@@ -2144,10 +2144,11 @@ func TestEditTask(t *testing.T) {
 		t.Fatalf("已有进度时改优先级应成功: %v", err)
 	}
 
-	// BT 任务保持原线程数，路径可改（尚无进度）。
+	// BT 任务保持原线程数，路径可改（尚无进度），并可维护任务级 tracker。
 	if err := sc.EditTask("bt", EditTaskInput{
 		SavePath: filepath.Join(dir, "bt-dir"), ChunkCount: 99,
-		Auth: auth,
+		BTTrackers: []string{" udp://task.example:6969/announce ", "udp://task.example:6969/announce", "http://task2.example/announce"},
+		Auth:       auth,
 	}); err != nil {
 		t.Fatalf("BT EditTask: %v", err)
 	}
@@ -2157,6 +2158,9 @@ func TestEditTask(t *testing.T) {
 	}
 	if gotBT.ChunkCount != 7 || gotBT.SavePath != filepath.Join(dir, "bt-dir") {
 		t.Fatalf("BT 编辑结果 = %+v", gotBT)
+	}
+	if len(gotBT.BTTrackers) != 2 || gotBT.BTTrackers[0] != "udp://task.example:6969/announce" || gotBT.BTTrackers[1] != "http://task2.example/announce" {
+		t.Fatalf("BT BTTrackers = %v", gotBT.BTTrackers)
 	}
 
 	// 运行中与做种中的任务必须先暂停。
@@ -2188,6 +2192,14 @@ func TestEditTask(t *testing.T) {
 	}
 	if err := sc.EditTask("missing", EditTaskInput{SavePath: "/x", ChunkCount: 1}); err == nil {
 		t.Fatal("不存在的任务应失败")
+	}
+	// 非法 tracker 应被拒绝，不覆盖已保存列表。
+	if err := sc.EditTask("bt", EditTaskInput{SavePath: gotBT.SavePath, ChunkCount: 7, BTTrackers: []string{"not a url"}}); err == nil {
+		t.Fatal("非法 tracker 应失败")
+	}
+	gotBT, _ = st.GetTask("bt")
+	if len(gotBT.BTTrackers) != 2 {
+		t.Fatalf("非法 tracker 不应改动已有列表: %v", gotBT.BTTrackers)
 	}
 }
 

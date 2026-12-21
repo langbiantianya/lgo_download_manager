@@ -525,6 +525,7 @@ type EditTaskInput struct {
 	ChunkCount int
 	Priority   int
 	Mirrors    []string
+	BTTrackers []string
 	Auth       protocol.AuthOptions
 }
 
@@ -1519,6 +1520,13 @@ func (s *Scheduler) EditTask(taskID string, in EditTaskInput) error {
 	if err != nil {
 		return err
 	}
+	var btTrackers []string
+	if IsBittorrentTask(tk) {
+		btTrackers, err = normalizeBTTrackers(in.BTTrackers)
+		if err != nil {
+			return err
+		}
+	}
 	authBlob, err := json.Marshal(in.Auth)
 	if err != nil {
 		return fmt.Errorf("scheduler: encode auth: %w", err)
@@ -1528,6 +1536,7 @@ func (s *Scheduler) EditTask(taskID string, in EditTaskInput) error {
 		ChunkCount: chunkCount,
 		Priority:   priority,
 		Mirrors:    mirrors,
+		BTTrackers: btTrackers,
 		AuthData:   string(authBlob),
 	}); err != nil {
 		return err

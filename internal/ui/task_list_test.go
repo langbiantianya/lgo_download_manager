@@ -462,6 +462,9 @@ func TestTaskListApplyLanguageUpdatesSignals(t *testing.T) {
 	if got := tl.headerName.Peek(); got != "Task" {
 		t.Fatalf("英文表头文案 = %q, want %q", got, "Task")
 	}
+	if got := tl.headerPriority.Peek(); got != "Priority" {
+		t.Fatalf("英文优先级表头文案 = %q, want %q", got, "Priority")
+	}
 	if got, want := tl.emptyText.Peek(), locales.TaskListEmpty(); got != want {
 		t.Fatalf("空状态文案 = %q, want %q", got, want)
 	}
@@ -470,6 +473,9 @@ func TestTaskListApplyLanguageUpdatesSignals(t *testing.T) {
 	tl.applyLanguage()
 	if got := tl.headerName.Peek(); got != "任务" {
 		t.Fatalf("切换回中文后表头文案 = %q, want %q", got, "任务")
+	}
+	if got := tl.headerPriority.Peek(); got != "优先级" {
+		t.Fatalf("切换回中文后优先级表头文案 = %q, want %q", got, "优先级")
 	}
 }
 

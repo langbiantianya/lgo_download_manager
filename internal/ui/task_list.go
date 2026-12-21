@@ -38,11 +38,12 @@ type taskList struct {
 	selected *ui.Set[string]
 
 	// 表头与空状态的文案放在信号里，切换语言时只写信号。
-	headerName   *ui.Signal[string]
-	headerSize   *ui.Signal[string]
-	headerStatus *ui.Signal[string]
-	emptyText    *ui.Signal[string]
-	showEmpty    *ui.Signal[bool]
+	headerName     *ui.Signal[string]
+	headerPriority *ui.Signal[string]
+	headerSize     *ui.Signal[string]
+	headerStatus   *ui.Signal[string]
+	emptyText      *ui.Signal[string]
+	showEmpty      *ui.Signal[bool]
 
 	// 搜索命中数：搜索框非空且结果就绪时显示「N 个结果」。
 	searchCount     *ui.Signal[string]
@@ -101,6 +102,7 @@ func newTaskList(svc rpc.Client, filter *ui.Signal[string]) *taskList {
 		items:           ui.NewSignalFunc([]*api.Task(nil), nil),
 		selected:        ui.NewSet[string](),
 		headerName:      ui.NewSignal(""),
+		headerPriority:  ui.NewSignal(""),
 		headerSize:      ui.NewSignal(""),
 		headerStatus:    ui.NewSignal(""),
 		emptyText:       ui.NewSignal(""),
@@ -119,11 +121,13 @@ func newTaskList(svc rpc.Client, filter *ui.Signal[string]) *taskList {
 // 必须在一个视图函数里调用。
 func (tl *taskList) view() {
 	ui.Column().Style(s.Of(s.Gap(0), s.Grow(1), s.Width(s.Fill))).Children(func() {
-		// 表头
-		ui.Row().Style(s.Of(s.Gap(8), s.Padding(s.Pad(8, 12)))).Children(func() {
+		// 表头：列顺序与任务行第一行保持一致（名称 / 优先级 / 大小 / 状态）。
+		ui.Row().Style(s.Of(s.Gap(8), s.Padding(s.Pad(8, 12)), s.Align(s.Center))).Children(func() {
 			ui.Text(func() string { return tl.headerName.Get() }).
 				Style(s.Of(s.Grow(1), s.FontWeight(s.Bold))).
 				OnClick(func() { tl.toggleSort(tl.headerNameSort()) })
+			ui.Text(func() string { return tl.headerPriority.Get() }).
+				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true), s.MinWidth(taskPriorityColWidth)))
 			ui.Text(func() string { return tl.headerSize.Get() }).
 				Style(s.Of(s.FontWeight(s.Bold), s.NoWrap(true)))
 			ui.Text(func() string { return tl.headerStatus.Get() }).
@@ -463,6 +467,7 @@ func (tl *taskList) patch(t *api.Task, touchVersion bool) bool {
 // applyLanguage 在语言切换时刷新表头与空状态文案。
 func (tl *taskList) applyLanguage() {
 	tl.headerName.Set(locales.TaskListHeaderName())
+	tl.headerPriority.Set(locales.TaskListHeaderPriority())
 	tl.headerSize.Set(locales.TaskListHeaderSize())
 	tl.headerStatus.Set(locales.TaskListHeaderStatus())
 	tl.emptyText.Set(tl.emptyTextNow())

@@ -1753,6 +1753,10 @@ func (s *Scheduler) completedBTFilesPresent(tk *store.Task) bool {
 func (s *Scheduler) addBittorrentTorrent(ctx context.Context, client *bittorrent.Manager, tk *store.Task) (*bittorrent.Handle, error) {
 	dir := tk.SavePath
 	raw := strings.TrimSpace(tk.URL)
+	finish := func(h *bittorrent.Handle) (*bittorrent.Handle, error) {
+		h.AddTrackers(tk.BTTrackers)
+		return h, nil
+	}
 
 	info, fullMeta, err := s.st.LoadTorrentMeta(tk.ID)
 	if err != nil {
@@ -1762,7 +1766,7 @@ func (s *Scheduler) addBittorrentTorrent(ctx context.Context, client *bittorrent
 	// 恢复时不会丢失 peer 来源，离线或 DHT 不可用时也能继续下载。
 	if len(fullMeta) > 0 {
 		if h, aerr := client.AddTorrentBytes(ctx, fullMeta, dir); aerr == nil {
-			return h, nil
+			return finish(h)
 		} else {
 			logging.Printf("scheduler: cached torrent metainfo unusable, falling back: %v", aerr)
 		}
@@ -1775,7 +1779,7 @@ func (s *Scheduler) addBittorrentTorrent(ctx context.Context, client *bittorrent
 			logging.Printf("scheduler: refresh torrent source for cached info: %v", ferr)
 		} else if ok {
 			if h, aerr := client.AddTorrentBytes(ctx, data, dir); aerr == nil {
-				return h, nil
+				return finish(h)
 			} else {
 				logging.Printf("scheduler: refreshed torrent source unusable: %v", aerr)
 			}
@@ -1785,14 +1789,18 @@ func (s *Scheduler) addBittorrentTorrent(ctx context.Context, client *bittorrent
 		// 缓存不可用(损坏 / 纯 v2 种子)时回退到原始来源,不让任务因为
 		// 一条陈旧的缓存而失败。
 		if h, aerr := client.AddInfoBytes(ctx, info, magnetTrackers(raw), dir); aerr == nil {
-			return h, nil
+			return finish(h)
 		} else {
 			logging.Printf("scheduler: cached torrent metainfo unusable, falling back to source: %v", aerr)
 		}
 	}
 
 	if strings.HasPrefix(strings.ToLower(raw), "magnet:") {
-		return client.AddMagnet(ctx, raw, dir)
+		h, aerr := client.AddMagnet(ctx, raw, dir)
+		if aerr != nil {
+			return nil, aerr
+		}
+		return finish(h)
 	}
 	data, ok, err := torrentFileBytes(ctx, raw)
 	if err != nil {
@@ -1801,7 +1809,11 @@ func (s *Scheduler) addBittorrentTorrent(ctx context.Context, client *bittorrent
 	if !ok {
 		return nil, fmt.Errorf("scheduler: unsupported bittorrent source: %s", raw)
 	}
-	return client.AddTorrentBytes(ctx, data, dir)
+	h, aerr := client.AddTorrentBytes(ctx, data, dir)
+	if aerr != nil {
+		return nil, aerr
+	}
+	return finish(h)
 }
 
 // torrentFileBytes 读取 .torrent 内容(HTTP 走代理、file:// 与本地路径
@@ -1813,6 +1825,35 @@ func torrentFileBytes(ctx context.Context, raw string) ([]byte, bool, error) {
 	}
 	data, err := bittorrent.FetchTorrentFile(ctx, raw, protocol.HTTPProxyFunc())
 	return data, true, err
+}
+
+// normalizeBTTrackers 校验并规范化任务级 tracker 列表：去空白、去重，
+// 要求是带 scheme 与 host 的合法 URL；空列表表示不追加任何任务级 tracker。
+func normalizeBTTrackers(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		u, err := url.Parse(item)
+		if err != nil || u.Scheme == "" || u.Host == "" {
+			return nil, fmt.Errorf("scheduler: invalid tracker url %q", item)
+		}
+		if _, ok := seen[item]; ok {
+			continue
+		}
+		seen[item] = struct{}{}
+		out = append(out, item)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 // normalizeBTFiles 校验并规范化 BT 选择性下载的文件列表。只接受种子内

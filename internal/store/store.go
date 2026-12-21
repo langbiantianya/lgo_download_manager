@@ -221,6 +221,9 @@ type Task struct {
 	// BTFiles 是 BT 选择性下载的文件列表（种子内相对路径）；为空表示
 	// 下载种子内全部文件。
 	BTFiles []string `json:"bt_files,omitempty"`
+	// BTTrackers 是单个 BT 任务追加的 tracker 地址列表，与全局附加
+	// tracker 共同生效。
+	BTTrackers []string `json:"bt_trackers,omitempty"`
 	// BTUploaded 是 BT 任务累计已上传的负载字节数。落库用于重启后恢复
 	// 做种时延续分享率判断；非 BT 任务恒为 0。
 	BTUploaded int64 `json:"bt_uploaded,omitempty"`
@@ -334,6 +337,7 @@ func (s *Store) migrate() error {
 		mirrors         TEXT NOT NULL DEFAULT '[]',
 		bt_sequential   INTEGER NOT NULL DEFAULT 0,
 		bt_files        TEXT NOT NULL DEFAULT '[]',
+		bt_trackers     TEXT NOT NULL DEFAULT '[]',
 		bt_uploaded     INTEGER NOT NULL DEFAULT 0,
 		bt_force_seeding INTEGER NOT NULL DEFAULT 0,
 		bt_seed_stopped INTEGER NOT NULL DEFAULT 0,
@@ -411,6 +415,9 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 		return err
 	}
 	if err := s.addColumnIfMissing("tasks", "bt_files", `TEXT NOT NULL DEFAULT '[]'`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("tasks", "bt_trackers", `TEXT NOT NULL DEFAULT '[]'`); err != nil {
 		return err
 	}
 	// bt_uploaded 记录 BT 任务累计已上传的负载字节数,用于进程重启后
@@ -667,13 +674,18 @@ func (s *Store) CreateTask(t *Task) error {
 		btFiles = []string{}
 	}
 	btFilesJSON, _ := json.Marshal(btFiles)
+	btTrackers := t.BTTrackers
+	if btTrackers == nil {
+		btTrackers = []string{}
+	}
+	btTrackersJSON, _ := json.Marshal(btTrackers)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`INSERT INTO tasks (
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ID, t.URL, t.SavePath, t.Protocol, t.TotalSize, t.Downloaded,
 		boolToInt(t.SupportRange), t.ETag, t.LastModified,
 		t.DigestAlgorithm, t.Digest,
@@ -682,7 +694,7 @@ func (s *Store) CreateTask(t *Task) error {
 		string(cpJSON), string(rgJSON), string(t.Status), t.AuthData,
 		t.ErrorMessage, t.ErrorKind, t.CreatedAt, t.UpdatedAt, nil, t.BTFile,
 		t.Priority, t.SchedPolicy, string(mirrorsJSON),
-		boolToInt(t.BTSequential), string(btFilesJSON), t.BTUploaded,
+		boolToInt(t.BTSequential), string(btFilesJSON), string(btTrackersJSON), t.BTUploaded,
 		boolToInt(t.BTForceSeeding), boolToInt(t.BTSeedStopped), t.FinalURL,
 	)
 	if err != nil {
@@ -869,7 +881,7 @@ func (s *Store) GetTask(id string) (*Task, error) {
 	row := s.db.QueryRow(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
 		FROM tasks WHERE id=?`, id)
 	return scanTask(row)
 }
@@ -882,7 +894,7 @@ func (s *Store) ListTasks(filter StatusFilter, sort TaskSort) ([]*Task, error) {
 	query := `SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
 		FROM tasks`
 	if useWhere {
 		query += ` WHERE status = ?`
@@ -922,7 +934,7 @@ func (s *Store) ListPendingTasks(limit int) ([]*Task, error) {
 	rows, err := s.db.Query(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
 		FROM tasks WHERE status=? ORDER BY created_at ASC, id ASC LIMIT ?`,
 		string(TaskStatus.Pending), limit)
 	if err != nil {
@@ -967,7 +979,7 @@ func (s *Store) ListPendingTasksByProtocolOrdered(limit int, bittorrent, priorit
 	rows, err := s.db.Query(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
 		FROM tasks WHERE status=? AND `+condition+`
 		ORDER BY `+order+` LIMIT ?`,
 		string(TaskStatus.Pending), arg, limit)
@@ -1004,6 +1016,9 @@ func (t *Task) Clone() *Task {
 	}
 	if t.BTFiles != nil {
 		cp.BTFiles = append([]string(nil), t.BTFiles...)
+	}
+	if t.BTTrackers != nil {
+		cp.BTTrackers = append([]string(nil), t.BTTrackers...)
 	}
 	return &cp
 }
@@ -1162,7 +1177,7 @@ func (s *Store) ConvertTaskToBittorrent(id, savePath string, info, metainfo []by
 		etag='', last_modified='', digest_algorithm='', digest='',
 		is_allocated=0, chunk_progress='[]', chunk_ranges='[]',
 		status=?, error_message='', error_kind='', completed_at=NULL,
-		bt_file='', mirrors='[]', bt_sequential=0, bt_files='[]',
+		bt_file='', mirrors='[]', bt_sequential=0, bt_files='[]', bt_trackers='[]',
 		bt_uploaded=0, bt_force_seeding=0, bt_seed_stopped=0, final_url='',
 		updated_at=?
 		WHERE id=?`,
@@ -1262,6 +1277,7 @@ type TaskEditable struct {
 	ChunkCount int
 	Priority   int
 	Mirrors    []string
+	BTTrackers []string
 	AuthData   string
 }
 
@@ -1282,10 +1298,18 @@ func (s *Store) UpdateTaskEditable(id string, e TaskEditable) error {
 	if err != nil {
 		return fmt.Errorf("store marshal mirrors: %w", err)
 	}
+	btTrackers := e.BTTrackers
+	if btTrackers == nil {
+		btTrackers = []string{}
+	}
+	btTrackersJSON, err := json.Marshal(btTrackers)
+	if err != nil {
+		return fmt.Errorf("store marshal bt trackers: %w", err)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(`UPDATE tasks SET save_path=?, chunk_count=?, priority=?, mirrors=?, auth_data=?, updated_at=? WHERE id=?`,
-		e.SavePath, e.ChunkCount, e.Priority, string(mirrorsJSON), e.AuthData, time.Now().UTC(), id)
+	res, err := s.db.Exec(`UPDATE tasks SET save_path=?, chunk_count=?, priority=?, mirrors=?, bt_trackers=?, auth_data=?, updated_at=? WHERE id=?`,
+		e.SavePath, e.ChunkCount, e.Priority, string(mirrorsJSON), string(btTrackersJSON), e.AuthData, time.Now().UTC(), id)
 	if err != nil {
 		return fmt.Errorf("store update editable: %w", err)
 	}
@@ -1303,7 +1327,7 @@ func scanTask(s scanner) (*Task, error) {
 	var (
 		t              Task
 		cp, rg, mir    string
-		btf            string
+		btf, btt       string
 		support        int
 		alloc          int
 		seq            int
@@ -1316,7 +1340,7 @@ func scanTask(s scanner) (*Task, error) {
 		&alloc, &t.ChunkCount, &t.MinChunkSize,
 		&cp, &rg, &t.Status, &t.AuthData,
 		&t.ErrorMessage, &t.ErrorKind, &t.CreatedAt, &t.UpdatedAt, &completedAtNS, &t.BTFile,
-		&t.Priority, &t.SchedPolicy, &mir, &seq, &btf, &t.BTUploaded,
+		&t.Priority, &t.SchedPolicy, &mir, &seq, &btf, &btt, &t.BTUploaded,
 		&force, &stopped, &t.FinalURL)
 	if err != nil {
 		return nil, err
@@ -1344,6 +1368,9 @@ func scanTask(s scanner) (*Task, error) {
 	}
 	if btf != "" && btf != "[]" {
 		_ = json.Unmarshal([]byte(btf), &t.BTFiles)
+	}
+	if btt != "" && btt != "[]" {
+		_ = json.Unmarshal([]byte(btt), &t.BTTrackers)
 	}
 	return &t, nil
 }

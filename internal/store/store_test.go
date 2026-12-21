@@ -1389,7 +1389,8 @@ func TestUpdateTaskEditable(t *testing.T) {
 	}
 	err = s.UpdateTaskEditable("e1", TaskEditable{
 		SavePath: "/tmp/b.bin", ChunkCount: 4, Priority: 2,
-		Mirrors: []string{"https://mirror.example.com/b.bin"}, AuthData: `{"UserAgent":"new"}`,
+		Mirrors:    []string{"https://mirror.example.com/b.bin"},
+		BTTrackers: []string{"udp://task.example:6969/announce"}, AuthData: `{"UserAgent":"new"}`,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1403,6 +1404,9 @@ func TestUpdateTaskEditable(t *testing.T) {
 	}
 	if len(got.Mirrors) != 1 || got.Mirrors[0] != "https://mirror.example.com/b.bin" {
 		t.Fatalf("Mirrors = %v", got.Mirrors)
+	}
+	if len(got.BTTrackers) != 1 || got.BTTrackers[0] != "udp://task.example:6969/announce" {
+		t.Fatalf("BTTrackers = %v", got.BTTrackers)
 	}
 	if got.AuthData != `{"UserAgent":"new"}` {
 		t.Fatalf("AuthData = %q", got.AuthData)

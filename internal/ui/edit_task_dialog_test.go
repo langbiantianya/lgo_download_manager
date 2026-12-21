@@ -55,7 +55,7 @@ func TestBuildEditTaskParams(t *testing.T) {
 		AuthData: `{"Username":"u","Password":"p","UserAgent":"old","Cookies":"old=1","Referer":"https://ref","FTPPassive":true,"ProxyMode":2,"ProxyURL":"http://proxy","ProxyBypass":"lan","ProxyAutoConfigURL":"wpad"}`,
 	}
 	params, err := buildEditTaskParams(task, " /tmp/b.bin ", " 8 ", locales.AddTaskPriorityUrgent(),
-		"https://mirror.example.com/b.bin\nhttps://mirror2.example.com/b.bin",
+		"https://mirror.example.com/b.bin\nhttps://mirror2.example.com/b.bin", "udp://ignored.example:6969/announce",
 		"UA/2", "sid=2", " u2 ", "p2", " https://ref2 ", "X-B: c", true)
 	if err != nil {
 		t.Fatalf("buildEditTaskParams: %v", err)
@@ -65,6 +65,9 @@ func TestBuildEditTaskParams(t *testing.T) {
 	}
 	if len(params.Mirrors) != 2 || params.Mirrors[0] != "https://mirror.example.com/b.bin" || params.Mirrors[1] != "https://mirror2.example.com/b.bin" {
 		t.Fatalf("Mirrors = %v", params.Mirrors)
+	}
+	if len(params.BTTrackers) != 0 {
+		t.Fatalf("非 BT 任务不应提交 BTTrackers: %v", params.BTTrackers)
 	}
 	if params.Auth.Username != "u2" || params.Auth.Password != "p2" || params.Auth.Referer != "https://ref2" ||
 		params.Auth.Headers != "X-B: c" || !params.Auth.InsecureSkipVerify ||
@@ -77,13 +80,13 @@ func TestBuildEditTaskParams(t *testing.T) {
 		t.Fatalf("UA/Cookies 未更新: %+v", params.Auth)
 	}
 
-	if _, err := buildEditTaskParams(task, "  ", "4", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", false); err == nil {
+	if _, err := buildEditTaskParams(task, "  ", "4", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", false); err == nil {
 		t.Fatal("空保存路径应报错")
 	}
-	if _, err := buildEditTaskParams(task, "/tmp/x", "zero", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", false); err == nil {
+	if _, err := buildEditTaskParams(task, "/tmp/x", "zero", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", false); err == nil {
 		t.Fatal("非法线程数应报错")
 	}
-	if _, err := buildEditTaskParams(task, "/tmp/x", "0", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", false); err == nil {
+	if _, err := buildEditTaskParams(task, "/tmp/x", "0", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", false); err == nil {
 		t.Fatal("线程数为 0 应报错")
 	}
 
@@ -92,12 +95,16 @@ func TestBuildEditTaskParams(t *testing.T) {
 		SavePath: "/tmp/bt", Protocol: "BT", ChunkCount: 7,
 	}
 	bp, err := buildEditTaskParams(bt, "/tmp/bt2", "99", locales.AddTaskPriorityHigh(),
-		"https://mirror.example.com/x", "UA", "c=1", "", "", "", "", false)
+		"https://mirror.example.com/x", "udp://task.example:6969/announce\nudp://task.example:6969/announce\nhttp://task2.example/announce",
+		"UA", "c=1", "", "", "", "", false)
 	if err != nil {
 		t.Fatalf("BT buildEditTaskParams: %v", err)
 	}
 	if bp.ChunkCount != 7 || len(bp.Mirrors) != 0 || bp.Priority != 1 {
 		t.Fatalf("BT params = %+v", bp)
+	}
+	if len(bp.BTTrackers) != 2 || bp.BTTrackers[0] != "udp://task.example:6969/announce" || bp.BTTrackers[1] != "http://task2.example/announce" {
+		t.Fatalf("BT BTTrackers = %v", bp.BTTrackers)
 	}
 }
 
@@ -242,6 +249,12 @@ func TestEditTaskFormLockedAndBTVisibility(t *testing.T) {
 	bf := newEditTaskForm(nil, bt, nopClient{})
 	if bf.showThreads.Peek() || bf.showMirrors.Peek() {
 		t.Fatal("BT 任务不应显示线程数与镜像字段")
+	}
+	if !bf.showTrackers.Peek() {
+		t.Fatal("BT 任务应显示任务级 tracker 字段")
+	}
+	if f.showTrackers.Peek() {
+		t.Fatal("HTTP 任务不应显示任务级 tracker 字段")
 	}
 	if bf.lockedPath {
 		t.Fatal("无进度的 BT 任务不应锁定保存目录")

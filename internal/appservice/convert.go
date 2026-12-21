@@ -49,6 +49,7 @@ func toAPITask(t *store.Task) *api.Task {
 		Mirrors:         t.Mirrors,
 		BTSequential:    t.BTSequential,
 		BTFiles:         t.BTFiles,
+		BTTrackers:      t.BTTrackers,
 		BTUploaded:      t.BTUploaded,
 		BTForceSeeding:  t.BTForceSeeding,
 		BTSeedStopped:   t.BTSeedStopped,

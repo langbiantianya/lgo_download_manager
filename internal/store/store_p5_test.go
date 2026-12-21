@@ -33,6 +33,7 @@ func TestTaskP5FieldsRoundtrip(t *testing.T) {
 		AuthData:     `{}`,
 		BTSequential: true,
 		BTFiles:      files,
+		BTTrackers:   []string{"udp://task.example:6969/announce"},
 		FinalURL:     "https://cdn.example.com/final.bin",
 	}
 	if err := s.CreateTask(tk); err != nil {
@@ -48,6 +49,9 @@ func TestTaskP5FieldsRoundtrip(t *testing.T) {
 	if len(got.BTFiles) != len(files) || got.BTFiles[0] != files[0] || got.BTFiles[1] != files[1] {
 		t.Fatalf("BTFiles = %v, want %v", got.BTFiles, files)
 	}
+	if len(got.BTTrackers) != 1 || got.BTTrackers[0] != "udp://task.example:6969/announce" {
+		t.Fatalf("BTTrackers = %v", got.BTTrackers)
+	}
 	if got.FinalURL != tk.FinalURL {
 		t.Errorf("FinalURL = %q, want %q", got.FinalURL, tk.FinalURL)
 	}
@@ -57,6 +61,10 @@ func TestTaskP5FieldsRoundtrip(t *testing.T) {
 	clone.BTFiles[0] = "changed"
 	if got.BTFiles[0] != files[0] {
 		t.Errorf("Clone 未深拷贝 BTFiles: %v", got.BTFiles)
+	}
+	clone.BTTrackers[0] = "udp://changed.example:6969/announce"
+	if got.BTTrackers[0] != "udp://task.example:6969/announce" {
+		t.Errorf("Clone 未深拷贝 BTTrackers: %v", got.BTTrackers)
 	}
 
 	// 更新最终 URL。

@@ -473,6 +473,9 @@ components:
         mirrors:
           type: array
           items: { type: string }
+        bt_trackers:
+          type: array
+          items: { type: string }
         auth: { $ref: "#/components/schemas/AuthOptions" }
     SetBTFilesParams:
       type: object
@@ -652,6 +655,9 @@ components:
           items: { type: string }
         bt_sequential: { type: boolean }
         bt_files:
+          type: array
+          items: { type: string }
+        bt_trackers:
           type: array
           items: { type: string }
         bt_uploaded: { type: integer, format: int64 }

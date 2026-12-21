@@ -37,6 +37,7 @@ type editTaskForm struct {
 	threads   *ui.Signal[string]
 	priority  *ui.Signal[string]
 	mirrors   *ui.Signal[string]
+	trackers  *ui.Signal[string]
 	userAgent *ui.Signal[string]
 	cookies   *ui.Signal[string]
 	username  *ui.Signal[string]
@@ -45,10 +46,11 @@ type editTaskForm struct {
 	headers   *ui.Signal[string]
 	insecure  *ui.Signal[bool]
 
-	showThreads *ui.Signal[bool]
-	showMirrors *ui.Signal[bool]
-	submitting  *ui.Signal[bool]
-	submitLatch atomic.Bool
+	showThreads  *ui.Signal[bool]
+	showMirrors  *ui.Signal[bool]
+	showTrackers *ui.Signal[bool]
+	submitting   *ui.Signal[bool]
+	submitLatch  atomic.Bool
 
 	post func(func())
 }
@@ -139,7 +141,7 @@ func decodeTaskAuth(blob string) api.AuthOptions {
 
 // buildEditTaskParams 把表单输入组装成 EditTask 参数。保留任务原有认证
 // 中的其它字段，覆盖界面上可改的 UA/Cookies/认证头/TLS 选项。
-func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors, ua, cookies, username, password, referer, headers string, insecure bool) (api.EditTaskParams, error) {
+func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors, trackers, ua, cookies, username, password, referer, headers string, insecure bool) (api.EditTaskParams, error) {
 	if t == nil {
 		return api.EditTaskParams{}, errors.New("ui: nil task")
 	}
@@ -160,6 +162,10 @@ func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors,
 	if !isBT {
 		mirrorList = parseMirrorURLs(mirrors)
 	}
+	var trackerList []string
+	if isBT {
+		trackerList = parseTrackerURLs(trackers)
+	}
 	auth := decodeTaskAuth(t.AuthData)
 	auth.UserAgent = ua
 	auth.Cookies = cookies
@@ -174,34 +180,43 @@ func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors,
 		ChunkCount: chunkCount,
 		Priority:   addTaskPriorityValue(priorityLabel),
 		Mirrors:    mirrorList,
+		BTTrackers: trackerList,
 		Auth:       auth,
 	}, nil
+}
+
+// parseTrackerURLs 解析任务级 tracker 输入框：支持换行/逗号/空白分隔并去重，
+// 最终由服务端校验 tracker URL 是否合法。
+func parseTrackerURLs(raw string) []string {
+	return parseMirrorURLs(raw)
 }
 
 func newEditTaskForm(parent *mygo.Window, t *api.Task, svc rpc.Client) *editTaskForm {
 	isBT := isBittorrentTask(t)
 	auth := decodeTaskAuth(t.AuthData)
 	return &editTaskForm{
-		parent:      parent,
-		svc:         svc,
-		task:        t,
-		isBT:        isBT,
-		lockedPath:  taskEditLocked(t),
-		savePath:    ui.NewSignal(t.SavePath),
-		threads:     ui.NewSignal(strconv.Itoa(t.ChunkCount)),
-		priority:    ui.NewSignal(taskPriorityLabel(t.Priority)),
-		mirrors:     ui.NewSignal(strings.Join(t.Mirrors, "\n")),
-		userAgent:   ui.NewSignal(auth.UserAgent),
-		cookies:     ui.NewSignal(auth.Cookies),
-		username:    ui.NewSignal(auth.Username),
-		password:    ui.NewSignal(auth.Password),
-		referer:     ui.NewSignal(auth.Referer),
-		headers:     ui.NewSignal(auth.Headers),
-		insecure:    ui.NewSignal(auth.InsecureSkipVerify),
-		showThreads: ui.NewSignal(!isBT),
-		showMirrors: ui.NewSignal(!isBT),
-		submitting:  ui.NewSignal(false),
-		post:        postMain,
+		parent:       parent,
+		svc:          svc,
+		task:         t,
+		isBT:         isBT,
+		lockedPath:   taskEditLocked(t),
+		savePath:     ui.NewSignal(t.SavePath),
+		threads:      ui.NewSignal(strconv.Itoa(t.ChunkCount)),
+		priority:     ui.NewSignal(taskPriorityLabel(t.Priority)),
+		mirrors:      ui.NewSignal(strings.Join(t.Mirrors, "\n")),
+		trackers:     ui.NewSignal(strings.Join(t.BTTrackers, "\n")),
+		userAgent:    ui.NewSignal(auth.UserAgent),
+		cookies:      ui.NewSignal(auth.Cookies),
+		username:     ui.NewSignal(auth.Username),
+		password:     ui.NewSignal(auth.Password),
+		referer:      ui.NewSignal(auth.Referer),
+		headers:      ui.NewSignal(auth.Headers),
+		insecure:     ui.NewSignal(auth.InsecureSkipVerify),
+		showThreads:  ui.NewSignal(!isBT),
+		showMirrors:  ui.NewSignal(!isBT),
+		showTrackers: ui.NewSignal(isBT),
+		submitting:   ui.NewSignal(false),
+		post:         postMain,
 	}
 }
 
@@ -353,6 +368,7 @@ func (f *editTaskForm) submit() {
 		f.threads.Peek(),
 		f.priority.Peek(),
 		f.mirrors.Peek(),
+		f.trackers.Peek(),
 		f.userAgent.Peek(),
 		f.cookies.Peek(),
 		strings.TrimSpace(f.username.Peek()),

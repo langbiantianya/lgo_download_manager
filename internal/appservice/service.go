@@ -309,6 +309,7 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			ChunkCount: p.ChunkCount,
 			Priority:   p.Priority,
 			Mirrors:    p.Mirrors,
+			BTTrackers: p.BTTrackers,
 			Auth:       toProtocolAuthOptions(p.Auth),
 		})
 

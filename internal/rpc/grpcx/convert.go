@@ -181,6 +181,7 @@ func editTaskParamsToPB(p api.EditTaskParams) *pb.EditTaskRequest {
 		ChunkCount: int32(p.ChunkCount),
 		Priority:   int32(p.Priority),
 		Mirrors:    slices.Clone(p.Mirrors),
+		BtTrackers: slices.Clone(p.BTTrackers),
 		Auth:       authToPB(p.Auth),
 	}
 }
@@ -196,6 +197,7 @@ func editTaskParamsFromPB(r *pb.EditTaskRequest) *api.EditTaskParams {
 		ChunkCount: int(r.GetChunkCount()),
 		Priority:   int(r.GetPriority()),
 		Mirrors:    slices.Clone(r.GetMirrors()),
+		BTTrackers: nilIfEmptyStrings(r.GetBtTrackers()),
 		Auth:       authFromPB(r.GetAuth()),
 	}
 }
@@ -238,6 +240,7 @@ func taskToPB(t *api.Task) *pb.Task {
 		Mirrors:         slices.Clone(t.Mirrors),
 		BtSequential:    t.BTSequential,
 		BtFiles:         slices.Clone(t.BTFiles),
+		BtTrackers:      slices.Clone(t.BTTrackers),
 		BtUploaded:      t.BTUploaded,
 		BtForceSeeding:  t.BTForceSeeding,
 		BtSeedStopped:   t.BTSeedStopped,
@@ -283,6 +286,7 @@ func taskFromPB(t *pb.Task) *api.Task {
 		Mirrors:         nilIfEmptyStrings(t.GetMirrors()),
 		BTSequential:    t.GetBtSequential(),
 		BTFiles:         nilIfEmptyStrings(t.GetBtFiles()),
+		BTTrackers:      nilIfEmptyStrings(t.GetBtTrackers()),
 		BTUploaded:      t.GetBtUploaded(),
 		BTForceSeeding:  t.GetBtForceSeeding(),
 		BTSeedStopped:   t.GetBtSeedStopped(),

@@ -28,6 +28,7 @@ func TestToAPITask(t *testing.T) {
 		ChunkProgress: []int64{1, 2}, ChunkRanges: []int64{0, 9},
 		Status: store.TaskStatus.Downloading, AuthData: "{}", ErrorMessage: "msg",
 		ErrorKind: "net", CreatedAt: now, UpdatedAt: now, BTFile: "f",
+		BTTrackers: []string{"udp://task.example:6969/announce"},
 	}
 	got := toAPITask(src)
 	if got.ID != "t1" || got.Status != api.StatusDownloading || got.TotalSize != 100 {
@@ -41,6 +42,9 @@ func TestToAPITask(t *testing.T) {
 	}
 	if got.BTFile != "f" {
 		t.Fatal("BTFile 丢失")
+	}
+	if len(got.BTTrackers) != 1 || got.BTTrackers[0] != "udp://task.example:6969/announce" {
+		t.Fatalf("BTTrackers 丢失: %v", got.BTTrackers)
 	}
 }
 

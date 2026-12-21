@@ -531,6 +531,7 @@ type EditTaskRequest struct {
 	Priority      int32                  `protobuf:"varint,4,opt,name=priority,proto3" json:"priority,omitempty"`
 	Mirrors       []string               `protobuf:"bytes,5,rep,name=mirrors,proto3" json:"mirrors,omitempty"`
 	Auth          *AuthOptions           `protobuf:"bytes,6,opt,name=auth,proto3" json:"auth,omitempty"`
+	BtTrackers    []string               `protobuf:"bytes,7,rep,name=bt_trackers,json=btTrackers,proto3" json:"bt_trackers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -603,6 +604,13 @@ func (x *EditTaskRequest) GetMirrors() []string {
 func (x *EditTaskRequest) GetAuth() *AuthOptions {
 	if x != nil {
 		return x.Auth
+	}
+	return nil
+}
+
+func (x *EditTaskRequest) GetBtTrackers() []string {
+	if x != nil {
+		return x.BtTrackers
 	}
 	return nil
 }
@@ -1412,6 +1420,8 @@ type Task struct {
 	BtForceSeeding bool `protobuf:"varint,35,opt,name=bt_force_seeding,json=btForceSeeding,proto3" json:"bt_force_seeding,omitempty"`
 	// 任务曾明确结束过做种，重启时不再作为旧版本遗留任务自动恢复。
 	BtSeedStopped bool `protobuf:"varint,36,opt,name=bt_seed_stopped,json=btSeedStopped,proto3" json:"bt_seed_stopped,omitempty"`
+	// 单个 BT 任务追加的 tracker 地址列表。
+	BtTrackers    []string `protobuf:"bytes,37,rep,name=bt_trackers,json=btTrackers,proto3" json:"bt_trackers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1696,6 +1706,13 @@ func (x *Task) GetBtSeedStopped() bool {
 		return x.BtSeedStopped
 	}
 	return false
+}
+
+func (x *Task) GetBtTrackers() []string {
+	if x != nil {
+		return x.BtTrackers
+	}
+	return nil
 }
 
 // Settings 是权威设置快照。
@@ -3139,7 +3156,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\fdelete_files\x18\x02 \x01(\bR\vdeleteFiles\"@\n" +
 	"\x12SetPriorityRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
-	"\bpriority\x18\x02 \x01(\x05R\bpriority\"\xbf\x01\n" +
+	"\bpriority\x18\x02 \x01(\x05R\bpriority\"\xe0\x01\n" +
 	"\x0fEditTaskRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tsave_path\x18\x02 \x01(\tR\bsavePath\x12\x1f\n" +
@@ -3147,7 +3164,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"chunkCount\x12\x1a\n" +
 	"\bpriority\x18\x04 \x01(\x05R\bpriority\x12\x18\n" +
 	"\amirrors\x18\x05 \x03(\tR\amirrors\x12(\n" +
-	"\x04auth\x18\x06 \x01(\v2\x14.lgdm.v1.AuthOptionsR\x04auth\"B\n" +
+	"\x04auth\x18\x06 \x01(\v2\x14.lgdm.v1.AuthOptionsR\x04auth\x12\x1f\n" +
+	"\vbt_trackers\x18\a \x03(\tR\n" +
+	"btTrackers\"B\n" +
 	"\x11SetBTFilesRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
 	"\x05files\x18\x02 \x03(\tR\x05files\"&\n" +
@@ -3204,7 +3223,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\bbt_files\x18\n" +
 	" \x03(\tR\abtFiles\"4\n" +
 	"\x0fAddTaskResponse\x12!\n" +
-	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\xf7\b\n" +
+	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\x98\t\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x1b\n" +
@@ -3251,7 +3270,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\vbt_uploaded\x18\" \x01(\x03R\n" +
 	"btUploaded\x12(\n" +
 	"\x10bt_force_seeding\x18# \x01(\bR\x0ebtForceSeeding\x12&\n" +
-	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\"\x99\x0f\n" +
+	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\x12\x1f\n" +
+	"\vbt_trackers\x18% \x03(\tR\n" +
+	"btTrackers\"\x99\x0f\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +

@@ -39,6 +39,7 @@ type Task struct {
 	Mirrors         []string  `json:"mirrors,omitempty"`
 	BTSequential    bool      `json:"bt_sequential,omitempty"`
 	BTFiles         []string  `json:"bt_files,omitempty"`
+	BTTrackers      []string  `json:"bt_trackers,omitempty"`
 	BTUploaded      int64     `json:"bt_uploaded,omitempty"`
 	BTForceSeeding  bool      `json:"bt_force_seeding,omitempty"`
 	BTSeedStopped   bool      `json:"bt_seed_stopped,omitempty"`
@@ -264,6 +265,7 @@ type EditTaskParams struct {
 	ChunkCount int         `json:"chunk_count"`
 	Priority   int         `json:"priority"`
 	Mirrors    []string    `json:"mirrors,omitempty"`
+	BTTrackers []string    `json:"bt_trackers,omitempty"`
 	Auth       AuthOptions `json:"auth"`
 }
 

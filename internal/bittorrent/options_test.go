@@ -99,6 +99,39 @@ func testMultiFileTorrent(t *testing.T, a, b []byte, pieceLength int64) (*metain
 	return mi, data
 }
 
+// TestHandleAddTrackers 验证任务级 tracker 能在句柄创建后追加并体现在
+// 运行时元数据中，空字符串会被忽略。
+func TestHandleAddTrackers(t *testing.T) {
+	requireLoopback(t)
+	_, data := makeSingleFileTorrent(t, "add-trackers.bin", fakePayload(16<<10), 4<<10)
+	m, err := New(Config{MaxPeersPerTorrent: 4, EnableDHT: false, EnablePEX: false})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer m.Close()
+	h, err := m.AddTorrentBytes(context.Background(), data, t.TempDir())
+	if err != nil {
+		t.Fatalf("AddTorrentBytes: %v", err)
+	}
+	defer h.Close()
+
+	h.AddTrackers([]string{" udp://extra.example:6969/announce ", "", "http://backup.example/announce"})
+	got := map[string]bool{}
+	for _, tier := range h.Trackers() {
+		for _, tr := range tier {
+			got[tr] = true
+		}
+	}
+	for _, want := range []string{"udp://extra.example:6969/announce", "http://backup.example/announce"} {
+		if !got[want] {
+			t.Errorf("Trackers() 缺少 %q: %v", want, got)
+		}
+	}
+	if got[""] {
+		t.Error("空 tracker 不应被添加")
+	}
+}
+
 // TestHandleOptionsBeforeMetadata 验证磁力链接在元数据未到时设置顺序/选择
 // 下载选项不会 panic，选项被记录且文件列表被规范化。
 func TestHandleOptionsBeforeMetadata(t *testing.T) {

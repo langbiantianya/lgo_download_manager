@@ -307,6 +307,10 @@ func (s *taskRowSignals) apply(v rowValues) {
 	s.showSpeed.Set(v.showSpeed)
 }
 
+// taskPriorityColWidth 是优先级列的固定宽度，表头与任务行共用，
+// 保证两处列位置对应（空优先级也保留占位，避免后续列左右跳动）。
+const taskPriorityColWidth = 64
+
 // buildTaskRow 在 ui.List 的行回调里构建一行。
 //
 // 只在该行显示期间构建一次；之后的数据变化全部由信号驱动。
@@ -333,9 +337,8 @@ func buildTaskRow(s *taskRowSignals) {
 					ui.Text(func() string { return s.name.Get() }).
 						Style(st.Grow(1), st.FontWeight(st.Bold), st.SingleLine(true))
 				}
-				ui.Show(func() bool { return s.priority.Get() != "" }, func() {
-					ui.Text(func() string { return s.priority.Get() }).Style(muted, st.NoWrap(true))
-				})
+				ui.Text(func() string { return s.priority.Get() }).
+					Style(muted, st.NoWrap(true), st.MinWidth(taskPriorityColWidth))
 				ui.Text(func() string { return s.size.Get() }).Style(muted, st.NoWrap(true))
 				ui.Text(func() string { return s.status.Get() }).Style(muted, st.NoWrap(true))
 			})

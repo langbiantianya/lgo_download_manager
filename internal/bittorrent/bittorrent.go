@@ -1080,6 +1080,24 @@ func (h *Handle) Trackers() [][]string {
 	return mi.UpvertedAnnounceList()
 }
 
+// AddTrackers 为当前种子追加额外的 tracker（每个地址单独一层）。
+// 对尚未拿到元数据的磁力链接同样生效，上游会在公告器启动时使用它们。
+func (h *Handle) AddTrackers(trackers []string) {
+	if h == nil || h.t == nil || len(trackers) == 0 {
+		return
+	}
+	announce := make([][]string, 0, len(trackers))
+	for _, tr := range trackers {
+		if tr = strings.TrimSpace(tr); tr != "" {
+			announce = append(announce, []string{tr})
+		}
+	}
+	if len(announce) == 0 {
+		return
+	}
+	h.t.AddTrackers(announce)
+}
+
 // TorrentFiles 返回当前种子元数据里的文件列表（相对任务目录的路径与
 // 字节数）。元数据尚未到达时返回空列表，供磁力链接预览使用。
 func (h *Handle) TorrentFiles() (name string, files []TorrentFileEntry) {

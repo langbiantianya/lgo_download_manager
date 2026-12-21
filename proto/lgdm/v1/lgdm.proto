@@ -121,6 +121,7 @@ message EditTaskRequest {
   int32 priority = 4;
   repeated string mirrors = 5;
   AuthOptions auth = 6;
+  repeated string bt_trackers = 7;
 }
 
 // SetBTFilesRequest 是更新 BT 任务选择性下载文件列表的请求。
@@ -265,6 +266,8 @@ message Task {
   bool bt_force_seeding = 35;
   // 任务曾明确结束过做种，重启时不再作为旧版本遗留任务自动恢复。
   bool bt_seed_stopped = 36;
+  // 单个 BT 任务追加的 tracker 地址列表。
+  repeated string bt_trackers = 37;
 }
 
 // Settings 是权威设置快照。

@@ -37,6 +37,9 @@ func normTask(t *api.Task) *api.Task {
 	if len(c.Mirrors) == 0 {
 		c.Mirrors = nil
 	}
+	if len(c.BTTrackers) == 0 {
+		c.BTTrackers = nil
+	}
 	return &c
 }
 
@@ -78,7 +81,8 @@ func TestTaskRoundTrip(t *testing.T) {
 		Status: api.StatusDownloading, AuthData: "{}", ErrorMessage: "m",
 		ErrorKind: "k", CreatedAt: testTime, UpdatedAt: testTime,
 		CompletedAt: testTime, BTFile: "f",
-		Mirrors: []string{"https://m1.example/a", "https://m2.example/a"},
+		Mirrors:    []string{"https://m1.example/a", "https://m2.example/a"},
+		BTTrackers: []string{"udp://task.example:6969/announce"},
 	}
 	got := taskFromPB(taskToPB(&in))
 	if !reflect.DeepEqual(normTask(got), normTask(&in)) {
