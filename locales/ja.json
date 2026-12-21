@@ -356,6 +356,8 @@
   "trayTooltipDownloading": "ダウンロードマネージャー — {count} 件ダウンロード中（{speed}）",
   "trayTooltipFailed": "ダウンロードマネージャー — {count} 件失敗",
   "settingsLabelDesktopNotifications": "デスクトップ通知",
+  "settingsLabelClipboardWatch": "クリップボードを監視",
+  "settingsClipboardWatchDesc": "ダウンロードリンクやマグネットリンクをコピーすると新しいタスク画面を自動で開きます",
   "trayNotifyCompletedTitle": "ダウンロード完了",
   "trayNotifyCompletedBody": "タスク「{name}」のダウンロードが完了しました",
   "trayNotifyFailedTitle": "ダウンロード失敗",

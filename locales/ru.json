@@ -356,6 +356,8 @@
   "trayTooltipDownloading": "Менеджер загрузок — загружается: {count} ({speed})",
   "trayTooltipFailed": "Менеджер загрузок — ошибок: {count}",
   "settingsLabelDesktopNotifications": "Уведомления на рабочем столе",
+  "settingsLabelClipboardWatch": "Следить за буфером обмена",
+  "settingsClipboardWatchDesc": "Автоматически открывать окно новой задачи при копировании ссылки на загрузку или magnet-ссылки",
   "trayNotifyCompletedTitle": "Загрузка завершена",
   "trayNotifyCompletedBody": "Задача «{name}» загружена",
   "trayNotifyFailedTitle": "Ошибка загрузки",

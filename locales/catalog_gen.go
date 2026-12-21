@@ -3709,6 +3709,26 @@ func (msgs Messages) SettingsLabelDesktopNotifications() string {
 	return Catalog.Format(msgs.locale, "settingsLabelDesktopNotifications", nil)
 }
 
+// SettingsLabelClipboardWatch says "监视剪贴板"
+// in the language the app shows.
+func SettingsLabelClipboardWatch() string { return In(i18n.Locale()).SettingsLabelClipboardWatch() }
+
+// SettingsLabelClipboardWatch says "监视剪贴板"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelClipboardWatch() string {
+	return Catalog.Format(msgs.locale, "settingsLabelClipboardWatch", nil)
+}
+
+// SettingsClipboardWatchDesc says "复制下载链接或磁力链接后自动打开新建任务窗口"
+// in the language the app shows.
+func SettingsClipboardWatchDesc() string { return In(i18n.Locale()).SettingsClipboardWatchDesc() }
+
+// SettingsClipboardWatchDesc says "复制下载链接或磁力链接后自动打开新建任务窗口"
+// in the language of msgs.
+func (msgs Messages) SettingsClipboardWatchDesc() string {
+	return Catalog.Format(msgs.locale, "settingsClipboardWatchDesc", nil)
+}
+
 // TrayNotifyCompletedTitle says "下载完成"
 // in the language the app shows.
 func TrayNotifyCompletedTitle() string { return In(i18n.Locale()).TrayNotifyCompletedTitle() }

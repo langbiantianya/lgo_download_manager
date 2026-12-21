@@ -1774,6 +1774,8 @@ type Settings struct {
 	BtSeedTimeLimitMin int32 `protobuf:"varint,46,opt,name=bt_seed_time_limit_min,json=btSeedTimeLimitMin,proto3" json:"bt_seed_time_limit_min,omitempty"`
 	// 启动时只保留托盘与后台任务，不拉起主窗口。
 	StartMinimized bool `protobuf:"varint,47,opt,name=start_minimized,json=startMinimized,proto3" json:"start_minimized,omitempty"`
+	// 监视剪贴板中的下载链接并自动打开新建任务窗口。
+	ClipboardWatch bool `protobuf:"varint,48,opt,name=clipboard_watch,json=clipboardWatch,proto3" json:"clipboard_watch,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -2133,6 +2135,13 @@ func (x *Settings) GetBtSeedTimeLimitMin() int32 {
 func (x *Settings) GetStartMinimized() bool {
 	if x != nil {
 		return x.StartMinimized
+	}
+	return false
+}
+
+func (x *Settings) GetClipboardWatch() bool {
+	if x != nil {
+		return x.ClipboardWatch
 	}
 	return false
 }
@@ -3272,7 +3281,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x10bt_force_seeding\x18# \x01(\bR\x0ebtForceSeeding\x12&\n" +
 	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\x12\x1f\n" +
 	"\vbt_trackers\x18% \x03(\tR\n" +
-	"btTrackers\"\x99\x0f\n" +
+	"btTrackers\"\xc2\x0f\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -3328,7 +3337,8 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x15desktop_notifications\x18, \x01(\bR\x14desktopNotifications\x12\x1b\n" +
 	"\tlog_level\x18- \x01(\tR\blogLevel\x122\n" +
 	"\x16bt_seed_time_limit_min\x18. \x01(\x05R\x12btSeedTimeLimitMin\x12'\n" +
-	"\x0fstart_minimized\x18/ \x01(\bR\x0estartMinimized\"D\n" +
+	"\x0fstart_minimized\x18/ \x01(\bR\x0estartMinimized\x12'\n" +
+	"\x0fclipboard_watch\x180 \x01(\bR\x0eclipboardWatch\"D\n" +
 	"\x13GetSettingsResponse\x12-\n" +
 	"\bsettings\x18\x01 \x01(\v2\x11.lgdm.v1.SettingsR\bsettings\"D\n" +
 	"\x13SaveSettingsRequest\x12-\n" +

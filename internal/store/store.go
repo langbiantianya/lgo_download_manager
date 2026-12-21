@@ -482,6 +482,9 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if err := s.addColumnIfMissing("settings", "desktop_notifications", `INTEGER NOT NULL DEFAULT 1`); err != nil {
 		return err
 	}
+	if err := s.addColumnIfMissing("settings", "clipboard_watch", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
 	if err := s.addColumnIfMissing("settings", "log_level", `TEXT NOT NULL DEFAULT 'info'`); err != nil {
 		return err
 	}
@@ -1431,6 +1434,10 @@ type Settings struct {
 	// DesktopNotifications 控制任务完成/失败时是否发系统桌面通知。默认开启。
 	DesktopNotifications bool
 
+	// ClipboardWatch 控制 UI 进程是否监视剪贴板中的下载链接并自动打开
+	// 新建任务窗口。默认关闭。
+	ClipboardWatch bool
+
 	// LogLevel 是运行期日志级别（debug/info/warn/error），默认 info。
 	LogLevel string
 
@@ -1736,6 +1743,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		resumeOnStartup     int
 		confirmBeforeExit   int
 		desktopNotify       int
+		clipboardWatch      int
 		logLevel            string
 		language            string
 		btPort              int
@@ -1777,6 +1785,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(resume_on_startup, 1),
 		COALESCE(confirm_before_exit, 1),
 		COALESCE(desktop_notifications, 1),
+		COALESCE(clipboard_watch, 0),
 		COALESCE(log_level, 'info'),
 		COALESCE(language, ''),
 		COALESCE(rpc_transport, 'grpc'),
@@ -1808,7 +1817,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		FROM settings WHERE id=1`,
 	).Scan(&saveDir, &threads, &minChunk, &ua, &cookies, &passive, &prealloc, &taskSort,
 		&proxyMode, &proxyURL, &proxyBypass, &proxyPACURL, &downloadLimit, &uploadLimit,
-		&lightMode, &maxConc, &autoStart, &startMinimized, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &logLevel, &language, &rpcTransport,
+		&lightMode, &maxConc, &autoStart, &startMinimized, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &clipboardWatch, &logLevel, &language, &rpcTransport,
 		&btPort, &btMaxPeers, &btDlLimit, &btUlLimit, &btDHT, &btPEX, &btSeedRatio, &btSeedTimeLimit, &btMaxSeeding, &btMaxConcurrent, &btTrackers,
 		&btMaxUnverified, &btMaxPeerReq, &btPeersHigh,
 		&adaptiveEnabled, &adaptiveConc, &adaptiveRetry, &multiSource, &bandwidthBroker,
@@ -1888,6 +1897,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		ResumeOnStartup:      resumeOnStartup != 0,
 		ConfirmBeforeExit:    confirmBeforeExit != 0,
 		DesktopNotifications: desktopNotify != 0,
+		ClipboardWatch:       clipboardWatch != 0,
 		LogLevel:             logLevel,
 		// language 列缺省值为空:settings.Load 把空值视为「未设置」,
 		// 走系统语言兜底;校验/兜底都在 settings 层,这里只透传原始值。
@@ -1941,9 +1951,9 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		adaptive_enabled, adaptive_concurrency, adaptive_retry, multi_source, bandwidth_broker,
 		adaptive_min_concurrency, adaptive_max_concurrency,
 		bandwidth_bt_download_weight, bandwidth_bt_upload_weight, bandwidth_schedule,
-		resume_on_startup, confirm_before_exit, desktop_notifications, log_level,
+		resume_on_startup, confirm_before_exit, desktop_notifications, clipboard_watch, log_level,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -1993,6 +2003,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			resume_on_startup=excluded.resume_on_startup,
 			confirm_before_exit=excluded.confirm_before_exit,
 			desktop_notifications=excluded.desktop_notifications,
+			clipboard_watch=excluded.clipboard_watch,
 			log_level=excluded.log_level,
 			initialized=excluded.initialized`,
 		s2.DefaultSaveDir, s2.DefaultThreads, s2.MinChunkSize,
@@ -2034,6 +2045,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		boolToInt(s2.ResumeOnStartup),
 		boolToInt(s2.ConfirmBeforeExit),
 		boolToInt(s2.DesktopNotifications),
+		boolToInt(s2.ClipboardWatch),
 		s2.LogLevel,
 	)
 	if err != nil {

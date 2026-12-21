@@ -55,6 +55,9 @@ func TestLoad_FirstRunDefaults(t *testing.T) {
 	if got.StartMinimized {
 		t.Error("StartMinimized default = true, want false")
 	}
+	if got.ClipboardWatch {
+		t.Error("ClipboardWatch default = true, want false")
+	}
 }
 
 // TestLoad_BittorrentDefaults 锁定 BT 的首次运行默认值:自动选一个可用
@@ -151,6 +154,7 @@ func TestLoad_BittorrentPersistedWins(t *testing.T) {
 	cur.BTSeedRatio = 1.5
 	cur.BTSeedTimeLimitMin = 120
 	cur.StartMinimized = true
+	cur.ClipboardWatch = true
 	cur.BTMaxSeeding = 3
 	cur.BTMaxConcurrent = 4
 	cur.BTTrackers = "udp://tracker.example.com:6969/announce"
@@ -175,6 +179,9 @@ func TestLoad_BittorrentPersistedWins(t *testing.T) {
 	}
 	if !got.StartMinimized {
 		t.Error("StartMinimized did not persist")
+	}
+	if !got.ClipboardWatch {
+		t.Error("ClipboardWatch did not persist")
 	}
 	if got.BTTrackers != "udp://tracker.example.com:6969/announce" {
 		t.Errorf("BTTrackers = %q", got.BTTrackers)

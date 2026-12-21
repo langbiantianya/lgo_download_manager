@@ -496,6 +496,11 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		GlobalSettings.DesktopNotifications = on
 		persist()
 	})
+	clipboardWatch := ui.NewSignal(GlobalSettings.ClipboardWatch)
+	watchChange(clipboardWatch, func(on bool) {
+		GlobalSettings.ClipboardWatch = on
+		persist()
+	})
 
 	// ---- 自适应下载策略 ----
 	adaptiveEnabled := ui.NewSignal(GlobalSettings.AdaptiveEnabled)
@@ -619,6 +624,11 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			})
 			ui.Field(locales.SettingsLabelDesktopNotifications(), func() {
 				ui.Switch(desktopNotifications, "")
+			})
+			ui.Field(locales.SettingsLabelClipboardWatch(), func() {
+				ui.Switch(clipboardWatch, "")
+			}).Description(func() string {
+				return locales.SettingsClipboardWatchDesc()
 			})
 			ui.Field(locales.SettingsLabelSort(), func() {
 				ui.Select(sortSig, sortOpts)

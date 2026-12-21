@@ -635,7 +635,10 @@ func exportTorrentTask(t *api.Task, svc rpc.Client, parent *mygo.Window) {
 }
 
 // writeClipboardText 是写剪贴板的入口，抽成变量便于测试替换。
-var writeClipboardText = func(text string) { mygo.Clipboard.WriteText(text) }
+var writeClipboardText = func(text string) {
+	rememberSelfClipboardWrite(text)
+	mygo.Clipboard.WriteText(text)
+}
 
 // copyText 把文本写入系统剪贴板。
 func copyText(text string) {

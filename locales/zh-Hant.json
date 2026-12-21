@@ -356,6 +356,8 @@
   "trayTooltipDownloading": "下載管理員 — {count} 個任務下載中（{speed}）",
   "trayTooltipFailed": "下載管理員 — {count} 個任務失敗",
   "settingsLabelDesktopNotifications": "桌面通知",
+  "settingsLabelClipboardWatch": "監視剪貼簿",
+  "settingsClipboardWatchDesc": "複製下載連結或磁力連結後自動開啟新建任務視窗",
   "trayNotifyCompletedTitle": "下載完成",
   "trayNotifyCompletedBody": "任務「{name}」已完成下載",
   "trayNotifyFailedTitle": "下載失敗",

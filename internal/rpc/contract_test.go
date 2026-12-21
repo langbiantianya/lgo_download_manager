@@ -319,6 +319,7 @@ func contractSettings() api.Settings {
 		ResumeOnStartup:           true,
 		ConfirmBeforeExit:         true,
 		DesktopNotifications:      true,
+		ClipboardWatch:            true,
 		Language:                  "zh-Hans",
 		BTPort:                    6881,
 		BTMaxPeers:                50,

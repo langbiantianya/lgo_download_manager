@@ -80,6 +80,8 @@ type Settings struct {
 	ConfirmBeforeExit bool `json:"confirm_before_exit"`
 	// DesktopNotifications 控制任务完成/失败时是否显示系统桌面通知。
 	DesktopNotifications bool `json:"desktop_notifications"`
+	// ClipboardWatch 控制是否监视剪贴板中的下载链接并自动打开新建任务窗口。
+	ClipboardWatch bool `json:"clipboard_watch"`
 	// LogLevel 是运行期日志级别（debug/info/warn/error）。
 	LogLevel string `json:"log_level"`
 	Language string `json:"language"`

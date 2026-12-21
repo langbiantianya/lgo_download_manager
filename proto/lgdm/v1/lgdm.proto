@@ -328,6 +328,8 @@ message Settings {
   int32 bt_seed_time_limit_min = 46;
   // 启动时只保留托盘与后台任务，不拉起主窗口。
   bool start_minimized = 47;
+  // 监视剪贴板中的下载链接并自动打开新建任务窗口。
+  bool clipboard_watch = 48;
 }
 
 // GetSettingsResponse 返回设置快照。

@@ -104,6 +104,11 @@ type MainWindow struct {
 	// diskTicker 周期性刷新状态栏的磁盘空间；关闭 diskDone 即退出该循环。
 	diskTicker *time.Ticker
 	diskDone   chan struct{}
+
+	// clipboardOff 是剪贴板监视的取消函数（未开启时为 nil）；
+	// clipboardLast 记录最近一次处理过的剪贴板文本，避免重复弹窗。
+	clipboardOff  func()
+	clipboardLast string
 }
 
 // NewMainWindow 建立主窗口的状态。
@@ -245,6 +250,7 @@ func (m *MainWindow) attach(win *mygo.Window) {
 	m.loadTaskStats()
 	m.refreshDiskSpace()
 	m.startDiskTicker()
+	m.syncClipboardWatch()
 	win.OnFileDrop(func(e *mygo.FileDropEvent) {
 		if e == nil || len(e.Paths) == 0 {
 			return
@@ -571,6 +577,7 @@ func (m *MainWindow) viewSettings() {
 				buildSettingsContent(m.svc, func() {
 					m.taskList.refresh()
 					m.refreshStatsLabels()
+					m.syncClipboardWatch()
 				}, func() bool {
 					return m.suppressPersist
 				}, m.applyLanguage)
@@ -672,6 +679,7 @@ func (m *MainWindow) resync() {
 	m.taskList.invalidate()
 	m.taskList.refresh()
 	m.loadTaskStats()
+	m.syncClipboardWatch()
 }
 
 // bulkQuery 是批量操作（暂停全部 / 恢复全部 / 重试失败）的作用范围快照：
@@ -868,6 +876,7 @@ func (m *MainWindow) Close() {
 		m.unsub()
 		m.unsub = nil
 	}
+	m.stopClipboardWatch()
 	m.stopDiskTicker()
 }
 

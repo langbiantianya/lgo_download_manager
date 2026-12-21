@@ -356,6 +356,8 @@
   "trayTooltipDownloading": "Download-Manager — {count} werden heruntergeladen ({speed})",
   "trayTooltipFailed": "Download-Manager — {count} fehlgeschlagen",
   "settingsLabelDesktopNotifications": "Desktop-Benachrichtigungen",
+  "settingsLabelClipboardWatch": "Zwischenablage überwachen",
+  "settingsClipboardWatchDesc": "Beim Kopieren eines Download- oder Magnet-Links automatisch das Fenster für neue Aufgaben öffnen",
   "trayNotifyCompletedTitle": "Download abgeschlossen",
   "trayNotifyCompletedBody": "Aufgabe „{name}“ wurde heruntergeladen",
   "trayNotifyFailedTitle": "Download fehlgeschlagen",

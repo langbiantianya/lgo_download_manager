@@ -356,6 +356,8 @@
   "trayTooltipDownloading": "Download Manager — {count} downloading ({speed})",
   "trayTooltipFailed": "Download Manager — {count} failed",
   "settingsLabelDesktopNotifications": "Desktop notifications",
+  "settingsLabelClipboardWatch": "Watch Clipboard",
+  "settingsClipboardWatchDesc": "Automatically open the new task window when a download or magnet link is copied",
   "trayNotifyCompletedTitle": "Download complete",
   "trayNotifyCompletedBody": "Task \"{name}\" finished downloading",
   "trayNotifyFailedTitle": "Download failed",
