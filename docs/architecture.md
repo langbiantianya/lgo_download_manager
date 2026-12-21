@@ -180,7 +180,6 @@ cmd/lgdm-engine                独立下载引擎进程入口
   ├── internal/bittorrent        anacrolix/torrent 封装与种子元数据
   ├── internal/store             SQLite 持久化
   ├── internal/settings          设置默认值、持久化与跨模块同步
-  ├── internal/autostart         Windows / Linux / macOS / Flatpak 自启
   ├── internal/logging           slog 门面、轮转文件和 Windows 控制台挂接
   └── internal/api               进程间契约 DTO 与词汇表
 

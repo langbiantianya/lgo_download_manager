@@ -540,19 +540,11 @@ func TestLoad_EmptySaveDirKeepsOtherSettings(t *testing.T) {
 }
 
 // TestResetDefaultsRestoresDefaultsAndPersists 验证「恢复默认设置」会
-// 覆盖用户自定义值、落盘、返回默认快照，并把开机自启同步回默认关闭。
+// 覆盖用户自定义值、落盘并返回默认快照。
 func TestResetDefaultsRestoresDefaultsAndPersists(t *testing.T) {
 	oldPicker := pickBTPort
 	pickBTPort = func() int { return 51413 }
 	defer func() { pickBTPort = oldPicker }()
-
-	oldAuto := applyAutoStart
-	var autoCalls []bool
-	applyAutoStart = func(want bool) error {
-		autoCalls = append(autoCalls, want)
-		return nil
-	}
-	defer func() { applyAutoStart = oldAuto }()
 
 	dbPath := filepath.Join(t.TempDir(), "state.db")
 	st, err := store.Open(dbPath)
@@ -585,9 +577,6 @@ func TestResetDefaultsRestoresDefaultsAndPersists(t *testing.T) {
 		got.BTPort != 51413 {
 		t.Fatalf("ResetDefaults returned unexpected defaults: %+v", got)
 	}
-	if len(autoCalls) != 1 || autoCalls[0] {
-		t.Fatalf("applyAutoStart calls = %v, want [false]", autoCalls)
-	}
 
 	persisted, saved, err := st.LoadSettingsEx()
 	if err != nil {
@@ -608,9 +597,6 @@ func TestResetDefaultsRestoresDefaultsAndPersists(t *testing.T) {
 // TestLogLevelNormalizeAndApply 验证日志级别落库前归一，并立即作用于当前
 // 进程日志门面（运行期切换无需重启）。
 func TestLogLevelNormalizeAndApply(t *testing.T) {
-	oldAuto := applyAutoStart
-	applyAutoStart = func(bool) error { return nil }
-	defer func() { applyAutoStart = oldAuto }()
 	if err := logging.InitLevel(slog.LevelInfo, ""); err != nil {
 		t.Fatalf("InitLevel: %v", err)
 	}

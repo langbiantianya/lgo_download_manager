@@ -214,7 +214,7 @@ func markSessionLive(m *Manager) {
 // 先拉起 UI 再推消息**，而不是直接报错。
 //
 // 这与旧实现一致（旧 SendShowAddTask 在 !Running() 时先 Start()，
-// 拉不起来才 return err）。托盘常驻 --autostart 与冷启动两种场景下，
+// 拉不起来才 return err）。托盘常驻(登录自启)与冷启动两种场景下，
 // lgom:// 转发都要能弹对话框——若这里改成「没有会话直接报错」，
 // main.go 会把请求判成「未被接收」，浏览器退到 lgom:// 通道，
 // 对话框永远不出现，而所有测试照样绿。

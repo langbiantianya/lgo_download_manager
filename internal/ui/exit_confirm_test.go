@@ -141,3 +141,43 @@ func TestConfirmExitBeforeCloseSkipsWhenNoActiveTasks(t *testing.T) {
 	default:
 	}
 }
+
+// TestHandleWindowCloseAllowsQuitAfterLightModeClose 回归测试：轻量模式关闭
+// 主窗口会触发 App.Quit，而 mygo 退出时还会再次触发窗口 OnClose；主动退出
+// 置位后必须放行默认关闭，不能再次 PreventDefault 把 Quit 取消掉。
+func TestHandleWindowCloseAllowsQuitAfterLightModeClose(t *testing.T) {
+	oldSettings := GlobalSettings
+	t.Cleanup(func() { GlobalSettings = oldSettings })
+	GlobalSettings = api.Settings{LightMode: true, ConfirmBeforeExit: false}
+
+	oldQuit := quitUIApp
+	quitCalled := make(chan struct{}, 1)
+	quitUIApp = func() {
+		select {
+		case quitCalled <- struct{}{}:
+		default:
+		}
+	}
+	t.Cleanup(func() { quitUIApp = oldQuit })
+
+	m := &MainWindow{svc: &exitConfirmService{}}
+	first := &mygo.CloseEvent{}
+	m.handleWindowClose(first, nil)
+	if !first.DefaultPrevented() {
+		t.Fatal("首次关闭请求应被拦截并走确认/关闭流程")
+	}
+	if !m.quitting.Load() {
+		t.Fatal("轻量模式关闭后 quitting 应置位")
+	}
+	select {
+	case <-quitCalled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("轻量模式关闭没有请求退出 UI")
+	}
+
+	quitClose := &mygo.CloseEvent{}
+	m.handleWindowClose(quitClose, nil)
+	if quitClose.DefaultPrevented() {
+		t.Fatal("主动退出时的窗口关闭不应再被 PreventDefault")
+	}
+}

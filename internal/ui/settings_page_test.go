@@ -22,21 +22,22 @@ import (
 func newShellOnlyMainWindow(t *testing.T) *MainWindow {
 	t.Helper()
 	m := &MainWindow{
-		svc:            nopClient{},
-		filter:         ui.NewSignal("all"),
-		searchDraft:    ui.NewSignal(""),
-		searchApplied:  ui.NewSignal(""),
-		settingsPage:   ui.NewSignal(false),
-		diskLabel:      ui.NewSignal(""),
-		diskPct:        ui.NewSignal(0.0),
-		speedDown:      ui.NewSignal(""),
-		speedUp:        ui.NewSignal(""),
-		totalDown:      ui.NewSignal(""),
-		totalUp:        ui.NewSignal(""),
-		taskStatuses:   map[string]api.Status{},
-		taskGroups:     map[string]string{},
-		groupList:      ui.NewSignalFunc([]string(nil), slices.Equal),
-		searchDebounce: &debouncer{delay: searchDebounceDelay},
+		svc:              nopClient{},
+		filter:           ui.NewSignal("all"),
+		searchDraft:      ui.NewSignal(""),
+		searchApplied:    ui.NewSignal(""),
+		settingsPage:     ui.NewSignal(false),
+		settingsRevision: ui.NewSignal(uint64(0)),
+		diskLabel:        ui.NewSignal(""),
+		diskPct:          ui.NewSignal(0.0),
+		speedDown:        ui.NewSignal(""),
+		speedUp:          ui.NewSignal(""),
+		totalDown:        ui.NewSignal(""),
+		totalUp:          ui.NewSignal(""),
+		taskStatuses:     map[string]api.Status{},
+		taskGroups:       map[string]string{},
+		groupList:        ui.NewSignalFunc([]string(nil), slices.Equal),
+		searchDebounce:   &debouncer{delay: searchDebounceDelay},
 	}
 	m.taskList = newTaskList(m.svc, m.filter)
 	t.Cleanup(m.searchDebounce.Stop)

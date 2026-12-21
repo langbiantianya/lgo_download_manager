@@ -20,7 +20,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/autostart"
 	"lgo_download_manager/internal/diskstat"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/rpc"
@@ -567,26 +566,10 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		persist()
 	})
 
-	// 开机自启:启用后业务进程会在操作系统登录时自动启动。
+	// 开机自启:启用后托盘主进程会在操作系统登录时自动启动。
 	// 初始是否显示主窗口由独立的「启动时最小化到托盘」开关决定。
-	// UI 提交后由 settings.Save → ApplyAutoStart 在业务侧把
-	// 注册表/.desktop/LaunchAgent 调到与开关一致,失败只记日志。
-	//
-	// 每次打开设置时重新对齐 DB 与 OS 真实状态:
-	//   - 用户可能用第三方工具(任务管理器启动标签、GNOME Tweaks、
-	//     系统设置)直接改过,DB 没跟上;
-	//   - 安装/卸载残留也可能让两者漂移。
-	// OS 状态通过 autostart.IsEnabled() 直接读 HKCU Run / XDG autostart /
-	// LaunchAgent —— 这是纯 OS 状态查询,不依赖业务进程,UI 子进程
-	// 与业务进程读到的结果一致;若与 DB 不一致,以 OS 为准更新镜像并
-	// 持久化回去(settings.Save → ApplyAutoStart 顺势确保 OS 也跟着对齐)。
-	// 查询/持久化失败只记日志,不阻塞对话框打开。
-	if enabled, err := autostart.IsEnabled(); err != nil {
-		logging.Printf("ui: query autostart state: %v", err)
-	} else if enabled != GlobalSettings.AutoStart {
-		GlobalSettings.AutoStart = enabled
-		persist()
-	}
+	// UI 只保存开关位;托盘主进程随设置变更调用 mygo.App.SetOpenAtLogin
+	// 注册或撤销系统自启项,失败只记日志。
 	autoStart := ui.NewSignal(GlobalSettings.AutoStart)
 	watchChange(autoStart, func(on bool) {
 		GlobalSettings.AutoStart = on

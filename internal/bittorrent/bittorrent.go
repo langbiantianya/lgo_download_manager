@@ -99,8 +99,8 @@ type Config struct {
 	// 解析函数,通常来自 protocol.HTTPProxyFunc()。
 	HTTPProxy func(*http.Request) (*url.URL, error)
 	// PeerProxy 解析 peer 连接(host:port)应使用的代理地址,通常来自
-	// protocol.PeerProxyFunc()。每次拨号动态解析，与 HTTPProxy 共用同一
-	// 套代理策略；nil 表示 peer 连接沿用 anacrolix 默认直连拨号器。
+	// protocol.PeerProxyFunc()。每次拨号动态解析,仅在用户配置手动代理时
+	// 返回代理地址;nil 表示 peer 连接沿用 anacrolix 默认直连拨号器。
 	PeerProxy func(hostPort string) (*url.URL, error)
 }
 
@@ -883,6 +883,7 @@ func ParseStoredMeta(fullMeta, infoBytes []byte) (MetaInfoSummary, error) {
 	for _, tier := range mi.UpvertedAnnounceList() {
 		s.Trackers = append(s.Trackers, tier...)
 	}
+	s.Trackers = sanitizeTrackerList(s.Trackers)
 	if len(info.Files) == 0 {
 		if name != "" {
 			s.Files = []TorrentFileEntry{{Path: name, Length: info.Length}}
@@ -956,6 +957,42 @@ func mergeMetaInfoWithWebseedLimit(dlFor func(*torrent.Torrent) *rate.Limiter) f
 	}
 }
 
+// sanitizeTrackerList 清理 tracker 地址列表：去掉首尾空白/控制字符
+// （常见的 CRLF 污染）并丢弃空项，避免上游 url.Parse 因 "\r" 丢弃 tracker。
+func sanitizeTrackerList(trackers []string) []string {
+	if len(trackers) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(trackers))
+	for _, raw := range trackers {
+		if tr := strings.TrimSpace(raw); tr != "" {
+			out = append(out, tr)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// sanitizeTrackerTiers 对 announce-list 的分层结构逐层清理，并丢弃清理后
+// 变空的层。
+func sanitizeTrackerTiers(tiers [][]string) [][]string {
+	if len(tiers) == 0 {
+		return nil
+	}
+	out := make([][]string, 0, len(tiers))
+	for _, tier := range tiers {
+		if clean := sanitizeTrackerList(tier); len(clean) > 0 {
+			out = append(out, clean)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // addSpec 是把 TorrentSpec 落到客户端的唯一路径。添加本身是同步且快速的
 // (不等待元数据/peer),ctx 只用于在调用方已经取消时快速失败。
 func (m *Manager) addSpec(ctx context.Context, spec *torrent.TorrentSpec, dir string) (*Handle, error) {
@@ -978,8 +1015,14 @@ func (m *Manager) addSpec(ctx context.Context, spec *torrent.TorrentSpec, dir st
 	// 与正式文件同目录,因此任务目录自解释、可整体搬迁。
 	st := newFileStorage(storage.NewFileClientOpts{ClientBaseDir: dir})
 	spec.Storage = st
+	// 部分站点生成的 announce-list 带尾随 \r/\n（CRLF 换行），上游用
+	// url.Parse 会直接判为非法并把整个 tracker 丢掉。进入客户端前统一
+	// 清理首尾空白与控制字符，保证 tracker 公告能正常启动。
+	spec.Trackers = sanitizeTrackerTiers(spec.Trackers)
 	for _, tr := range m.cfg.ExtraTrackers {
-		spec.Trackers = append(spec.Trackers, []string{tr})
+		for _, clean := range sanitizeTrackerList([]string{tr}) {
+			spec.Trackers = append(spec.Trackers, []string{clean})
+		}
 	}
 	// webseed 先不交给 AddTorrentSpec：它内部会用客户端下载限速器（nil）
 	// 添加 webseed，绕过全局限速；添加成功后单独挂共享下载限速器。
@@ -1141,7 +1184,7 @@ func (h *Handle) MetainfoBytes() []byte {
 // Trackers 返回当前种子的 tracker 分层列表,供缓存后恢复时复用。
 func (h *Handle) Trackers() [][]string {
 	mi := h.t.Metainfo()
-	return mi.UpvertedAnnounceList()
+	return sanitizeTrackerTiers(mi.UpvertedAnnounceList())
 }
 
 // AddTrackers 为当前种子追加额外的 tracker（每个地址单独一层）。
@@ -1150,14 +1193,13 @@ func (h *Handle) AddTrackers(trackers []string) {
 	if h == nil || h.t == nil || len(trackers) == 0 {
 		return
 	}
-	announce := make([][]string, 0, len(trackers))
-	for _, tr := range trackers {
-		if tr = strings.TrimSpace(tr); tr != "" {
-			announce = append(announce, []string{tr})
-		}
-	}
-	if len(announce) == 0 {
+	clean := sanitizeTrackerList(trackers)
+	if len(clean) == 0 {
 		return
+	}
+	announce := make([][]string, 0, len(clean))
+	for _, tr := range clean {
+		announce = append(announce, []string{tr})
 	}
 	h.t.AddTrackers(announce)
 }
@@ -1332,7 +1374,7 @@ func (h *Handle) Detail() Detail {
 	if len(mi.InfoBytes) > 0 {
 		d.InfoHash = mi.HashInfoBytes().HexString()
 	}
-	for _, tier := range mi.UpvertedAnnounceList() {
+	for _, tier := range sanitizeTrackerTiers(mi.UpvertedAnnounceList()) {
 		d.Trackers = append(d.Trackers, tier...)
 	}
 	d.TrackerStatuses = h.trackerState.snapshot(d.InfoHash, d.Trackers)

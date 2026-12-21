@@ -76,8 +76,9 @@ finish-args:
   - --filesystem=/tmp
   # --- 开机自启:宿主 ~/.config/autostart ---
   # 沙箱内的 $XDG_CONFIG_HOME 是应用私有目录,自启项必须落在宿主目录才能
-  # 被桌面环境读到;这条授权把它映射进沙箱,internal/autostart 据此写入
-  # "flatpak run org.langbiantianya.LGDM --autostart"。
+  # 被桌面环境读到;这条授权把它映射进沙箱,托盘主进程调用 mygo
+  # App.SetOpenAtLogin 时会先隐藏 XDG_CONFIG_HOME,再把生成的条目改写为
+  # "flatpak run org.langbiantianya.LGDM --mygo-opened-at-login"。
   - --filesystem=xdg-config/autostart
   # 运行期文件(socket + 单实例锁)都在家目录下的
   # ~/.local/share/lgo_download_manager(见 internal/urllauncher),

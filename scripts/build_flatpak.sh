@@ -29,8 +29,8 @@
 #   不需要 C/C++ 交叉编译器。
 #
 # 客户端自启:沙箱内的 /app/bin/lgo_download_manager 在宿主上不存在,
-# 因此应用注册开机自启时写的是 "flatpak run <app-id> --autostart"
-# (见 internal/autostart/autostart_linux.go),配合 manifest 的
+# 因此托盘主进程通过 mygo App.SetOpenAtLogin 生成条目后会把 Exec 改写为
+# "flatpak run <app-id> --mygo-opened-at-login",配合 manifest 的
 # --filesystem=xdg-config/autostart 落在宿主 ~/.config/autostart。
 
 set -euo pipefail

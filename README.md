@@ -65,7 +65,6 @@ go build -o bin/lgdm-engine ./cmd/lgdm-engine
 | 浏览器端口接力 | [internal/handoff](internal/handoff/README.md) |
 | URL 协议 | [internal/urllauncher](internal/urllauncher/README.md) |
 | 设置 | [internal/settings](internal/settings/README.md) |
-| 开机自启 | [internal/autostart](internal/autostart/README.md) |
 | 日志 | [internal/logging](internal/logging/README.md) |
 | 浏览器扩展 | [lgom-extension](lgom-extension/README.md) |
 

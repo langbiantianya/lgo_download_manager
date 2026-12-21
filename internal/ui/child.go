@@ -101,7 +101,8 @@ func RunChild() int {
 	})
 	// 业务侧退出 / 连接断开 → 结束 UI 进程。Quit 自己会投递到主线程。
 	c.SetOnClose(func() {
-		mygo.App.Quit()
+		m.quitting.Store(true)
+		quitUIApp()
 	})
 	// 连接重建（重连成功）后重拉一次状态：断线期间的事件都丢了。
 	c.SetOnResync(func() {

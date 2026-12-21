@@ -65,8 +65,9 @@ flatpak uninstall --user org.langbiantianya.LGDM
 ## 沙箱行为
 
 - **开机自启**：宿主 `~/.config/autostart/lgo_download_manager.desktop` 使用
-  `flatpak run org.langbiantianya.LGDM --autostart`，并带
-  `X-Flatpak=org.langbiantianya.LGDM`。
+  `flatpak run org.langbiantianya.LGDM --mygo-opened-at-login`，并带
+  `Icon` 与 `X-Flatpak=org.langbiantianya.LGDM`。托盘进程通过 mygo
+  `App.SetOpenAtLogin` 生成条目后把沙箱内可执行路径改写为宿主可执行的 `flatpak run`。
 - **配置与数据库**：`--filesystem=home` 使沙箱访问宿主家目录，
   `~/.config/lgo_download_manager` 与 `~/.local/share/lgo_download_manager` 和原生版
   共用；单实例锁保证只运行一个实例。

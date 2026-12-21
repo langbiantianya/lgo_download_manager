@@ -66,8 +66,11 @@ BT 任务的累计上传字节数持久化在 `tasks.bt_uploaded`。引擎重新
 上传量继续计算分享率；重新下载或重置任务会清零累计上传量并清除做种标记。引擎退出
 关闭 BT 客户端时保留 `Seeding` 状态，供下次启动恢复。
 
-- tracker 公告、webseed 和种子 HTTP 抓取使用公共代理设置；BT peer 连接不受
-  HTTP 代理影响。
+- tracker 公告、webseed 和种子 HTTP 抓取使用公共代理设置；系统/环境 HTTP 代理
+  不影响 BT peer 连接，仅在用户配置手动代理时 peer 拨号才走该代理（SOCKS5 或
+  HTTP CONNECT），避免桌面 HTTP 代理阻断做种与下载连接。
+- 种子 announce-list / 任务 tracker 中带尾随 `\r`、`\n` 等空白的地址会在进入
+  客户端前清理，避免上游因 URL 含控制字符而丢弃 tracker。
 - 首次启动探测可同时绑定 TCP/UDP 的端口并持久化；设 `0` 表示每次启动随机分配。
 - 要提升入站连接速度，需要配置固定端口并在路由器映射；lgdm 不启用
   UPnP/NAT-PMP。

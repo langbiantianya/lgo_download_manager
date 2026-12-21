@@ -55,3 +55,44 @@ func mustProxyRequest(t *testing.T) *http.Request {
 	}
 	return req
 }
+
+// TestPeerProxyFuncOnlyUsesManualProxy 验证系统/环境 HTTP 代理不会作用于
+// BT peer 连接，只有手动代理模式才会返回代理地址并遵守 bypass。
+func TestPeerProxyFuncOnlyUsesManualProxy(t *testing.T) {
+	old := GetProxyConfig()
+	t.Cleanup(func() { SetProxyConfig(old) })
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:7890")
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:7891")
+	t.Setenv("ALL_PROXY", "socks5://127.0.0.1:1080")
+
+	// 系统模式（即使探测到系统/环境代理）peer 连接必须直连。
+	SetProxyConfig(ProxyConfig{Mode: ProxyModeSystem})
+	if u, err := PeerProxyFunc()("203.0.113.10:6881"); err != nil || u != nil {
+		t.Fatalf("system mode peer proxy = %v err=%v, want nil", u, err)
+	}
+	// 系统模式下残留的旧手动地址也不能作用于 peer。
+	SetProxyConfig(ProxyConfig{Mode: ProxyModeSystem, ProxyURL: "http://127.0.0.1:7890"})
+	if u, err := PeerProxyFunc()("203.0.113.10:6881"); err != nil || u != nil {
+		t.Fatalf("system mode with stale URL peer proxy = %v err=%v, want nil", u, err)
+	}
+	// 禁用代理模式直连。
+	SetProxyConfig(ProxyConfig{Mode: ProxyModeDisabled, ProxyURL: "http://127.0.0.1:7890"})
+	if u, err := PeerProxyFunc()("203.0.113.10:6881"); err != nil || u != nil {
+		t.Fatalf("disabled mode peer proxy = %v err=%v, want nil", u, err)
+	}
+
+	SetProxyConfig(ProxyConfig{
+		Mode:        ProxyModeManual,
+		ProxyURL:    "http://127.0.0.1:7892",
+		ProxyBypass: "*.lan,192.168.*",
+	})
+	u, err := PeerProxyFunc()("203.0.113.10:6881")
+	if err != nil || u == nil || u.String() != "http://127.0.0.1:7892" {
+		t.Fatalf("manual mode peer proxy = %v err=%v, want http://127.0.0.1:7892", u, err)
+	}
+	for _, host := range []string{"192.168.2.10:6881", "peer.lan:6881"} {
+		if u, err := PeerProxyFunc()(host); err != nil || u != nil {
+			t.Fatalf("manual bypass peer %s = %v err=%v, want nil", host, u, err)
+		}
+	}
+}

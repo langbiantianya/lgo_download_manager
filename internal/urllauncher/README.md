@@ -39,5 +39,5 @@ lgom://download?url=magnet%3A%3Fxt%3Durn%3Abtih%3A…
 以及 HTTP `.torrent` 链接和本地种子路径。BT URL 会进入「新建任务」对话框并切换
 为保存目录语义。
 
-默认通过 UI 确认后加入下载；`--no-gui` 下直接 Add + Start。`--autostart` 只影响
-首次登录启动是否显示窗口。
+默认通过 UI 确认后加入下载；`--no-gui` 下直接 Add + Start。登录自启标记只标记
+本次启动，初始窗口显隐由「启动时最小化到托盘」设置控制。

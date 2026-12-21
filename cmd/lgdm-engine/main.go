@@ -117,7 +117,6 @@ func main() {
 	if err != nil {
 		logging.Fatalf("settings: %v", err)
 	}
-	settings.ReconcileAutoStart(cur.AutoStart)
 
 	sc := scheduler.New(st)
 	sc.SetPrealloc(cur.Prealloc)

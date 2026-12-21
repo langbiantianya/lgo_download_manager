@@ -55,7 +55,7 @@ func TestBusinessProcessStillLinksTray(t *testing.T) {
 }
 
 func TestStartupModeMinimizedIsIndependentFromAutostart(t *testing.T) {
-	// --autostart 只标记登录自启，不再单独决定初始窗口是否隐藏。
+	// 旧 --autostart 兼容参数只标记登录自启，不单独决定初始窗口是否隐藏。
 	mode := startupMode{autostart: true}
 	if !mode.startUIOnLaunch(false) {
 		t.Fatal("autostart without StartMinimized should still show the UI")

@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | Language | 跟随系统 | 界面语言，支持 zh-Hans / zh-Hant / en / ja / de / ru |
 | RPC transport | `grpc` | 托盘 ↔ UI 会话协议（`grpc` / `http`），下次打开 UI 生效 |
-| Auto start | `false` | 系统登录后自动启动托盘，详见 [autostart](../autostart/README.md) |
+| Auto start | `false` | 系统登录后自动启动托盘；由托盘主进程通过 mygo `App.SetOpenAtLogin` 同步系统自启项 |
 | Start minimized | `false` | 启动时只保留托盘与后台任务，不拉起主窗口；与开机自启独立 |
 | Light mode | `true` | 关闭主窗口时退出 UI 子进程并释放内存；关闭后改为隐藏窗口到托盘 |
 | Resume on startup | `true` | 引擎启动时自动恢复残留下载中与等待中的未完成下载 |

@@ -62,6 +62,8 @@ type MainWindow struct {
 	searchInput   ui.Element
 	// settingsPage 为 true 时显示设置页而不是主视图。
 	settingsPage *ui.Signal[bool]
+	// settingsRevision 递增时重建设置页表单，刷新未绑定的控件初值与文案。
+	settingsRevision *ui.Signal[uint64]
 
 	taskList *taskList
 
@@ -113,6 +115,10 @@ type MainWindow struct {
 	// clipboardLast 记录最近一次处理过的剪贴板文本，避免重复弹窗。
 	clipboardOff  func()
 	clipboardLast string
+
+	// quitting 置位后 OnClose 放行默认关闭流程，避免主动退出时被主窗口
+	// 的关闭拦截再次 PreventDefault 而取消 mygo 的 App.Quit()。
+	quitting atomic.Bool
 }
 
 // NewMainWindow 建立主窗口的状态。
@@ -123,23 +129,24 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 	GlobalSettings = svc.Settings()
 	setGlobalSvc(svc)
 	m := &MainWindow{
-		svc:           svc,
-		filter:        ui.NewSignal("all"),
-		searchDraft:   ui.NewSignal(""),
-		searchApplied: ui.NewSignal(""),
-		settingsPage:  ui.NewSignal(false),
-		diskLabel:     ui.NewSignal(locales.MainStatusDiskDetecting()),
-		diskPct:       ui.NewSignal(0.0),
-		speedDown:     ui.NewSignal(""),
-		speedUp:       ui.NewSignal(""),
-		totalDown:     ui.NewSignal(locales.MainStatusTotalDownFormat(formatBytes(0))),
-		totalUp:       ui.NewSignal(locales.MainStatusTotalUpFormat(formatBytes(0))),
-		taskStatuses:  make(map[string]api.Status),
-		taskGroups:    make(map[string]string),
-		groupList:     ui.NewSignalFunc([]string(nil), slices.Equal),
-		sidebarCounts: make(map[string]*ui.Signal[string], len(sidebarFilters)),
-		queueStats:    ui.NewSignal(""),
-		taskStats:     ui.NewSignal(""),
+		svc:              svc,
+		filter:           ui.NewSignal("all"),
+		searchDraft:      ui.NewSignal(""),
+		searchApplied:    ui.NewSignal(""),
+		settingsPage:     ui.NewSignal(false),
+		settingsRevision: ui.NewSignal(uint64(0)),
+		diskLabel:        ui.NewSignal(locales.MainStatusDiskDetecting()),
+		diskPct:          ui.NewSignal(0.0),
+		speedDown:        ui.NewSignal(""),
+		speedUp:          ui.NewSignal(""),
+		totalDown:        ui.NewSignal(locales.MainStatusTotalDownFormat(formatBytes(0))),
+		totalUp:          ui.NewSignal(locales.MainStatusTotalUpFormat(formatBytes(0))),
+		taskStatuses:     make(map[string]api.Status),
+		taskGroups:       make(map[string]string),
+		groupList:        ui.NewSignalFunc([]string(nil), slices.Equal),
+		sidebarCounts:    make(map[string]*ui.Signal[string], len(sidebarFilters)),
+		queueStats:       ui.NewSignal(""),
+		taskStats:        ui.NewSignal(""),
 		searchDebounce: &debouncer{
 			delay: searchDebounceDelay,
 		},
@@ -160,16 +167,22 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 	return m
 }
 
+// quitUIApp 请求 mygo 事件循环退出。抽成变量便于无头测试替换。
+var quitUIApp = func() {
+	if mygo.App.IsReady() {
+		mygo.App.Quit()
+	}
+}
+
 // proceedClose 执行真正的关闭动作：轻量模式退出 UI 子进程，否则隐藏窗口。
 func (m *MainWindow) proceedClose(win *mygo.Window) {
 	if GlobalSettings.LightMode {
 		// LightMode（默认）：整个 UI 子进程退出，内存由操作系统彻底
 		// 回收；托盘与引擎不受影响，可随时重新拉起 UI。
+		m.quitting.Store(true)
 		go func() {
 			m.Close()
-			if mygo.App.IsReady() {
-				mygo.App.Quit()
-			}
+			quitUIApp()
 		}()
 		return
 	}
@@ -177,6 +190,19 @@ func (m *MainWindow) proceedClose(win *mygo.Window) {
 	if win != nil {
 		win.Hide()
 	}
+}
+
+// handleWindowClose 处理主窗口的关闭请求：正常点击关闭时拦截并确认，
+// 主动退出（已置位 quitting）时放行，让 mygo 完成窗口销毁与事件循环退出。
+func (m *MainWindow) handleWindowClose(e *mygo.CloseEvent, win *mygo.Window) {
+	if e == nil || m.quitting.Load() {
+		return
+	}
+	e.PreventDefault()
+	confirmExitBeforeClose(win, m.svc,
+		func(n int) string { return locales.ExitConfirmWindowMessage(strconv.Itoa(n)) },
+		locales.ExitConfirmCloseBtn(),
+		func() { m.proceedClose(win) })
 }
 
 // activeTaskCount 统计正在下载或等待中的任务数。
@@ -272,11 +298,7 @@ func (m *MainWindow) attach(win *mygo.Window) {
 		})
 	})
 	win.OnClose(func(e *mygo.CloseEvent) {
-		e.PreventDefault()
-		confirmExitBeforeClose(win, m.svc,
-			func(n int) string { return locales.ExitConfirmWindowMessage(strconv.Itoa(n)) },
-			locales.ExitConfirmCloseBtn(),
-			func() { m.proceedClose(win) })
+		m.handleWindowClose(e, win)
 	})
 }
 
@@ -600,13 +622,19 @@ func (m *MainWindow) viewSettings() {
 		})
 		ui.ScrollView().Style(s.Grow(1)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
-				buildSettingsContent(m.svc, func() {
-					m.taskList.refresh()
-					m.refreshStatsLabels()
-					m.syncClipboardWatch()
-				}, func() bool {
-					return m.suppressPersist
-				}, m.applyLanguage)
+				ui.DynamicOn(m.settingsRevision.Get, func(rev uint64) {
+					if rev > 0 {
+						m.suppressPersist = true
+						defer func() { m.suppressPersist = false }()
+					}
+					buildSettingsContent(m.svc, func() {
+						m.taskList.refresh()
+						m.refreshStatsLabels()
+						m.syncClipboardWatch()
+					}, func() bool {
+						return m.suppressPersist
+					}, m.applyLanguage)
+				})
 			})
 		})
 	})
@@ -689,13 +717,12 @@ func (m *MainWindow) applyLanguage() {
 	m.refreshSpeedLabels()
 	m.refreshTotalLabels()
 	m.refreshStatsLabels()
-	if m.settingsPage.Peek() {
-		// 设置页的表单文案是在视图里写死的，切语言时需要重建。
-		m.suppressPersist = true
-		// 先切走再切回，让 ui.Show 重新构建设置页。
-		m.settingsPage.Set(false)
-		m.settingsPage.Set(true)
-		m.suppressPersist = false
+	if m.settingsPage.Peek() && m.settingsRevision != nil {
+		// 设置页的表单文案与未绑定控件的初值是在构建时读取的，重置默认
+		// 设置或切语言时递增版本号重建。不能用 settingsPage 的 false→true
+		// 同步切换：点击回调本身在批处理中，两次写入会被合并，ui.Show
+		// 看不到变化。
+		m.settingsRevision.Set(m.settingsRevision.Peek() + 1)
 	}
 }
 

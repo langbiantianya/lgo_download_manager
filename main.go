@@ -88,16 +88,17 @@ const pprofAddr = "127.0.0.1:6060"
 // 扩展是探测 handoff.PortCandidates 那几个固定端口来发现业务进程的。
 const handoffInfoFile = "handoff.json"
 
-// startupMode 描述托盘进程的启动参数。autostart 只标记本次由系统登录
-// 自启拉起，初始是否展示窗口由持久化的 StartMinimized 设置独立决定；
-// 只有显式 noGUI 才改变后续 URL 请求的落地方式。
+// startupMode 描述托盘进程的启动参数。autostart 标记旧版 --autostart
+// 兼容参数；新版登录自启由 mygo 命令行标记识别。两者都只用于日志，
+// 初始是否展示窗口由持久化的 StartMinimized 设置独立决定；只有显式
+// noGUI 才改变后续 URL 请求的落地方式。
 type startupMode struct {
 	noGUI     bool
 	autostart bool
 }
 
 // startUIOnLaunch 报告启动时是否应立即拉起 UI。初始窗口可见性只由
-// StartMinimized 决定，不再与 --autostart 绑定。
+// StartMinimized 决定，不与登录自启标记绑定。
 func (m startupMode) startUIOnLaunch(startMinimized bool) bool {
 	return !m.noGUI && !startMinimized
 }
@@ -108,6 +109,8 @@ func (m startupMode) addURLDirectly() bool {
 }
 
 func main() {
+	configureOpenAtLogin()
+
 	// GC 约束必须在任何大块分配之前设好，越早生效越稳。软上限 + 更低
 	// 的 GOGC 组合：光设 GOGC 会随活跃堆线性放大，光设软上限则堆只会
 	// 在逼近上限时才被收紧；两者一起做，常驻堆更小也更平稳。
@@ -119,7 +122,7 @@ func main() {
 	openURL := flag.String("open-url", "", "download URL or local .torrent path (lgom://... or file path)")
 	light := flag.Bool("light", false, "force lightweight mode (destroy UI on close)")
 	debugFlag := flag.Bool("debug", false, "log to stderr instead of rotating file (also enables pprof on 127.0.0.1:6060)")
-	autostartSilent := flag.Bool("autostart", false, "invoked by OS login autostart (initial visibility follows the start-minimized setting)")
+	autostartSilent := flag.Bool("autostart", false, "legacy OS login autostart flag (initial visibility follows the start-minimized setting)")
 	rpcListen := flag.String("rpc-listen", "", "UI channel listen address (unix:<path> or tcp:<host:port>)")
 	flag.Parse()
 	startup := startupMode{noGUI: *noGUI, autostart: *autostartSilent}
@@ -261,6 +264,7 @@ func main() {
 		logging.SetLevel(logging.ParseLevel(s.LogLevel))
 		uim.SetSettings(s)
 		uim.SetLanguage(s.Language)
+		syncOpenAtLogin(s.AutoStart)
 	})
 	eng.SetOnExit(func() {
 		trayTracker.Reset()
@@ -291,16 +295,15 @@ func main() {
 	// URL/Name/UA/Cookies 上不同。
 	//
 	// --no-gui 模式下没有 UI 实例:此时回退到原先的「直接 Add+Start」,
-	// 由引擎子进程完成全部业务;--autostart 只控制首次启动是否展示主窗口,
-	// 不应改变之后交接请求的交互语义,否则登录自启实例会把扩展请求静默入队。
+	// 由引擎子进程完成全部业务;登录自启标记不应改变之后交接请求的交互
+	// 语义,否则登录自启实例会把扩展请求静默入队。
 	//
 	// 返回错误表示这条请求没有被业务进程接收(例如引擎或 UI 弹不出来),本地
 	// 端口通道会把它作为 {"ok":false,…} 回给扩展,扩展据此退到下一个通道。
 	handleRequest := func(req *urllauncher.DownloadRequest) error {
 		logging.Printf("queueing download request: %s", req.URL)
-		// 只有显式 --no-gui 才绕过 UI 直接 Add+Start。--autostart 只影响
-		// 本次进程首次拉起的呈现方式;后续扩展/URL 请求仍应拉起 UI 并弹
-		// 出确认对话框。
+		// 只有显式 --no-gui 才绕过 UI 直接 Add+Start。登录自启标记不影响
+		// 后续扩展/URL 请求，仍应拉起 UI 并弹出确认对话框。
 		if startup.addURLDirectly() {
 			addAndStartFromURL(ctx, eng, eng.Settings(), req)
 			return nil
@@ -392,6 +395,10 @@ func main() {
 	// mygo 要求托盘在应用就绪之后创建（NewTray 会 panic），
 	// 就绪回调在主线程上执行。
 	mygo.App.WhenReady(func() {
+		syncOpenAtLogin(cur.AutoStart)
+		if !startup.autostart && mygo.App.WasOpenedAtLogin() {
+			logging.Println("started by OS login autostart")
+		}
 		tray.Start(tray.Callbacks{
 			Open: func() {
 				go func() {
@@ -453,9 +460,9 @@ func main() {
 	// --open-url / 位置参数 URL 在 uim 起来之前就已经被上面循环处理——
 	// SendShowAddTask 会把消息放进控制通道的缓冲里，UI 连上来之后照常收到。
 	//
-	// --autostart 只标记本次由 OS 登录自启拉起，初始窗口可见性跟随
-	// StartMinimized；隐藏时保留引擎监督与系统托盘，等用户点托盘「显示窗口」
-	// 或由扩展/URL 请求按需打开 UI。
+	// 登录自启标记只影响日志，初始窗口可见性跟随 StartMinimized；隐藏时
+	// 保留引擎监督与系统托盘，等用户点托盘「显示窗口」或由扩展/URL 请求
+	// 按需打开 UI。
 	if startup.startUIOnLaunch(cur.StartMinimized) {
 		if err := uim.Start(); err != nil {
 			logging.Printf("uimgr: cannot start UI child: %v", err)

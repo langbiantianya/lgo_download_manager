@@ -39,7 +39,6 @@ jobs:
           packages="
             ./internal/api/
             ./internal/appservice/
-            ./internal/autostart/
             ./internal/bittorrent/
             ./internal/diskstat/
             ./internal/engine/

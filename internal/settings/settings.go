@@ -5,8 +5,8 @@
 // Copyright (c) 2026 langbiantianya
 
 // Package settings 提供下载引擎进程对 store.Settings 的加载/保存封装：
-// 首次运行默认值、--light 强制、进程级代理配置同步，以及「开机自启」
-// 开关位与操作系统登录启动项的真实注册/撤销。
+// 首次运行默认值、--light 强制与进程级代理配置同步。登录自启由托盘主进程
+// 通过 mygo.App 同步到系统，本包只负责持久化 AutoStart 开关位。
 package settings
 
 import (
@@ -18,7 +18,6 @@ import (
 
 	"lgo_download_manager/internal/adaptive"
 	"lgo_download_manager/internal/api"
-	"lgo_download_manager/internal/autostart"
 	"lgo_download_manager/internal/downloaddir"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/protocol"
@@ -116,8 +115,7 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 			logging.Printf("settings: save first-run defaults: %v", err)
 		}
 	} else if dirFallback {
-		// 只回写这一个修复过的字段,用 store 直写避免触发 ApplyAutoStart
-		// 等与本次修复无关的副作用。
+		// 只回写这一个修复过的字段,用 store 直写避免触发与本字段无关的副作用。
 		if err := st.SaveSettings(persisted); err != nil {
 			logging.Printf("settings: persist save dir fallback: %v", err)
 		}
@@ -245,13 +243,8 @@ func Normalize(s store.Settings) store.Settings {
 	return s
 }
 
-// applyAutoStart 可在测试中替换，避免写真实注册表/自启动项。
-var applyAutoStart = ApplyAutoStart
-
-// Save 持久化设置并同步进程级代理配置与开机自启。任何 UI 修改后均可安全调用。
-// ProxyMode 为 System 时顺带清空系统代理缓存，使下一次探测生效；
-// 开机自启开关变化时调用 ApplyAutoStart 把磁盘/注册表/LaunchAgent 实际状态
-// 调到与 s.AutoStart 一致。
+// Save 持久化设置并同步进程级代理配置。任何 UI 修改后均可安全调用。
+// ProxyMode 为 System 时顺带清空系统代理缓存，使下一次探测生效。
 func Save(st *store.Store, s store.Settings) error {
 	// 落库前归一,库里就不会出现第三个值。
 	s = Normalize(s)
@@ -259,11 +252,6 @@ func Save(st *store.Store, s store.Settings) error {
 	ApplyLogLevel(s)
 	if s.ProxyMode == protocol.ProxyModeSystem {
 		protocol.InvalidateProxyCache()
-	}
-	if err := applyAutoStart(s.AutoStart); err != nil {
-		// 真实注册失败只记日志:避免 UI 提交整笔失败、
-		// 同时给用户后续排障线索(例:HKCU 权限不足)。
-		logging.Printf("settings: apply autostart: %v", err)
 	}
 	return st.SaveSettings(s)
 }
@@ -319,37 +307,4 @@ func ApplyProxy(s store.Settings) {
 		ProxyBypass:        s.ProxyBypass,
 		ProxyAutoConfigURL: s.ProxyAutoConfigURL,
 	})
-}
-
-// ApplyAutoStart 把操作系统的登录启动项调到与 want 一致:
-//
-//	want=true   → 调用 autostart.Enable()(注册表/.desktop/LaunchAgent)
-//	want=false  → 调用 autostart.Disable() 撤销注册
-//
-// 任何一步失败都向上抛错误;由 Save/Load 在调用点决定是否只记日志。
-// 不修改 store.Settings —— AutoStart 字段属于「开关位」,
-// 是否真的注册由操作系统侧决定,两者由 Save/Load 时调和。
-func ApplyAutoStart(want bool) error {
-	if want {
-		return autostart.Enable()
-	}
-	return autostart.Disable()
-}
-
-// ReconcileAutoStart 启动时调用:把持久化的 AutoStart 开关与操作系统
-// 真实状态对齐。当磁盘/注册表/LaunchAgent 与 want 不一致时(用户用
-// 第三方工具改过、卸载/重装后残留),以 want 为准重新注册/撤销。
-// 查询/写入失败只记日志,不阻塞启动 —— 托盘/调度器与开机自启解耦。
-func ReconcileAutoStart(want bool) {
-	have, err := autostart.IsEnabled()
-	if err != nil {
-		logging.Printf("settings: query autostart state: %v", err)
-		return
-	}
-	if have == want {
-		return
-	}
-	if err := ApplyAutoStart(want); err != nil {
-		logging.Printf("settings: reconcile autostart to %v: %v", want, err)
-	}
 }

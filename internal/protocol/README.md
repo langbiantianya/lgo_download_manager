@@ -36,8 +36,11 @@
 脚本获取失败时安全回退直连，并做短时间负缓存。
 
 BitTorrent 的 tracker 公告、webseed 和 `.torrent` 文件抓取同样使用
-`internal/protocol.HTTPProxyFunc`。BT peer 连接不是 HTTP，不受这里的代理影响；
-BT 使用动态代理解析函数，修改设置不需要重建正在运行的 BT 客户端。
+`internal/protocol.HTTPProxyFunc`。系统/环境 HTTP 代理只作用于这些 HTTP(S)
+流量，BT peer 连接保持直连，避免桌面 HTTP 代理重置或阻断 P2P 连接（尤其是做种）；
+只有用户显式配置手动代理时，peer 拨号才通过 `PeerProxyFunc` 走该代理
+（SOCKS5 或 HTTP CONNECT）。BT 使用动态代理解析函数，修改设置不需要重建正在
+运行的 BT 客户端。
 
 ## 配置层
 

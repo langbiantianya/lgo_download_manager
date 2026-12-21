@@ -1551,8 +1551,7 @@ type Settings struct {
 	StallTimeoutSec int
 
 	// AutoStart 控制操作系统登录后是否自动启动托盘主进程。
-	// 持久化与实际注册表/.desktop/LaunchAgent 是否一致由
-	// settings.ApplyAutoStart 在 Save/启动时调和。
+	// 持久化开关由托盘主进程通过 mygo.App.SetOpenAtLogin 同步到系统。
 	AutoStart bool
 
 	// StartMinimized 控制启动时是否只保留托盘与后台任务、不拉起主窗口。

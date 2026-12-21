@@ -258,13 +258,19 @@ func HTTPProxyFunc() func(*http.Request) (*url.URL, error) {
 }
 
 // PeerProxyFunc 返回解析 peer 连接（host:port）应使用的代理地址的函数。
-// 它与 HTTPProxyFunc 共用同一套代理策略（Manual/System/Disabled、bypass
-// 列表、系统代理探测），供 BitTorrent 的 peer 拨号器使用：先用 https
-// 请求形态解析（优先 HTTPS_PROXY），没有命中时再按 http 解析（覆盖
-// 只配置了 HTTP_PROXY 的情况）。
+// 只有用户显式配置的手动代理才作用于 BT peer 连接：系统/环境 HTTP 代理
+// 仅用于 HTTP/HTTPS 流量（tracker 公告、webseed、.torrent 抓取），若把
+// peer 连接也交给桌面 HTTP 代理（尤其是浏览器/规则型代理）转发，P2P
+// 握手常被代理重置或阻断，导致做种与下载都无法建立 peer 连接。
+// 手动模式下手动代理仍需遵守 bypass 列表，并先用 https 形式解析
+// （优先 HTTPS_PROXY 等价配置），没有命中时再按 http 解析。
 func PeerProxyFunc() func(hostPort string) (*url.URL, error) {
 	return func(hostPort string) (*url.URL, error) {
-		fn := proxyFunc(effectiveAuth(AuthOptions{}))
+		auth := effectiveAuth(AuthOptions{})
+		if auth.ProxyMode != ProxyModeManual {
+			return nil, nil
+		}
+		fn := proxyFunc(auth)
 		if fn == nil {
 			return nil, nil
 		}

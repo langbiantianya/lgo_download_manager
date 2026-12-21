@@ -84,6 +84,67 @@ func TestSettingsResetDefaultsRequiresConfirmation(t *testing.T) {
 	}
 }
 
+// TestSettingsResetDefaultsRefreshesPage 锁定「恢复默认设置」后当前设置
+// 页立即刷新显示：重建不能依赖 settingsPage 同一次回调内的 false→true
+// 切换，事件批处理会把两次写入合并掉。
+func TestSettingsResetDefaultsRefreshesPage(t *testing.T) {
+	settingsTestLocale(t, "en")
+	settingsTestSettings(t, api.Settings{
+		Language:       "en",
+		DefaultThreads: 37,
+		MaxConcurrent:  19,
+		LightMode:      false,
+	})
+	svc := &resetSettingsSvc{next: api.Settings{
+		Language:       "en",
+		DefaultThreads: 2,
+		MaxConcurrent:  3,
+		LightMode:      true,
+	}}
+
+	m := newShellOnlyMainWindow(t)
+	m.svc = svc
+	tt := ui.NewTester(func() { m.view() }, 1200, 900)
+	tt.Frame()
+	m.settingsPage.Set(true)
+	tt.Frame()
+
+	if info, ok := tt.AccessByRole(ui.RoleSwitch, locales.SettingsLabelLightMode()); !ok || info.Checked {
+		t.Fatalf("before reset light mode switch = %+v, ok=%v; want unchecked", info, ok)
+	}
+
+	stubConfirm(t, true, nil)
+	if err := tt.Click(locales.SettingsResetDefaultsBtn()); err != nil {
+		t.Fatalf("click reset defaults: %v", err)
+	}
+	tt.Frame()
+
+	if info, ok := tt.AccessByRole(ui.RoleSwitch, locales.SettingsLabelLightMode()); !ok || !info.Checked {
+		t.Errorf("after reset light mode switch = %+v, ok=%v; want checked", info, ok)
+	}
+
+	if err := tt.Click(locales.SettingsTabDownload()); err != nil {
+		t.Fatalf("click downloads tab: %v", err)
+	}
+	tt.Frame()
+	if got := textFieldValue(t, tt, locales.SettingsLabelThreads()); got != "2" {
+		t.Errorf("after reset threads field = %q, want 2", got)
+	}
+	if got := textFieldValue(t, tt, locales.SettingsLabelMaxConcurrent()); got != "3" {
+		t.Errorf("after reset max concurrent field = %q, want 3", got)
+	}
+}
+
+// textFieldValue 读取带指定无障碍名称的单行输入框当前文本。
+func textFieldValue(t *testing.T, tt *ui.Tester, name string) string {
+	t.Helper()
+	info, ok := tt.AccessByRole(ui.RoleTextField, name)
+	if !ok {
+		t.Fatalf("text field %q not found; access = %+v", name, tt.AccessAll())
+	}
+	return info.Value
+}
+
 // TestSettingsResetSourceProfilesRequiresConfirmation 锁定设置页的「重置
 // 学习到的源画像」按钮：必须先在确认框里点头才真正调用业务侧，取消则调用
 // 不落地。

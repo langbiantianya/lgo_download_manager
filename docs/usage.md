@@ -39,7 +39,7 @@ flatpak run --arch=aarch64 org.langbiantianya.LGDM  # 已安装 aarch64 版本�
 | `-open-url` | `""` | 将一条 `lgom://...` URL、本地 `.torrent` 路径或 `file://` 种子地址加入队列 |
 | `-light` | `false` | 强制开启轻量模式，关闭主窗口时退出 UI 子进程 |
 | `-debug` | `false` | 输出 Debug 日志；Windows 下优先写回父终端，无法挂接时写文件 |
-| `-autostart` | `false` | 由系统登录启动项触发；初始可见性由「启动时最小化到托盘」设置控制 |
+| `-autostart` | `false` | 兼容旧登录自启项的标记；初始可见性由「启动时最小化到托盘」设置控制 |
 | `-rpc-listen` | `""` | 托盘对 UI 暴露的通道监听地址，格式为 `unix:<path>` 或 `tcp:<host:port>` |
 
 也支持通过位置参数传入 `lgom://` URL、磁力链接、HTTP `.torrent` 链接、本地
@@ -152,6 +152,5 @@ Windows 使用绝对路径，确保从任意工作目录启动的托盘实例和
 - [HTTP/FTP/代理与设置](../internal/protocol/README.md)
 - [BitTorrent 下载](../internal/bittorrent/README.md)
 - [日志](../internal/logging/README.md)
-- [开机自启](../internal/autostart/README.md)
 - [设置项](../internal/settings/README.md)
 - [Flatpak 安装](../flatpak/README.md)
