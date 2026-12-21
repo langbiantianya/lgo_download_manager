@@ -122,6 +122,9 @@ message EditTaskRequest {
   repeated string mirrors = 5;
   AuthOptions auth = 6;
   repeated string bt_trackers = 7;
+  // 单次定时开始/暂停计划时间（RFC3339，空串表示不设置）。
+  string scheduled_start_at = 8;
+  string scheduled_stop_at = 9;
 }
 
 // SetBTFilesRequest 是更新 BT 任务选择性下载文件列表的请求。
@@ -212,6 +215,9 @@ message AddTaskRequest {
   // BT 任务级选项：顺序下载（边下边播）与选择性下载文件列表。
   bool bt_sequential = 9;
   repeated string bt_files = 10;
+  // 单次定时开始/暂停计划时间（RFC3339，空串表示不设置）。
+  string scheduled_start_at = 11;
+  string scheduled_stop_at = 12;
 }
 
 // AddTaskResponse 返回新建的任务。
@@ -268,6 +274,9 @@ message Task {
   bool bt_seed_stopped = 36;
   // 单个 BT 任务追加的 tracker 地址列表。
   repeated string bt_trackers = 37;
+  // 单次定时开始/暂停计划时间（RFC3339，空串表示未设置）。
+  string scheduled_start_at = 38;
+  string scheduled_stop_at = 39;
 }
 
 // Settings 是权威设置快照。

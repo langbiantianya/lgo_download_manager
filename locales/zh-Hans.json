@@ -152,6 +152,22 @@
   "taskListHeaderSize": "大小",
   "taskListHeaderStatus": "状态",
   "taskRowCreatedAtPrefix": "添加于: ",
+  "taskRowScheduledStart": "定时开始 {time}",
+  "@taskRowScheduledStart": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "taskRowScheduledStop": "定时暂停 {time}",
+  "@taskRowScheduledStop": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "taskRowSizeUnknown": "未知大小",
   "taskRowStatusPreparing": "准备中",
   "taskRowStatusPending": "等待中",
@@ -797,6 +813,14 @@
   },
   "addTaskStartNowLabel": "添加后",
   "addTaskStartNowCheck": "立即开始下载",
+  "addTaskScheduleStartLabel": "定时开始",
+  "addTaskScheduleStopLabel": "定时暂停",
+  "addTaskSchedulePlaceholder": "YYYY-MM-DD HH:MM（留空不启用）",
+  "addTaskScheduleHint": "本地时间，格式 YYYY-MM-DD HH:MM；设置后将在指定时间自动开始，不立即下载",
+  "taskScheduleInvalidFormat": "定时时间格式无效，请使用 YYYY-MM-DD HH:MM",
+  "taskScheduleStartPast": "定时开始时间需晚于当前时间",
+  "taskScheduleStopPast": "定时暂停时间需晚于当前时间",
+  "taskScheduleStopBeforeStart": "定时暂停时间需晚于定时开始时间",
   "settingsTabAbout": "关于",
   "settingsAboutVersionLabel": "版本",
   "settingsAboutCommitLabel": "提交",

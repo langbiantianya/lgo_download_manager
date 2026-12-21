@@ -524,16 +524,19 @@ func (x *SetPriorityRequest) GetPriority() int32 {
 
 // EditTaskRequest 是编辑任务可修改参数的请求。
 type EditTaskRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	SavePath      string                 `protobuf:"bytes,2,opt,name=save_path,json=savePath,proto3" json:"save_path,omitempty"`
-	ChunkCount    int32                  `protobuf:"varint,3,opt,name=chunk_count,json=chunkCount,proto3" json:"chunk_count,omitempty"`
-	Priority      int32                  `protobuf:"varint,4,opt,name=priority,proto3" json:"priority,omitempty"`
-	Mirrors       []string               `protobuf:"bytes,5,rep,name=mirrors,proto3" json:"mirrors,omitempty"`
-	Auth          *AuthOptions           `protobuf:"bytes,6,opt,name=auth,proto3" json:"auth,omitempty"`
-	BtTrackers    []string               `protobuf:"bytes,7,rep,name=bt_trackers,json=btTrackers,proto3" json:"bt_trackers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	SavePath   string                 `protobuf:"bytes,2,opt,name=save_path,json=savePath,proto3" json:"save_path,omitempty"`
+	ChunkCount int32                  `protobuf:"varint,3,opt,name=chunk_count,json=chunkCount,proto3" json:"chunk_count,omitempty"`
+	Priority   int32                  `protobuf:"varint,4,opt,name=priority,proto3" json:"priority,omitempty"`
+	Mirrors    []string               `protobuf:"bytes,5,rep,name=mirrors,proto3" json:"mirrors,omitempty"`
+	Auth       *AuthOptions           `protobuf:"bytes,6,opt,name=auth,proto3" json:"auth,omitempty"`
+	BtTrackers []string               `protobuf:"bytes,7,rep,name=bt_trackers,json=btTrackers,proto3" json:"bt_trackers,omitempty"`
+	// 单次定时开始/暂停计划时间（RFC3339，空串表示不设置）。
+	ScheduledStartAt string `protobuf:"bytes,8,opt,name=scheduled_start_at,json=scheduledStartAt,proto3" json:"scheduled_start_at,omitempty"`
+	ScheduledStopAt  string `protobuf:"bytes,9,opt,name=scheduled_stop_at,json=scheduledStopAt,proto3" json:"scheduled_stop_at,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *EditTaskRequest) Reset() {
@@ -613,6 +616,20 @@ func (x *EditTaskRequest) GetBtTrackers() []string {
 		return x.BtTrackers
 	}
 	return nil
+}
+
+func (x *EditTaskRequest) GetScheduledStartAt() string {
+	if x != nil {
+		return x.ScheduledStartAt
+	}
+	return ""
+}
+
+func (x *EditTaskRequest) GetScheduledStopAt() string {
+	if x != nil {
+		return x.ScheduledStopAt
+	}
+	return ""
 }
 
 // SetBTFilesRequest 是更新 BT 任务选择性下载文件列表的请求。
@@ -1221,10 +1238,13 @@ type AddTaskRequest struct {
 	// 用户手动填写的镜像源（与主 URL 同协议；BT 任务不支持）。
 	Mirrors []string `protobuf:"bytes,8,rep,name=mirrors,proto3" json:"mirrors,omitempty"`
 	// BT 任务级选项：顺序下载（边下边播）与选择性下载文件列表。
-	BtSequential  bool     `protobuf:"varint,9,opt,name=bt_sequential,json=btSequential,proto3" json:"bt_sequential,omitempty"`
-	BtFiles       []string `protobuf:"bytes,10,rep,name=bt_files,json=btFiles,proto3" json:"bt_files,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	BtSequential bool     `protobuf:"varint,9,opt,name=bt_sequential,json=btSequential,proto3" json:"bt_sequential,omitempty"`
+	BtFiles      []string `protobuf:"bytes,10,rep,name=bt_files,json=btFiles,proto3" json:"bt_files,omitempty"`
+	// 单次定时开始/暂停计划时间（RFC3339，空串表示不设置）。
+	ScheduledStartAt string `protobuf:"bytes,11,opt,name=scheduled_start_at,json=scheduledStartAt,proto3" json:"scheduled_start_at,omitempty"`
+	ScheduledStopAt  string `protobuf:"bytes,12,opt,name=scheduled_stop_at,json=scheduledStopAt,proto3" json:"scheduled_stop_at,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *AddTaskRequest) Reset() {
@@ -1327,6 +1347,20 @@ func (x *AddTaskRequest) GetBtFiles() []string {
 	return nil
 }
 
+func (x *AddTaskRequest) GetScheduledStartAt() string {
+	if x != nil {
+		return x.ScheduledStartAt
+	}
+	return ""
+}
+
+func (x *AddTaskRequest) GetScheduledStopAt() string {
+	if x != nil {
+		return x.ScheduledStopAt
+	}
+	return ""
+}
+
 // AddTaskResponse 返回新建的任务。
 type AddTaskResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1421,9 +1455,12 @@ type Task struct {
 	// 任务曾明确结束过做种，重启时不再作为旧版本遗留任务自动恢复。
 	BtSeedStopped bool `protobuf:"varint,36,opt,name=bt_seed_stopped,json=btSeedStopped,proto3" json:"bt_seed_stopped,omitempty"`
 	// 单个 BT 任务追加的 tracker 地址列表。
-	BtTrackers    []string `protobuf:"bytes,37,rep,name=bt_trackers,json=btTrackers,proto3" json:"bt_trackers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	BtTrackers []string `protobuf:"bytes,37,rep,name=bt_trackers,json=btTrackers,proto3" json:"bt_trackers,omitempty"`
+	// 单次定时开始/暂停计划时间（RFC3339，空串表示未设置）。
+	ScheduledStartAt string `protobuf:"bytes,38,opt,name=scheduled_start_at,json=scheduledStartAt,proto3" json:"scheduled_start_at,omitempty"`
+	ScheduledStopAt  string `protobuf:"bytes,39,opt,name=scheduled_stop_at,json=scheduledStopAt,proto3" json:"scheduled_stop_at,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Task) Reset() {
@@ -1713,6 +1750,20 @@ func (x *Task) GetBtTrackers() []string {
 		return x.BtTrackers
 	}
 	return nil
+}
+
+func (x *Task) GetScheduledStartAt() string {
+	if x != nil {
+		return x.ScheduledStartAt
+	}
+	return ""
+}
+
+func (x *Task) GetScheduledStopAt() string {
+	if x != nil {
+		return x.ScheduledStopAt
+	}
+	return ""
 }
 
 // Settings 是权威设置快照。
@@ -3201,7 +3252,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\fdelete_files\x18\x02 \x01(\bR\vdeleteFiles\"@\n" +
 	"\x12SetPriorityRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
-	"\bpriority\x18\x02 \x01(\x05R\bpriority\"\xe0\x01\n" +
+	"\bpriority\x18\x02 \x01(\x05R\bpriority\"\xba\x02\n" +
 	"\x0fEditTaskRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tsave_path\x18\x02 \x01(\tR\bsavePath\x12\x1f\n" +
@@ -3211,7 +3262,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\amirrors\x18\x05 \x03(\tR\amirrors\x12(\n" +
 	"\x04auth\x18\x06 \x01(\v2\x14.lgdm.v1.AuthOptionsR\x04auth\x12\x1f\n" +
 	"\vbt_trackers\x18\a \x03(\tR\n" +
-	"btTrackers\"B\n" +
+	"btTrackers\x12,\n" +
+	"\x12scheduled_start_at\x18\b \x01(\tR\x10scheduledStartAt\x12*\n" +
+	"\x11scheduled_stop_at\x18\t \x01(\tR\x0fscheduledStopAt\"B\n" +
 	"\x11SetBTFilesRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
 	"\x05files\x18\x02 \x03(\tR\x05files\"&\n" +
@@ -3253,7 +3306,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x15proxy_auto_config_url\x18\n" +
 	" \x01(\tR\x12proxyAutoConfigUrl\x12\x18\n" +
 	"\aheaders\x18\v \x01(\tR\aheaders\x120\n" +
-	"\x14insecure_skip_verify\x18\f \x01(\bR\x12insecureSkipVerify\"\xd9\x02\n" +
+	"\x14insecure_skip_verify\x18\f \x01(\bR\x12insecureSkipVerify\"\xb3\x03\n" +
 	"\x0eAddTaskRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1b\n" +
 	"\tsave_path\x18\x02 \x01(\tR\bsavePath\x121\n" +
@@ -3266,9 +3319,11 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\amirrors\x18\b \x03(\tR\amirrors\x12#\n" +
 	"\rbt_sequential\x18\t \x01(\bR\fbtSequential\x12\x19\n" +
 	"\bbt_files\x18\n" +
-	" \x03(\tR\abtFiles\"4\n" +
+	" \x03(\tR\abtFiles\x12,\n" +
+	"\x12scheduled_start_at\x18\v \x01(\tR\x10scheduledStartAt\x12*\n" +
+	"\x11scheduled_stop_at\x18\f \x01(\tR\x0fscheduledStopAt\"4\n" +
 	"\x0fAddTaskResponse\x12!\n" +
-	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\x98\t\n" +
+	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\xf2\t\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x1b\n" +
@@ -3317,7 +3372,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x10bt_force_seeding\x18# \x01(\bR\x0ebtForceSeeding\x12&\n" +
 	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\x12\x1f\n" +
 	"\vbt_trackers\x18% \x03(\tR\n" +
-	"btTrackers\"\xf3\x10\n" +
+	"btTrackers\x12,\n" +
+	"\x12scheduled_start_at\x18& \x01(\tR\x10scheduledStartAt\x12*\n" +
+	"\x11scheduled_stop_at\x18' \x01(\tR\x0fscheduledStopAt\"\xf3\x10\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +

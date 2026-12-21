@@ -236,6 +236,11 @@ type Task struct {
 	// FinalURL 是探测后记录的重定向链终点地址（仅安全时复用，见
 	// protocol.DriverCapabilities.FinalURL）。
 	FinalURL string `json:"final_url,omitempty"`
+	// ScheduledStartAt 是自动开始下载的计划时间；零值表示未设置。
+	// ScheduledStopAt 是自动暂停/停止做种的计划时间；零值表示未设置。
+	// 两者均为一次性触发，触发后由调度器清空。
+	ScheduledStartAt time.Time `json:"scheduled_start_at,omitempty"`
+	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
 	// ETASeconds / ETALow / ETAHigh 是运行中任务的剩余时间估算（秒）与
 	// 置信区间，由调度器在进度回调里写入；不落库，重新加载后为 0。
 	ETASeconds int64 `json:"eta_seconds,omitempty"`
@@ -342,6 +347,8 @@ func (s *Store) migrate() error {
 		bt_force_seeding INTEGER NOT NULL DEFAULT 0,
 		bt_seed_stopped INTEGER NOT NULL DEFAULT 0,
 		final_url       TEXT NOT NULL DEFAULT '',
+		scheduled_start_at INTEGER NOT NULL DEFAULT 0,
+		scheduled_stop_at  INTEGER NOT NULL DEFAULT 0,
 		created_at      DATETIME NOT NULL,
 		updated_at      DATETIME NOT NULL
 	);
@@ -432,6 +439,12 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 		return err
 	}
 	if err := s.addColumnIfMissing("tasks", "final_url", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("tasks", "scheduled_start_at", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("tasks", "scheduled_stop_at", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
 	if err := s.addColumnIfMissing("tasks", "error_kind", `TEXT NOT NULL DEFAULT ''`); err != nil {
@@ -699,8 +712,8 @@ func (s *Store) CreateTask(t *Task) error {
 	_, err := s.db.Exec(`INSERT INTO tasks (
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ID, t.URL, t.SavePath, t.Protocol, t.TotalSize, t.Downloaded,
 		boolToInt(t.SupportRange), t.ETag, t.LastModified,
 		t.DigestAlgorithm, t.Digest,
@@ -711,6 +724,7 @@ func (s *Store) CreateTask(t *Task) error {
 		t.Priority, t.SchedPolicy, string(mirrorsJSON),
 		boolToInt(t.BTSequential), string(btFilesJSON), string(btTrackersJSON), t.BTUploaded,
 		boolToInt(t.BTForceSeeding), boolToInt(t.BTSeedStopped), t.FinalURL,
+		scheduleUnix(t.ScheduledStartAt), scheduleUnix(t.ScheduledStopAt),
 	)
 	if err != nil {
 		return fmt.Errorf("store insert: %w", err)
@@ -896,7 +910,7 @@ func (s *Store) GetTask(id string) (*Task, error) {
 	row := s.db.QueryRow(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at
 		FROM tasks WHERE id=?`, id)
 	return scanTask(row)
 }
@@ -909,7 +923,7 @@ func (s *Store) ListTasks(filter StatusFilter, sort TaskSort) ([]*Task, error) {
 	query := `SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at
 		FROM tasks`
 	if useWhere {
 		query += ` WHERE status = ?`
@@ -949,9 +963,10 @@ func (s *Store) ListPendingTasks(limit int) ([]*Task, error) {
 	rows, err := s.db.Query(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
-		FROM tasks WHERE status=? ORDER BY created_at ASC, id ASC LIMIT ?`,
-		string(TaskStatus.Pending), limit)
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at
+		FROM tasks WHERE status=? AND (scheduled_start_at=0 OR scheduled_start_at<=?)
+		ORDER BY created_at ASC, id ASC LIMIT ?`,
+		string(TaskStatus.Pending), time.Now().Unix(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("store list pending: %w", err)
 	}
@@ -994,10 +1009,10 @@ func (s *Store) ListPendingTasksByProtocolOrdered(limit int, bittorrent, priorit
 	rows, err := s.db.Query(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url
-		FROM tasks WHERE status=? AND `+condition+`
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at
+		FROM tasks WHERE status=? AND (scheduled_start_at=0 OR scheduled_start_at<=?) AND `+condition+`
 		ORDER BY `+order+` LIMIT ?`,
-		string(TaskStatus.Pending), arg, limit)
+		string(TaskStatus.Pending), time.Now().Unix(), arg, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store list pending by protocol: %w", err)
 	}
@@ -1288,12 +1303,14 @@ func (s *Store) UpdateTaskPriority(id string, priority int) error {
 
 // TaskEditable 是一次任务参数编辑要写入的列。
 type TaskEditable struct {
-	SavePath   string
-	ChunkCount int
-	Priority   int
-	Mirrors    []string
-	BTTrackers []string
-	AuthData   string
+	SavePath         string
+	ChunkCount       int
+	Priority         int
+	Mirrors          []string
+	BTTrackers       []string
+	AuthData         string
+	ScheduledStartAt time.Time
+	ScheduledStopAt  time.Time
 }
 
 // UpdateTaskEditable 持久化任务可编辑参数。调用方负责校验运行状态与
@@ -1323,8 +1340,10 @@ func (s *Store) UpdateTaskEditable(id string, e TaskEditable) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(`UPDATE tasks SET save_path=?, chunk_count=?, priority=?, mirrors=?, bt_trackers=?, auth_data=?, updated_at=? WHERE id=?`,
-		e.SavePath, e.ChunkCount, e.Priority, string(mirrorsJSON), string(btTrackersJSON), e.AuthData, time.Now().UTC(), id)
+	res, err := s.db.Exec(`UPDATE tasks SET save_path=?, chunk_count=?, priority=?, mirrors=?, bt_trackers=?, auth_data=?,
+		scheduled_start_at=?, scheduled_stop_at=?, updated_at=? WHERE id=?`,
+		e.SavePath, e.ChunkCount, e.Priority, string(mirrorsJSON), string(btTrackersJSON), e.AuthData,
+		scheduleUnix(e.ScheduledStartAt), scheduleUnix(e.ScheduledStopAt), time.Now().UTC(), id)
 	if err != nil {
 		return fmt.Errorf("store update editable: %w", err)
 	}
@@ -1332,6 +1351,69 @@ func (s *Store) UpdateTaskEditable(id string, e TaskEditable) error {
 		return sql.ErrNoRows
 	}
 	return nil
+}
+
+// scheduleUnix 把计划时间编码为 Unix 秒；零值表示未设置，落库为 0。
+func scheduleUnix(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+// unixSchedule 把库里的 Unix 秒还原为 UTC 时间；0 表示未设置。
+func unixSchedule(sec int64) time.Time {
+	if sec <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(sec, 0).UTC()
+}
+
+// UpdateTaskSchedule 更新任务的定时计划字段（零值表示清空）。
+func (s *Store) UpdateTaskSchedule(id string, startAt, stopAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`UPDATE tasks SET scheduled_start_at=?, scheduled_stop_at=?, updated_at=? WHERE id=?`,
+		scheduleUnix(startAt), scheduleUnix(stopAt), time.Now().UTC(), id)
+	if err != nil {
+		return fmt.Errorf("store update schedule: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// ListDueScheduledTasks 返回在 now 时刻已到期的定时开始与定时暂停任务。
+// 是否真正执行由调度器按任务状态决定（例如已完成任务不应被定时开始）。
+func (s *Store) ListDueScheduledTasks(now time.Time) (starts, stops []*Task, err error) {
+	collect := func(column string) ([]*Task, error) {
+		rows, err := s.db.Query(`SELECT
+			id,url,save_path,protocol,total_size,downloaded,support_range,
+			etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
+			auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at
+			FROM tasks WHERE `+column+` > 0 AND `+column+` <= ?`, now.Unix())
+		if err != nil {
+			return nil, fmt.Errorf("store list due schedule: %w", err)
+		}
+		defer rows.Close()
+		var out []*Task
+		for rows.Next() {
+			t, err := scanTask(rows)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, t)
+		}
+		return out, rows.Err()
+	}
+	if starts, err = collect("scheduled_start_at"); err != nil {
+		return nil, nil, err
+	}
+	if stops, err = collect("scheduled_stop_at"); err != nil {
+		return nil, nil, err
+	}
+	return starts, stops, nil
 }
 
 type scanner interface {
@@ -1349,6 +1431,8 @@ func scanTask(s scanner) (*Task, error) {
 		force, stopped int
 		total, dwn     int64
 		completedAtNS  sql.NullTime
+		schedStart     int64
+		schedStop      int64
 	)
 	err := s.Scan(&t.ID, &t.URL, &t.SavePath, &t.Protocol, &total, &dwn,
 		&support, &t.ETag, &t.LastModified, &t.DigestAlgorithm, &t.Digest,
@@ -1356,7 +1440,7 @@ func scanTask(s scanner) (*Task, error) {
 		&cp, &rg, &t.Status, &t.AuthData,
 		&t.ErrorMessage, &t.ErrorKind, &t.CreatedAt, &t.UpdatedAt, &completedAtNS, &t.BTFile,
 		&t.Priority, &t.SchedPolicy, &mir, &seq, &btf, &btt, &t.BTUploaded,
-		&force, &stopped, &t.FinalURL)
+		&force, &stopped, &t.FinalURL, &schedStart, &schedStop)
 	if err != nil {
 		return nil, err
 	}
@@ -1370,6 +1454,8 @@ func scanTask(s scanner) (*Task, error) {
 	t.BTSequential = seq != 0
 	t.BTForceSeeding = force != 0
 	t.BTSeedStopped = stopped != 0
+	t.ScheduledStartAt = unixSchedule(schedStart)
+	t.ScheduledStopAt = unixSchedule(schedStop)
 	t.ChunkProgress = []int64{}
 	if cp != "" {
 		_ = json.Unmarshal([]byte(cp), &t.ChunkProgress)

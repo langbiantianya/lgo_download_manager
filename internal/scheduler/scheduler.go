@@ -520,16 +520,21 @@ type AddTaskInput struct {
 	BTSequential bool
 	// BTFiles 是 BT 任务选择性下载的文件列表（种子内相对路径）；为空表示全部。
 	BTFiles []string
+	// ScheduledStartAt / ScheduledStopAt 是单次定时开始/暂停时间；零值表示不设置。
+	ScheduledStartAt time.Time
+	ScheduledStopAt  time.Time
 }
 
 // EditTaskInput 是编辑已有任务可修改参数的输入。
 type EditTaskInput struct {
-	SavePath   string
-	ChunkCount int
-	Priority   int
-	Mirrors    []string
-	BTTrackers []string
-	Auth       protocol.AuthOptions
+	SavePath         string
+	ChunkCount       int
+	Priority         int
+	Mirrors          []string
+	BTTrackers       []string
+	Auth             protocol.AuthOptions
+	ScheduledStartAt time.Time
+	ScheduledStopAt  time.Time
 }
 
 // Add 在 store 中记录一个新任务并返回其自动生成的 ID。
@@ -574,19 +579,21 @@ func (s *Scheduler) Add(in AddTaskInput) (*store.Task, error) {
 	id := newID()
 	authBlob, _ := json.Marshal(in.Auth)
 	tk := &store.Task{
-		ID:            id,
-		URL:           in.URL,
-		SavePath:      in.SavePath,
-		Protocol:      string(in.Protocol),
-		ChunkCount:    in.ChunkCount,
-		MinChunkSize:  in.MinChunkSize,
-		Priority:      in.Priority,
-		Mirrors:       normalizedMirrors,
-		BTSequential:  btSequential,
-		BTFiles:       btFiles,
-		Status:        store.TaskStatus.Pending,
-		ChunkProgress: []int64{},
-		AuthData:      string(authBlob),
+		ID:               id,
+		URL:              in.URL,
+		SavePath:         in.SavePath,
+		Protocol:         string(in.Protocol),
+		ChunkCount:       in.ChunkCount,
+		MinChunkSize:     in.MinChunkSize,
+		Priority:         in.Priority,
+		Mirrors:          normalizedMirrors,
+		BTSequential:     btSequential,
+		BTFiles:          btFiles,
+		ScheduledStartAt: in.ScheduledStartAt,
+		ScheduledStopAt:  in.ScheduledStopAt,
+		Status:           store.TaskStatus.Pending,
+		ChunkProgress:    []int64{},
+		AuthData:         string(authBlob),
 	}
 	if err := s.st.CreateTask(tk); err != nil {
 		return nil, err
@@ -621,6 +628,16 @@ func (s *Scheduler) Start(taskID string) error {
 		_ = s.st.UpdateTaskBTSeedingState(taskID, false, false)
 		tk0.BTForceSeeding = false
 		tk0.BTSeedStopped = false
+	}
+	// 手动或到期启动都会消费「定时开始」：清掉计划时间，避免之后手动暂停
+	// 又被旧计划重新拉起。定时暂停计划保持不变。
+	if !tk0.ScheduledStartAt.IsZero() {
+		if uerr := s.st.UpdateTaskSchedule(taskID, time.Time{}, tk0.ScheduledStopAt); uerr != nil {
+			logging.Printf("scheduler: clear scheduled start %s: %v", taskID, uerr)
+		} else {
+			tk0.ScheduledStartAt = time.Time{}
+			s.publish(Event{Why: "updated", Task: tk0.Clone()})
+		}
 	}
 
 	for {
@@ -1450,7 +1467,11 @@ func (s *Scheduler) StartupResumeTaskIDs(reclaimed []string) ([]string, error) {
 	}
 	ids := make([]string, 0, len(reclaimed)+len(pending))
 	ids = append(ids, reclaimed...)
+	now := time.Now()
 	for _, tk := range pending {
+		if !tk.ScheduledStartAt.IsZero() && tk.ScheduledStartAt.After(now) {
+			continue
+		}
 		ids = append(ids, tk.ID)
 	}
 	return ids, nil
@@ -1536,12 +1557,14 @@ func (s *Scheduler) EditTask(taskID string, in EditTaskInput) error {
 		return fmt.Errorf("scheduler: encode auth: %w", err)
 	}
 	if err := s.st.UpdateTaskEditable(taskID, store.TaskEditable{
-		SavePath:   savePath,
-		ChunkCount: chunkCount,
-		Priority:   priority,
-		Mirrors:    mirrors,
-		BTTrackers: btTrackers,
-		AuthData:   string(authBlob),
+		SavePath:         savePath,
+		ChunkCount:       chunkCount,
+		Priority:         priority,
+		Mirrors:          mirrors,
+		BTTrackers:       btTrackers,
+		AuthData:         string(authBlob),
+		ScheduledStartAt: in.ScheduledStartAt,
+		ScheduledStopAt:  in.ScheduledStopAt,
 	}); err != nil {
 		return err
 	}
@@ -2105,6 +2128,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 	speed := time.NewTicker(trafficSpeedEvery)
 	defer t.Stop()
 	defer speed.Stop()
+	s.ProcessScheduledTasks(time.Now())
 	for {
 		select {
 		case <-ctx.Done():
@@ -2112,6 +2136,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			s.flushAll()
+			s.ProcessScheduledTasks(time.Now())
 		case <-speed.C:
 			s.publishTrafficSpeed()
 		}

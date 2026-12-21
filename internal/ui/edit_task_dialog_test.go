@@ -56,7 +56,7 @@ func TestBuildEditTaskParams(t *testing.T) {
 	}
 	params, err := buildEditTaskParams(task, " /tmp/b.bin ", " 8 ", locales.AddTaskPriorityUrgent(),
 		"https://mirror.example.com/b.bin\nhttps://mirror2.example.com/b.bin", "udp://ignored.example:6969/announce",
-		"UA/2", "sid=2", " u2 ", "p2", " https://ref2 ", "X-B: c", true)
+		"UA/2", "sid=2", " u2 ", "p2", " https://ref2 ", "X-B: c", "", "", true)
 	if err != nil {
 		t.Fatalf("buildEditTaskParams: %v", err)
 	}
@@ -80,13 +80,13 @@ func TestBuildEditTaskParams(t *testing.T) {
 		t.Fatalf("UA/Cookies 未更新: %+v", params.Auth)
 	}
 
-	if _, err := buildEditTaskParams(task, "  ", "4", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", false); err == nil {
+	if _, err := buildEditTaskParams(task, "  ", "4", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", "", "", false); err == nil {
 		t.Fatal("空保存路径应报错")
 	}
-	if _, err := buildEditTaskParams(task, "/tmp/x", "zero", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", false); err == nil {
+	if _, err := buildEditTaskParams(task, "/tmp/x", "zero", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", "", "", false); err == nil {
 		t.Fatal("非法线程数应报错")
 	}
-	if _, err := buildEditTaskParams(task, "/tmp/x", "0", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", false); err == nil {
+	if _, err := buildEditTaskParams(task, "/tmp/x", "0", locales.AddTaskPriorityNormal(), "", "", "", "", "", "", "", "", "", "", false); err == nil {
 		t.Fatal("线程数为 0 应报错")
 	}
 
@@ -96,7 +96,7 @@ func TestBuildEditTaskParams(t *testing.T) {
 	}
 	bp, err := buildEditTaskParams(bt, "/tmp/bt2", "99", locales.AddTaskPriorityHigh(),
 		"https://mirror.example.com/x", "udp://task.example:6969/announce\nudp://task.example:6969/announce\nhttp://task2.example/announce",
-		"UA", "c=1", "", "", "", "", false)
+		"UA", "c=1", "", "", "", "", "", "", false)
 	if err != nil {
 		t.Fatalf("BT buildEditTaskParams: %v", err)
 	}

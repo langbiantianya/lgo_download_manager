@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -33,18 +34,20 @@ type editTaskForm struct {
 	isBT       bool
 	lockedPath bool
 
-	savePath  *ui.Signal[string]
-	threads   *ui.Signal[string]
-	priority  *ui.Signal[string]
-	mirrors   *ui.Signal[string]
-	trackers  *ui.Signal[string]
-	userAgent *ui.Signal[string]
-	cookies   *ui.Signal[string]
-	username  *ui.Signal[string]
-	password  *ui.Signal[string]
-	referer   *ui.Signal[string]
-	headers   *ui.Signal[string]
-	insecure  *ui.Signal[bool]
+	savePath      *ui.Signal[string]
+	threads       *ui.Signal[string]
+	priority      *ui.Signal[string]
+	scheduleStart *ui.Signal[string]
+	scheduleStop  *ui.Signal[string]
+	mirrors       *ui.Signal[string]
+	trackers      *ui.Signal[string]
+	userAgent     *ui.Signal[string]
+	cookies       *ui.Signal[string]
+	username      *ui.Signal[string]
+	password      *ui.Signal[string]
+	referer       *ui.Signal[string]
+	headers       *ui.Signal[string]
+	insecure      *ui.Signal[bool]
 
 	showThreads  *ui.Signal[bool]
 	showMirrors  *ui.Signal[bool]
@@ -141,7 +144,7 @@ func decodeTaskAuth(blob string) api.AuthOptions {
 
 // buildEditTaskParams 把表单输入组装成 EditTask 参数。保留任务原有认证
 // 中的其它字段，覆盖界面上可改的 UA/Cookies/认证头/TLS 选项。
-func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors, trackers, ua, cookies, username, password, referer, headers string, insecure bool) (api.EditTaskParams, error) {
+func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors, trackers, ua, cookies, username, password, referer, headers, scheduleStart, scheduleStop string, insecure bool) (api.EditTaskParams, error) {
 	if t == nil {
 		return api.EditTaskParams{}, errors.New("ui: nil task")
 	}
@@ -166,6 +169,10 @@ func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors,
 	if isBT {
 		trackerList = parseTrackerURLs(trackers)
 	}
+	startAt, stopAt, err := parseTaskScheduleFields(scheduleStart, scheduleStop, time.Now())
+	if err != nil {
+		return api.EditTaskParams{}, err
+	}
 	auth := decodeTaskAuth(t.AuthData)
 	auth.UserAgent = ua
 	auth.Cookies = cookies
@@ -175,13 +182,15 @@ func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors,
 	auth.Headers = headers
 	auth.InsecureSkipVerify = insecure
 	return api.EditTaskParams{
-		ID:         t.ID,
-		SavePath:   savePath,
-		ChunkCount: chunkCount,
-		Priority:   addTaskPriorityValue(priorityLabel),
-		Mirrors:    mirrorList,
-		BTTrackers: trackerList,
-		Auth:       auth,
+		ID:               t.ID,
+		SavePath:         savePath,
+		ChunkCount:       chunkCount,
+		Priority:         addTaskPriorityValue(priorityLabel),
+		Mirrors:          mirrorList,
+		BTTrackers:       trackerList,
+		Auth:             auth,
+		ScheduledStartAt: startAt,
+		ScheduledStopAt:  stopAt,
 	}, nil
 }
 
@@ -195,28 +204,30 @@ func newEditTaskForm(parent *mygo.Window, t *api.Task, svc rpc.Client) *editTask
 	isBT := isBittorrentTask(t)
 	auth := decodeTaskAuth(t.AuthData)
 	return &editTaskForm{
-		parent:       parent,
-		svc:          svc,
-		task:         t,
-		isBT:         isBT,
-		lockedPath:   taskEditLocked(t),
-		savePath:     ui.NewSignal(t.SavePath),
-		threads:      ui.NewSignal(strconv.Itoa(t.ChunkCount)),
-		priority:     ui.NewSignal(taskPriorityLabel(t.Priority)),
-		mirrors:      ui.NewSignal(strings.Join(t.Mirrors, "\n")),
-		trackers:     ui.NewSignal(strings.Join(t.BTTrackers, "\n")),
-		userAgent:    ui.NewSignal(auth.UserAgent),
-		cookies:      ui.NewSignal(auth.Cookies),
-		username:     ui.NewSignal(auth.Username),
-		password:     ui.NewSignal(auth.Password),
-		referer:      ui.NewSignal(auth.Referer),
-		headers:      ui.NewSignal(auth.Headers),
-		insecure:     ui.NewSignal(auth.InsecureSkipVerify),
-		showThreads:  ui.NewSignal(!isBT),
-		showMirrors:  ui.NewSignal(!isBT),
-		showTrackers: ui.NewSignal(isBT),
-		submitting:   ui.NewSignal(false),
-		post:         postMain,
+		parent:        parent,
+		svc:           svc,
+		task:          t,
+		isBT:          isBT,
+		lockedPath:    taskEditLocked(t),
+		savePath:      ui.NewSignal(t.SavePath),
+		threads:       ui.NewSignal(strconv.Itoa(t.ChunkCount)),
+		priority:      ui.NewSignal(taskPriorityLabel(t.Priority)),
+		scheduleStart: ui.NewSignal(formatTaskSchedule(t.ScheduledStartAt)),
+		scheduleStop:  ui.NewSignal(formatTaskSchedule(t.ScheduledStopAt)),
+		mirrors:       ui.NewSignal(strings.Join(t.Mirrors, "\n")),
+		trackers:      ui.NewSignal(strings.Join(t.BTTrackers, "\n")),
+		userAgent:     ui.NewSignal(auth.UserAgent),
+		cookies:       ui.NewSignal(auth.Cookies),
+		username:      ui.NewSignal(auth.Username),
+		password:      ui.NewSignal(auth.Password),
+		referer:       ui.NewSignal(auth.Referer),
+		headers:       ui.NewSignal(auth.Headers),
+		insecure:      ui.NewSignal(auth.InsecureSkipVerify),
+		showThreads:   ui.NewSignal(!isBT),
+		showMirrors:   ui.NewSignal(!isBT),
+		showTrackers:  ui.NewSignal(isBT),
+		submitting:    ui.NewSignal(false),
+		post:          postMain,
 	}
 }
 
@@ -262,6 +273,15 @@ func (f *editTaskForm) view() {
 							locales.AddTaskPriorityHigh(),
 							locales.AddTaskPriorityUrgent(),
 						})
+					})
+
+					ui.Field(locales.AddTaskScheduleStartLabel(), func() {
+						ui.TextInput(f.scheduleStart).
+							Placeholder(locales.AddTaskSchedulePlaceholder())
+					}).Description(func() string { return locales.AddTaskScheduleHint() })
+					ui.Field(locales.AddTaskScheduleStopLabel(), func() {
+						ui.TextInput(f.scheduleStop).
+							Placeholder(locales.AddTaskSchedulePlaceholder())
 					})
 
 					ui.DynamicOn(f.showMirrors.Get, func(show bool) {
@@ -375,6 +395,8 @@ func (f *editTaskForm) submit() {
 		f.password.Peek(),
 		strings.TrimSpace(f.referer.Peek()),
 		f.headers.Peek(),
+		f.scheduleStart.Peek(),
+		f.scheduleStop.Peek(),
 		f.insecure.Peek(),
 	)
 	if err != nil {

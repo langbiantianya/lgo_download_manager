@@ -51,6 +51,9 @@ type taskBackupEntry struct {
 	BTFiles      []string         `json:"bt_files,omitempty"`
 	BTTrackers   []string         `json:"bt_trackers,omitempty"`
 	Auth         api.AuthOptions  `json:"auth"`
+	// 定时计划同样属于任务元数据，导入时一并恢复。
+	ScheduledStartAt time.Time `json:"scheduled_start_at,omitempty"`
+	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
 }
 
 // configBackupFile 是配置导出文件的顶层结构。
@@ -81,17 +84,19 @@ func backupOpenDefaultPath() string {
 
 func backupTaskEntryFromTask(t *api.Task) taskBackupEntry {
 	return taskBackupEntry{
-		URL:          strings.TrimSpace(t.URL),
-		SavePath:     t.SavePath,
-		Protocol:     api.ProtocolKind(t.Protocol),
-		ChunkCount:   t.ChunkCount,
-		MinChunkSize: t.MinChunkSize,
-		Priority:     t.Priority,
-		Mirrors:      append([]string(nil), t.Mirrors...),
-		BTSequential: t.BTSequential,
-		BTFiles:      append([]string(nil), t.BTFiles...),
-		BTTrackers:   append([]string(nil), t.BTTrackers...),
-		Auth:         decodeTaskAuth(t.AuthData),
+		URL:              strings.TrimSpace(t.URL),
+		SavePath:         t.SavePath,
+		Protocol:         api.ProtocolKind(t.Protocol),
+		ChunkCount:       t.ChunkCount,
+		MinChunkSize:     t.MinChunkSize,
+		Priority:         t.Priority,
+		Mirrors:          append([]string(nil), t.Mirrors...),
+		BTSequential:     t.BTSequential,
+		BTFiles:          append([]string(nil), t.BTFiles...),
+		BTTrackers:       append([]string(nil), t.BTTrackers...),
+		Auth:             decodeTaskAuth(t.AuthData),
+		ScheduledStartAt: t.ScheduledStartAt,
+		ScheduledStopAt:  t.ScheduledStopAt,
 	}
 }
 
@@ -207,16 +212,18 @@ func importTaskBackups(entries []taskBackupEntry, svc rpc.Client) (taskImportSum
 			chunkCount = 4
 		}
 		input := api.AddTaskInput{
-			URL:          e.URL,
-			SavePath:     e.SavePath,
-			Protocol:     e.Protocol,
-			Auth:         e.Auth,
-			ChunkCount:   chunkCount,
-			MinChunkSize: e.MinChunkSize,
-			Priority:     e.Priority,
-			Mirrors:      append([]string(nil), e.Mirrors...),
-			BTSequential: e.BTSequential,
-			BTFiles:      append([]string(nil), e.BTFiles...),
+			URL:              e.URL,
+			SavePath:         e.SavePath,
+			Protocol:         e.Protocol,
+			Auth:             e.Auth,
+			ChunkCount:       chunkCount,
+			MinChunkSize:     e.MinChunkSize,
+			Priority:         e.Priority,
+			Mirrors:          append([]string(nil), e.Mirrors...),
+			BTSequential:     e.BTSequential,
+			BTFiles:          append([]string(nil), e.BTFiles...),
+			ScheduledStartAt: e.ScheduledStartAt,
+			ScheduledStopAt:  e.ScheduledStopAt,
 		}
 		tk, err := svc.AddTask(input)
 		if err != nil {
@@ -229,13 +236,15 @@ func importTaskBackups(entries []taskBackupEntry, svc rpc.Client) (taskImportSum
 				// AddTaskInput 没有任务级 tracker 字段，导入后通过
 				// EditTask 补写；新任务尚未开始，允许编辑。
 				if err := svc.EditTask(api.EditTaskParams{
-					ID:         tk.ID,
-					SavePath:   e.SavePath,
-					ChunkCount: chunkCount,
-					Priority:   e.Priority,
-					Mirrors:    append([]string(nil), e.Mirrors...),
-					BTTrackers: append([]string(nil), e.BTTrackers...),
-					Auth:       e.Auth,
+					ID:               tk.ID,
+					SavePath:         e.SavePath,
+					ChunkCount:       chunkCount,
+					Priority:         e.Priority,
+					Mirrors:          append([]string(nil), e.Mirrors...),
+					BTTrackers:       append([]string(nil), e.BTTrackers...),
+					Auth:             e.Auth,
+					ScheduledStartAt: e.ScheduledStartAt,
+					ScheduledStopAt:  e.ScheduledStopAt,
 				}); err != nil {
 					sum.Failures = append(sum.Failures, fmt.Sprintf("%s: %v", e.URL, err))
 				}

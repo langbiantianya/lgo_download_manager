@@ -477,6 +477,8 @@ components:
           type: array
           items: { type: string }
         auth: { $ref: "#/components/schemas/AuthOptions" }
+        scheduled_start_at: { type: string, format: date-time }
+        scheduled_stop_at: { type: string, format: date-time }
     SetBTFilesParams:
       type: object
       required: [task_id]
@@ -546,6 +548,8 @@ components:
           type: array
           items: { type: string }
         auth: { $ref: "#/components/schemas/AuthOptions" }
+        scheduled_start_at: { type: string, format: date-time }
+        scheduled_stop_at: { type: string, format: date-time }
     AuthOptions:
       type: object
       properties:
@@ -669,6 +673,8 @@ components:
         bt_force_seeding: { type: boolean }
         bt_seed_stopped: { type: boolean }
         final_url: { type: string }
+        scheduled_start_at: { type: string, format: date-time }
+        scheduled_stop_at: { type: string, format: date-time }
     BTInfoParams:
       type: object
       required: [task_id]

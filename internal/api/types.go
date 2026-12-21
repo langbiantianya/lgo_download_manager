@@ -44,9 +44,13 @@ type Task struct {
 	BTForceSeeding  bool      `json:"bt_force_seeding,omitempty"`
 	BTSeedStopped   bool      `json:"bt_seed_stopped,omitempty"`
 	FinalURL        string    `json:"final_url,omitempty"`
-	ETASeconds      int64     `json:"eta_seconds,omitempty"`
-	ETALow          int64     `json:"eta_low,omitempty"`
-	ETAHigh         int64     `json:"eta_high,omitempty"`
+	// ScheduledStartAt / ScheduledStopAt 是单次定时开始/暂停计划时间；
+	// 零值表示未设置，触发后由引擎清空。
+	ScheduledStartAt time.Time `json:"scheduled_start_at,omitempty"`
+	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
+	ETASeconds       int64     `json:"eta_seconds,omitempty"`
+	ETALow           int64     `json:"eta_low,omitempty"`
+	ETAHigh          int64     `json:"eta_high,omitempty"`
 }
 
 // Settings 是权威设置快照，字段与 internal/store.Settings 一一对应。
@@ -234,6 +238,9 @@ type AddTaskInput struct {
 	BTSequential bool `json:"bt_sequential,omitempty"`
 	// BTFiles 是 BT 任务选择性下载的文件列表（种子内相对路径）。
 	BTFiles []string `json:"bt_files,omitempty"`
+	// ScheduledStartAt / ScheduledStopAt 可选，零值表示不设置定时。
+	ScheduledStartAt time.Time `json:"scheduled_start_at,omitempty"`
+	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
 }
 
 // ListParams 是列表查询参数，语义与 store.ListTasks 的筛选一致。
@@ -275,6 +282,9 @@ type EditTaskParams struct {
 	Mirrors    []string    `json:"mirrors,omitempty"`
 	BTTrackers []string    `json:"bt_trackers,omitempty"`
 	Auth       AuthOptions `json:"auth"`
+	// ScheduledStartAt / ScheduledStopAt 可选，零值表示清空定时。
+	ScheduledStartAt time.Time `json:"scheduled_start_at,omitempty"`
+	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
 }
 
 // SetBTFilesParams 是更新 BT 任务选择性下载文件列表的请求。

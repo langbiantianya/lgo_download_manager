@@ -1387,6 +1387,28 @@ func (msgs Messages) TaskRowCreatedAtPrefix() string {
 	return Catalog.Format(msgs.locale, "taskRowCreatedAtPrefix", nil)
 }
 
+// TaskRowScheduledStart says "定时开始 {time}"
+// in the language the app shows.
+func TaskRowScheduledStart(time_ string) string {
+	return In(i18n.Locale()).TaskRowScheduledStart(time_)
+}
+
+// TaskRowScheduledStart says "定时开始 {time}"
+// in the language of msgs.
+func (msgs Messages) TaskRowScheduledStart(time_ string) string {
+	return Catalog.Format(msgs.locale, "taskRowScheduledStart", map[string]any{"time": time_})
+}
+
+// TaskRowScheduledStop says "定时暂停 {time}"
+// in the language the app shows.
+func TaskRowScheduledStop(time_ string) string { return In(i18n.Locale()).TaskRowScheduledStop(time_) }
+
+// TaskRowScheduledStop says "定时暂停 {time}"
+// in the language of msgs.
+func (msgs Messages) TaskRowScheduledStop(time_ string) string {
+	return Catalog.Format(msgs.locale, "taskRowScheduledStop", map[string]any{"time": time_})
+}
+
 // TaskRowSizeUnknown says "未知大小"
 // in the language the app shows.
 func TaskRowSizeUnknown() string { return In(i18n.Locale()).TaskRowSizeUnknown() }
@@ -4173,6 +4195,86 @@ func AddTaskStartNowCheck() string { return In(i18n.Locale()).AddTaskStartNowChe
 // in the language of msgs.
 func (msgs Messages) AddTaskStartNowCheck() string {
 	return Catalog.Format(msgs.locale, "addTaskStartNowCheck", nil)
+}
+
+// AddTaskScheduleStartLabel says "定时开始"
+// in the language the app shows.
+func AddTaskScheduleStartLabel() string { return In(i18n.Locale()).AddTaskScheduleStartLabel() }
+
+// AddTaskScheduleStartLabel says "定时开始"
+// in the language of msgs.
+func (msgs Messages) AddTaskScheduleStartLabel() string {
+	return Catalog.Format(msgs.locale, "addTaskScheduleStartLabel", nil)
+}
+
+// AddTaskScheduleStopLabel says "定时暂停"
+// in the language the app shows.
+func AddTaskScheduleStopLabel() string { return In(i18n.Locale()).AddTaskScheduleStopLabel() }
+
+// AddTaskScheduleStopLabel says "定时暂停"
+// in the language of msgs.
+func (msgs Messages) AddTaskScheduleStopLabel() string {
+	return Catalog.Format(msgs.locale, "addTaskScheduleStopLabel", nil)
+}
+
+// AddTaskSchedulePlaceholder says "YYYY-MM-DD HH:MM（留空不启用）"
+// in the language the app shows.
+func AddTaskSchedulePlaceholder() string { return In(i18n.Locale()).AddTaskSchedulePlaceholder() }
+
+// AddTaskSchedulePlaceholder says "YYYY-MM-DD HH:MM（留空不启用）"
+// in the language of msgs.
+func (msgs Messages) AddTaskSchedulePlaceholder() string {
+	return Catalog.Format(msgs.locale, "addTaskSchedulePlaceholder", nil)
+}
+
+// AddTaskScheduleHint says "本地时间，格式 YYYY-MM-DD HH:MM；设置后将在指定时间自动开始，不立即下载"
+// in the language the app shows.
+func AddTaskScheduleHint() string { return In(i18n.Locale()).AddTaskScheduleHint() }
+
+// AddTaskScheduleHint says "本地时间，格式 YYYY-MM-DD HH:MM；设置后将在指定时间自动开始，不立即下载"
+// in the language of msgs.
+func (msgs Messages) AddTaskScheduleHint() string {
+	return Catalog.Format(msgs.locale, "addTaskScheduleHint", nil)
+}
+
+// TaskScheduleInvalidFormat says "定时时间格式无效，请使用 YYYY-MM-DD HH:MM"
+// in the language the app shows.
+func TaskScheduleInvalidFormat() string { return In(i18n.Locale()).TaskScheduleInvalidFormat() }
+
+// TaskScheduleInvalidFormat says "定时时间格式无效，请使用 YYYY-MM-DD HH:MM"
+// in the language of msgs.
+func (msgs Messages) TaskScheduleInvalidFormat() string {
+	return Catalog.Format(msgs.locale, "taskScheduleInvalidFormat", nil)
+}
+
+// TaskScheduleStartPast says "定时开始时间需晚于当前时间"
+// in the language the app shows.
+func TaskScheduleStartPast() string { return In(i18n.Locale()).TaskScheduleStartPast() }
+
+// TaskScheduleStartPast says "定时开始时间需晚于当前时间"
+// in the language of msgs.
+func (msgs Messages) TaskScheduleStartPast() string {
+	return Catalog.Format(msgs.locale, "taskScheduleStartPast", nil)
+}
+
+// TaskScheduleStopPast says "定时暂停时间需晚于当前时间"
+// in the language the app shows.
+func TaskScheduleStopPast() string { return In(i18n.Locale()).TaskScheduleStopPast() }
+
+// TaskScheduleStopPast says "定时暂停时间需晚于当前时间"
+// in the language of msgs.
+func (msgs Messages) TaskScheduleStopPast() string {
+	return Catalog.Format(msgs.locale, "taskScheduleStopPast", nil)
+}
+
+// TaskScheduleStopBeforeStart says "定时暂停时间需晚于定时开始时间"
+// in the language the app shows.
+func TaskScheduleStopBeforeStart() string { return In(i18n.Locale()).TaskScheduleStopBeforeStart() }
+
+// TaskScheduleStopBeforeStart says "定时暂停时间需晚于定时开始时间"
+// in the language of msgs.
+func (msgs Messages) TaskScheduleStopBeforeStart() string {
+	return Catalog.Format(msgs.locale, "taskScheduleStopBeforeStart", nil)
 }
 
 // SettingsTabAbout says "关于"

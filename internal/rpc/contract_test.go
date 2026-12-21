@@ -94,6 +94,9 @@ type stubCall struct {
 	Filter     api.StatusFilter
 	Sort       api.TaskSort
 	Settings   api.Settings
+	// 定时计划字段用于验证两种传输都能原样搬运。
+	ScheduledStartAt time.Time
+	ScheduledStopAt  time.Time
 }
 
 // Call 是一次服务端调用。
@@ -120,6 +123,8 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		call.Mirrors = append([]string(nil), p.Mirrors...)
 		call.BTTrackers = append([]string(nil), p.BTTrackers...)
 		call.Auth = p.Auth
+		call.ScheduledStartAt = p.ScheduledStartAt
+		call.ScheduledStopAt = p.ScheduledStopAt
 	case *api.ExportTorrentParams:
 		call.TaskID = p.ID
 	case *api.SetBTFilesParams:
@@ -131,6 +136,8 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		call.URL = p.URL
 		call.Priority = p.Priority
 		call.Mirrors = append([]string(nil), p.Mirrors...)
+		call.ScheduledStartAt = p.ScheduledStartAt
+		call.ScheduledStopAt = p.ScheduledStopAt
 	case *api.ListParams:
 		call.Filter, call.Sort = p.Filter, p.Sort
 	case *api.BTInfoParams:
@@ -164,6 +171,8 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		t.URL = in.URL
 		t.Priority = in.Priority
 		t.Mirrors = append([]string(nil), in.Mirrors...)
+		t.ScheduledStartAt = in.ScheduledStartAt
+		t.ScheduledStopAt = in.ScheduledStopAt
 		t.Status = api.StatusPending
 	case api.MethodIsPreparing:
 		out.(*api.BoolResult).Value = true
@@ -257,37 +266,39 @@ func (s *stubHandler) methodSequence() []string {
 func contractTasks() []*api.Task {
 	created := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	return []*api.Task{{
-		ID:              "t1",
-		URL:             "http://example.com/a",
-		SavePath:        "/data/lgdm",
-		Protocol:        string(api.ProtoHTTP),
-		Status:          api.StatusDownloading,
-		TotalSize:       1024,
-		Downloaded:      512,
-		SupportRange:    true,
-		ETag:            "\"etag\"",
-		LastModified:    "Wed, 04 Mar 2026 05:06:07 GMT",
-		Digest:          "sha256:deadbeef",
-		DigestAlgorithm: "sha256",
-		IsAllocated:     true,
-		ChunkCount:      4,
-		MinChunkSize:    1024,
-		ChunkProgress:   []int64{1, 2, 3, 4},
-		ChunkRanges:     []int64{0, 100, 200, 300},
-		AuthData:        "user:pass",
-		ErrorMessage:    "",
-		ErrorKind:       "",
-		CreatedAt:       created,
-		UpdatedAt:       created,
-		CompletedAt:     time.Time{},
-		BTFile:          "",
-		Priority:        2,
-		SchedPolicy:     "priority",
-		ETASeconds:      45,
-		ETALow:          30,
-		ETAHigh:         90,
-		Mirrors:         []string{"https://mirror.example.com/a"},
-		BTTrackers:      []string{"udp://task-tracker.example:6969/announce"},
+		ID:               "t1",
+		URL:              "http://example.com/a",
+		SavePath:         "/data/lgdm",
+		Protocol:         string(api.ProtoHTTP),
+		Status:           api.StatusDownloading,
+		TotalSize:        1024,
+		Downloaded:       512,
+		SupportRange:     true,
+		ETag:             "\"etag\"",
+		LastModified:     "Wed, 04 Mar 2026 05:06:07 GMT",
+		Digest:           "sha256:deadbeef",
+		DigestAlgorithm:  "sha256",
+		IsAllocated:      true,
+		ChunkCount:       4,
+		MinChunkSize:     1024,
+		ChunkProgress:    []int64{1, 2, 3, 4},
+		ChunkRanges:      []int64{0, 100, 200, 300},
+		AuthData:         "user:pass",
+		ErrorMessage:     "",
+		ErrorKind:        "",
+		CreatedAt:        created,
+		UpdatedAt:        created,
+		CompletedAt:      time.Time{},
+		BTFile:           "",
+		Priority:         2,
+		SchedPolicy:      "priority",
+		ETASeconds:       45,
+		ETALow:           30,
+		ETAHigh:          90,
+		Mirrors:          []string{"https://mirror.example.com/a"},
+		BTTrackers:       []string{"udp://task-tracker.example:6969/announce"},
+		ScheduledStartAt: created.Add(time.Hour),
+		ScheduledStopAt:  created.Add(2 * time.Hour),
 	}}
 }
 
@@ -670,14 +681,18 @@ func caseList(t *testing.T, env *contractEnv) {
 
 // caseAddTask 断言添加任务的入参与返回值。
 func caseAddTask(t *testing.T, env *contractEnv) {
+	start := time.Date(2026, 4, 1, 8, 30, 0, 0, time.UTC)
+	stop := start.Add(2 * time.Hour)
 	task, err := env.cli.AddTask(api.AddTaskInput{
-		URL:          "http://example.com/b",
-		SavePath:     "/data/lgdm",
-		Protocol:     api.ProtoHTTP,
-		ChunkCount:   4,
-		MinChunkSize: 1024,
-		Priority:     2,
-		Mirrors:      []string{"http://mirror.example.com/b"},
+		URL:              "http://example.com/b",
+		SavePath:         "/data/lgdm",
+		Protocol:         api.ProtoHTTP,
+		ChunkCount:       4,
+		MinChunkSize:     1024,
+		Priority:         2,
+		Mirrors:          []string{"http://mirror.example.com/b"},
+		ScheduledStartAt: start,
+		ScheduledStopAt:  stop,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -694,6 +709,12 @@ func caseAddTask(t *testing.T, env *contractEnv) {
 	}
 	if len(calls[0].Mirrors) != 1 || calls[0].Mirrors[0] != "http://mirror.example.com/b" {
 		t.Fatalf("添加参数 Mirrors 没原样送到服务端: %v", calls[0].Mirrors)
+	}
+	if !calls[0].ScheduledStartAt.Equal(start) || !calls[0].ScheduledStopAt.Equal(stop) {
+		t.Fatalf("添加参数定时计划没原样送到服务端: %v / %v", calls[0].ScheduledStartAt, calls[0].ScheduledStopAt)
+	}
+	if !task.ScheduledStartAt.Equal(start) || !task.ScheduledStopAt.Equal(stop) {
+		t.Fatalf("添加返回的定时计划不对: %v / %v", task.ScheduledStartAt, task.ScheduledStopAt)
 	}
 }
 
@@ -781,13 +802,17 @@ func caseBTInfo(t *testing.T, env *contractEnv) {
 
 // caseEditTask 断言编辑任务的可修改参数能原样穿过线格式。
 func caseEditTask(t *testing.T, env *contractEnv) {
+	start := time.Date(2026, 4, 2, 9, 15, 0, 0, time.UTC)
+	stop := start.Add(time.Hour)
 	params := api.EditTaskParams{
-		ID:         "t1",
-		SavePath:   "/data/edited.bin",
-		ChunkCount: 6,
-		Priority:   2,
-		Mirrors:    []string{"https://mirror.example.com/edited.bin"},
-		BTTrackers: []string{"udp://task-tracker.example:6969/announce"},
+		ID:               "t1",
+		SavePath:         "/data/edited.bin",
+		ChunkCount:       6,
+		Priority:         2,
+		Mirrors:          []string{"https://mirror.example.com/edited.bin"},
+		BTTrackers:       []string{"udp://task-tracker.example:6969/announce"},
+		ScheduledStartAt: start,
+		ScheduledStopAt:  stop,
 		Auth: api.AuthOptions{
 			UserAgent: "Test-UA/1.0",
 			Cookies:   "sid=abc",
@@ -813,6 +838,9 @@ func caseEditTask(t *testing.T, env *contractEnv) {
 	}
 	if got.Auth != params.Auth {
 		t.Fatalf("edit_task Auth = %+v, want %+v", got.Auth, params.Auth)
+	}
+	if !got.ScheduledStartAt.Equal(start) || !got.ScheduledStopAt.Equal(stop) {
+		t.Fatalf("edit_task 定时计划不一致: %v / %v", got.ScheduledStartAt, got.ScheduledStopAt)
 	}
 }
 

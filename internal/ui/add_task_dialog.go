@@ -215,6 +215,11 @@ type addTaskForm struct {
 	// startNow 控制提交后是否立即 Start；关闭时仅 AddTask 进入等待队列。
 	startNow *ui.Signal[bool]
 
+	// scheduleStart / scheduleStop 是单次定时开始/暂停输入（本地时间
+	// YYYY-MM-DD HH:MM，留空表示不启用）。
+	scheduleStart *ui.Signal[string]
+	scheduleStop  *ui.Signal[string]
+
 	// mirrors 是用户手动填写的镜像源（每行/逗号分隔）。BT 任务与批量
 	// 任务不显示该字段；showMirrors 控制可见性。
 	mirrors     *ui.Signal[string]
@@ -283,33 +288,35 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 	initialSavePath := filepath.Join(GlobalSettings.DefaultSaveDir, defaultName)
 
 	f := &addTaskForm{
-		parent:       parent,
-		svc:          svc,
-		preset:       preset,
-		url:          ui.NewSignal(preset.URL),
-		savePath:     ui.NewSignal(initialSavePath),
-		autoPath:     ui.NewSignal(initialSavePath),
-		sizeText:     ui.NewSignal(""),
-		isDir:        ui.NewSignal(false),
-		btHint:       ui.NewSignal(false),
-		submitText:   ui.NewSignal(""),
-		submitShown:  ui.NewSignal(false),
-		submitting:   ui.NewSignal(false),
-		touched:      ui.NewSignal(false),
-		probe:        &debouncer{delay: probeDebounce},
-		priority:     ui.NewSignal(locales.AddTaskPriorityNormal()),
-		startNow:     ui.NewSignal(true),
-		mirrors:      ui.NewSignal(""),
-		showMirrors:  ui.NewSignal(true),
-		username:     ui.NewSignal(""),
-		password:     ui.NewSignal(""),
-		referer:      ui.NewSignal(""),
-		headers:      ui.NewSignal(preset.Headers),
-		insecureSkip: ui.NewSignal(false),
-		btSequential: ui.NewSignal(false),
-		btFiles:      ui.NewSignal(""),
-		showBT:       ui.NewSignal(false),
-		btPreview:    ui.NewSignal(btPreviewIdle),
+		parent:        parent,
+		svc:           svc,
+		preset:        preset,
+		url:           ui.NewSignal(preset.URL),
+		savePath:      ui.NewSignal(initialSavePath),
+		autoPath:      ui.NewSignal(initialSavePath),
+		sizeText:      ui.NewSignal(""),
+		isDir:         ui.NewSignal(false),
+		btHint:        ui.NewSignal(false),
+		submitText:    ui.NewSignal(""),
+		submitShown:   ui.NewSignal(false),
+		submitting:    ui.NewSignal(false),
+		touched:       ui.NewSignal(false),
+		probe:         &debouncer{delay: probeDebounce},
+		priority:      ui.NewSignal(locales.AddTaskPriorityNormal()),
+		startNow:      ui.NewSignal(true),
+		scheduleStart: ui.NewSignal(""),
+		scheduleStop:  ui.NewSignal(""),
+		mirrors:       ui.NewSignal(""),
+		showMirrors:   ui.NewSignal(true),
+		username:      ui.NewSignal(""),
+		password:      ui.NewSignal(""),
+		referer:       ui.NewSignal(""),
+		headers:       ui.NewSignal(preset.Headers),
+		insecureSkip:  ui.NewSignal(false),
+		btSequential:  ui.NewSignal(false),
+		btFiles:       ui.NewSignal(""),
+		showBT:        ui.NewSignal(false),
+		btPreview:     ui.NewSignal(btPreviewIdle),
 		btFileOpts: ui.NewSignalFunc([]*btFileOption(nil), func(a, b []*btFileOption) bool {
 			return slices.Equal(a, b)
 		}),
@@ -385,6 +392,15 @@ func (f *addTaskForm) view() {
 
 					ui.Field(locales.AddTaskStartNowLabel(), func() {
 						ui.Checkbox(f.startNow, locales.AddTaskStartNowCheck())
+					})
+
+					ui.Field(locales.AddTaskScheduleStartLabel(), func() {
+						ui.TextInput(f.scheduleStart).
+							Placeholder(locales.AddTaskSchedulePlaceholder())
+					}).Description(func() string { return locales.AddTaskScheduleHint() })
+					ui.Field(locales.AddTaskScheduleStopLabel(), func() {
+						ui.TextInput(f.scheduleStop).
+							Placeholder(locales.AddTaskSchedulePlaceholder())
 					})
 
 					ui.DynamicOn(f.showMirrors.Get, func(show bool) {
@@ -463,7 +479,7 @@ func (f *addTaskForm) view() {
 					OnClick(f.close).
 					Disabled(func() bool { return f.submitting.Get() })
 				ui.PrimaryButton(func() string {
-					if f.startNow.Get() {
+					if f.startNow.Get() && strings.TrimSpace(f.scheduleStart.Get()) == "" {
 						return locales.AddTaskStart()
 					}
 					return locales.AddTaskAddOnly()
@@ -913,6 +929,13 @@ func (f *addTaskForm) startDownload() {
 		showError(f.parent, errEmpty)
 		return
 	}
+	scheduledStart, scheduledStop, err := parseTaskScheduleFields(
+		f.scheduleStart.Peek(), f.scheduleStop.Peek(), time.Now())
+	if err != nil {
+		release()
+		showError(f.parent, err)
+		return
+	}
 	directory := len(urls) > 1 || savePath == GlobalSettings.DefaultSaveDir
 
 	// 用 GlobalSettings 预填默认 UA/Cookie:用户改设置后再开对话框,
@@ -967,7 +990,8 @@ func (f *addTaskForm) startDownload() {
 	// 优先级信号也必须在主线程快照：submit 在后台协程执行时直接读
 	// ui.Signal 会与主线程重绘产生数据竞争。
 	priority := addTaskPriorityValue(f.priority.Get())
-	startNow := f.startNow.Peek()
+	// 设置了定时开始时由计划接管启动时机，不立即 Start。
+	startNow := f.startNow.Peek() && scheduledStart.IsZero()
 	svc := f.svc
 
 	// 每条链接都要 AddTask + Start 两次阻塞往返。批量粘贴几十条时
@@ -1055,16 +1079,18 @@ func (f *addTaskForm) startDownload() {
 			}
 			usedPaths[taskPath] = struct{}{}
 			tk, err := svc.AddTask(api.AddTaskInput{
-				URL:          rawURL,
-				SavePath:     taskPath,
-				Protocol:     kind,
-				ChunkCount:   threads,
-				MinChunkSize: minChunk,
-				Priority:     priority,
-				Mirrors:      mirrors,
-				BTSequential: btSequential,
-				BTFiles:      btFiles,
-				Auth:         urlAuth,
+				URL:              rawURL,
+				SavePath:         taskPath,
+				Protocol:         kind,
+				ChunkCount:       threads,
+				MinChunkSize:     minChunk,
+				Priority:         priority,
+				Mirrors:          mirrors,
+				BTSequential:     btSequential,
+				BTFiles:          btFiles,
+				Auth:             urlAuth,
+				ScheduledStartAt: scheduledStart,
+				ScheduledStopAt:  scheduledStop,
 			})
 			if err == nil && tk != nil && startNow {
 				err = svc.Start(tk.ID)

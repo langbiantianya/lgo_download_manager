@@ -238,16 +238,18 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			}
 		}
 		tk, err := s.sc.Add(scheduler.AddTaskInput{
-			URL:          p.URL,
-			SavePath:     p.SavePath,
-			Protocol:     kind,
-			Auth:         toProtocolAuthOptions(p.Auth),
-			ChunkCount:   p.ChunkCount,
-			MinChunkSize: p.MinChunkSize,
-			Priority:     p.Priority,
-			Mirrors:      p.Mirrors,
-			BTSequential: p.BTSequential,
-			BTFiles:      p.BTFiles,
+			URL:              p.URL,
+			SavePath:         p.SavePath,
+			Protocol:         kind,
+			Auth:             toProtocolAuthOptions(p.Auth),
+			ChunkCount:       p.ChunkCount,
+			MinChunkSize:     p.MinChunkSize,
+			Priority:         p.Priority,
+			Mirrors:          p.Mirrors,
+			BTSequential:     p.BTSequential,
+			BTFiles:          p.BTFiles,
+			ScheduledStartAt: p.ScheduledStartAt,
+			ScheduledStopAt:  p.ScheduledStopAt,
 		})
 		if err != nil {
 			return err
@@ -306,12 +308,14 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			return fmt.Errorf("appservice: edit_task 结果类型不对")
 		}
 		return s.sc.EditTask(p.ID, scheduler.EditTaskInput{
-			SavePath:   p.SavePath,
-			ChunkCount: p.ChunkCount,
-			Priority:   p.Priority,
-			Mirrors:    p.Mirrors,
-			BTTrackers: p.BTTrackers,
-			Auth:       toProtocolAuthOptions(p.Auth),
+			SavePath:         p.SavePath,
+			ChunkCount:       p.ChunkCount,
+			Priority:         p.Priority,
+			Mirrors:          p.Mirrors,
+			BTTrackers:       p.BTTrackers,
+			Auth:             toProtocolAuthOptions(p.Auth),
+			ScheduledStartAt: p.ScheduledStartAt,
+			ScheduledStopAt:  p.ScheduledStopAt,
 		})
 
 	case api.MethodSetBTFiles:

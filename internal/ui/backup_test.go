@@ -88,22 +88,26 @@ func (s *backupTestSvc) SaveSettings(st api.Settings) error {
 
 func TestTaskBackupRoundTrip(t *testing.T) {
 	authBlob := `{"Username":"alice","Password":"secret","Cookies":"sid=1","InsecureSkipVerify":true,"ProxyMode":2,"ProxyURL":"http://127.0.0.1:8080"}`
+	startAt := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+	stopAt := startAt.Add(2 * time.Hour)
 	tasks := []*api.Task{
 		nil,
 		{ID: "empty"},
 		{
-			ID:           "bt",
-			URL:          "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
-			SavePath:     "/downloads/bt",
-			Protocol:     string(api.ProtoBT),
-			ChunkCount:   8,
-			MinChunkSize: 2 << 20,
-			Priority:     2,
-			Mirrors:      []string{"https://mirror.example/a"},
-			BTSequential: true,
-			BTFiles:      []string{"a.bin"},
-			BTTrackers:   []string{"udp://tracker.example:80/announce"},
-			AuthData:     authBlob,
+			ID:               "bt",
+			URL:              "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+			SavePath:         "/downloads/bt",
+			Protocol:         string(api.ProtoBT),
+			ChunkCount:       8,
+			MinChunkSize:     2 << 20,
+			Priority:         2,
+			Mirrors:          []string{"https://mirror.example/a"},
+			BTSequential:     true,
+			BTFiles:          []string{"a.bin"},
+			BTTrackers:       []string{"udp://tracker.example:80/announce"},
+			AuthData:         authBlob,
+			ScheduledStartAt: startAt,
+			ScheduledStopAt:  stopAt,
 		},
 	}
 	data, err := encodeTaskBackup(tasks)
@@ -122,7 +126,8 @@ func TestTaskBackupRoundTrip(t *testing.T) {
 		e.Protocol != api.ProtoBT || e.ChunkCount != 8 ||
 		e.MinChunkSize != 2<<20 || e.Priority != 2 ||
 		!e.BTSequential || len(e.BTFiles) != 1 || e.BTFiles[0] != "a.bin" ||
-		len(e.BTTrackers) != 1 || len(e.Mirrors) != 1 {
+		len(e.BTTrackers) != 1 || len(e.Mirrors) != 1 ||
+		!e.ScheduledStartAt.Equal(startAt) || !e.ScheduledStopAt.Equal(stopAt) {
 		t.Fatalf("decoded entry mismatch: %+v", e)
 	}
 	if e.Auth.Username != "alice" || e.Auth.Password != "secret" ||
@@ -215,15 +220,17 @@ func TestImportTaskBackupsSkipsDuplicatesAndEditsBT(t *testing.T) {
 		},
 		{URL: "https://example.com/b.bin", SavePath: "/tmp/b-dup"},
 		{
-			URL:          "magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-			SavePath:     "/tmp/bt",
-			Protocol:     api.ProtoBT,
-			ChunkCount:   8,
-			Priority:     2,
-			BTSequential: true,
-			BTFiles:      []string{"x.bin"},
-			BTTrackers:   []string{"udp://tracker.example:80/announce"},
-			Auth:         api.AuthOptions{Referer: "https://bt.example/"},
+			URL:              "magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			SavePath:         "/tmp/bt",
+			Protocol:         api.ProtoBT,
+			ChunkCount:       8,
+			Priority:         2,
+			BTSequential:     true,
+			BTFiles:          []string{"x.bin"},
+			BTTrackers:       []string{"udp://tracker.example:80/announce"},
+			Auth:             api.AuthOptions{Referer: "https://bt.example/"},
+			ScheduledStartAt: time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC),
+			ScheduledStopAt:  time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC),
 		},
 		{URL: "https://bad.example/x", SavePath: "/tmp/x"},
 	}
@@ -253,7 +260,8 @@ func TestImportTaskBackupsSkipsDuplicatesAndEditsBT(t *testing.T) {
 	btIn := svc.added[1]
 	if btIn.Protocol != api.ProtoBT || !btIn.BTSequential ||
 		len(btIn.BTFiles) != 1 || btIn.BTFiles[0] != "x.bin" ||
-		btIn.Auth.Referer != "https://bt.example/" {
+		btIn.Auth.Referer != "https://bt.example/" ||
+		btIn.ScheduledStartAt.IsZero() || btIn.ScheduledStopAt.IsZero() {
 		t.Fatalf("second AddTask input = %+v", btIn)
 	}
 	if len(svc.edited) != 1 {
@@ -263,7 +271,8 @@ func TestImportTaskBackupsSkipsDuplicatesAndEditsBT(t *testing.T) {
 	if edit.ID != "new-2" || edit.SavePath != "/tmp/bt" || edit.ChunkCount != 8 ||
 		edit.Priority != 2 || len(edit.BTTrackers) != 1 ||
 		edit.BTTrackers[0] != "udp://tracker.example:80/announce" ||
-		edit.Auth.Referer != "https://bt.example/" {
+		edit.Auth.Referer != "https://bt.example/" ||
+		edit.ScheduledStartAt.IsZero() || edit.ScheduledStopAt.IsZero() {
 		t.Fatalf("EditTask params = %+v", edit)
 	}
 
