@@ -82,6 +82,43 @@
   "settingsSortNameDesc": "文件名倒序（Z-A）",
   "settingsSortCompletedDesc": "完成时间倒序（最近完成在前）",
   "settingsSortCompletedAsc": "完成时间正序（最早完成在前）",
+  "settingsLabelTaskBackup": "任务列表导入/导出",
+  "settingsExportTasksBtn": "导出任务",
+  "settingsImportTasksBtn": "导入任务",
+  "settingsLabelConfigBackup": "配置导入/导出",
+  "settingsExportConfigBtn": "导出配置",
+  "settingsImportConfigBtn": "导入配置",
+  "settingsImportTasksConfirmTitle": "导入任务列表",
+  "settingsImportTasksConfirmMessage": "将导入 {count} 个任务，重复任务会自动跳过，是否继续？",
+  "settingsImportTasksConfirmBtn": "导入",
+  "settingsImportTasksDoneTitle": "导入完成",
+  "settingsImportTasksSummary": "已导入 {imported} 个任务，跳过 {skipped} 个重复任务，失败 {failed} 个。",
+  "settingsImportConfigConfirmTitle": "导入配置",
+  "settingsImportConfigConfirmMessage": "导入配置将覆盖当前所有设置，是否继续？",
+  "settingsImportConfigConfirmBtn": "导入",
+  "settingsImportConfigDoneTitle": "导入完成",
+  "settingsImportConfigDoneMessage": "配置已导入并生效。",
+  "backupJSONFilter": "JSON 文件",
+  "@settingsImportTasksConfirmMessage": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsImportTasksSummary": {
+    "placeholders": {
+      "imported": {
+        "type": "String"
+      },
+      "skipped": {
+        "type": "String"
+      },
+      "failed": {
+        "type": "String"
+      }
+    }
+  },
   "settingsLabelLanguage": "语言",
   "settingsLabelRpcTransport": "连接协议",
   "settingsRpcGrpc": "gRPC（推荐）",

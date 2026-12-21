@@ -871,6 +871,190 @@ func (msgs Messages) SettingsSortCompletedAsc() string {
 	return Catalog.Format(msgs.locale, "settingsSortCompletedAsc", nil)
 }
 
+// SettingsLabelTaskBackup says "任务列表导入/导出"
+// in the language the app shows.
+func SettingsLabelTaskBackup() string { return In(i18n.Locale()).SettingsLabelTaskBackup() }
+
+// SettingsLabelTaskBackup says "任务列表导入/导出"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelTaskBackup() string {
+	return Catalog.Format(msgs.locale, "settingsLabelTaskBackup", nil)
+}
+
+// SettingsExportTasksBtn says "导出任务"
+// in the language the app shows.
+func SettingsExportTasksBtn() string { return In(i18n.Locale()).SettingsExportTasksBtn() }
+
+// SettingsExportTasksBtn says "导出任务"
+// in the language of msgs.
+func (msgs Messages) SettingsExportTasksBtn() string {
+	return Catalog.Format(msgs.locale, "settingsExportTasksBtn", nil)
+}
+
+// SettingsImportTasksBtn says "导入任务"
+// in the language the app shows.
+func SettingsImportTasksBtn() string { return In(i18n.Locale()).SettingsImportTasksBtn() }
+
+// SettingsImportTasksBtn says "导入任务"
+// in the language of msgs.
+func (msgs Messages) SettingsImportTasksBtn() string {
+	return Catalog.Format(msgs.locale, "settingsImportTasksBtn", nil)
+}
+
+// SettingsLabelConfigBackup says "配置导入/导出"
+// in the language the app shows.
+func SettingsLabelConfigBackup() string { return In(i18n.Locale()).SettingsLabelConfigBackup() }
+
+// SettingsLabelConfigBackup says "配置导入/导出"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelConfigBackup() string {
+	return Catalog.Format(msgs.locale, "settingsLabelConfigBackup", nil)
+}
+
+// SettingsExportConfigBtn says "导出配置"
+// in the language the app shows.
+func SettingsExportConfigBtn() string { return In(i18n.Locale()).SettingsExportConfigBtn() }
+
+// SettingsExportConfigBtn says "导出配置"
+// in the language of msgs.
+func (msgs Messages) SettingsExportConfigBtn() string {
+	return Catalog.Format(msgs.locale, "settingsExportConfigBtn", nil)
+}
+
+// SettingsImportConfigBtn says "导入配置"
+// in the language the app shows.
+func SettingsImportConfigBtn() string { return In(i18n.Locale()).SettingsImportConfigBtn() }
+
+// SettingsImportConfigBtn says "导入配置"
+// in the language of msgs.
+func (msgs Messages) SettingsImportConfigBtn() string {
+	return Catalog.Format(msgs.locale, "settingsImportConfigBtn", nil)
+}
+
+// SettingsImportTasksConfirmTitle says "导入任务列表"
+// in the language the app shows.
+func SettingsImportTasksConfirmTitle() string {
+	return In(i18n.Locale()).SettingsImportTasksConfirmTitle()
+}
+
+// SettingsImportTasksConfirmTitle says "导入任务列表"
+// in the language of msgs.
+func (msgs Messages) SettingsImportTasksConfirmTitle() string {
+	return Catalog.Format(msgs.locale, "settingsImportTasksConfirmTitle", nil)
+}
+
+// SettingsImportTasksConfirmMessage says "将导入 {count} 个任务，重复任务会自动跳过，是否继续？"
+// in the language the app shows.
+func SettingsImportTasksConfirmMessage(count string) string {
+	return In(i18n.Locale()).SettingsImportTasksConfirmMessage(count)
+}
+
+// SettingsImportTasksConfirmMessage says "将导入 {count} 个任务，重复任务会自动跳过，是否继续？"
+// in the language of msgs.
+func (msgs Messages) SettingsImportTasksConfirmMessage(count string) string {
+	return Catalog.Format(msgs.locale, "settingsImportTasksConfirmMessage", map[string]any{"count": count})
+}
+
+// SettingsImportTasksConfirmBtn says "导入"
+// in the language the app shows.
+func SettingsImportTasksConfirmBtn() string { return In(i18n.Locale()).SettingsImportTasksConfirmBtn() }
+
+// SettingsImportTasksConfirmBtn says "导入"
+// in the language of msgs.
+func (msgs Messages) SettingsImportTasksConfirmBtn() string {
+	return Catalog.Format(msgs.locale, "settingsImportTasksConfirmBtn", nil)
+}
+
+// SettingsImportTasksDoneTitle says "导入完成"
+// in the language the app shows.
+func SettingsImportTasksDoneTitle() string { return In(i18n.Locale()).SettingsImportTasksDoneTitle() }
+
+// SettingsImportTasksDoneTitle says "导入完成"
+// in the language of msgs.
+func (msgs Messages) SettingsImportTasksDoneTitle() string {
+	return Catalog.Format(msgs.locale, "settingsImportTasksDoneTitle", nil)
+}
+
+// SettingsImportTasksSummary says "已导入 {imported} 个任务，跳过 {skipped} 个重复任务，失败 {failed} 个。"
+// in the language the app shows.
+func SettingsImportTasksSummary(imported string, skipped string, failed string) string {
+	return In(i18n.Locale()).SettingsImportTasksSummary(imported, skipped, failed)
+}
+
+// SettingsImportTasksSummary says "已导入 {imported} 个任务，跳过 {skipped} 个重复任务，失败 {failed} 个。"
+// in the language of msgs.
+func (msgs Messages) SettingsImportTasksSummary(imported string, skipped string, failed string) string {
+	return Catalog.Format(msgs.locale, "settingsImportTasksSummary", map[string]any{"imported": imported, "skipped": skipped, "failed": failed})
+}
+
+// SettingsImportConfigConfirmTitle says "导入配置"
+// in the language the app shows.
+func SettingsImportConfigConfirmTitle() string {
+	return In(i18n.Locale()).SettingsImportConfigConfirmTitle()
+}
+
+// SettingsImportConfigConfirmTitle says "导入配置"
+// in the language of msgs.
+func (msgs Messages) SettingsImportConfigConfirmTitle() string {
+	return Catalog.Format(msgs.locale, "settingsImportConfigConfirmTitle", nil)
+}
+
+// SettingsImportConfigConfirmMessage says "导入配置将覆盖当前所有设置，是否继续？"
+// in the language the app shows.
+func SettingsImportConfigConfirmMessage() string {
+	return In(i18n.Locale()).SettingsImportConfigConfirmMessage()
+}
+
+// SettingsImportConfigConfirmMessage says "导入配置将覆盖当前所有设置，是否继续？"
+// in the language of msgs.
+func (msgs Messages) SettingsImportConfigConfirmMessage() string {
+	return Catalog.Format(msgs.locale, "settingsImportConfigConfirmMessage", nil)
+}
+
+// SettingsImportConfigConfirmBtn says "导入"
+// in the language the app shows.
+func SettingsImportConfigConfirmBtn() string {
+	return In(i18n.Locale()).SettingsImportConfigConfirmBtn()
+}
+
+// SettingsImportConfigConfirmBtn says "导入"
+// in the language of msgs.
+func (msgs Messages) SettingsImportConfigConfirmBtn() string {
+	return Catalog.Format(msgs.locale, "settingsImportConfigConfirmBtn", nil)
+}
+
+// SettingsImportConfigDoneTitle says "导入完成"
+// in the language the app shows.
+func SettingsImportConfigDoneTitle() string { return In(i18n.Locale()).SettingsImportConfigDoneTitle() }
+
+// SettingsImportConfigDoneTitle says "导入完成"
+// in the language of msgs.
+func (msgs Messages) SettingsImportConfigDoneTitle() string {
+	return Catalog.Format(msgs.locale, "settingsImportConfigDoneTitle", nil)
+}
+
+// SettingsImportConfigDoneMessage says "配置已导入并生效。"
+// in the language the app shows.
+func SettingsImportConfigDoneMessage() string {
+	return In(i18n.Locale()).SettingsImportConfigDoneMessage()
+}
+
+// SettingsImportConfigDoneMessage says "配置已导入并生效。"
+// in the language of msgs.
+func (msgs Messages) SettingsImportConfigDoneMessage() string {
+	return Catalog.Format(msgs.locale, "settingsImportConfigDoneMessage", nil)
+}
+
+// BackupJSONFilter says "JSON 文件"
+// in the language the app shows.
+func BackupJSONFilter() string { return In(i18n.Locale()).BackupJSONFilter() }
+
+// BackupJSONFilter says "JSON 文件"
+// in the language of msgs.
+func (msgs Messages) BackupJSONFilter() string {
+	return Catalog.Format(msgs.locale, "backupJSONFilter", nil)
+}
+
 // SettingsLabelLanguage says "语言"
 // in the language the app shows.
 func SettingsLabelLanguage() string { return In(i18n.Locale()).SettingsLabelLanguage() }

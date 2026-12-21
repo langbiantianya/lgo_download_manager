@@ -54,6 +54,28 @@ func showError(parent *mygo.Window, cause error) {
 	}()
 }
 
+// showInfoDialog 弹出信息提示框。抽成变量便于测试替换原生对话框。
+var showInfoDialog = showInfo
+
+func showInfo(parent *mygo.Window, title, message string) {
+	p := errorParent(parent)
+	if p == nil {
+		logging.Printf("ui: no window to show the info dialog: %q: %s", title, message)
+		return
+	}
+	go func() {
+		if _, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:  p,
+			Type:    mygo.MessageInfo,
+			Title:   title,
+			Message: message,
+			Buttons: []string{locales.CommonOk()},
+		}); err != nil {
+			logging.Printf("ui: show info dialog: %v", err)
+		}
+	}()
+}
+
 // showConfirmDialog 是弹出确认对话框的入口。
 //
 // 抽成变量是为了让测试能替换它：确认框由 mygo 交给系统的原生对话框渲染，

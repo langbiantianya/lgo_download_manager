@@ -623,6 +623,26 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			ui.Field(locales.SettingsLabelSort(), func() {
 				ui.Select(sortSig, sortOpts)
 			})
+			ui.Field(locales.SettingsLabelTaskBackup(), func() {
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.Button(locales.SettingsExportTasksBtn()).OnClick(func() {
+						exportTasksBackup(svc, globalWin)
+					})
+					ui.Button(locales.SettingsImportTasksBtn()).OnClick(func() {
+						importTasksBackup(svc, globalWin, onChange)
+					})
+				})
+			})
+			ui.Field(locales.SettingsLabelConfigBackup(), func() {
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.Button(locales.SettingsExportConfigBtn()).OnClick(func() {
+						exportConfigBackup(globalWin)
+					})
+					ui.Button(locales.SettingsImportConfigBtn()).OnClick(func() {
+						importConfigBackup(svc, globalWin, onChange, onAfterReset)
+					})
+				})
+			})
 			ui.Field(locales.SettingsLabelResetDefaults(), func() {
 				ui.Button(locales.SettingsResetDefaultsBtn()).OnClick(func() {
 					showConfirmDialog(globalWin,
