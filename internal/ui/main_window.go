@@ -16,6 +16,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -85,6 +87,8 @@ type MainWindow struct {
 	// 队列与任务统计：taskStatuses 跟踪所有任务的最新状态（来自初始
 	// 全量列表与事件流），queueStats 显示在工具栏，taskStats 显示在状态栏。
 	taskStatuses  map[string]api.Status
+	taskGroups    map[string]string
+	groupList     *ui.Signal[[]string]
 	sidebarCounts map[string]*ui.Signal[string]
 	queueStats    *ui.Signal[string]
 	taskStats     *ui.Signal[string]
@@ -131,6 +135,8 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 		totalDown:     ui.NewSignal(locales.MainStatusTotalDownFormat(formatBytes(0))),
 		totalUp:       ui.NewSignal(locales.MainStatusTotalUpFormat(formatBytes(0))),
 		taskStatuses:  make(map[string]api.Status),
+		taskGroups:    make(map[string]string),
+		groupList:     ui.NewSignalFunc([]string(nil), slices.Equal),
 		sidebarCounts: make(map[string]*ui.Signal[string], len(sidebarFilters)),
 		queueStats:    ui.NewSignal(""),
 		taskStats:     ui.NewSignal(""),
@@ -551,6 +557,26 @@ func (m *MainWindow) viewSidebar() {
 				})
 			}
 		})
+		ui.SidebarSection(locales.MainSidebarGroups(), nil, func() {
+			ungrouped := groupFilterID("")
+			count := m.sidebarCountSignal(ungrouped)
+			item := ui.SidebarItem(ungrouped, nil, locales.MainFilterUngrouped())
+			item.Children(func() {
+				ui.Show(func() bool { return count.Get() != "" }, func() {
+					ui.Badge(func() string { return count.Get() })
+				})
+			})
+			ui.For(m.groupList, func(g string) string { return g }, func(g string) {
+				id := groupFilterID(g)
+				gc := m.sidebarCountSignal(id)
+				gi := ui.SidebarItem(id, nil, g)
+				gi.Children(func() {
+					ui.Show(func() bool { return gc.Get() != "" }, func() {
+						ui.Badge(func() string { return gc.Get() })
+					})
+				})
+			})
+		})
 	}).Label(locales.MainSidebarHeader()).
 		Style(s.Of(s.Width(200), s.Height(s.Fill)))
 	// 筛选变化后必须重新取数：过滤条件参与 filterKey。
@@ -608,6 +634,12 @@ func (m *MainWindow) sidebarLabel(filterVal string) string {
 		return locales.MainFilterFailed()
 	case "filelost":
 		return locales.MainFilterFilelost()
+	}
+	if g, ok := groupFilterName(filterVal); ok {
+		if g == "" {
+			return locales.MainFilterUngrouped()
+		}
+		return g
 	}
 	return filterVal
 }
@@ -686,9 +718,11 @@ func (m *MainWindow) resync() {
 // 当前状态筛选、搜索词与排序。必须在主线程取快照后再交给后台协程，避免
 // 后台读信号。
 type bulkQuery struct {
-	sort   api.TaskSort
-	filter api.StatusFilter
-	search string
+	sort    api.TaskSort
+	filter  api.StatusFilter
+	group   string
+	grouped bool
+	search  string
 }
 
 // bulkQuery 读取当前筛选/搜索/排序快照。没有视图状态（测试直接调用）时
@@ -697,7 +731,12 @@ func (m *MainWindow) bulkQuery() bulkQuery {
 	q := bulkQuery{sort: GlobalSettings.TaskSort}
 	if m.filter != nil {
 		if fv := m.filter.Peek(); fv != "" && fv != "all" {
-			q.filter = api.StatusFilter(fv)
+			if g, ok := groupFilterName(fv); ok {
+				q.group = g
+				q.grouped = true
+			} else {
+				q.filter = api.StatusFilter(fv)
+			}
 		}
 	}
 	if m.taskList != nil && m.taskList.searchQ != nil {
@@ -712,6 +751,9 @@ func (m *MainWindow) loadBulkTasks(q bulkQuery) ([]*api.Task, error) {
 	tasks, err := m.svc.List(q.filter, q.sort)
 	if err != nil {
 		return nil, err
+	}
+	if q.grouped {
+		tasks = filterByGroup(tasks, q.group)
 	}
 	return filterBySearch(tasks, q.search), nil
 }
@@ -958,12 +1000,15 @@ func (m *MainWindow) loadTaskStats() {
 // setTaskStats 用一次全量快照重建状态统计。
 func (m *MainWindow) setTaskStats(tasks []*api.Task) {
 	next := make(map[string]api.Status, len(tasks))
+	groups := make(map[string]string, len(tasks))
 	for _, tk := range tasks {
 		if tk != nil && tk.ID != "" {
 			next[tk.ID] = tk.Status
+			groups[tk.ID] = tk.Group
 		}
 	}
 	m.taskStatuses = next
+	m.taskGroups = groups
 	m.refreshStatsLabels()
 }
 
@@ -973,11 +1018,16 @@ func (m *MainWindow) applyTaskStatsEvent(ev api.Event) {
 	if m.taskStatuses == nil {
 		m.taskStatuses = make(map[string]api.Status)
 	}
+	if m.taskGroups == nil {
+		m.taskGroups = make(map[string]string)
+	}
 	if ev.Task != nil && ev.Task.ID != "" {
 		if ev.Why == "deleted" {
 			delete(m.taskStatuses, ev.Task.ID)
+			delete(m.taskGroups, ev.Task.ID)
 		} else {
 			m.taskStatuses[ev.Task.ID] = ev.Task.Status
+			m.taskGroups[ev.Task.ID] = ev.Task.Group
 		}
 		m.refreshStatsLabels()
 		return
@@ -1050,6 +1100,45 @@ func (m *MainWindow) refreshStatsLabels() {
 		} else {
 			sig.Set("")
 		}
+	}
+	groupCounts := map[string]int{}
+	ungrouped := 0
+	for id := range m.taskStatuses {
+		g := strings.TrimSpace(m.taskGroups[id])
+		if g == "" {
+			ungrouped++
+			continue
+		}
+		groupCounts[g]++
+	}
+	setGroupCount := func(id string, n int) {
+		sig := m.sidebarCountSignal(id)
+		if n > 0 {
+			sig.Set(strconv.Itoa(n))
+		} else {
+			sig.Set("")
+		}
+	}
+	setGroupCount(groupFilterID(""), ungrouped)
+	names := make([]string, 0, len(groupCounts))
+	for g := range groupCounts {
+		names = append(names, g)
+	}
+	sort.Strings(names)
+	for _, g := range names {
+		setGroupCount(groupFilterID(g), groupCounts[g])
+	}
+	for id, sig := range m.sidebarCounts {
+		g, ok := groupFilterName(id)
+		if !ok || g == "" {
+			continue
+		}
+		if _, exists := groupCounts[g]; !exists {
+			sig.Set("")
+		}
+	}
+	if m.groupList != nil {
+		m.groupList.Set(names)
 	}
 }
 

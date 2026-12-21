@@ -523,6 +523,8 @@ type AddTaskInput struct {
 	// ScheduledStartAt / ScheduledStopAt 是单次定时开始/暂停时间；零值表示不设置。
 	ScheduledStartAt time.Time
 	ScheduledStopAt  time.Time
+	// Group 是任务分组/分类名；空串表示未分组。
+	Group string
 }
 
 // EditTaskInput 是编辑已有任务可修改参数的输入。
@@ -535,6 +537,7 @@ type EditTaskInput struct {
 	Auth             protocol.AuthOptions
 	ScheduledStartAt time.Time
 	ScheduledStopAt  time.Time
+	Group            string
 }
 
 // Add 在 store 中记录一个新任务并返回其自动生成的 ID。
@@ -591,6 +594,7 @@ func (s *Scheduler) Add(in AddTaskInput) (*store.Task, error) {
 		BTFiles:          btFiles,
 		ScheduledStartAt: in.ScheduledStartAt,
 		ScheduledStopAt:  in.ScheduledStopAt,
+		Group:            strings.TrimSpace(in.Group),
 		Status:           store.TaskStatus.Pending,
 		ChunkProgress:    []int64{},
 		AuthData:         string(authBlob),
@@ -1565,6 +1569,7 @@ func (s *Scheduler) EditTask(taskID string, in EditTaskInput) error {
 		AuthData:         string(authBlob),
 		ScheduledStartAt: in.ScheduledStartAt,
 		ScheduledStopAt:  in.ScheduledStopAt,
+		Group:            strings.TrimSpace(in.Group),
 	}); err != nil {
 		return err
 	}

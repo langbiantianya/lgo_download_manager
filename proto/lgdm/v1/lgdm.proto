@@ -125,6 +125,8 @@ message EditTaskRequest {
   // 单次定时开始/暂停计划时间（RFC3339，空串表示不设置）。
   string scheduled_start_at = 8;
   string scheduled_stop_at = 9;
+  // 任务分组/分类名；空串表示未分组。
+  string group = 10;
 }
 
 // SetBTFilesRequest 是更新 BT 任务选择性下载文件列表的请求。
@@ -218,6 +220,8 @@ message AddTaskRequest {
   // 单次定时开始/暂停计划时间（RFC3339，空串表示不设置）。
   string scheduled_start_at = 11;
   string scheduled_stop_at = 12;
+  // 任务分组/分类名；空串表示未分组。
+  string group = 13;
 }
 
 // AddTaskResponse 返回新建的任务。
@@ -277,6 +281,8 @@ message Task {
   // 单次定时开始/暂停计划时间（RFC3339，空串表示未设置）。
   string scheduled_start_at = 38;
   string scheduled_stop_at = 39;
+  // 任务分组/分类名；空串表示未分组。
+  string group = 40;
 }
 
 // Settings 是权威设置快照。

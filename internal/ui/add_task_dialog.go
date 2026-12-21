@@ -220,6 +220,9 @@ type addTaskForm struct {
 	scheduleStart *ui.Signal[string]
 	scheduleStop  *ui.Signal[string]
 
+	// group 是可选的任务分组/分类名。
+	group *ui.Signal[string]
+
 	// mirrors 是用户手动填写的镜像源（每行/逗号分隔）。BT 任务与批量
 	// 任务不显示该字段；showMirrors 控制可见性。
 	mirrors     *ui.Signal[string]
@@ -306,6 +309,7 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 		startNow:      ui.NewSignal(true),
 		scheduleStart: ui.NewSignal(""),
 		scheduleStop:  ui.NewSignal(""),
+		group:         ui.NewSignal(""),
 		mirrors:       ui.NewSignal(""),
 		showMirrors:   ui.NewSignal(true),
 		username:      ui.NewSignal(""),
@@ -401,6 +405,11 @@ func (f *addTaskForm) view() {
 					ui.Field(locales.AddTaskScheduleStopLabel(), func() {
 						ui.TextInput(f.scheduleStop).
 							Placeholder(locales.AddTaskSchedulePlaceholder())
+					})
+
+					ui.Field(locales.AddTaskGroupLabel(), func() {
+						ui.TextInput(f.group).
+							Placeholder(locales.AddTaskGroupPlaceholder())
 					})
 
 					ui.DynamicOn(f.showMirrors.Get, func(show bool) {
@@ -990,6 +999,7 @@ func (f *addTaskForm) startDownload() {
 	// 优先级信号也必须在主线程快照：submit 在后台协程执行时直接读
 	// ui.Signal 会与主线程重绘产生数据竞争。
 	priority := addTaskPriorityValue(f.priority.Get())
+	group := strings.TrimSpace(f.group.Peek())
 	// 设置了定时开始时由计划接管启动时机，不立即 Start。
 	startNow := f.startNow.Peek() && scheduledStart.IsZero()
 	svc := f.svc
@@ -1091,6 +1101,7 @@ func (f *addTaskForm) startDownload() {
 				Auth:             urlAuth,
 				ScheduledStartAt: scheduledStart,
 				ScheduledStopAt:  scheduledStop,
+				Group:            group,
 			})
 			if err == nil && tk != nil && startNow {
 				err = svc.Start(tk.ID)

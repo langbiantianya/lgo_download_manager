@@ -241,6 +241,8 @@ type Task struct {
 	// 两者均为一次性触发，触发后由调度器清空。
 	ScheduledStartAt time.Time `json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
+	// Group 是用户自定义的任务分组/分类名；空串表示未分组。
+	Group string `json:"group,omitempty"`
 	// ETASeconds / ETALow / ETAHigh 是运行中任务的剩余时间估算（秒）与
 	// 置信区间，由调度器在进度回调里写入；不落库，重新加载后为 0。
 	ETASeconds int64 `json:"eta_seconds,omitempty"`
@@ -349,6 +351,7 @@ func (s *Store) migrate() error {
 		final_url       TEXT NOT NULL DEFAULT '',
 		scheduled_start_at INTEGER NOT NULL DEFAULT 0,
 		scheduled_stop_at  INTEGER NOT NULL DEFAULT 0,
+		group_name      TEXT NOT NULL DEFAULT '',
 		created_at      DATETIME NOT NULL,
 		updated_at      DATETIME NOT NULL
 	);
@@ -445,6 +448,9 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 		return err
 	}
 	if err := s.addColumnIfMissing("tasks", "scheduled_stop_at", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("tasks", "group_name", `TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
 	if err := s.addColumnIfMissing("tasks", "error_kind", `TEXT NOT NULL DEFAULT ''`); err != nil {
@@ -712,8 +718,8 @@ func (s *Store) CreateTask(t *Task) error {
 	_, err := s.db.Exec(`INSERT INTO tasks (
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at,group_name
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ID, t.URL, t.SavePath, t.Protocol, t.TotalSize, t.Downloaded,
 		boolToInt(t.SupportRange), t.ETag, t.LastModified,
 		t.DigestAlgorithm, t.Digest,
@@ -724,7 +730,7 @@ func (s *Store) CreateTask(t *Task) error {
 		t.Priority, t.SchedPolicy, string(mirrorsJSON),
 		boolToInt(t.BTSequential), string(btFilesJSON), string(btTrackersJSON), t.BTUploaded,
 		boolToInt(t.BTForceSeeding), boolToInt(t.BTSeedStopped), t.FinalURL,
-		scheduleUnix(t.ScheduledStartAt), scheduleUnix(t.ScheduledStopAt),
+		scheduleUnix(t.ScheduledStartAt), scheduleUnix(t.ScheduledStopAt), t.Group,
 	)
 	if err != nil {
 		return fmt.Errorf("store insert: %w", err)
@@ -910,7 +916,7 @@ func (s *Store) GetTask(id string) (*Task, error) {
 	row := s.db.QueryRow(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at,group_name
 		FROM tasks WHERE id=?`, id)
 	return scanTask(row)
 }
@@ -923,7 +929,7 @@ func (s *Store) ListTasks(filter StatusFilter, sort TaskSort) ([]*Task, error) {
 	query := `SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at,group_name
 		FROM tasks`
 	if useWhere {
 		query += ` WHERE status = ?`
@@ -963,7 +969,7 @@ func (s *Store) ListPendingTasks(limit int) ([]*Task, error) {
 	rows, err := s.db.Query(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at,group_name
 		FROM tasks WHERE status=? AND (scheduled_start_at=0 OR scheduled_start_at<=?)
 		ORDER BY created_at ASC, id ASC LIMIT ?`,
 		string(TaskStatus.Pending), time.Now().Unix(), limit)
@@ -1009,7 +1015,7 @@ func (s *Store) ListPendingTasksByProtocolOrdered(limit int, bittorrent, priorit
 	rows, err := s.db.Query(`SELECT
 		id,url,save_path,protocol,total_size,downloaded,support_range,
 		etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at
+		auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at,group_name
 		FROM tasks WHERE status=? AND (scheduled_start_at=0 OR scheduled_start_at<=?) AND `+condition+`
 		ORDER BY `+order+` LIMIT ?`,
 		string(TaskStatus.Pending), time.Now().Unix(), arg, limit)
@@ -1311,6 +1317,7 @@ type TaskEditable struct {
 	AuthData         string
 	ScheduledStartAt time.Time
 	ScheduledStopAt  time.Time
+	Group            string
 }
 
 // UpdateTaskEditable 持久化任务可编辑参数。调用方负责校验运行状态与
@@ -1341,9 +1348,9 @@ func (s *Store) UpdateTaskEditable(id string, e TaskEditable) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res, err := s.db.Exec(`UPDATE tasks SET save_path=?, chunk_count=?, priority=?, mirrors=?, bt_trackers=?, auth_data=?,
-		scheduled_start_at=?, scheduled_stop_at=?, updated_at=? WHERE id=?`,
+		scheduled_start_at=?, scheduled_stop_at=?, group_name=?, updated_at=? WHERE id=?`,
 		e.SavePath, e.ChunkCount, e.Priority, string(mirrorsJSON), string(btTrackersJSON), e.AuthData,
-		scheduleUnix(e.ScheduledStartAt), scheduleUnix(e.ScheduledStopAt), time.Now().UTC(), id)
+		scheduleUnix(e.ScheduledStartAt), scheduleUnix(e.ScheduledStopAt), e.Group, time.Now().UTC(), id)
 	if err != nil {
 		return fmt.Errorf("store update editable: %w", err)
 	}
@@ -1391,7 +1398,7 @@ func (s *Store) ListDueScheduledTasks(now time.Time) (starts, stops []*Task, err
 		rows, err := s.db.Query(`SELECT
 			id,url,save_path,protocol,total_size,downloaded,support_range,
 			etag,last_modified,digest_algorithm,digest,is_allocated,chunk_count,min_chunk_size,chunk_progress,chunk_ranges,status,
-			auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at
+			auth_data,error_message,error_kind,created_at,updated_at,completed_at,bt_file,priority,sched_policy,mirrors,bt_sequential,bt_files,bt_trackers,bt_uploaded,bt_force_seeding,bt_seed_stopped,final_url,scheduled_start_at,scheduled_stop_at,group_name
 			FROM tasks WHERE `+column+` > 0 AND `+column+` <= ?`, now.Unix())
 		if err != nil {
 			return nil, fmt.Errorf("store list due schedule: %w", err)
@@ -1433,6 +1440,7 @@ func scanTask(s scanner) (*Task, error) {
 		completedAtNS  sql.NullTime
 		schedStart     int64
 		schedStop      int64
+		group          string
 	)
 	err := s.Scan(&t.ID, &t.URL, &t.SavePath, &t.Protocol, &total, &dwn,
 		&support, &t.ETag, &t.LastModified, &t.DigestAlgorithm, &t.Digest,
@@ -1440,7 +1448,7 @@ func scanTask(s scanner) (*Task, error) {
 		&cp, &rg, &t.Status, &t.AuthData,
 		&t.ErrorMessage, &t.ErrorKind, &t.CreatedAt, &t.UpdatedAt, &completedAtNS, &t.BTFile,
 		&t.Priority, &t.SchedPolicy, &mir, &seq, &btf, &btt, &t.BTUploaded,
-		&force, &stopped, &t.FinalURL, &schedStart, &schedStop)
+		&force, &stopped, &t.FinalURL, &schedStart, &schedStop, &group)
 	if err != nil {
 		return nil, err
 	}
@@ -1456,6 +1464,7 @@ func scanTask(s scanner) (*Task, error) {
 	t.BTSeedStopped = stopped != 0
 	t.ScheduledStartAt = unixSchedule(schedStart)
 	t.ScheduledStopAt = unixSchedule(schedStop)
+	t.Group = group
 	t.ChunkProgress = []int64{}
 	if cp != "" {
 		_ = json.Unmarshal([]byte(cp), &t.ChunkProgress)

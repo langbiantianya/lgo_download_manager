@@ -66,6 +66,7 @@ type taskRowSignals struct {
 	size     *ui.Signal[string]
 	created  *ui.Signal[string]
 	schedule *ui.Signal[string]
+	group    *ui.Signal[string]
 	status   *ui.Signal[string]
 
 	// 第二行：进度条。
@@ -102,6 +103,7 @@ func newTaskRowSignals(t *api.Task, svc rpc.Client) *taskRowSignals {
 		size:              ui.NewSignal(v.size),
 		created:           ui.NewSignal(v.created),
 		schedule:          ui.NewSignal(v.schedule),
+		group:             ui.NewSignal(v.group),
 		status:            ui.NewSignal(v.status),
 		pct:               ui.NewSignal(v.pct),
 		speed:             ui.NewSignal(v.speed),
@@ -195,11 +197,11 @@ func (s *taskRowSignals) isPreparingCached(id string) bool {
 // 里写，不能在视图体/effect 里写。所以「算值」与「写信号」分两步：
 // 构造行时用算出来的初始值直接建信号（不需要写），之后由事件触发 apply。
 type rowValues struct {
-	name, priority, size, created, schedule, status, speed, eta string
-	pct                                                         float64
-	startKind                                                   startKind
-	showStart, showPause, showResumeSeeding, showStopSeeding    bool
-	showRedownload, showFolder, showFile, showSpeed             bool
+	name, priority, size, created, schedule, group, status, speed, eta string
+	pct                                                                float64
+	startKind                                                          startKind
+	showStart, showPause, showResumeSeeding, showStopSeeding           bool
+	showRedownload, showFolder, showFile, showSpeed                    bool
 }
 
 // computeValues 纯计算，不碰任何信号。
@@ -227,6 +229,9 @@ func (s *taskRowSignals) computeValues() rowValues {
 		sched = append(sched, locales.TaskRowScheduledStop(formatTaskSchedule(t.ScheduledStopAt)))
 	}
 	v.schedule = strings.Join(sched, " · ")
+	if g := strings.TrimSpace(t.Group); g != "" {
+		v.group = locales.TaskRowGroupPrefix() + g
+	}
 	v.size = taskRowSizeText(t)
 	if t.TotalSize > 0 {
 		v.pct = float64(t.Downloaded) / float64(t.TotalSize)
@@ -303,6 +308,7 @@ func (s *taskRowSignals) apply(v rowValues) {
 	s.size.Set(v.size)
 	s.created.Set(v.created)
 	s.schedule.Set(v.schedule)
+	s.group.Set(v.group)
 	s.status.Set(v.status)
 	s.pct.Set(v.pct)
 	s.speed.Set(v.speed)
@@ -374,6 +380,9 @@ func buildTaskRow(s *taskRowSignals) {
 				ui.Show(func() bool { return s.showSpeed.Get() }, func() {
 					ui.Text(func() string { return s.speed.Get() }).Style(muted)
 					ui.Text(func() string { return s.eta.Get() }).Style(muted)
+				})
+				ui.Show(func() bool { return s.group.Get() != "" }, func() {
+					ui.Text(func() string { return s.group.Get() }).Style(muted, st.NoWrap(true))
 				})
 				ui.Show(func() bool { return s.schedule.Get() != "" }, func() {
 					ui.Text(func() string { return s.schedule.Get() }).Style(muted, st.NoWrap(true))

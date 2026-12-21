@@ -9,10 +9,12 @@ package ui
 import (
 	"image/png"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
+	"lgo_download_manager/internal/api"
 	"lgo_download_manager/locales"
 )
 
@@ -31,6 +33,9 @@ func newShellOnlyMainWindow(t *testing.T) *MainWindow {
 		speedUp:        ui.NewSignal(""),
 		totalDown:      ui.NewSignal(""),
 		totalUp:        ui.NewSignal(""),
+		taskStatuses:   map[string]api.Status{},
+		taskGroups:     map[string]string{},
+		groupList:      ui.NewSignalFunc([]string(nil), slices.Equal),
 		searchDebounce: &debouncer{delay: searchDebounceDelay},
 	}
 	m.taskList = newTaskList(m.svc, m.filter)

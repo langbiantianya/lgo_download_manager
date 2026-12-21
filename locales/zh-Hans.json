@@ -18,6 +18,8 @@
   "mainToolbarSettings": "设置",
   "mainToolbarSearchPlaceholder": "搜索 URL 或保存路径…",
   "mainSidebarHeader": "任务筛选",
+  "mainSidebarGroups": "分组",
+  "mainFilterUngrouped": "未分组",
   "mainFilterAll": "全部",
   "mainFilterPending": "等待中",
   "mainFilterDownloading": "下载中",
@@ -152,6 +154,7 @@
   "taskListHeaderSize": "大小",
   "taskListHeaderStatus": "状态",
   "taskRowCreatedAtPrefix": "添加于: ",
+  "taskRowGroupPrefix": "分组: ",
   "taskRowScheduledStart": "定时开始 {time}",
   "@taskRowScheduledStart": {
     "placeholders": {
@@ -813,6 +816,8 @@
   },
   "addTaskStartNowLabel": "添加后",
   "addTaskStartNowCheck": "立即开始下载",
+  "addTaskGroupLabel": "分组",
+  "addTaskGroupPlaceholder": "可选，例如 工作 / 电影",
   "addTaskScheduleStartLabel": "定时开始",
   "addTaskScheduleStopLabel": "定时暂停",
   "addTaskSchedulePlaceholder": "YYYY-MM-DD HH:MM（留空不启用）",

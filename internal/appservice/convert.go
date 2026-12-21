@@ -56,6 +56,7 @@ func toAPITask(t *store.Task) *api.Task {
 		FinalURL:         t.FinalURL,
 		ScheduledStartAt: t.ScheduledStartAt,
 		ScheduledStopAt:  t.ScheduledStopAt,
+		Group:            t.Group,
 		ETASeconds:       t.ETASeconds,
 		ETALow:           t.ETALow,
 		ETAHigh:          t.ETAHigh,

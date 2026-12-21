@@ -108,6 +108,7 @@ func TestTaskBackupRoundTrip(t *testing.T) {
 			AuthData:         authBlob,
 			ScheduledStartAt: startAt,
 			ScheduledStopAt:  stopAt,
+			Group:            "Work",
 		},
 	}
 	data, err := encodeTaskBackup(tasks)
@@ -127,7 +128,8 @@ func TestTaskBackupRoundTrip(t *testing.T) {
 		e.MinChunkSize != 2<<20 || e.Priority != 2 ||
 		!e.BTSequential || len(e.BTFiles) != 1 || e.BTFiles[0] != "a.bin" ||
 		len(e.BTTrackers) != 1 || len(e.Mirrors) != 1 ||
-		!e.ScheduledStartAt.Equal(startAt) || !e.ScheduledStopAt.Equal(stopAt) {
+		!e.ScheduledStartAt.Equal(startAt) || !e.ScheduledStopAt.Equal(stopAt) ||
+		e.Group != "Work" {
 		t.Fatalf("decoded entry mismatch: %+v", e)
 	}
 	if e.Auth.Username != "alice" || e.Auth.Password != "secret" ||

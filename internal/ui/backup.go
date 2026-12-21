@@ -54,6 +54,7 @@ type taskBackupEntry struct {
 	// 定时计划同样属于任务元数据，导入时一并恢复。
 	ScheduledStartAt time.Time `json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
+	Group            string    `json:"group,omitempty"`
 }
 
 // configBackupFile 是配置导出文件的顶层结构。
@@ -97,6 +98,7 @@ func backupTaskEntryFromTask(t *api.Task) taskBackupEntry {
 		Auth:             decodeTaskAuth(t.AuthData),
 		ScheduledStartAt: t.ScheduledStartAt,
 		ScheduledStopAt:  t.ScheduledStopAt,
+		Group:            t.Group,
 	}
 }
 
@@ -224,6 +226,7 @@ func importTaskBackups(entries []taskBackupEntry, svc rpc.Client) (taskImportSum
 			BTFiles:          append([]string(nil), e.BTFiles...),
 			ScheduledStartAt: e.ScheduledStartAt,
 			ScheduledStopAt:  e.ScheduledStopAt,
+			Group:            e.Group,
 		}
 		tk, err := svc.AddTask(input)
 		if err != nil {
@@ -245,6 +248,7 @@ func importTaskBackups(entries []taskBackupEntry, svc rpc.Client) (taskImportSum
 					Auth:             e.Auth,
 					ScheduledStartAt: e.ScheduledStartAt,
 					ScheduledStopAt:  e.ScheduledStopAt,
+					Group:            e.Group,
 				}); err != nil {
 					sum.Failures = append(sum.Failures, fmt.Sprintf("%s: %v", e.URL, err))
 				}

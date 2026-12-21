@@ -217,6 +217,26 @@ func (msgs Messages) MainSidebarHeader() string {
 	return Catalog.Format(msgs.locale, "mainSidebarHeader", nil)
 }
 
+// MainSidebarGroups says "分组"
+// in the language the app shows.
+func MainSidebarGroups() string { return In(i18n.Locale()).MainSidebarGroups() }
+
+// MainSidebarGroups says "分组"
+// in the language of msgs.
+func (msgs Messages) MainSidebarGroups() string {
+	return Catalog.Format(msgs.locale, "mainSidebarGroups", nil)
+}
+
+// MainFilterUngrouped says "未分组"
+// in the language the app shows.
+func MainFilterUngrouped() string { return In(i18n.Locale()).MainFilterUngrouped() }
+
+// MainFilterUngrouped says "未分组"
+// in the language of msgs.
+func (msgs Messages) MainFilterUngrouped() string {
+	return Catalog.Format(msgs.locale, "mainFilterUngrouped", nil)
+}
+
 // MainFilterAll says "全部"
 // in the language the app shows.
 func MainFilterAll() string { return In(i18n.Locale()).MainFilterAll() }
@@ -1385,6 +1405,16 @@ func TaskRowCreatedAtPrefix() string { return In(i18n.Locale()).TaskRowCreatedAt
 // in the language of msgs.
 func (msgs Messages) TaskRowCreatedAtPrefix() string {
 	return Catalog.Format(msgs.locale, "taskRowCreatedAtPrefix", nil)
+}
+
+// TaskRowGroupPrefix says "分组: "
+// in the language the app shows.
+func TaskRowGroupPrefix() string { return In(i18n.Locale()).TaskRowGroupPrefix() }
+
+// TaskRowGroupPrefix says "分组: "
+// in the language of msgs.
+func (msgs Messages) TaskRowGroupPrefix() string {
+	return Catalog.Format(msgs.locale, "taskRowGroupPrefix", nil)
 }
 
 // TaskRowScheduledStart says "定时开始 {time}"
@@ -4195,6 +4225,26 @@ func AddTaskStartNowCheck() string { return In(i18n.Locale()).AddTaskStartNowChe
 // in the language of msgs.
 func (msgs Messages) AddTaskStartNowCheck() string {
 	return Catalog.Format(msgs.locale, "addTaskStartNowCheck", nil)
+}
+
+// AddTaskGroupLabel says "分组"
+// in the language the app shows.
+func AddTaskGroupLabel() string { return In(i18n.Locale()).AddTaskGroupLabel() }
+
+// AddTaskGroupLabel says "分组"
+// in the language of msgs.
+func (msgs Messages) AddTaskGroupLabel() string {
+	return Catalog.Format(msgs.locale, "addTaskGroupLabel", nil)
+}
+
+// AddTaskGroupPlaceholder says "可选，例如 工作 / 电影"
+// in the language the app shows.
+func AddTaskGroupPlaceholder() string { return In(i18n.Locale()).AddTaskGroupPlaceholder() }
+
+// AddTaskGroupPlaceholder says "可选，例如 工作 / 电影"
+// in the language of msgs.
+func (msgs Messages) AddTaskGroupPlaceholder() string {
+	return Catalog.Format(msgs.locale, "addTaskGroupPlaceholder", nil)
 }
 
 // AddTaskScheduleStartLabel says "定时开始"

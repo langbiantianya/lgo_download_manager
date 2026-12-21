@@ -39,6 +39,7 @@ type editTaskForm struct {
 	priority      *ui.Signal[string]
 	scheduleStart *ui.Signal[string]
 	scheduleStop  *ui.Signal[string]
+	group         *ui.Signal[string]
 	mirrors       *ui.Signal[string]
 	trackers      *ui.Signal[string]
 	userAgent     *ui.Signal[string]
@@ -144,7 +145,7 @@ func decodeTaskAuth(blob string) api.AuthOptions {
 
 // buildEditTaskParams 把表单输入组装成 EditTask 参数。保留任务原有认证
 // 中的其它字段，覆盖界面上可改的 UA/Cookies/认证头/TLS 选项。
-func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors, trackers, ua, cookies, username, password, referer, headers, scheduleStart, scheduleStop string, insecure bool) (api.EditTaskParams, error) {
+func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors, trackers, ua, cookies, username, password, referer, headers, scheduleStart, scheduleStop, group string, insecure bool) (api.EditTaskParams, error) {
 	if t == nil {
 		return api.EditTaskParams{}, errors.New("ui: nil task")
 	}
@@ -191,6 +192,7 @@ func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors,
 		Auth:             auth,
 		ScheduledStartAt: startAt,
 		ScheduledStopAt:  stopAt,
+		Group:            strings.TrimSpace(group),
 	}, nil
 }
 
@@ -214,6 +216,7 @@ func newEditTaskForm(parent *mygo.Window, t *api.Task, svc rpc.Client) *editTask
 		priority:      ui.NewSignal(taskPriorityLabel(t.Priority)),
 		scheduleStart: ui.NewSignal(formatTaskSchedule(t.ScheduledStartAt)),
 		scheduleStop:  ui.NewSignal(formatTaskSchedule(t.ScheduledStopAt)),
+		group:         ui.NewSignal(t.Group),
 		mirrors:       ui.NewSignal(strings.Join(t.Mirrors, "\n")),
 		trackers:      ui.NewSignal(strings.Join(t.BTTrackers, "\n")),
 		userAgent:     ui.NewSignal(auth.UserAgent),
@@ -282,6 +285,10 @@ func (f *editTaskForm) view() {
 					ui.Field(locales.AddTaskScheduleStopLabel(), func() {
 						ui.TextInput(f.scheduleStop).
 							Placeholder(locales.AddTaskSchedulePlaceholder())
+					})
+					ui.Field(locales.AddTaskGroupLabel(), func() {
+						ui.TextInput(f.group).
+							Placeholder(locales.AddTaskGroupPlaceholder())
 					})
 
 					ui.DynamicOn(f.showMirrors.Get, func(show bool) {
@@ -397,6 +404,7 @@ func (f *editTaskForm) submit() {
 		f.headers.Peek(),
 		f.scheduleStart.Peek(),
 		f.scheduleStop.Peek(),
+		f.group.Peek(),
 		f.insecure.Peek(),
 	)
 	if err != nil {

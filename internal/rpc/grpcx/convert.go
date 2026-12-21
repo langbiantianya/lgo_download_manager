@@ -185,6 +185,7 @@ func editTaskParamsToPB(p api.EditTaskParams) *pb.EditTaskRequest {
 		Auth:             authToPB(p.Auth),
 		ScheduledStartAt: formatTime(p.ScheduledStartAt),
 		ScheduledStopAt:  formatTime(p.ScheduledStopAt),
+		Group:            p.Group,
 	}
 }
 
@@ -203,6 +204,7 @@ func editTaskParamsFromPB(r *pb.EditTaskRequest) *api.EditTaskParams {
 		Auth:             authFromPB(r.GetAuth()),
 		ScheduledStartAt: parseTime(r.GetScheduledStartAt()),
 		ScheduledStopAt:  parseTime(r.GetScheduledStopAt()),
+		Group:            r.GetGroup(),
 	}
 }
 
@@ -251,6 +253,7 @@ func taskToPB(t *api.Task) *pb.Task {
 		FinalUrl:         t.FinalURL,
 		ScheduledStartAt: formatTime(t.ScheduledStartAt),
 		ScheduledStopAt:  formatTime(t.ScheduledStopAt),
+		Group:            t.Group,
 	}
 }
 
@@ -299,6 +302,7 @@ func taskFromPB(t *pb.Task) *api.Task {
 		FinalURL:         t.GetFinalUrl(),
 		ScheduledStartAt: parseTime(t.GetScheduledStartAt()),
 		ScheduledStopAt:  parseTime(t.GetScheduledStopAt()),
+		Group:            t.GetGroup(),
 	}
 }
 
@@ -478,6 +482,7 @@ func addTaskInputToPB(in *api.AddTaskInput) *pb.AddTaskRequest {
 		BtFiles:          slices.Clone(in.BTFiles),
 		ScheduledStartAt: formatTime(in.ScheduledStartAt),
 		ScheduledStopAt:  formatTime(in.ScheduledStopAt),
+		Group:            in.Group,
 	}
 }
 
@@ -499,6 +504,7 @@ func addTaskInputFromPB(r *pb.AddTaskRequest) *api.AddTaskInput {
 		BTFiles:          nilIfEmptyStrings(r.GetBtFiles()),
 		ScheduledStartAt: parseTime(r.GetScheduledStartAt()),
 		ScheduledStopAt:  parseTime(r.GetScheduledStopAt()),
+		Group:            r.GetGroup(),
 	}
 }
 

@@ -535,8 +535,10 @@ type EditTaskRequest struct {
 	// 单次定时开始/暂停计划时间（RFC3339，空串表示不设置）。
 	ScheduledStartAt string `protobuf:"bytes,8,opt,name=scheduled_start_at,json=scheduledStartAt,proto3" json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  string `protobuf:"bytes,9,opt,name=scheduled_stop_at,json=scheduledStopAt,proto3" json:"scheduled_stop_at,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// 任务分组/分类名；空串表示未分组。
+	Group         string `protobuf:"bytes,10,opt,name=group,proto3" json:"group,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EditTaskRequest) Reset() {
@@ -628,6 +630,13 @@ func (x *EditTaskRequest) GetScheduledStartAt() string {
 func (x *EditTaskRequest) GetScheduledStopAt() string {
 	if x != nil {
 		return x.ScheduledStopAt
+	}
+	return ""
+}
+
+func (x *EditTaskRequest) GetGroup() string {
+	if x != nil {
+		return x.Group
 	}
 	return ""
 }
@@ -1243,8 +1252,10 @@ type AddTaskRequest struct {
 	// 单次定时开始/暂停计划时间（RFC3339，空串表示不设置）。
 	ScheduledStartAt string `protobuf:"bytes,11,opt,name=scheduled_start_at,json=scheduledStartAt,proto3" json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  string `protobuf:"bytes,12,opt,name=scheduled_stop_at,json=scheduledStopAt,proto3" json:"scheduled_stop_at,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// 任务分组/分类名；空串表示未分组。
+	Group         string `protobuf:"bytes,13,opt,name=group,proto3" json:"group,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AddTaskRequest) Reset() {
@@ -1361,6 +1372,13 @@ func (x *AddTaskRequest) GetScheduledStopAt() string {
 	return ""
 }
 
+func (x *AddTaskRequest) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
 // AddTaskResponse 返回新建的任务。
 type AddTaskResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1459,8 +1477,10 @@ type Task struct {
 	// 单次定时开始/暂停计划时间（RFC3339，空串表示未设置）。
 	ScheduledStartAt string `protobuf:"bytes,38,opt,name=scheduled_start_at,json=scheduledStartAt,proto3" json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  string `protobuf:"bytes,39,opt,name=scheduled_stop_at,json=scheduledStopAt,proto3" json:"scheduled_stop_at,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// 任务分组/分类名；空串表示未分组。
+	Group         string `protobuf:"bytes,40,opt,name=group,proto3" json:"group,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Task) Reset() {
@@ -1762,6 +1782,13 @@ func (x *Task) GetScheduledStartAt() string {
 func (x *Task) GetScheduledStopAt() string {
 	if x != nil {
 		return x.ScheduledStopAt
+	}
+	return ""
+}
+
+func (x *Task) GetGroup() string {
+	if x != nil {
+		return x.Group
 	}
 	return ""
 }
@@ -3252,7 +3279,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\fdelete_files\x18\x02 \x01(\bR\vdeleteFiles\"@\n" +
 	"\x12SetPriorityRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
-	"\bpriority\x18\x02 \x01(\x05R\bpriority\"\xba\x02\n" +
+	"\bpriority\x18\x02 \x01(\x05R\bpriority\"\xd0\x02\n" +
 	"\x0fEditTaskRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tsave_path\x18\x02 \x01(\tR\bsavePath\x12\x1f\n" +
@@ -3264,7 +3291,9 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\vbt_trackers\x18\a \x03(\tR\n" +
 	"btTrackers\x12,\n" +
 	"\x12scheduled_start_at\x18\b \x01(\tR\x10scheduledStartAt\x12*\n" +
-	"\x11scheduled_stop_at\x18\t \x01(\tR\x0fscheduledStopAt\"B\n" +
+	"\x11scheduled_stop_at\x18\t \x01(\tR\x0fscheduledStopAt\x12\x14\n" +
+	"\x05group\x18\n" +
+	" \x01(\tR\x05group\"B\n" +
 	"\x11SetBTFilesRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
 	"\x05files\x18\x02 \x03(\tR\x05files\"&\n" +
@@ -3306,7 +3335,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x15proxy_auto_config_url\x18\n" +
 	" \x01(\tR\x12proxyAutoConfigUrl\x12\x18\n" +
 	"\aheaders\x18\v \x01(\tR\aheaders\x120\n" +
-	"\x14insecure_skip_verify\x18\f \x01(\bR\x12insecureSkipVerify\"\xb3\x03\n" +
+	"\x14insecure_skip_verify\x18\f \x01(\bR\x12insecureSkipVerify\"\xc9\x03\n" +
 	"\x0eAddTaskRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1b\n" +
 	"\tsave_path\x18\x02 \x01(\tR\bsavePath\x121\n" +
@@ -3321,9 +3350,11 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\bbt_files\x18\n" +
 	" \x03(\tR\abtFiles\x12,\n" +
 	"\x12scheduled_start_at\x18\v \x01(\tR\x10scheduledStartAt\x12*\n" +
-	"\x11scheduled_stop_at\x18\f \x01(\tR\x0fscheduledStopAt\"4\n" +
+	"\x11scheduled_stop_at\x18\f \x01(\tR\x0fscheduledStopAt\x12\x14\n" +
+	"\x05group\x18\r \x01(\tR\x05group\"4\n" +
 	"\x0fAddTaskResponse\x12!\n" +
-	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\xf2\t\n" +
+	"\x04task\x18\x01 \x01(\v2\r.lgdm.v1.TaskR\x04task\"\x88\n" +
+	"\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x1b\n" +
@@ -3374,7 +3405,8 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\vbt_trackers\x18% \x03(\tR\n" +
 	"btTrackers\x12,\n" +
 	"\x12scheduled_start_at\x18& \x01(\tR\x10scheduledStartAt\x12*\n" +
-	"\x11scheduled_stop_at\x18' \x01(\tR\x0fscheduledStopAt\"\xf3\x10\n" +
+	"\x11scheduled_stop_at\x18' \x01(\tR\x0fscheduledStopAt\x12\x14\n" +
+	"\x05group\x18( \x01(\tR\x05group\"\xf3\x10\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +

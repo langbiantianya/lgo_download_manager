@@ -323,9 +323,18 @@ func (tl *taskList) fetchLoop() {
 // 取数错误原样返回给调用方，由列表状态区分「空」与「失败」。
 func (tl *taskList) load(key string) ([]*api.Task, error) {
 	filterVal, sortVal, searchVal := splitFilterKey(key)
-	tasks, err := tl.svc.List(api.StatusFilter(filterVal), api.TaskSort(sortVal))
+	statusFilter := api.StatusFilter(filterVal)
+	groupName, grouped := groupFilterName(filterVal)
+	if grouped {
+		// 分组筛选不是后端状态筛选：先取全量，再在本地按分组过滤。
+		statusFilter = api.FilterAll
+	}
+	tasks, err := tl.svc.List(statusFilter, api.TaskSort(sortVal))
 	if err != nil {
 		return nil, err
+	}
+	if grouped {
+		tasks = filterByGroup(tasks, groupName)
 	}
 	return filterBySearch(tasks, strings.ToLower(strings.TrimSpace(searchVal))), nil
 }
@@ -387,7 +396,7 @@ func matchesSearch(t *api.Task, needle string) bool {
 	if needle == "" {
 		return true
 	}
-	for _, field := range []string{t.URL, t.SavePath, displayName(t), t.FinalURL, t.ErrorMessage, t.Digest} {
+	for _, field := range []string{t.URL, t.SavePath, displayName(t), t.FinalURL, t.ErrorMessage, t.Digest, t.Group} {
 		if containsFold(field, needle) {
 			return true
 		}
@@ -435,7 +444,8 @@ func (tl *taskList) patchStatus(t *api.Task) bool {
 func (tl *taskList) patch(t *api.Task, touchVersion bool) bool {
 	needle := strings.ToLower(strings.TrimSpace(tl.searchQ.Peek()))
 	fv := tl.filter.Peek()
-	statusFiltered := fv != "" && api.StatusFilter(fv) != api.FilterAll
+	statusFiltered := fv != "" && api.StatusFilter(fv) != api.FilterAll && !isGroupFilter(fv)
+	groupName, groupFiltered := groupFilterName(fv)
 
 	tl.cacheMu.Lock()
 	defer tl.cacheMu.Unlock()
@@ -454,12 +464,19 @@ func (tl *taskList) patch(t *api.Task, touchVersion bool) bool {
 		if statusFiltered && cur.Status != t.Status {
 			return true
 		}
+		if groupFiltered && strings.TrimSpace(cur.Group) != strings.TrimSpace(t.Group) {
+			return true
+		}
 		if needle != "" && !matchesSearch(t, needle) {
 			tl.cache = append(tl.cache[:i], tl.cache[i+1:]...)
 			return false
 		}
 		tl.cache[i] = t
 		return false
+	}
+	if groupFiltered {
+		// 不在当前分组缓存里的任务只有属于该分组时才需要重新取数。
+		return strings.TrimSpace(t.Group) == groupName
 	}
 	return !statusFiltered && (needle == "" || matchesSearch(t, needle))
 }
@@ -585,7 +602,7 @@ func (tl *taskList) refreshEmptyState() {
 func (tl *taskList) emptyTextNow() string {
 	search := strings.TrimSpace(tl.searchQ.Peek())
 	fv := tl.filter.Peek()
-	filtered := fv != "" && api.StatusFilter(fv) != api.FilterAll
+	filtered := (fv != "" && api.StatusFilter(fv) != api.FilterAll) || isGroupFilter(fv)
 	if search != "" || filtered {
 		return locales.TaskListEmptyFiltered()
 	}

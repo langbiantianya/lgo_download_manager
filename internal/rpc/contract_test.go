@@ -97,6 +97,7 @@ type stubCall struct {
 	// 定时计划字段用于验证两种传输都能原样搬运。
 	ScheduledStartAt time.Time
 	ScheduledStopAt  time.Time
+	Group            string
 }
 
 // Call 是一次服务端调用。
@@ -125,6 +126,7 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		call.Auth = p.Auth
 		call.ScheduledStartAt = p.ScheduledStartAt
 		call.ScheduledStopAt = p.ScheduledStopAt
+		call.Group = p.Group
 	case *api.ExportTorrentParams:
 		call.TaskID = p.ID
 	case *api.SetBTFilesParams:
@@ -138,6 +140,7 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		call.Mirrors = append([]string(nil), p.Mirrors...)
 		call.ScheduledStartAt = p.ScheduledStartAt
 		call.ScheduledStopAt = p.ScheduledStopAt
+		call.Group = p.Group
 	case *api.ListParams:
 		call.Filter, call.Sort = p.Filter, p.Sort
 	case *api.BTInfoParams:
@@ -173,6 +176,7 @@ func (s *stubHandler) Call(ctx context.Context, method string, in, out any) erro
 		t.Mirrors = append([]string(nil), in.Mirrors...)
 		t.ScheduledStartAt = in.ScheduledStartAt
 		t.ScheduledStopAt = in.ScheduledStopAt
+		t.Group = in.Group
 		t.Status = api.StatusPending
 	case api.MethodIsPreparing:
 		out.(*api.BoolResult).Value = true
@@ -299,6 +303,7 @@ func contractTasks() []*api.Task {
 		BTTrackers:       []string{"udp://task-tracker.example:6969/announce"},
 		ScheduledStartAt: created.Add(time.Hour),
 		ScheduledStopAt:  created.Add(2 * time.Hour),
+		Group:            "Work",
 	}}
 }
 
@@ -693,6 +698,7 @@ func caseAddTask(t *testing.T, env *contractEnv) {
 		Mirrors:          []string{"http://mirror.example.com/b"},
 		ScheduledStartAt: start,
 		ScheduledStopAt:  stop,
+		Group:            "Media",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -715,6 +721,9 @@ func caseAddTask(t *testing.T, env *contractEnv) {
 	}
 	if !task.ScheduledStartAt.Equal(start) || !task.ScheduledStopAt.Equal(stop) {
 		t.Fatalf("添加返回的定时计划不对: %v / %v", task.ScheduledStartAt, task.ScheduledStopAt)
+	}
+	if calls[0].Group != "Media" || task.Group != "Media" {
+		t.Fatalf("添加参数分组没原样往返: call=%q task=%q", calls[0].Group, task.Group)
 	}
 }
 
@@ -813,6 +822,7 @@ func caseEditTask(t *testing.T, env *contractEnv) {
 		BTTrackers:       []string{"udp://task-tracker.example:6969/announce"},
 		ScheduledStartAt: start,
 		ScheduledStopAt:  stop,
+		Group:            "Movies",
 		Auth: api.AuthOptions{
 			UserAgent: "Test-UA/1.0",
 			Cookies:   "sid=abc",
@@ -841,6 +851,9 @@ func caseEditTask(t *testing.T, env *contractEnv) {
 	}
 	if !got.ScheduledStartAt.Equal(start) || !got.ScheduledStopAt.Equal(stop) {
 		t.Fatalf("edit_task 定时计划不一致: %v / %v", got.ScheduledStartAt, got.ScheduledStopAt)
+	}
+	if got.Group != "Movies" {
+		t.Fatalf("edit_task 分组不一致: %q", got.Group)
 	}
 }
 

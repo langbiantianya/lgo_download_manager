@@ -250,6 +250,7 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			BTFiles:          p.BTFiles,
 			ScheduledStartAt: p.ScheduledStartAt,
 			ScheduledStopAt:  p.ScheduledStopAt,
+			Group:            p.Group,
 		})
 		if err != nil {
 			return err
@@ -316,6 +317,7 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			Auth:             toProtocolAuthOptions(p.Auth),
 			ScheduledStartAt: p.ScheduledStartAt,
 			ScheduledStopAt:  p.ScheduledStopAt,
+			Group:            p.Group,
 		})
 
 	case api.MethodSetBTFiles:

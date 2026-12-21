@@ -48,9 +48,11 @@ type Task struct {
 	// 零值表示未设置，触发后由引擎清空。
 	ScheduledStartAt time.Time `json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
-	ETASeconds       int64     `json:"eta_seconds,omitempty"`
-	ETALow           int64     `json:"eta_low,omitempty"`
-	ETAHigh          int64     `json:"eta_high,omitempty"`
+	// Group 是用户自定义的任务分组/分类名；空串表示未分组。
+	Group      string `json:"group,omitempty"`
+	ETASeconds int64  `json:"eta_seconds,omitempty"`
+	ETALow     int64  `json:"eta_low,omitempty"`
+	ETAHigh    int64  `json:"eta_high,omitempty"`
 }
 
 // Settings 是权威设置快照，字段与 internal/store.Settings 一一对应。
@@ -241,6 +243,8 @@ type AddTaskInput struct {
 	// ScheduledStartAt / ScheduledStopAt 可选，零值表示不设置定时。
 	ScheduledStartAt time.Time `json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
+	// Group 可选，自定义任务分组/分类名。
+	Group string `json:"group,omitempty"`
 }
 
 // ListParams 是列表查询参数，语义与 store.ListTasks 的筛选一致。
@@ -285,6 +289,8 @@ type EditTaskParams struct {
 	// ScheduledStartAt / ScheduledStopAt 可选，零值表示清空定时。
 	ScheduledStartAt time.Time `json:"scheduled_start_at,omitempty"`
 	ScheduledStopAt  time.Time `json:"scheduled_stop_at,omitempty"`
+	// Group 是任务分组/分类名；空串表示未分组。
+	Group string `json:"group,omitempty"`
 }
 
 // SetBTFilesParams 是更新 BT 任务选择性下载文件列表的请求。
