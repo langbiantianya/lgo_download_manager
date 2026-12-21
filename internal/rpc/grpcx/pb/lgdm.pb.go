@@ -1776,8 +1776,12 @@ type Settings struct {
 	StartMinimized bool `protobuf:"varint,47,opt,name=start_minimized,json=startMinimized,proto3" json:"start_minimized,omitempty"`
 	// 监视剪贴板中的下载链接并自动打开新建任务窗口。
 	ClipboardWatch bool `protobuf:"varint,48,opt,name=clipboard_watch,json=clipboardWatch,proto3" json:"clipboard_watch,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// 单分片连续失败重试预算（含首次尝试，默认 8）。
+	MaxRetries int32 `protobuf:"varint,49,opt,name=max_retries,json=maxRetries,proto3" json:"max_retries,omitempty"`
+	// 下载连接连续无新字节的停滞超时（秒，默认 60）。
+	StallTimeoutSec int32 `protobuf:"varint,50,opt,name=stall_timeout_sec,json=stallTimeoutSec,proto3" json:"stall_timeout_sec,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -2144,6 +2148,20 @@ func (x *Settings) GetClipboardWatch() bool {
 		return x.ClipboardWatch
 	}
 	return false
+}
+
+func (x *Settings) GetMaxRetries() int32 {
+	if x != nil {
+		return x.MaxRetries
+	}
+	return 0
+}
+
+func (x *Settings) GetStallTimeoutSec() int32 {
+	if x != nil {
+		return x.StallTimeoutSec
+	}
+	return 0
 }
 
 // GetSettingsResponse 返回设置快照。
@@ -3281,7 +3299,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x10bt_force_seeding\x18# \x01(\bR\x0ebtForceSeeding\x12&\n" +
 	"\x0fbt_seed_stopped\x18$ \x01(\bR\rbtSeedStopped\x12\x1f\n" +
 	"\vbt_trackers\x18% \x03(\tR\n" +
-	"btTrackers\"\xc2\x0f\n" +
+	"btTrackers\"\x8f\x10\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -3338,7 +3356,10 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\tlog_level\x18- \x01(\tR\blogLevel\x122\n" +
 	"\x16bt_seed_time_limit_min\x18. \x01(\x05R\x12btSeedTimeLimitMin\x12'\n" +
 	"\x0fstart_minimized\x18/ \x01(\bR\x0estartMinimized\x12'\n" +
-	"\x0fclipboard_watch\x180 \x01(\bR\x0eclipboardWatch\"D\n" +
+	"\x0fclipboard_watch\x180 \x01(\bR\x0eclipboardWatch\x12\x1f\n" +
+	"\vmax_retries\x181 \x01(\x05R\n" +
+	"maxRetries\x12*\n" +
+	"\x11stall_timeout_sec\x182 \x01(\x05R\x0fstallTimeoutSec\"D\n" +
 	"\x13GetSettingsResponse\x12-\n" +
 	"\bsettings\x18\x01 \x01(\v2\x11.lgdm.v1.SettingsR\bsettings\"D\n" +
 	"\x13SaveSettingsRequest\x12-\n" +

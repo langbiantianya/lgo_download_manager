@@ -61,6 +61,9 @@ type Scheduler struct {
 	promoteMu sync.Mutex
 	// prealloc 控制新任务是否在建连前按完整大小预留磁盘空间。
 	prealloc atomic.Bool
+	// tuningMu 保护下载策略快照（重试预算与停滞超时）。
+	tuningMu sync.RWMutex
+	tuning   DownloadTuningConfig
 	// profiles 是源画像热表 + 持久化桥接（自适应策略的输入之一）。
 	profiles *adaptive.Registry
 	// profilesMu 串行化画像批量落盘与「重置学习到的源画像」，
@@ -987,6 +990,7 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 		MinChunkSize:  tk.MinChunkSize, // 0 表示使用 engine 的默认值
 		ResumeFrom:    resume,
 		RateLimiter:   taskLimiter,
+		MaxRetries:    s.downloadTuning().MaxRetries,
 		ProgressEvery: 250 * time.Millisecond,
 		Progress: func(p engine.Progress) {
 			s.markProgress(tk.ID, p)

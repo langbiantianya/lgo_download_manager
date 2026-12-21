@@ -105,7 +105,8 @@ func (t *taskTelemetry) RecordChunk(s engine.ChunkSample) {
 // newRetryPolicy 为指定源 URL 构造重试/熔断策略（每个源独立熔断器与
 // 画像）。多源任务里镜像源也各自持有一份，冷却不会把其它源一起挡住。
 func (s *Scheduler) newRetryPolicy(taskID, rawURL string, total int64) engine.RetryController {
-	return adaptive.NewRetryPolicy(s.profiles, rawURL, total, func(ev adaptive.RetryEvent) {
+	baseBudget := s.downloadTuning().MaxRetries
+	return adaptive.NewRetryPolicyWithBase(s.profiles, rawURL, total, baseBudget, func(ev adaptive.RetryEvent) {
 		logging.Printf("adaptive: task %s host=%s breaker %s kind=%s wait=%s reason=%s",
 			taskID, ev.Host, ev.State, ev.Kind, ev.Wait, ev.Reason)
 	})
@@ -115,6 +116,7 @@ func (s *Scheduler) newRetryPolicy(taskID, rawURL string, total int64) engine.Re
 // 控制器。关闭自适应或全部相关开关时什么都不做，引擎走旧路径。
 func (s *Scheduler) applyAdaptiveOptions(opts *engine.Options, tk *store.Task, total int64) {
 	cfg := s.adaptiveConfig()
+	opts.MaxRetries = s.downloadTuning().MaxRetries
 	if !cfg.Enabled {
 		return
 	}

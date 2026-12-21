@@ -256,6 +256,15 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	maxConc := newMaxConcurrentSignal(persist)
 	btMaxConc := newBTMaxConcurrentSignal(persist)
 
+	maxRetries := ui.NewSignal(fmt.Sprintf("%d", effectiveMaxRetries(GlobalSettings)))
+	bindIntSetting(maxRetries, 1, maxRetriesLimit, func(n int) {
+		GlobalSettings.MaxRetries = n
+	}, persist)
+	stallTimeout := ui.NewSignal(fmt.Sprintf("%d", effectiveStallTimeoutSec(GlobalSettings)))
+	bindIntSetting(stallTimeout, minStallTimeoutSec, maxStallTimeoutSec, func(n int) {
+		GlobalSettings.StallTimeoutSec = n
+	}, persist)
+
 	ftpPassive := ui.NewSignal(GlobalSettings.FTPPassive)
 	watchChange(ftpPassive, func(on bool) {
 		GlobalSettings.FTPPassive = on
@@ -702,6 +711,16 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			})
 			ui.Field(locales.SettingsLabelMinChunk(), func() {
 				unitRow(chunk, locales.SettingsLabelMinChunkUnit())
+			})
+			ui.Field(locales.SettingsLabelMaxRetries(), func() {
+				ui.TextInput(maxRetries)
+			}).Description(func() string {
+				return locales.SettingsMaxRetriesDesc()
+			})
+			ui.Field(locales.SettingsLabelStallTimeout(), func() {
+				ui.TextInput(stallTimeout)
+			}).Description(func() string {
+				return locales.SettingsStallTimeoutDesc()
 			})
 			ui.Field(locales.SettingsLabelFtp(), func() {
 				ui.Switch(ftpPassive, "")

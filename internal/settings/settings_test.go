@@ -58,6 +58,12 @@ func TestLoad_FirstRunDefaults(t *testing.T) {
 	if got.ClipboardWatch {
 		t.Error("ClipboardWatch default = true, want false")
 	}
+	if got.MaxRetries != store.DefaultMaxRetries {
+		t.Errorf("MaxRetries default = %d, want %d", got.MaxRetries, store.DefaultMaxRetries)
+	}
+	if got.StallTimeoutSec != store.DefaultStallTimeoutSec {
+		t.Errorf("StallTimeoutSec default = %d, want %d", got.StallTimeoutSec, store.DefaultStallTimeoutSec)
+	}
 }
 
 // TestLoad_BittorrentDefaults 锁定 BT 的首次运行默认值:自动选一个可用
@@ -155,6 +161,8 @@ func TestLoad_BittorrentPersistedWins(t *testing.T) {
 	cur.BTSeedTimeLimitMin = 120
 	cur.StartMinimized = true
 	cur.ClipboardWatch = true
+	cur.MaxRetries = 5
+	cur.StallTimeoutSec = 120
 	cur.BTMaxSeeding = 3
 	cur.BTMaxConcurrent = 4
 	cur.BTTrackers = "udp://tracker.example.com:6969/announce"
@@ -183,8 +191,31 @@ func TestLoad_BittorrentPersistedWins(t *testing.T) {
 	if !got.ClipboardWatch {
 		t.Error("ClipboardWatch did not persist")
 	}
+	if got.MaxRetries != 5 || got.StallTimeoutSec != 120 {
+		t.Errorf("tuning = %d/%d, want 5/120", got.MaxRetries, got.StallTimeoutSec)
+	}
 	if got.BTTrackers != "udp://tracker.example.com:6969/announce" {
 		t.Errorf("BTTrackers = %q", got.BTTrackers)
+	}
+}
+
+// TestNormalizeDownloadTuning 校验重试与超时策略的默认值/夹取。
+func TestNormalizeDownloadTuning(t *testing.T) {
+	got := Normalize(store.Settings{MaxRetries: 999, StallTimeoutSec: 1})
+	if got.MaxRetries != store.MaxMaxRetries {
+		t.Fatalf("MaxRetries = %d, want %d", got.MaxRetries, store.MaxMaxRetries)
+	}
+	if got.StallTimeoutSec != store.MinStallTimeoutSec {
+		t.Fatalf("StallTimeoutSec = %d, want %d", got.StallTimeoutSec, store.MinStallTimeoutSec)
+	}
+	got = Normalize(store.Settings{})
+	if got.MaxRetries != store.DefaultMaxRetries || got.StallTimeoutSec != store.DefaultStallTimeoutSec {
+		t.Fatalf("zero tuning = %d/%d, want %d/%d",
+			got.MaxRetries, got.StallTimeoutSec, store.DefaultMaxRetries, store.DefaultStallTimeoutSec)
+	}
+	got = Normalize(store.Settings{MaxRetries: 4, StallTimeoutSec: 180})
+	if got.MaxRetries != 4 || got.StallTimeoutSec != 180 {
+		t.Fatalf("valid tuning = %d/%d, want 4/180", got.MaxRetries, got.StallTimeoutSec)
 	}
 }
 

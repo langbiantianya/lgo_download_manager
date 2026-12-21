@@ -467,6 +467,12 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if err := s.addColumnIfMissing("settings", "max_concurrent", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
+	if err := s.addColumnIfMissing("settings", "max_retries", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "stall_timeout_sec", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
 	if err := s.addColumnIfMissing("settings", "auto_start", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
@@ -1414,6 +1420,13 @@ type Settings struct {
 	// 但超出限额后新加入的任务会保持 Pending 直到有 slot 释放。
 	MaxConcurrent int
 
+	// MaxRetries 是单分片/单流的连续失败重试预算（含首次尝试）；
+	// <=0 使用 DefaultMaxRetries。
+	MaxRetries int
+	// StallTimeoutSec 是下载连接连续没有新字节时的停滞超时（秒）；
+	// <=0 使用 DefaultStallTimeoutSec。
+	StallTimeoutSec int
+
 	// AutoStart 控制操作系统登录后是否自动启动托盘主进程。
 	// 持久化与实际注册表/.desktop/LaunchAgent 是否一致由
 	// settings.ApplyAutoStart 在 Save/启动时调和。
@@ -1540,6 +1553,21 @@ type Settings struct {
 // (aria2c 默认 5、IDM 默认 4) 的轻量级场景对齐。
 const DefaultMaxConcurrent = 3
 
+// DefaultMaxRetries 是单分片连续失败重试预算的默认值（含首次尝试）。
+const DefaultMaxRetries = 8
+
+// MaxMaxRetries 是允许配置的最大重试预算，避免极端值导致长时间卡在重试。
+const MaxMaxRetries = 32
+
+// DefaultStallTimeoutSec 是下载连接连续无新字节的默认停滞超时（秒）。
+const DefaultStallTimeoutSec = 60
+
+// MinStallTimeoutSec / MaxStallTimeoutSec 是停滞超时允许配置的范围（秒）。
+const (
+	MinStallTimeoutSec = 5
+	MaxStallTimeoutSec = 3600
+)
+
 // DefaultBTMaxPeers 是 BTMaxPeers 为 0/负数时的兜底默认值。50 与
 // anacrolix/torrent 自身的 EstablishedConnsPerTorrent 默认值一致。
 const DefaultBTMaxPeers = 50
@@ -1655,6 +1683,24 @@ func (s Settings) EffectiveMaxConcurrent() int {
 	return s.MaxConcurrent
 }
 
+// EffectiveMaxRetries 返回重试预算的有效值：<=0 用默认值，超上限夹到上限。
+func (s Settings) EffectiveMaxRetries() int {
+	if s.MaxRetries <= 0 {
+		return DefaultMaxRetries
+	}
+	if s.MaxRetries > MaxMaxRetries {
+		return MaxMaxRetries
+	}
+	return s.MaxRetries
+}
+
+// EffectiveStallTimeoutSec 返回停滞超时的有效值（秒）：<=0 用默认值，
+// 其余夹到 [MinStallTimeoutSec, MaxStallTimeoutSec]。
+func (s Settings) EffectiveStallTimeoutSec() int {
+	return clampInt(s.StallTimeoutSec, DefaultStallTimeoutSec,
+		MinStallTimeoutSec, MaxStallTimeoutSec)
+}
+
 // EffectiveBTMaxConcurrent 返回 BT 专用并发上限的有效值:<=0 视为默认。
 func (s Settings) EffectiveBTMaxConcurrent() int {
 	if s.BTMaxConcurrent <= 0 {
@@ -1738,6 +1784,8 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		uploadLimit         int
 		lightMode           int
 		maxConc             int
+		maxRetries          int
+		stallTimeoutSec     int
 		autoStart           int
 		startMinimized      int
 		resumeOnStartup     int
@@ -1780,6 +1828,8 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(upload_limit, 0),
 		COALESCE(light_mode, 1),
 		COALESCE(max_concurrent, 0),
+		COALESCE(max_retries, 0),
+		COALESCE(stall_timeout_sec, 0),
 		COALESCE(auto_start, 0),
 		COALESCE(start_minimized, 0),
 		COALESCE(resume_on_startup, 1),
@@ -1817,7 +1867,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		FROM settings WHERE id=1`,
 	).Scan(&saveDir, &threads, &minChunk, &ua, &cookies, &passive, &prealloc, &taskSort,
 		&proxyMode, &proxyURL, &proxyBypass, &proxyPACURL, &downloadLimit, &uploadLimit,
-		&lightMode, &maxConc, &autoStart, &startMinimized, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &clipboardWatch, &logLevel, &language, &rpcTransport,
+		&lightMode, &maxConc, &maxRetries, &stallTimeoutSec, &autoStart, &startMinimized, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &clipboardWatch, &logLevel, &language, &rpcTransport,
 		&btPort, &btMaxPeers, &btDlLimit, &btUlLimit, &btDHT, &btPEX, &btSeedRatio, &btSeedTimeLimit, &btMaxSeeding, &btMaxConcurrent, &btTrackers,
 		&btMaxUnverified, &btMaxPeerReq, &btPeersHigh,
 		&adaptiveEnabled, &adaptiveConc, &adaptiveRetry, &multiSource, &bandwidthBroker,
@@ -1887,7 +1937,9 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		LightMode: lightMode != 0,
 		// max_concurrent 列缺省值为 0(<DefaultMaxConcurrent 视为未配置);
 		// 调用方 (settings.Load) 会套用首次运行默认值。
-		MaxConcurrent: maxConc,
+		MaxConcurrent:   maxConc,
+		MaxRetries:      maxRetries,
+		StallTimeoutSec: stallTimeoutSec,
 		// auto_start 列缺省值为 0:首次运行不自动开机自启,符合
 		// 「默认不打扰用户」原则;用户在「设置」里显式开启才会注册。
 		AutoStart:      autoStart != 0,
@@ -1944,7 +1996,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 	_, err := s.db.Exec(`INSERT INTO settings (id, default_save_dir, default_threads,
 		min_chunk_size, user_agent, cookies, ftp_passive, prealloc, task_sort,
 		proxy_mode, proxy_url, proxy_bypass, proxy_pac_url, download_limit, upload_limit,
-		light_mode, max_concurrent, auto_start, start_minimized,
+		light_mode, max_concurrent, max_retries, stall_timeout_sec, auto_start, start_minimized,
 		language, rpc_transport, bt_port, bt_max_peers, bt_download_limit, bt_upload_limit,
 		bt_dht, bt_pex, bt_seeding, bt_seed_ratio, bt_seed_time_limit_min, bt_max_seeding, bt_max_concurrent, bt_trackers,
 		bt_max_unverified_mib, bt_max_peer_req_kib, bt_peers_high_water,
@@ -1953,7 +2005,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		bandwidth_bt_download_weight, bandwidth_bt_upload_weight, bandwidth_schedule,
 		resume_on_startup, confirm_before_exit, desktop_notifications, clipboard_watch, log_level,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -1971,6 +2023,8 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			upload_limit=excluded.upload_limit,
 			light_mode=excluded.light_mode,
 			max_concurrent=excluded.max_concurrent,
+			max_retries=excluded.max_retries,
+			stall_timeout_sec=excluded.stall_timeout_sec,
 			auto_start=excluded.auto_start,
 			start_minimized=excluded.start_minimized,
 			language=excluded.language,
@@ -2013,6 +2067,8 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		s2.ProxyAutoConfigURL, s2.DownloadLimitKiB, s2.UploadLimitKiB,
 		boolToInt(s2.LightMode),
 		s2.MaxConcurrent,
+		s2.MaxRetries,
+		s2.StallTimeoutSec,
 		boolToInt(s2.AutoStart),
 		boolToInt(s2.StartMinimized),
 		s2.Language,

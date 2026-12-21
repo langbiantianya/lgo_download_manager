@@ -121,6 +121,7 @@ func main() {
 
 	sc := scheduler.New(st)
 	sc.SetPrealloc(cur.Prealloc)
+	sc.SetDownloadTuning(scheduler.DownloadTuningFrom(cur))
 	sc.SetDownloadLimitKiB(scheduler.EffectiveGlobalDownloadLimitKiB(cur))
 	sc.SetUploadLimitKiB(scheduler.EffectiveGlobalUploadLimitKiB(cur))
 	sc.SetAdaptiveConfig(scheduler.AdaptiveConfigFrom(cur))

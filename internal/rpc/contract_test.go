@@ -314,6 +314,8 @@ func contractSettings() api.Settings {
 		UploadLimitKiB:            512,
 		LightMode:                 true,
 		MaxConcurrent:             5,
+		MaxRetries:                6,
+		StallTimeoutSec:           90,
 		AutoStart:                 true,
 		StartMinimized:            true,
 		ResumeOnStartup:           true,

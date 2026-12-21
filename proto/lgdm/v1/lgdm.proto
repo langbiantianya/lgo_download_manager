@@ -330,6 +330,10 @@ message Settings {
   bool start_minimized = 47;
   // 监视剪贴板中的下载链接并自动打开新建任务窗口。
   bool clipboard_watch = 48;
+  // 单分片连续失败重试预算（含首次尝试，默认 8）。
+  int32 max_retries = 49;
+  // 下载连接连续无新字节的停滞超时（秒，默认 60）。
+  int32 stall_timeout_sec = 50;
 }
 
 // GetSettingsResponse 返回设置快照。

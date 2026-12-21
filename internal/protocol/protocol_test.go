@@ -1111,9 +1111,9 @@ func TestHTTPRateLimitErrorCarriesRetryAfter(t *testing.T) {
 }
 
 func TestHTTPDownloadChunkStopsStalledResponseBody(t *testing.T) {
-	oldTimeout := bodyStallTimeout
-	bodyStallTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { bodyStallTimeout = oldTimeout })
+	oldTimeout := BodyStallTimeout()
+	SetBodyStallTimeout(50 * time.Millisecond)
+	t.Cleanup(func() { SetBodyStallTimeout(oldTimeout) })
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Range", "bytes 0-1023/1024")

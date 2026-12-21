@@ -165,6 +165,8 @@ func TestConfigBackupRoundTrip(t *testing.T) {
 		UploadLimitKiB:     50,
 		StartMinimized:     true,
 		ClipboardWatch:     true,
+		MaxRetries:         6,
+		StallTimeoutSec:    90,
 		BTSeedRatio:        1.5,
 		BTSeedTimeLimitMin: 30,
 	}

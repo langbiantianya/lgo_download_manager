@@ -580,6 +580,8 @@ components:
         upload_limit_kib: { type: integer }
         light_mode: { type: boolean }
         max_concurrent: { type: integer }
+        max_retries: { type: integer }
+        stall_timeout_sec: { type: integer }
         auto_start: { type: boolean }
         start_minimized: { type: boolean }
         resume_on_startup: { type: boolean }

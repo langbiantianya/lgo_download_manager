@@ -42,6 +42,18 @@ func TestEffectiveSettingsMatchStoreDefaults(t *testing.T) {
 			want: [4]int{3, 3, 1, 8},
 		},
 		{
+			name: "EffectiveMaxRetries",
+			fn:   effectiveMaxRetries,
+			set:  func(s *api.Settings, v int) { s.MaxRetries = v },
+			want: [4]int{8, 8, 1, 8},
+		},
+		{
+			name: "EffectiveStallTimeoutSec",
+			fn:   effectiveStallTimeoutSec,
+			set:  func(s *api.Settings, v int) { s.StallTimeoutSec = v },
+			want: [4]int{60, 60, 5, 8},
+		},
+		{
 			name: "EffectiveBTMaxPeers",
 			fn:   effectiveBTMaxPeers,
 			set:  func(s *api.Settings, v int) { s.BTMaxPeers = v },
@@ -162,6 +174,8 @@ func TestEffectiveSettingsCrossCheckWithStore(t *testing.T) {
 	for _, in := range []int{-5, -1, 0, 1, 2, 3, 8, 64} {
 		st := store.Settings{
 			MaxConcurrent:             in,
+			MaxRetries:                in,
+			StallTimeoutSec:           in,
 			BTMaxConcurrent:           in,
 			BTMaxSeeding:              in,
 			BTMaxPeers:                in,
@@ -175,6 +189,8 @@ func TestEffectiveSettingsCrossCheckWithStore(t *testing.T) {
 		}
 		ap := api.Settings{
 			MaxConcurrent:             in,
+			MaxRetries:                in,
+			StallTimeoutSec:           in,
 			BTMaxConcurrent:           in,
 			BTMaxSeeding:              in,
 			BTMaxPeers:                in,
@@ -191,6 +207,8 @@ func TestEffectiveSettingsCrossCheckWithStore(t *testing.T) {
 			ui, store int
 		}{
 			{"EffectiveMaxConcurrent", effectiveMaxConcurrent(ap), st.EffectiveMaxConcurrent()},
+			{"EffectiveMaxRetries", effectiveMaxRetries(ap), st.EffectiveMaxRetries()},
+			{"EffectiveStallTimeoutSec", effectiveStallTimeoutSec(ap), st.EffectiveStallTimeoutSec()},
 			{"EffectiveBTMaxConcurrent", effectiveBTMaxConcurrent(ap), st.EffectiveBTMaxConcurrent()},
 			{"EffectiveBTMaxSeeding", effectiveBTMaxSeeding(ap), st.EffectiveBTMaxSeeding()},
 			{"EffectiveBTMaxPeers", effectiveBTMaxPeers(ap), st.EffectiveBTMaxPeers()},

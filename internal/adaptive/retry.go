@@ -65,7 +65,16 @@ type hostBreaker struct {
 // RetryBudget 计算单分片重试预算：基准 8，大文件每 GiB +1（最多 +4），
 // 源历史失败率高时按比例收缩（最多 -4），最终夹在 [2, 12]。
 func RetryBudget(totalSize int64, failRate float64) int {
-	budget := RetryBaseBudget
+	return RetryBudgetWithBase(totalSize, failRate, RetryBaseBudget)
+}
+
+// RetryBudgetWithBase 与 RetryBudget 相同，但基准预算可由设置指定。
+// 大文件增量仍最多 +4，失败率收缩仍最多 -4，结果至少为 1。
+func RetryBudgetWithBase(totalSize int64, failRate float64, base int) int {
+	if base <= 0 {
+		base = RetryBaseBudget
+	}
+	budget := base
 	if totalSize > 0 {
 		extra := int(totalSize / (1 << 30))
 		if extra > retryMaxExtraBudget {
@@ -79,11 +88,11 @@ func RetryBudget(totalSize int64, failRate float64) int {
 		}
 		budget -= int(failRate * 4)
 	}
-	if budget < retryMinBudget {
-		budget = retryMinBudget
+	if budget < 1 {
+		budget = 1
 	}
-	if budget > RetryMaxBudget {
-		budget = RetryMaxBudget
+	if maxBudget := base + retryMaxExtraBudget; budget > maxBudget {
+		budget = maxBudget
 	}
 	return budget
 }
@@ -288,15 +297,24 @@ type RetryEvent struct {
 // RetryPolicy 是 engine.RetryController 的实现：每个任务一个实例，
 // 但熔断器与画像通过共享的 Registry 跨任务生效。
 type RetryPolicy struct {
-	reg     *Registry
-	rawURL  string
-	total   int64
-	onEvent func(RetryEvent)
+	reg        *Registry
+	rawURL     string
+	total      int64
+	baseBudget int
+	onEvent    func(RetryEvent)
 }
 
 // NewRetryPolicy 构造指向 rawURL 的重试策略。onEvent 可为 nil。
 func NewRetryPolicy(reg *Registry, rawURL string, total int64, onEvent func(RetryEvent)) *RetryPolicy {
-	return &RetryPolicy{reg: reg, rawURL: rawURL, total: total, onEvent: onEvent}
+	return NewRetryPolicyWithBase(reg, rawURL, total, RetryBaseBudget, onEvent)
+}
+
+// NewRetryPolicyWithBase 构造使用指定基准预算的重试策略。
+func NewRetryPolicyWithBase(reg *Registry, rawURL string, total int64, baseBudget int, onEvent func(RetryEvent)) *RetryPolicy {
+	if baseBudget <= 0 {
+		baseBudget = RetryBaseBudget
+	}
+	return &RetryPolicy{reg: reg, rawURL: rawURL, total: total, baseBudget: baseBudget, onEvent: onEvent}
 }
 
 // Budget 实现 engine.RetryController。
@@ -314,7 +332,7 @@ func (p *RetryPolicy) Budget(totalSize int64) int {
 		}
 		p.reg.mu.Unlock()
 	}
-	return RetryBudget(totalSize, failRate)
+	return RetryBudgetWithBase(totalSize, failRate, p.baseBudget)
 }
 
 // Acquire 实现 engine.RetryController。

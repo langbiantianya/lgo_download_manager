@@ -67,6 +67,8 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 	}
 	// 自适应并发边界归一：<=0 落到默认值，越界值夹到 [1, MaxAdaptiveConcurrencyLimit]，
 	// 并保证 min <= max。
+	persisted.MaxRetries = persisted.EffectiveMaxRetries()
+	persisted.StallTimeoutSec = persisted.EffectiveStallTimeoutSec()
 	persisted.AdaptiveMaxConcurrency = persisted.EffectiveAdaptiveMaxConcurrency()
 	persisted.AdaptiveMinConcurrency = persisted.EffectiveAdaptiveMinConcurrency()
 	persisted.BandwidthBTDownloadWeight = persisted.EffectiveBandwidthBTDownloadWeight()
@@ -141,6 +143,8 @@ func applyDefaults(s *store.Settings) {
 	s.LogLevel = "info"
 	// 首次运行:同时下载任务数默认 3,与主流下载器轻量场景对齐。
 	s.MaxConcurrent = store.DefaultMaxConcurrent
+	s.MaxRetries = store.DefaultMaxRetries
+	s.StallTimeoutSec = store.DefaultStallTimeoutSec
 	// BitTorrent 默认值:首次启动选一个当前可用的监听端口并持久化,
 	// 之后每次启动沿用;不限速、DHT/PEX 开启(磁力链接没有 tracker
 	// 时几乎只能靠它们找 peer)、分享率 2、同时做种 2 条、BT 同时下载 2 个。
@@ -223,6 +227,8 @@ func Normalize(s store.Settings) store.Settings {
 	s.BTMaxUnverifiedMiB = s.EffectiveBTMaxUnverifiedMiB()
 	s.BTMaxPeerReqKiB = s.EffectiveBTMaxPeerReqKiB()
 	s.BTPeersHighWater = s.EffectiveBTPeersHighWater()
+	s.MaxRetries = s.EffectiveMaxRetries()
+	s.StallTimeoutSec = s.EffectiveStallTimeoutSec()
 	s.AdaptiveMaxConcurrency = s.EffectiveAdaptiveMaxConcurrency()
 	s.AdaptiveMinConcurrency = s.EffectiveAdaptiveMinConcurrency()
 	s.BandwidthBTDownloadWeight = s.EffectiveBandwidthBTDownloadWeight()

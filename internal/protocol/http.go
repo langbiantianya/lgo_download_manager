@@ -35,9 +35,26 @@ const (
 	defaultBodyStallTimeout = 60 * time.Second
 )
 
-// bodyStallTimeout 可在测试中缩短；生产环境允许 60 秒完全没有新字节，
-// 足以容忍慢速链路和代理抖动，同时避免半开连接永久占用分片。
-var bodyStallTimeout = defaultBodyStallTimeout
+// bodyStallTimeoutNanos 保存当前停滞超时（纳秒）。默认 60 秒足以容忍
+// 慢速链路和代理抖动，同时避免半开连接永久占用分片；可由设置动态调整。
+var bodyStallTimeoutNanos atomic.Int64
+
+func init() {
+	bodyStallTimeoutNanos.Store(int64(defaultBodyStallTimeout))
+}
+
+// SetBodyStallTimeout 设置下载连接连续无新字节的停滞超时；<=0 恢复默认值。
+func SetBodyStallTimeout(d time.Duration) {
+	if d <= 0 {
+		d = defaultBodyStallTimeout
+	}
+	bodyStallTimeoutNanos.Store(int64(d))
+}
+
+// BodyStallTimeout 返回当前停滞超时。
+func BodyStallTimeout() time.Duration {
+	return time.Duration(bodyStallTimeoutNanos.Load())
+}
 
 // tlsClientConfig 允许测试注入受信 CA。生产环境为 nil，使用系统根证书。
 var tlsClientConfig *tls.Config
@@ -475,7 +492,7 @@ func (d *httpBase) DownloadChunk(ctx context.Context, start, end int64, file *os
 	defer resp.Body.Close()
 
 	expected := end - start + 1
-	body := newBodyStallGuard(ctx, resp.Body, bodyStallTimeout)
+	body := newBodyStallGuard(ctx, resp.Body, BodyStallTimeout())
 	defer body.Close()
 	n, err := CopyRangeBody(body, file, start, expected, onData)
 	if err != nil {
@@ -507,7 +524,7 @@ func (d *httpBase) OpenFull(ctx context.Context) (io.ReadCloser, int64, error) {
 		}
 		return nil, 0, newHTTPStatusError(d.kind+" full", resp)
 	}
-	return newBodyStallGuard(ctx, resp.Body, bodyStallTimeout), resp.ContentLength, nil
+	return newBodyStallGuard(ctx, resp.Body, BodyStallTimeout()), resp.ContentLength, nil
 }
 
 // OpenChunk 实现 ChunkStreamer：打开区间响应流但不读取，供引擎预取。
@@ -536,7 +553,7 @@ func (d *httpBase) OpenChunkWithDigest(ctx context.Context, start, end int64) (i
 		return nil, "", "", err
 	}
 	alg, digest := parseRangeDigestHeader(resp.Header)
-	return newBodyStallGuard(ctx, resp.Body, bodyStallTimeout), alg, digest, nil
+	return newBodyStallGuard(ctx, resp.Body, BodyStallTimeout()), alg, digest, nil
 }
 
 // RangeDigest 实现 RangeDigestSource：请求指定区间但只读取响应头声明的
@@ -616,7 +633,7 @@ func (d *httpBase) DownloadFallback(ctx context.Context, offset int64, file *os.
 		return newHTTPStatusError(d.kind+" fallback", resp)
 	}
 
-	body := newBodyStallGuard(ctx, resp.Body, bodyStallTimeout)
+	body := newBodyStallGuard(ctx, resp.Body, BodyStallTimeout())
 	defer body.Close()
 	n, err := CopyRangeBody(body, file, writeOffset, -1, onData)
 	if err != nil {

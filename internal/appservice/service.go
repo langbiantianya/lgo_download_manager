@@ -93,6 +93,7 @@ func (s *Service) applyToScheduler(cur store.Settings) {
 	// promotePending 会把之前排队的任务提上来。
 	s.sc.SetMaxConcurrent(cur.EffectiveMaxConcurrent())
 	s.sc.SetPrealloc(cur.Prealloc)
+	s.sc.SetDownloadTuning(scheduler.DownloadTuningFrom(cur))
 	s.sc.SetDownloadLimitKiB(scheduler.EffectiveGlobalDownloadLimitKiB(cur))
 	s.sc.SetUploadLimitKiB(scheduler.EffectiveGlobalUploadLimitKiB(cur))
 	s.sc.SetAdaptiveConfig(scheduler.AdaptiveConfigFrom(cur))

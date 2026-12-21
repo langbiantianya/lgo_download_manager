@@ -21,6 +21,11 @@ import (
 // settings_effective_test.go 用硬编码期望值锁住这四个默认值。
 const (
 	defaultMaxConcurrent   = 3
+	defaultMaxRetries      = 8
+	maxRetriesLimit        = 32
+	defaultStallTimeoutSec = 60
+	minStallTimeoutSec     = 5
+	maxStallTimeoutSec     = 3600
 	defaultBTMaxPeers      = 50
 	defaultBTMaxSeeding    = 2
 	defaultBTMaxConcurrent = 2
@@ -87,6 +92,23 @@ func effectiveMaxConcurrent(s api.Settings) int {
 		return defaultMaxConcurrent
 	}
 	return s.MaxConcurrent
+}
+
+// effectiveMaxRetries 返回重试预算的有效值：<=0 用默认值，超上限夹到上限。
+func effectiveMaxRetries(s api.Settings) int {
+	if s.MaxRetries <= 0 {
+		return defaultMaxRetries
+	}
+	if s.MaxRetries > maxRetriesLimit {
+		return maxRetriesLimit
+	}
+	return s.MaxRetries
+}
+
+// effectiveStallTimeoutSec 返回连接停滞超时的有效值（秒）。
+func effectiveStallTimeoutSec(s api.Settings) int {
+	return clampEffective(s.StallTimeoutSec, defaultStallTimeoutSec,
+		minStallTimeoutSec, maxStallTimeoutSec)
 }
 
 // effectiveBTMaxConcurrent 返回 BT 专用并发上限的有效值：<=0 视为默认。

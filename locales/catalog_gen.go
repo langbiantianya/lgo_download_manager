@@ -569,6 +569,46 @@ func (msgs Messages) SettingsLabelMinChunkUnit() string {
 	return Catalog.Format(msgs.locale, "settingsLabelMinChunkUnit", nil)
 }
 
+// SettingsLabelMaxRetries says "最大重试次数"
+// in the language the app shows.
+func SettingsLabelMaxRetries() string { return In(i18n.Locale()).SettingsLabelMaxRetries() }
+
+// SettingsLabelMaxRetries says "最大重试次数"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelMaxRetries() string {
+	return Catalog.Format(msgs.locale, "settingsLabelMaxRetries", nil)
+}
+
+// SettingsMaxRetriesDesc says "单个分片连续失败的最大尝试次数（含首次），默认 8"
+// in the language the app shows.
+func SettingsMaxRetriesDesc() string { return In(i18n.Locale()).SettingsMaxRetriesDesc() }
+
+// SettingsMaxRetriesDesc says "单个分片连续失败的最大尝试次数（含首次），默认 8"
+// in the language of msgs.
+func (msgs Messages) SettingsMaxRetriesDesc() string {
+	return Catalog.Format(msgs.locale, "settingsMaxRetriesDesc", nil)
+}
+
+// SettingsLabelStallTimeout says "连接空闲超时（秒）"
+// in the language the app shows.
+func SettingsLabelStallTimeout() string { return In(i18n.Locale()).SettingsLabelStallTimeout() }
+
+// SettingsLabelStallTimeout says "连接空闲超时（秒）"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelStallTimeout() string {
+	return Catalog.Format(msgs.locale, "settingsLabelStallTimeout", nil)
+}
+
+// SettingsStallTimeoutDesc says "下载连接连续无新数据超过该时长后断开并重试，默认 60"
+// in the language the app shows.
+func SettingsStallTimeoutDesc() string { return In(i18n.Locale()).SettingsStallTimeoutDesc() }
+
+// SettingsStallTimeoutDesc says "下载连接连续无新数据超过该时长后断开并重试，默认 60"
+// in the language of msgs.
+func (msgs Messages) SettingsStallTimeoutDesc() string {
+	return Catalog.Format(msgs.locale, "settingsStallTimeoutDesc", nil)
+}
+
 // SettingsLabelUa says "默认 User-Agent"
 // in the language the app shows.
 func SettingsLabelUa() string { return In(i18n.Locale()).SettingsLabelUa() }

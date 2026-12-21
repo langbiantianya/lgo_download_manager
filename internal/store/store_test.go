@@ -389,15 +389,17 @@ func TestSettingsRoundtrip(t *testing.T) {
 
 	// 保存完整 settings 后重新打开 DB。
 	want := Settings{
-		DefaultSaveDir: "/tmp/dl",
-		DefaultThreads: 8,
-		MinChunkSize:   4 * (1 << 20),
-		UserAgent:      "curl/8.0",
-		Cookies:        "k=v",
-		FTPPassive:     false,
-		Prealloc:       true,
-		TaskSort:       SortNameAsc,
-		MaxConcurrent:  5,
+		DefaultSaveDir:  "/tmp/dl",
+		DefaultThreads:  8,
+		MinChunkSize:    4 * (1 << 20),
+		UserAgent:       "curl/8.0",
+		Cookies:         "k=v",
+		FTPPassive:      false,
+		Prealloc:        true,
+		TaskSort:        SortNameAsc,
+		MaxConcurrent:   5,
+		MaxRetries:      5,
+		StallTimeoutSec: 120,
 	}
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatal(err)
@@ -426,6 +428,10 @@ func TestSettingsRoundtrip(t *testing.T) {
 	}
 	if got.MaxConcurrent != want.MaxConcurrent {
 		t.Fatalf("MaxConcurrent: got %d want %d", got.MaxConcurrent, want.MaxConcurrent)
+	}
+	if got.MaxRetries != want.MaxRetries || got.StallTimeoutSec != want.StallTimeoutSec {
+		t.Fatalf("tuning: got %d/%d want %d/%d",
+			got.MaxRetries, got.StallTimeoutSec, want.MaxRetries, want.StallTimeoutSec)
 	}
 }
 
