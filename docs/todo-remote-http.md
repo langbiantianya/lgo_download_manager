@@ -211,6 +211,19 @@
   静态资源免登录（登录页资源需可加载），业务/认证前缀仍由更具体路由优先处理；  
   默认托管**内嵌前端资源**（`internal/webassets` go:embed，运行期不读文件系统），  
   `RemoteStaticDir` 仅作显式覆盖（绝对路径 + 拒绝系统敏感目录 + 隐藏文件不托管 + `os.Root` 防软链接逃逸）
+- [x] 内嵌 Web 前端（`internal/webassets/dist/`）：**纯手写** HTML + CSS + 原生 JS，
+  无框架、无 CDN、无构建步骤，整目录可替换；登录页 + 任务列表（状态筛选/分组筛选/搜索/排序/批量操作）
+  + 任务详情（含 BT 分片热力图、Tracker 状态、已连接节点、文件进度）+ 新建/编辑任务对话框
+  （含探测体积与 BT 文件勾选）+ 设置页（通用/下载/限速/网络/BitTorrent/自适应/远程服务七个页签，
+  内置用户与 OAuth 绑定单独走 `remote_builtin_*`/`oauth_binding_*` 契约）；
+  六语言与桌面端共用同一套 key（Web 专属文案以 `web.` 前缀，`scripts/gen_web_locales.py` 生成，
+  CI 校验同步性）；深浅色主题跟随系统并可在页头手动覆盖；
+  静态资源统一 `Cache-Control: no-cache`，避免浏览器按启发式缓存继续用旧版界面；
+  窄屏（<=900px）实测通过：顶栏折两行、任务表改卡片式行（手机上也要点得到操作按钮）、
+  设置页页签改横向条、对话框贴合视口——**顶栏横向溢出会把移动端布局视口撑宽**，
+  fixed 对话框随之跑到屏幕外，因此窄屏不允许任何横向溢出；
+  新增公开只读端点 `GET /auth/methods`（只报 provider 名，不给 issuer/client_secret），
+  登录页靠它发现自定义 provider 名的 OAuth，老服务端回 404 时前端退回探测
 - [x] TLS 终止（`RemoteTLSCert`/`RemoteTLSKey`）：PEM 证书+私钥在构造期校验，  
   `http.Server.ServeTLS` 自动协商 HTTP/2，最低 TLS 1.2；只填其一/证书无效在绑端口前报错，  
   配置变更热重启且失败保留旧监听；同一路径上的证书文件更新（续期覆盖）通过文件  

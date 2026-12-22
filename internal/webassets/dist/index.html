@@ -1,16 +1,196 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>LGDM Remote</title>
-  </head>
-  <body>
-    <h1>远程 Web 界面未随二进制分发</h1>
-    <p>
-      本次构建只内嵌了占位页。把前端产物放到
-      <code>internal/webassets/dist/</code> 后重新构建即可提供完整的远程界面。
-    </p>
-    <p>业务 API 仍然可用：<code>POST /lgdm.v1.DownloadService/&lt;方法&gt;</code></p>
-  </body>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>LGDM Remote</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6bd8'/%3E%3Cpath d='M16 7v13m0 0l-5-5m5 5l5-5' stroke='%23fff' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<!-- ===================== 启动占位 ===================== -->
+<div id="boot" class="boot"><div class="spinner" aria-hidden="true"></div></div>
+
+<!-- ===================== 登录 ===================== -->
+<section id="view-login" class="login-view" hidden>
+  <form class="login-card" id="login-form" autocomplete="on">
+    <div class="login-mark" aria-hidden="true">&#8595;</div>
+    <h1 class="login-title" data-i18n="web.loginTitle">登录</h1>
+    <p class="login-sub" data-i18n="web.loginSubtitle"></p>
+
+    <label class="field">
+      <span class="field-label" data-i18n="web.username"></span>
+      <input id="login-username" name="username" type="text" autocomplete="username" required>
+    </label>
+    <label class="field">
+      <span class="field-label" data-i18n="web.password"></span>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+    </label>
+
+    <p id="login-error" class="login-error" role="alert" hidden></p>
+
+    <button class="btn primary block" id="login-submit" type="submit" data-i18n="web.loginBtn"></button>
+    <button class="btn block oauth" id="login-oauth" type="button" hidden></button>
+
+    <div class="login-foot">
+      <label class="checkline">
+        <input type="checkbox" id="login-remember" checked>
+        <span data-i18n="web.rememberMe"></span>
+      </label>
+      <select id="login-lang" class="lang-mini" aria-label="language"></select>
+    </div>
+  </form>
+</section>
+
+<!-- ===================== 主界面 ===================== -->
+<section id="view-app" class="app-view" hidden>
+  <header class="topbar">
+    <button class="icon-btn only-narrow" id="btn-sidebar" type="button" aria-label="menu">&#9776;</button>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">&#8595;</span>
+      <span class="brand-text" data-i18n="web.appTitle"></span>
+    </div>
+
+    <div class="stats" id="stats">
+      <span class="stat" id="stat-down"></span>
+      <span class="stat" id="stat-up"></span>
+      <span class="stat" id="stat-total-down"></span>
+      <span class="stat" id="stat-total-up"></span>
+    </div>
+
+    <div class="topbar-right">
+      <div class="search">
+        <input id="search-input" type="search" data-i18n-attr="placeholder:mainToolbarSearchPlaceholder" aria-label="search">
+        <button class="icon-btn" id="btn-search-clear" type="button" hidden aria-label="clear">&#10005;</button>
+      </div>
+      <select id="lang-select" class="lang-mini" aria-label="language"></select>
+      <button class="icon-btn" id="btn-theme" type="button" title="theme"></button>
+      <button class="icon-btn" id="btn-settings" type="button" title="settings">&#9881;</button>
+      <div class="user-menu">
+        <button class="icon-btn" id="btn-user" type="button" aria-haspopup="true" aria-expanded="false">&#128100;</button>
+        <div class="menu" id="user-menu" hidden>
+          <div class="menu-head" id="user-menu-name"></div>
+          <button class="menu-item" id="btn-logout" type="button" data-i18n="web.logout"></button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="app-body">
+    <aside class="sidebar" id="sidebar">
+      <nav class="side-block">
+        <h2 class="side-title" data-i18n="mainSidebarHeader"></h2>
+        <ul class="side-list" id="filter-list"></ul>
+      </nav>
+      <nav class="side-block">
+        <h2 class="side-title" data-i18n="mainSidebarGroups"></h2>
+        <ul class="side-list" id="group-list"></ul>
+      </nav>
+    </aside>
+    <div class="sidebar-scrim" id="sidebar-scrim" hidden></div>
+
+    <main class="main">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <button class="btn primary" id="btn-new" type="button" data-i18n="mainToolbarNew"></button>
+          <button class="btn" id="btn-pause-all" type="button" data-i18n="mainToolbarPauseAll"></button>
+          <button class="btn" id="btn-resume-all" type="button" data-i18n="mainToolbarResumeAll"></button>
+          <button class="btn" id="btn-retry-failed" type="button" data-i18n="mainToolbarRetryFailed"></button>
+          <button class="btn" id="btn-clear-completed" type="button" data-i18n="mainToolbarClearCompleted"></button>
+          <button class="btn" id="btn-clear-failed" type="button" data-i18n="mainToolbarClearFailed"></button>
+        </div>
+        <div class="toolbar-right">
+          <span class="hint" id="task-stats"></span>
+          <select id="sort-select" class="lang-mini" aria-label="sort"></select>
+        </div>
+      </div>
+
+      <div class="table-wrap" id="table-wrap">
+        <table class="task-table">
+          <thead>
+            <tr>
+              <th class="col-check"><input type="checkbox" id="check-all" aria-label="select all"></th>
+              <th class="col-name" data-i18n="taskListHeaderName"></th>
+              <th class="col-size" data-i18n="taskListHeaderSize"></th>
+              <th class="col-progress" data-i18n="web.taskProgress"></th>
+              <th class="col-speed" data-i18n="web.taskSpeed"></th>
+              <th class="col-eta" data-i18n="web.taskEta"></th>
+              <th class="col-status" data-i18n="taskListHeaderStatus"></th>
+              <th class="col-actions"></th>
+            </tr>
+          </thead>
+          <tbody id="task-body"></tbody>
+        </table>
+        <div class="empty-state" id="empty-state" hidden></div>
+      </div>
+
+      <footer class="statusbar">
+        <span id="conn-state" class="conn"></span>
+        <span id="selection-info" class="hint"></span>
+      </footer>
+    </main>
+  </div>
+</section>
+
+<!-- ===================== 设置页 ===================== -->
+<section id="view-settings" class="settings-view" hidden>
+  <header class="topbar">
+    <button class="icon-btn" id="btn-settings-back" type="button" aria-label="back">&#8592;</button>
+    <div class="brand"><span class="brand-text" data-i18n="settingsHeaderTitle"></span></div>
+    <div class="topbar-right">
+      <button class="btn" id="btn-settings-reset" type="button" data-i18n="settingsResetDefaultsBtn"></button>
+      <button class="btn primary" id="btn-settings-save" type="button" data-i18n="web.saveSettings"></button>
+    </div>
+  </header>
+  <div class="settings-body">
+    <nav class="settings-tabs" id="settings-tabs"></nav>
+    <div class="settings-panes" id="settings-panes"></div>
+  </div>
+</section>
+
+<!-- ===================== 任务编辑对话框 ===================== -->
+<dialog id="dlg-task" class="dlg">
+  <form method="dialog" class="dlg-form" id="task-form">
+    <h2 class="dlg-title" id="task-dlg-title"></h2>
+    <div class="dlg-body" id="task-fields"></div>
+    <footer class="dlg-foot">
+      <button class="btn" value="cancel" type="submit" data-i18n="commonCancel"></button>
+      <button class="btn primary" value="submit" type="submit" id="task-submit"></button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ===================== 任务详情 ===================== -->
+<dialog id="dlg-detail" class="dlg dlg-wide">
+  <div class="dlg-form">
+    <h2 class="dlg-title" id="detail-title"></h2>
+    <div class="dlg-body" id="detail-body"></div>
+    <footer class="dlg-foot">
+      <button class="btn" id="btn-detail-refresh" type="button" data-i18n="web.detailRefresh"></button>
+      <button class="btn primary" id="btn-detail-close" type="button" data-i18n="web.close"></button>
+    </footer>
+  </div>
+</dialog>
+
+<!-- ===================== 通用确认框 ===================== -->
+<dialog id="dlg-confirm" class="dlg dlg-narrow">
+  <div class="dlg-form">
+    <h2 class="dlg-title" id="confirm-title"></h2>
+    <div class="dlg-body" id="confirm-body"></div>
+    <footer class="dlg-foot" id="confirm-foot"></footer>
+  </div>
+</dialog>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="/js/i18n.js"></script>
+<script src="/js/api.js"></script>
+<script src="/js/ui.js"></script>
+<script src="/js/dialogs.js"></script>
+<script src="/js/settings.js"></script>
+<script src="/js/app.js"></script>
+</body>
 </html>

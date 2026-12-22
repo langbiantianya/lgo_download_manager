@@ -221,6 +221,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/auth/login", s.handleLogin)
 	mux.HandleFunc("/auth/logout", s.authed(s.handleLogout))
 	mux.HandleFunc("/auth/me", s.authed(s.handleMe))
+	// 登录方式探测：公开只读端点，前端靠它知道有没有 OAuth、provider 叫什么。
+	mux.HandleFunc("/auth/methods", s.handleAuthMethods)
 	mux.HandleFunc("/auth/oauth/", s.handleOAuth)
 
 	// 业务端点：与 worker 的 httpx 路径完全一致，鉴权后原样转发。

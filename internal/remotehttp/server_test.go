@@ -397,6 +397,11 @@ func TestStaticModeServesFilesAndSPAFallback(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Body.String() != "console.log(1)" {
 		t.Fatalf("GET /assets/app.js = %d %q", rec.Code, rec.Body.String())
 	}
+	// 静态资源必须要求回源校验：前端随二进制分发，浏览器按启发式缓存
+	// 直接用旧副本会让升级后的界面停留在上一版。
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-cache") {
+		t.Fatalf("静态资源 Cache-Control = %q，期望包含 no-cache", cc)
+	}
 	// SPA 前端路由（无扩展名且未命中文件）回退 index.html。
 	rec = do(http.MethodGet, "/tasks/123")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "home") {
@@ -662,5 +667,62 @@ func TestGuardWriterPreservesFlusher(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if !seen || !rec.Flushed {
 		t.Fatalf("Flush 未透传: seen=%v flushed=%v", seen, rec.Flushed)
+	}
+}
+
+// TestAuthMethodsReportsLoginMethods 验证登录方式探测端点。
+//
+// 端点存在的意义是让前端知道「有没有 OAuth、provider 叫什么」：自定义
+// provider 名只有服务端知道，前端猜不出来。同时它不能泄露 issuer /
+// client_id / client_secret——那是未认证端点，不该往外送。
+func TestAuthMethodsReportsLoginMethods(t *testing.T) {
+	s, _ := newTestServer(t, &fakeService{}, nil, nil)
+
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/methods", http.NoBody))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /auth/methods 应回 200，实际 %d", rec.Code)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v (%s)", err, rec.Body.String())
+	}
+	if got["password"] != true {
+		t.Fatalf("密码登录应始终可用，实际 %v", got["password"])
+	}
+	if got["oauth"] != false {
+		t.Fatalf("未配置 OAuth 时 oauth 应为 false，实际 %v", got["oauth"])
+	}
+	if _, ok := got["oauth_provider"]; ok {
+		t.Fatalf("未配置 OAuth 时不该有 oauth_provider: %v", got)
+	}
+
+	// 配置了 OAuth：只报 provider 名，其余配置一概不给。
+	s.cfg.OAuth = &OAuthConfig{
+		Provider:     "myidp",
+		Issuer:       "https://idp.example.com",
+		ClientID:     "demo-client",
+		ClientSecret: "super-secret",
+	}
+	rec = httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/methods", http.NoBody))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /auth/methods 应回 200，实际 %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "myidp") {
+		t.Fatalf("响应应含 provider 名: %s", body)
+	}
+	for _, leak := range []string{"super-secret", "idp.example.com", "demo-client"} {
+		if strings.Contains(body, leak) {
+			t.Fatalf("响应泄露了 %q: %s", leak, body)
+		}
+	}
+
+	// 只接受 GET。
+	rec = httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/auth/methods", http.NoBody))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /auth/methods 应回 405，实际 %d", rec.Code)
 	}
 }

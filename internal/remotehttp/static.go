@@ -123,12 +123,11 @@ func staticHandler(fsys fs.FS) http.Handler {
 		info, err := fs.Stat(fsys, name)
 		switch {
 		case err == nil && info.Mode().IsRegular():
-			fileServer.ServeHTTP(w, r)
+			serveStaticFile(w, r, fileServer)
 		case err == nil && info.IsDir():
 			// 不列目录：目录只尝试其 index.html，否则按 SPA 路由回退。
 			if idx, err := fs.Stat(fsys, path.Join(name, "index.html")); err == nil && idx.Mode().IsRegular() {
-				w.Header().Set("Cache-Control", "no-cache")
-				fileServer.ServeHTTP(w, r)
+				serveStaticFile(w, r, fileServer)
 				return
 			}
 			if path.Ext(name) == "" {
@@ -142,6 +141,18 @@ func staticHandler(fsys fs.FS) http.Handler {
 			http.NotFound(w, r)
 		}
 	})
+}
+
+// serveStaticFile 吐出一个静态资源，并要求浏览器每次都回源校验。
+//
+// 前端资源是随二进制一起分发的：二进制升级后前端也跟着换新。但不给
+// Cache-Control 时浏览器会按「启发式缓存」自行推一个过期时间直接用旧
+// 副本（Go 的 FileServer 只给 Last-Modified），于是升级完还是旧界面，
+// 而且极难排查。no-cache 不是「不缓存」而是「可以缓存，但每次回源
+// 校验」：内容没变就回 304，代价只是一次条件请求。
+func serveStaticFile(w http.ResponseWriter, r *http.Request, fileServer http.Handler) {
+	w.Header().Set("Cache-Control", "no-cache")
+	fileServer.ServeHTTP(w, r)
 }
 
 // serveStaticIndex 返回根目录的 index.html，并禁用缓存，保证前端更新后

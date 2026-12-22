@@ -189,6 +189,26 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleAuthMethods 告诉前端有哪些登录方式。
+//
+// 存在的理由：自定义的 OAuth provider 名只有服务端知道，前端靠猜（探测
+// "oidc"）找不到它——新浏览器上登录页就少了 OAuth 按钮。这里只暴露
+// provider 名，issuer / client_id / client_secret 一概不给：那些是服务端与
+// IdP 之间的事，登录页用不上，也不该由未认证端点泄露。
+func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, "只接受 GET")
+		return
+	}
+	out := map[string]any{"password": true, "oauth": false}
+	if s.cfg.OAuth != nil && s.cfg.OAuth.Provider != "" {
+		out["oauth"] = true
+		out["oauth_provider"] = s.cfg.OAuth.Provider
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // handleLogout 撤销当前会话。
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, u *remoteauth.User) {
 	token, _ := bearer(r.Header.Get("Authorization"))
