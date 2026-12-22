@@ -38,6 +38,7 @@ type helperEngine struct {
 	mu       sync.Mutex
 	settings api.Settings
 	tasks    []*api.Task
+	builtin  api.RemoteBuiltinConfig
 	seq      int
 	events   chan api.Event
 	controls chan api.Message
@@ -155,6 +156,17 @@ func (h *helperEngine) Call(ctx context.Context, method string, in, out any) err
 	case api.MethodBTInfo:
 		d := out.(*api.BTDetail)
 		d.Name = "helper"
+		return nil
+	case api.MethodRemoteBuiltinGet:
+		out.(*api.RemoteBuiltinConfig).Username = "helper-user"
+		return nil
+	case api.MethodRemoteBuiltinConfigure:
+		h.builtin = *in.(*api.RemoteBuiltinConfig)
+		return nil
+	case api.MethodOAuthBindingList:
+		out.(*api.OAuthBindingList).Bindings = nil
+		return nil
+	case api.MethodOAuthBindingDelete:
 		return nil
 	default:
 		return fmt.Errorf("unexpected method %q", method)
@@ -459,6 +471,61 @@ func TestResolveEngineExecutableAndEnvContract(t *testing.T) {
 	for _, c := range cases {
 		if c.got != c.want {
 			t.Errorf("env constant = %q, want %q", c.got, c.want)
+		}
+	}
+}
+
+// TestRemoteManagementMethodsForwardToEngine 验证远程服务的管理方法能经托盘
+// 转发到引擎子进程。
+//
+// 这四个方法（remote_builtin_get/configure、oauth_binding_list/delete）原先
+// 只在 appservice 里实现了：引擎跑在子进程模式时托盘这层没转发，设置页保存
+// 内置用户配置就会回一句「未知方法 remote_builtin_configure」。
+func TestRemoteManagementMethodsForwardToEngine(t *testing.T) {
+	m := newTestManager(t, 10*time.Second, time.Second)
+	defer m.Stop(context.Background())
+
+	ctx := context.Background()
+	out := &api.RemoteBuiltinConfig{}
+	if err := m.Call(ctx, api.MethodRemoteBuiltinGet, &api.Empty{}, out); err != nil {
+		t.Fatalf("remote_builtin_get 应能转发到引擎: %v", err)
+	}
+	if out.Username != "helper-user" {
+		t.Fatalf("remote_builtin_get 结果不对: %+v", out)
+	}
+
+	in := api.RemoteBuiltinConfig{Username: "alice", Password: "secret", Paths: []string{"/data"}}
+	if err := m.Call(ctx, api.MethodRemoteBuiltinConfigure, &in, &api.Empty{}); err != nil {
+		t.Fatalf("remote_builtin_configure 应能转发到引擎: %v", err)
+	}
+
+	list := &api.OAuthBindingList{}
+	if err := m.Call(ctx, api.MethodOAuthBindingList, &api.Empty{}, list); err != nil {
+		t.Fatalf("oauth_binding_list 应能转发到引擎: %v", err)
+	}
+	if err := m.Call(ctx, api.MethodOAuthBindingDelete,
+		&api.OAuthBindingDelete{Provider: "oidc", Subject: "sub-1"}, &api.Empty{}); err != nil {
+		t.Fatalf("oauth_binding_delete 应能转发到引擎: %v", err)
+	}
+}
+
+// TestDispatcherCoversEveryContractMethod 断言托盘这层认识契约里的每个方法。
+//
+// 契约加了新方法而托盘没跟上时，UI 那边报出来的是「未知方法 xxx」——用户
+// 只看到一句没头没尾的错，还以为是配置写错了。这里把契约方法逐个调一遍，
+// 缺哪个都会当场暴露。
+func TestDispatcherCoversEveryContractMethod(t *testing.T) {
+	m := newTestManager(t, 10*time.Second, time.Second)
+	defer m.Stop(context.Background())
+
+	for _, method := range api.CallMethods {
+		spec := api.Spec(method)
+		if spec == nil {
+			t.Fatalf("%s 在契约里没有规格", method)
+		}
+		err := m.Call(context.Background(), method, spec.NewIn(), spec.NewOut())
+		if err != nil && strings.Contains(err.Error(), "未知方法") {
+			t.Errorf("托盘分派不认识契约方法 %s: %v", method, err)
 		}
 	}
 }

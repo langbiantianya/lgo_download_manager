@@ -643,6 +643,56 @@ func (m *Manager) Call(ctx context.Context, method string, in, out any) error {
 			*res = *d
 			return nil
 
+		case api.MethodRemoteBuiltinGet:
+			if _, ok := in.(*api.Empty); !ok {
+				return fmt.Errorf("enginemgr: remote_builtin_get 参数类型不对")
+			}
+			res, ok := out.(*api.RemoteBuiltinConfig)
+			if !ok {
+				return fmt.Errorf("enginemgr: remote_builtin_get 结果类型不对")
+			}
+			cfg, err := c.RemoteBuiltinGet()
+			if err != nil {
+				return err
+			}
+			*res = cfg
+			return nil
+
+		case api.MethodRemoteBuiltinConfigure:
+			p, ok := in.(*api.RemoteBuiltinConfig)
+			if !ok {
+				return fmt.Errorf("enginemgr: remote_builtin_configure 参数类型不对")
+			}
+			if _, ok := out.(*api.Empty); !ok {
+				return fmt.Errorf("enginemgr: remote_builtin_configure 结果类型不对")
+			}
+			return c.RemoteBuiltinConfigure(*p)
+
+		case api.MethodOAuthBindingList:
+			if _, ok := in.(*api.Empty); !ok {
+				return fmt.Errorf("enginemgr: oauth_binding_list 参数类型不对")
+			}
+			res, ok := out.(*api.OAuthBindingList)
+			if !ok {
+				return fmt.Errorf("enginemgr: oauth_binding_list 结果类型不对")
+			}
+			list, err := c.OAuthBindingList()
+			if err != nil {
+				return err
+			}
+			*res = list
+			return nil
+
+		case api.MethodOAuthBindingDelete:
+			p, ok := in.(*api.OAuthBindingDelete)
+			if !ok {
+				return fmt.Errorf("enginemgr: oauth_binding_delete 参数类型不对")
+			}
+			if _, ok := out.(*api.Empty); !ok {
+				return fmt.Errorf("enginemgr: oauth_binding_delete 结果类型不对")
+			}
+			return c.OAuthBindingDelete(*p)
+
 		case api.MethodStreamMessages:
 			return fmt.Errorf("enginemgr: 方法 %q 不走通用分派", method)
 

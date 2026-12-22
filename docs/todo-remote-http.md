@@ -177,7 +177,10 @@
 - [x] 引擎接线：`lgdm-engine` 启动监督者（`remotehttp.Manager`）+ 设置保存热重启；  
   认证库 `auth.sqlite`；worker 子进程通过 `LDM_REMOTE_WORKER` 标记避免抢监听
 - [x] 契约新增管理方法：`remote_builtin_get/configure`、`oauth_binding_list/delete`  
-  （api/proto/两种传输/openapi 同步）
+  （api/proto/两种传输/openapi 同步）；托盘侧（`enginemgr`）同样要转发这四个方法——  
+  引擎跑在子进程模式时设置页保存内置用户配置走的是托盘这层，漏转发只会报  
+  一句「未知方法 remote_builtin_configure」；`internal/enginemgr` 有覆盖测试逐个  
+  调契约方法，缺哪个当场暴露
 - [x] 验收：内置用户拥有全部 api 功能且与桌面数据互通；设置保存后监听热重启；端口占用报错不中断旧监听。  
   （worker 池并发/串行启动与真实子进程已有测试；跨 uid setuid 降权已在 Alpine 真实 root/shadow 环境实测，
   见「Alpine 真实环境验证」与「验收清单（已执行验证）」。）
