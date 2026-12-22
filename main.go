@@ -124,6 +124,7 @@ func main() {
 	light := flag.Bool("light", false, "force lightweight mode (destroy UI on close)")
 	debugFlag := flag.Bool("debug", false, "log to stderr instead of rotating file (also enables pprof on 127.0.0.1:6060)")
 	remoteSystemAuth := flag.Bool("remote-system-auth", false, "enable system account authentication for the remote HTTP service (Linux, needs root or shadow group)")
+	remoteTrustProxy := flag.Bool("remote-trust-proxy", false, "trust X-Forwarded-For/Proto headers for the remote HTTP service (only enable behind a trusted reverse proxy)")
 	autostartSilent := flag.Bool("autostart", false, "legacy OS login autostart flag (initial visibility follows the start-minimized setting)")
 	rpcListen := flag.String("rpc-listen", "", "UI channel listen address (unix:<path> or tcp:<host:port>)")
 	flag.Parse()
@@ -237,10 +238,15 @@ func main() {
 		ConfigDir:        *configPath,
 		Light:            *light,
 		RemoteSystemAuth: *remoteSystemAuth,
+		RemoteTrustProxy: *remoteTrustProxy,
 	})
 	if *remoteSystemAuth {
 		// UI 子进程继承托盘环境，设置页据此显示「系统认证已启用」。
 		_ = os.Setenv(api.RemoteSystemAuthEnv, "1")
+	}
+	if *remoteTrustProxy {
+		// 同理，设置页显示「反代信任已启用」；引擎侧的实现在 CLI 参数里。
+		_ = os.Setenv(api.RemoteTrustProxyEnv, "1")
 	}
 	if err := eng.Ensure(ctx); err != nil {
 		logging.Fatalf("engine: %v", err)

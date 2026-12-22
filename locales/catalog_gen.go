@@ -5071,6 +5071,54 @@ func (msgs Messages) SettingsRemoteSystemAuthDisabled() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteSystemAuthDisabled", nil)
 }
 
+// SettingsRemoteTrustProxyEnabled says "反代信任已启用"
+// in the language the app shows.
+func SettingsRemoteTrustProxyEnabled() string {
+	return In(i18n.Locale()).SettingsRemoteTrustProxyEnabled()
+}
+
+// SettingsRemoteTrustProxyEnabled says "反代信任已启用"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteTrustProxyEnabled() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteTrustProxyEnabled", nil)
+}
+
+// SettingsRemoteTrustProxyDisabled says "反代信任未启用（需要 --remote-trust-proxy）"
+// in the language the app shows.
+func SettingsRemoteTrustProxyDisabled() string {
+	return In(i18n.Locale()).SettingsRemoteTrustProxyDisabled()
+}
+
+// SettingsRemoteTrustProxyDisabled says "反代信任未启用（需要 --remote-trust-proxy）"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteTrustProxyDisabled() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteTrustProxyDisabled", nil)
+}
+
+// SettingsRemoteNonLoopbackConfirmTitle says "绑定到非回环地址？"
+// in the language the app shows.
+func SettingsRemoteNonLoopbackConfirmTitle() string {
+	return In(i18n.Locale()).SettingsRemoteNonLoopbackConfirmTitle()
+}
+
+// SettingsRemoteNonLoopbackConfirmTitle says "绑定到非回环地址？"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteNonLoopbackConfirmTitle() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteNonLoopbackConfirmTitle", nil)
+}
+
+// SettingsRemoteNonLoopbackConfirmMessage says "该地址会把远程服务暴露到局域网或公网。请先配置内置用户或开启系统认证，并确保前面有可信的反向代理或 TLS。"
+// in the language the app shows.
+func SettingsRemoteNonLoopbackConfirmMessage() string {
+	return In(i18n.Locale()).SettingsRemoteNonLoopbackConfirmMessage()
+}
+
+// SettingsRemoteNonLoopbackConfirmMessage says "该地址会把远程服务暴露到局域网或公网。请先配置内置用户或开启系统认证，并确保前面有可信的反向代理或 TLS。"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteNonLoopbackConfirmMessage() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteNonLoopbackConfirmMessage", nil)
+}
+
 // SettingsRemoteBindProviderLabel says "Provider"
 // in the language the app shows.
 func SettingsRemoteBindProviderLabel() string {

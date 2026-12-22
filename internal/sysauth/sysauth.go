@@ -21,6 +21,7 @@ import (
 	"os/user"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-encryptions/unixcrypt"
 	yescrypt "github.com/openwall/yescrypt-go"
@@ -35,6 +36,7 @@ const DefaultShadowPath = "/etc/shadow"
 var (
 	ErrUserNotFound = errors.New("sysauth: 系统用户不存在")
 	ErrLocked       = errors.New("sysauth: 系统账号已锁定或无密码")
+	ErrExpired      = errors.New("sysauth: 系统账号已过期")
 	ErrUnsupported  = errors.New("sysauth: 不支持的 shadow 哈希格式")
 	ErrPrivilege    = errors.New("sysauth: 无法读取 shadow（需要 root 或 shadow 组权限）")
 	ErrRootWorker   = errors.New("sysauth: 拒绝以 root 身份运行系统用户 worker")
@@ -68,7 +70,7 @@ func New(path string) (*Authenticator, error) {
 var _ remoteauth.SystemAuthenticator = (*Authenticator)(nil)
 
 // Authenticate 校验系统账号密码，成功返回 uid/gid/home。用户名不存在、
-// 账号锁定与密码错误都返回错误，由调用方统一转成 401，避免枚举差异。
+// 账号锁定、账号过期与密码错误都返回错误，由调用方统一转成 401，避免枚举差异。
 func (a *Authenticator) Authenticate(username, password string) (remoteauth.SystemUserInfo, error) {
 	if a == nil {
 		return remoteauth.SystemUserInfo{}, errors.New("sysauth: 认证器未初始化")
@@ -76,11 +78,16 @@ func (a *Authenticator) Authenticate(username, password string) (remoteauth.Syst
 	if !validUsername(username) {
 		return remoteauth.SystemUserInfo{}, ErrUserNotFound
 	}
-	hash, err := a.readHash(username)
+	entry, err := a.readEntry(username)
 	if err != nil {
 		return remoteauth.SystemUserInfo{}, err
 	}
-	ok, err := verifyHash(password, hash)
+	if expired, err := entry.expired(); err != nil {
+		return remoteauth.SystemUserInfo{}, err
+	} else if expired {
+		return remoteauth.SystemUserInfo{}, ErrExpired
+	}
+	ok, err := verifyHash(password, entry.hash)
 	if err != nil {
 		return remoteauth.SystemUserInfo{}, err
 	}
@@ -88,6 +95,33 @@ func (a *Authenticator) Authenticate(username, password string) (remoteauth.Syst
 		return remoteauth.SystemUserInfo{}, errors.New("sysauth: 密码错误")
 	}
 	return a.Lookup(username)
+}
+
+// AccountUsable 报告系统账号当前是否可用于登录：存在、未锁定（有可用密码
+// 哈希）、未过期。锁定账号（passwd -l、无密码、服务账号占位哈希）与过期
+// 账号都返回 false——它们不该通过任何登录路径拿到会话。
+//
+// 与 Authenticate 的区别：这里不需要密码，只看账号状态；OAuth 绑定已存在
+// 系统账号时用它做准入判断，避免锁定账号被 OAuth 绑定绕过。
+func (a *Authenticator) AccountUsable(username string) (bool, error) {
+	if a == nil {
+		return false, errors.New("sysauth: 认证器未初始化")
+	}
+	if !validUsername(username) {
+		return false, ErrUserNotFound
+	}
+	entry, err := a.readEntry(username)
+	if err != nil {
+		if errors.Is(err, ErrLocked) {
+			return false, nil
+		}
+		return false, err
+	}
+	expired, err := entry.expired()
+	if err != nil {
+		return false, err
+	}
+	return !expired, nil
 }
 
 // Lookup 只取 uid/gid/home，用于 OAuth 绑定已存在系统账号的场景。
@@ -114,15 +148,32 @@ func (a *Authenticator) Lookup(username string) (remoteauth.SystemUserInfo, erro
 	return remoteauth.SystemUserInfo{UID: uid, GID: gid, HomeDir: u.HomeDir}, nil
 }
 
-// readHash 从 shadow 里取对应用户的密码字段。每次都重新读文件，
-// 这样管理员改密/锁定账号监督者无需重启。
-func (a *Authenticator) readHash(username string) (string, error) {
+// shadowEntry 是 shadow 里一个账号的关键字段。
+type shadowEntry struct {
+	hash string
+	// expires 是账号过期日期（自 1970-01-01 起的天数）；0 表示永不过期。
+	expires int64
+}
+
+// expired 报告账号是否已过期。shadow 的过期字段格式非法时按不过期处理：
+// 宁可放行一个格式异常的账号，也不要因为读不懂就锁死正常用户。
+func (e shadowEntry) expired() (bool, error) {
+	if e.expires <= 0 {
+		return false, nil
+	}
+	today := time.Now().Unix() / 86400
+	return e.expires < today, nil
+}
+
+// readEntry 从 shadow 里取对应账号的密码哈希与过期日期。每次都重新读文件，
+// 这样管理员改密/锁定/解锁账号后监督者无需重启。
+func (a *Authenticator) readEntry(username string) (shadowEntry, error) {
 	f, err := os.Open(a.shadowPath)
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
-			return "", fmt.Errorf("%w: %s: %v", ErrPrivilege, a.shadowPath, err)
+			return shadowEntry{}, fmt.Errorf("%w: %s: %v", ErrPrivilege, a.shadowPath, err)
 		}
-		return "", fmt.Errorf("sysauth: 打开 shadow: %w", err)
+		return shadowEntry{}, fmt.Errorf("sysauth: 打开 shadow: %w", err)
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
@@ -133,14 +184,21 @@ func (a *Authenticator) readHash(username string) (string, error) {
 		}
 		h := strings.TrimSpace(fields[1])
 		if h == "" || h == "x" || h == "*" || strings.HasPrefix(h, "!") || strings.HasPrefix(h, "*") {
-			return "", ErrLocked
+			return shadowEntry{}, ErrLocked
 		}
-		return h, nil
+		entry := shadowEntry{hash: h}
+		// shadow 第 8 个字段（索引 7）是账号过期日期；格式非法时留 0。
+		if len(fields) > 7 {
+			if v, err := strconv.ParseInt(strings.TrimSpace(fields[7]), 10, 64); err == nil {
+				entry.expires = v
+			}
+		}
+		return entry, nil
 	}
 	if err := sc.Err(); err != nil {
-		return "", fmt.Errorf("sysauth: 读取 shadow: %w", err)
+		return shadowEntry{}, fmt.Errorf("sysauth: 读取 shadow: %w", err)
 	}
-	return "", ErrUserNotFound
+	return shadowEntry{}, ErrUserNotFound
 }
 
 // verifyHash 按 crypt 前缀分派，比较全程常数时间。

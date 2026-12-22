@@ -10,8 +10,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"lgo_download_manager/internal/remoteauth"
 )
@@ -95,5 +97,57 @@ func TestValidUsername(t *testing.T) {
 		if validUsername(name) {
 			t.Fatalf("%q 应当非法", name)
 		}
+	}
+}
+
+// TestAccountUsableRejectsLockedAndExpired 验证锁定与过期账号既不能登录，
+// 也不能通过 AccountUsable 被 OAuth 绑定。
+func TestAccountUsableRejectsLockedAndExpired(t *testing.T) {
+	yesterday := time.Now().Unix()/86400 - 1
+	tomorrow := time.Now().Unix()/86400 + 1
+	hash := "$6$abc123$658Dwx.o8ZaF5yCkRyY/MrvTU271tISGpwvd6zNaAjewb8ayeuf4FxTkJ60ipw4l7UGpyAJy40AGqB3EH4P3L0"
+	shadow := filepath.Join(t.TempDir(), "shadow")
+	content := strings.Join([]string{
+		"alice:" + hash + ":19000:0:99999:7:::",
+		"locked:!:19000:0:99999:7:::",
+		"nopass:*:19000:0:99999:7:::",
+		"expired:" + hash + ":19000:0:99999:7::" + strconv.FormatInt(yesterday, 10) + ":",
+		"future:" + hash + ":19000:0:99999:7::" + strconv.FormatInt(tomorrow, 10) + ":",
+	}, "\n") + "\n"
+	if err := os.WriteFile(shadow, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(shadow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.lookup = func(name string) (remoteauth.SystemUserInfo, error) {
+		return remoteauth.SystemUserInfo{UID: 1000, GID: 1000, HomeDir: "/home/" + name}, nil
+	}
+
+	for _, name := range []string{"alice", "future"} {
+		usable, err := a.AccountUsable(name)
+		if err != nil || !usable {
+			t.Fatalf("%q 应当可用: usable=%v err=%v", name, usable, err)
+		}
+	}
+	for _, name := range []string{"locked", "nopass", "expired"} {
+		usable, err := a.AccountUsable(name)
+		if err != nil {
+			t.Fatalf("%q 查询出错: %v", name, err)
+		}
+		if usable {
+			t.Fatalf("%q 不应可用", name)
+		}
+	}
+	if _, err := a.AccountUsable("nobody"); !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("未知用户应当拒绝: %v", err)
+	}
+	// 过期账号即便密码正确也不能登录。
+	if _, err := a.Authenticate("expired", "secret"); !errors.Is(err, ErrExpired) {
+		t.Fatalf("过期账号应当拒绝登录: %v", err)
+	}
+	if _, err := a.Authenticate("future", "secret"); err != nil {
+		t.Fatalf("未过期账号应当可以登录: %v", err)
 	}
 }

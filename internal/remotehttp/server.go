@@ -19,6 +19,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -71,9 +72,17 @@ type Server struct {
 	http      *http.Server
 	local     http.Handler // 内置用户的进程内业务 handler
 	tlsConfig *tls.Config  // nil 表示明文 HTTP
+	staticFS  fs.FS        // api_static 模式的静态资源源（内嵌资源或目录覆盖）
 
 	oauthMu     sync.Mutex
 	oauthStates map[string]oauthState
+	oauthEP     oauthEndpoints // 缓存的 OIDC discovery 端点
+	oauthEPAt   time.Time
+
+	oauthStartLimiter *oauthStartLimiter
+	// verifySem 是密码校验的并发闸门：argon2id 每次要占 64 MiB、shadow
+	// crypt 也要消耗 CPU，不限量并发等于把监督者变成 DoS 放大器。
+	verifySem chan struct{}
 }
 
 // NewServer 构造监督者。依赖缺失时返回错误，避免运行时才崩。
@@ -93,18 +102,15 @@ func NewServer(cfg Config) (*Server, error) {
 	if cfg.Mode != ModeAPI && cfg.Mode != ModeAPIStatic {
 		return nil, errors.New("remotehttp: 未知服务模式 " + string(cfg.Mode))
 	}
+	// 静态资源源：默认内嵌前端资源，未内嵌或显式配置目录时按目录托管。
+	var staticFS fs.FS
 	if cfg.Mode == ModeAPIStatic {
 		cfg.StaticDir = strings.TrimSpace(cfg.StaticDir)
-		if cfg.StaticDir == "" {
-			return nil, errors.New("remotehttp: api_static 模式必须配置静态资源目录")
-		}
-		fi, err := os.Stat(cfg.StaticDir)
+		fsys, err := staticSource(cfg)
 		if err != nil {
-			return nil, errors.New("remotehttp: 静态资源目录不可用: " + err.Error())
+			return nil, err
 		}
-		if !fi.IsDir() {
-			return nil, errors.New("remotehttp: 静态资源目录不是目录: " + cfg.StaticDir)
-		}
+		staticFS = fsys
 	}
 	if cfg.Limiter == nil {
 		cfg.Limiter = remoteauth.NewLoginLimiter()
@@ -124,22 +130,26 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 非回环绑定必须有认证来源：至少配置好内置用户，或启用系统认证。
-	// 否则服务会把无密码的 api 直接暴露到局域网。
-	if !isLoopbackHost(cfg.Host) && cfg.SystemAuth == nil && cfg.OAuth == nil {
+	// 非回环绑定必须有认证来源：内置用户或系统认证至少有一个可用。
+	// OAuth 只绑定已有账号、从不建号，单独配置它并不会带来任何可登录的
+	// 账号，因此不能算作认证来源。否则服务会把无密码的 api 直接暴露到局域网。
+	if !isLoopbackHost(cfg.Host) && cfg.SystemAuth == nil {
 		builtin, err := cfg.AuthDB.GetBuiltinUser()
 		if err != nil {
 			return nil, errors.New("remotehttp: 校验内置用户失败")
 		}
 		if builtin == nil {
-			return nil, errors.New("remotehttp: 非回环绑定必须先配置内置用户、OAuth 或启用系统认证")
+			return nil, errors.New("remotehttp: 非回环绑定必须先配置内置用户或启用系统认证")
 		}
 	}
 	return &Server{
-		cfg:         cfg,
-		local:       httpx.NewInProcessHandler(cfg.LocalHandler),
-		tlsConfig:   tlsConfig,
-		oauthStates: make(map[string]oauthState),
+		cfg:               cfg,
+		local:             httpx.NewInProcessHandler(cfg.LocalHandler),
+		tlsConfig:         tlsConfig,
+		staticFS:          staticFS,
+		oauthStates:       make(map[string]oauthState),
+		oauthStartLimiter: newOAuthStartLimiter(),
+		verifySem:         make(chan struct{}, maxConcurrentVerifies),
 	}, nil
 }
 
@@ -216,10 +226,10 @@ func (s *Server) routes() http.Handler {
 	// 业务端点：与 worker 的 httpx 路径完全一致，鉴权后原样转发。
 	mux.HandleFunc(servicePrefix, s.authed(s.handleProxy))
 
-	// 静态资源：仅 api_static 模式托管 RemoteStaticDir 下的文件；业务与认证
-	// 前缀由上面更具体的路由优先匹配，默认模式对未知路径返回 404。
+	// 静态资源：仅 api_static 模式托管前端资源（默认内嵌，目录为显式覆盖）；
+	// 业务与认证前缀由上面更具体的路由优先匹配，默认模式对未知路径返回 404。
 	if s.cfg.Mode == ModeAPIStatic {
-		mux.Handle("/", staticHandler(s.cfg.StaticDir))
+		mux.Handle("/", staticHandler(s.staticFS))
 	} else {
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "未知路径 "+r.URL.Path)

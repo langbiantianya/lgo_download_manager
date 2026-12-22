@@ -81,6 +81,8 @@ func (fakeSystemAuth) Lookup(_ string) (SystemUserInfo, error) {
 	return SystemUserInfo{UID: 1000, GID: 1000, HomeDir: "/home/sysuser"}, nil
 }
 
+func (fakeSystemAuth) AccountUsable(_ string) (bool, error) { return true, nil }
+
 func newTestServer(t *testing.T, svc *fakeService, sysAuth SystemAuthenticator, pool WorkerPool) (*Server, *remoteauth.DB) {
 	t.Helper()
 	db, err := remoteauth.Open(filepath.Join(t.TempDir(), "auth.sqlite"))
@@ -267,6 +269,65 @@ func TestDisabledUserForbidden(t *testing.T) {
 	}
 }
 
+// TestSystemUserLoginRejectedWhenAuthDisabled 验证系统认证未开启时，系统账号
+// 登录按认证失败处理（401），不用 403 泄露「这个用户名是系统用户」。
+func TestSystemUserLoginRejectedWhenAuthDisabled(t *testing.T) {
+	s, db := newTestServer(t, &fakeService{}, nil, nil)
+	if _, err := db.CreateSystemUser("sysuser"); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]string{"username": "sysuser", "password": "secret"})
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(string(body)))
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("系统认证未开启时系统用户登录应返回 401，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestBusinessEndpointRejectsGET 验证业务端点只接受 POST：进程内通道与
+// worker 通道的方法语义保持一致，写操作不会被 GET 触发。
+func TestBusinessEndpointRejectsGET(t *testing.T) {
+	s, _ := newTestServer(t, &fakeService{}, nil, nil)
+	token := login(t, s, "alice", "secret")
+	req := httptest.NewRequest(http.MethodGet, servicePrefix+api.MethodList, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET 业务端点应返回 405，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestLoginRejectsWhenVerifiesSaturated 验证密码校验并发有上限：闸门占满时
+// 登录请求按 429 拒绝，不排队无限堆积。
+func TestLoginRejectsWhenVerifiesSaturated(t *testing.T) {
+	s, _ := newTestServer(t, &fakeService{}, nil, nil)
+	// 占满校验名额。
+	for i := 0; i < maxConcurrentVerifies; i++ {
+		s.verifySem <- struct{}{}
+	}
+	prev := verifyWaitTimeout
+	verifyWaitTimeout = 200 * time.Millisecond
+	defer func() { verifyWaitTimeout = prev }()
+	body, _ := json.Marshal(map[string]string{"username": "alice", "password": "secret"})
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(string(body)))
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		s.routes().ServeHTTP(rec, req)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(verifyWaitTimeout + 2*time.Second):
+		t.Fatal("登录请求没有在超时后返回")
+	}
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("校验名额耗尽时应返回 429，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestLogoutRevokesSession(t *testing.T) {
 	s, _ := newTestServer(t, &fakeService{}, nil, nil)
 	token := login(t, s, "alice", "secret")
@@ -371,13 +432,85 @@ func TestStaticModeRejectsTraversalOutsideRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(parent, "secret.txt"), []byte("TOP-SECRET"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h := staticHandler(root)
+	fsys, err := staticSource(Config{StaticDir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := staticHandler(fsys)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.URL.Path = "/../secret.txt"
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if strings.Contains(rec.Body.String(), "TOP-SECRET") {
 		t.Fatalf("路径穿越泄露了根目录外的文件: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// TestStaticModeRejectsSymlinkOutsideRoot 验证软链接不能把读取带出根目录：
+// 目录里指向外部文件的软链必须 404。
+func TestStaticModeRejectsSymlinkOutsideRoot(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "web")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(parent, "secret.txt")
+	if err := os.WriteFile(outside, []byte("TOP-SECRET"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link.txt")); err != nil {
+		t.Skipf("当前环境不支持软链接: %v", err)
+	}
+	fsys, err := staticSource(Config{StaticDir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := staticHandler(fsys)
+	req := httptest.NewRequest(http.MethodGet, "/link.txt", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if strings.Contains(rec.Body.String(), "TOP-SECRET") {
+		t.Fatalf("软链接泄露了根目录外的文件: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// TestStaticModeServesEmbeddedAssets 验证未配置目录时托管内嵌的前端资源，
+// 不读文件系统。
+func TestStaticModeServesEmbeddedAssets(t *testing.T) {
+	db, err := remoteauth.Open(filepath.Join(t.TempDir(), "auth.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s, err := NewServer(Config{
+		Host: "127.0.0.1", Port: 18080, Mode: ModeAPIStatic,
+		AuthDB: db, LocalHandler: &fakeService{},
+	})
+	if err != nil {
+		t.Fatalf("内嵌资源应可直接托管: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "LGDM Remote") {
+		t.Fatalf("内嵌首页 = %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// TestStaticModeRejectsSensitiveDir 验证系统目录不能被当作静态资源根目录。
+func TestStaticModeRejectsSensitiveDir(t *testing.T) {
+	db, err := remoteauth.Open(filepath.Join(t.TempDir(), "auth.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, dir := range []string{"/etc", "/etc/lgdm", "/", "/proc"} {
+		if _, err := NewServer(Config{
+			Host: "127.0.0.1", Port: 18080, Mode: ModeAPIStatic, StaticDir: dir,
+			AuthDB: db, LocalHandler: &fakeService{},
+		}); err == nil {
+			t.Fatalf("静态目录 %s 应被拒绝", dir)
+		}
 	}
 }
 
@@ -392,9 +525,9 @@ func TestStaticModeRequiresValidDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, dir := range map[string]string{
-		"空目录":  "",
 		"不存在":  filepath.Join(t.TempDir(), "missing"),
 		"不是目录": file,
+		"相对路径": "relative/dir",
 	} {
 		if _, err := NewServer(Config{
 			Host: "127.0.0.1", Port: 18080, Mode: ModeAPIStatic, StaticDir: dir,

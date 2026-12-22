@@ -8,11 +8,13 @@ package ui
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
@@ -60,6 +62,10 @@ var GlobalSettings api.Settings
 // 防止切语言后的 OnChanged 链把 SaveSettings 反复推回业务侧造成
 // 无限循环。svc/onChange/suppressPersist 任一为 nil 时对应分支跳过,
 // 老调用方可以继续用 nil 调用。
+// lastPersistErr 记录上一次已经弹过的保存错误，同一条错误只弹一次，避免
+// 用户连续输入时被同一个对话框反复打断。
+var lastPersistErr string
+
 func settingsPersist(svc rpc.Client, onChange func(), suppressPersist func() bool) {
 	// applyLanguage 重建设置页期间,控件重建会重新注册 Watch/写回信号,
 	// 由此产生的写入会再次调用 SaveSettings——业务侧 dispatch 又推送
@@ -73,6 +79,14 @@ func settingsPersist(svc rpc.Client, onChange func(), suppressPersist func() boo
 	}
 	if err := svc.SaveSettings(GlobalSettings); err != nil {
 		logging.Printf("ui: save settings: %v", err)
+		// 远程监听端口占用、静态目录非法、TLS 证书无效等保存副作用错误要
+		// 弹给用户看：只写日志的话，设置看起来保存了其实没生效。
+		if msg := err.Error(); msg != lastPersistErr {
+			lastPersistErr = msg
+			showErrorDialog(globalWin, err)
+		}
+	} else {
+		lastPersistErr = ""
 	}
 	if onChange != nil {
 		onChange()
@@ -583,9 +597,52 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		}
 	})
 	remoteHost := ui.NewSignal(GlobalSettings.RemoteHost)
+	// 非回环绑定会把远程服务暴露到网络：写入设置前先弹一次确认，取消则把
+	// 输入框改回原值。输入过程逐字符变化，先做短暂停顿再判定，避免每敲一个
+	// 字符弹一次框；已确认过的同一个地址不再重复弹。
+	var hostWarnedFor string
+	hostCheckGen := 0
+	var hostTimer *time.Timer
+	applyRemoteHost := func(host string) {
+		if host == "" || isLoopbackHostUI(host) || host == hostWarnedFor {
+			GlobalSettings.RemoteHost = host
+			persist()
+			return
+		}
+		prev := GlobalSettings.RemoteHost
+		showConfirmCancelDialog(globalWin,
+			locales.SettingsRemoteNonLoopbackConfirmTitle(),
+			locales.SettingsRemoteNonLoopbackConfirmMessage(),
+			locales.CommonOk(),
+			func() {
+				hostWarnedFor = host
+				GlobalSettings.RemoteHost = host
+				persist()
+			},
+			func() {
+				// 用户取消：把输入框改回原值；原值已写入设置，不触发保存。
+				hostCheckGen++
+				remoteHost.Set(prev)
+			})
+	}
 	watchChange(remoteHost, func(v string) {
-		GlobalSettings.RemoteHost = strings.TrimSpace(v)
-		persist()
+		host := strings.TrimSpace(v)
+		if host == GlobalSettings.RemoteHost {
+			return // 回退到原值，无需保存
+		}
+		hostCheckGen++
+		gen := hostCheckGen
+		if hostTimer != nil {
+			hostTimer.Stop()
+		}
+		hostTimer = time.AfterFunc(500*time.Millisecond, func() {
+			postMain(func() {
+				if gen != hostCheckGen {
+					return
+				}
+				applyRemoteHost(host)
+			})
+		})
 	})
 	remotePort := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.RemotePort))
 	bindIntSetting(remotePort, 1, 65535, func(n int) {
@@ -679,7 +736,7 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		builtinStatus.Set(locales.SettingsRemoteUserSaved())
 	}
 
-	// OAuth 绑定列表只读展示；解绑入口在 P3 的 OAuth 流程里接上。
+	// OAuth 绑定列表只读展示；解绑入口在下方（provider + subject）。
 	bindingsText := ui.NewSignal(locales.SettingsRemoteBindingNone())
 	refreshBindings := func() {
 		if svc == nil {
@@ -1188,6 +1245,13 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 					ui.Text(locales.SettingsRemoteSystemAuthDisabled())
 				}
 			})
+			ui.Field("", func() {
+				if os.Getenv(api.RemoteTrustProxyEnv) == "1" {
+					ui.Text(locales.SettingsRemoteTrustProxyEnabled())
+				} else {
+					ui.Text(locales.SettingsRemoteTrustProxyDisabled())
+				}
+			})
 		})
 	}
 
@@ -1273,6 +1337,16 @@ func remoteModeFromLabel(lbl string) (string, bool) {
 		return api.RemoteModeAPIStatic, true
 	}
 	return "", false
+}
+
+// isLoopbackHostUI 判定监听地址是否回环，口径与引擎侧 remotehttp 一致：
+// 空值、localhost、回环 IP 都是回环；其余（含域名）按非回环处理，需要确认。
+func isLoopbackHostUI(host string) bool {
+	if host == "" || host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // proxyModeLabel 返回代理模式在当前语言下的显示标签。

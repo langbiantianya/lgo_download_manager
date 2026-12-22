@@ -63,6 +63,7 @@ func main() {
 	light := flag.Bool("light", false, "force lightweight mode (destroy UI on close)")
 	debugFlag := flag.Bool("debug", false, "log to stderr instead of rotating file")
 	remoteSystemAuth := flag.Bool("remote-system-auth", false, "enable /etc/shadow system account login for the remote HTTP service")
+	remoteTrustProxy := flag.Bool("remote-trust-proxy", false, "trust X-Forwarded-For/Proto headers for the remote HTTP service (only behind a trusted reverse proxy)")
 	flag.Parse()
 
 	if *debugFlag {
@@ -208,6 +209,7 @@ func main() {
 			SystemAuth:   sysAuth,
 			Pool:         pool,
 			DataRoot:     dataRoot,
+			TrustProxy:   *remoteTrustProxy,
 		})
 		settings.SetRemoteApplier(func(st store.Settings) error { return remoteMgr.Apply(st) })
 		defer settings.SetRemoteApplier(nil)

@@ -66,6 +66,9 @@ type Config struct {
 	Light bool
 	// RemoteSystemAuth 对应 --remote-system-auth：仅 CLI 开启系统账号认证。
 	RemoteSystemAuth bool
+	// RemoteTrustProxy 对应 --remote-trust-proxy：仅在可信反代之后开启，
+	// 让远程服务采信 X-Forwarded-For/Proto（客户端 IP 与回调协议）。
+	RemoteTrustProxy bool
 	// Executable 可覆盖同目录 lgdm-engine 的默认查找；主要供测试使用。
 	Executable string
 	// Transport 可覆盖托盘与引擎之间的传输协议；缺省 http（JSON 契约
@@ -83,6 +86,7 @@ type Manager struct {
 	configDir        string
 	light            bool
 	remoteSystemAuth bool
+	remoteTrustProxy bool
 	exe              string
 	transport        string
 	idleTimeout      time.Duration
@@ -148,6 +152,7 @@ func New(cfg Config) *Manager {
 		configDir:        cfg.ConfigDir,
 		light:            cfg.Light,
 		remoteSystemAuth: cfg.RemoteSystemAuth,
+		remoteTrustProxy: cfg.RemoteTrustProxy,
 		exe:              cfg.Executable,
 		transport:        transport,
 		idleTimeout:      idle,
@@ -719,6 +724,9 @@ func (m *Manager) startLocked(ctx context.Context) error {
 	}
 	if m.remoteSystemAuth {
 		args = append(args, "-remote-system-auth")
+	}
+	if m.remoteTrustProxy {
+		args = append(args, "-remote-trust-proxy")
 	}
 	cmd := exec.Command(exe, args...)
 	cmd.Env = append(os.Environ(),

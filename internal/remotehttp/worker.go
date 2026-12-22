@@ -449,7 +449,14 @@ func workerEnv(id WorkerIdentity, sock, token string) []string {
 
 // dialWorker 连到 worker 的 httpx，带短重试等待进程就绪。
 // wantUID/wantGID 为 -1 时不校验 socket 属主（内置用户随服务账号运行）。
+//
+// 顺序很关键：先把 socket 文件的权限与属主校验过，再握手。握手请求里带着
+// worker 的 Bearer token，通道身份没确认就把凭据递出去，等于把凭据交给了
+// 一个还不知道是谁的监听者。
 func dialWorker(ctx context.Context, sock, token string, wantUID, wantGID int) (*WorkerHandle, error) {
+	if err := waitSocketReady(sock, wantUID, wantGID, socketReadyTimeout); err != nil {
+		return nil, err
+	}
 	a := addr.Addr{Network: "unix", Address: sock}
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -483,12 +490,6 @@ func dialWorker(ctx context.Context, sock, token string, wantUID, wantGID int) (
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
-				// 握手成功后校验 socket 文件的权限与属主：确保只有该 worker
-				// 的运行身份能读这个 socket，其他用户进程无法访问。
-				if verifyErr := verifySocketPrivate(sock, wantUID, wantGID); verifyErr != nil {
-					tr.CloseIdleConnections()
-					return nil, verifyErr
-				}
 				return &WorkerHandle{client: client, baseURL: base, token: token}, nil
 			}
 			lastErr = fmt.Errorf("worker 握手返回 HTTP %d", resp.StatusCode)

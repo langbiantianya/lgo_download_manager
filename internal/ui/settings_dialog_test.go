@@ -16,10 +16,12 @@
 package ui
 
 import (
+	"errors"
 	"strconv"
 	"sync/atomic"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
@@ -279,6 +281,103 @@ func TestLanguageSelectSwitchPersistsChosenLanguage(t *testing.T) {
 		t.Fatalf("persist 调用 %d 次，期望恰好 1 次", persists)
 	}
 }
+
+// TestBuildSettingsContent_RemotePaneFields 锁定「远程服务」页签的配置项：
+// 开关、模式、监听地址/端口、TLS、状态、内置用户、OAuth 配置与绑定、
+// 系统认证与反代信任状态行都要在。
+func TestBuildSettingsContent_RemotePaneFields(t *testing.T) {
+	settingsTestLocale(t, "en")
+	settingsTestSettings(t, api.Settings{
+		DefaultSaveDir: "/tmp", RemoteHost: api.DefaultRemoteHost, RemotePort: api.DefaultRemotePort,
+	})
+	tt := ui.NewTester(func() { buildSettingsContent(nil, nil, nil, nil) }, 1000, 1400)
+	if err := tt.Click(locales.SettingsTabRemote()); err != nil {
+		t.Fatalf("click remote tab: %v", err)
+	}
+	tt.Frame()
+
+	for _, label := range []func() string{
+		locales.SettingsRemoteEnableLabel,
+		locales.SettingsRemoteModeLabel,
+		locales.SettingsRemoteHostLabel,
+		locales.SettingsRemotePortLabel,
+		locales.SettingsRemoteTLSCertLabel,
+		locales.SettingsRemoteTLSKeyLabel,
+		locales.SettingsRemoteStatusLabel,
+		locales.SettingsRemoteUserGroup,
+		locales.SettingsRemoteUsernameLabel,
+		locales.SettingsRemotePasswordLabel,
+		locales.SettingsRemotePathsLabel,
+		locales.SettingsRemoteOAuthConfigLabel,
+		locales.SettingsRemoteBindingsLabel,
+		locales.SettingsRemoteUnbindBtn,
+	} {
+		if !tt.HasExactText(label()) {
+			t.Errorf("remote pane is missing %q", label())
+		}
+	}
+	// 非 api_static 模式不显示静态目录输入。
+	if tt.HasExactText(locales.SettingsRemoteStaticDirLabel()) {
+		t.Error("static dir field should be hidden in api mode")
+	}
+	// 状态行：默认未启用。
+	if !tt.HasExactText(locales.SettingsRemoteStatusStopped()) {
+		t.Error("remote status line should show stopped when disabled")
+	}
+}
+
+// TestIsLoopbackHostUI 表驱动：回环判定与引擎侧口径一致。
+func TestIsLoopbackHostUI(t *testing.T) {
+	loopback := []string{"", "localhost", "127.0.0.1", "::1", "127.0.0.2"}
+	for _, h := range loopback {
+		if !isLoopbackHostUI(h) {
+			t.Errorf("isLoopbackHostUI(%q) = false, want true", h)
+		}
+	}
+	for _, h := range []string{"0.0.0.0", "192.168.1.10", "::", "example.com", "10.0.0.1"} {
+		if isLoopbackHostUI(h) {
+			t.Errorf("isLoopbackHostUI(%q) = true, want false", h)
+		}
+	}
+}
+
+// TestSettingsPersist_SurfacesSaveErrorOnce 验证保存失败会弹给用户，且同一
+// 错误连续出现只弹一次（远程端口占用等副作用错误不能只写日志）。
+func TestSettingsPersist_SurfacesSaveErrorOnce(t *testing.T) {
+	prevShow := showErrorDialog
+	var shown []string
+	showErrorDialog = func(_ *mygo.Window, cause error) {
+		if cause != nil {
+			shown = append(shown, cause.Error())
+		}
+	}
+	t.Cleanup(func() {
+		showErrorDialog = prevShow
+		lastPersistErr = ""
+	})
+	lastPersistErr = ""
+	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp"})
+
+	svc := &failingSaveSvc{err: errors.New("remotehttp: 监听 127.0.0.1:18710 失败: address already in use")}
+	settingsPersist(svc, nil, nil)
+	settingsPersist(svc, nil, nil) // 同一条错误不重复弹
+	if len(shown) != 1 {
+		t.Fatalf("error dialog shown %d times, want 1 (%v)", len(shown), shown)
+	}
+	// 错误变化后重新弹一次。
+	svc.err = errors.New("remotehttp: 静态资源目录不可用")
+	settingsPersist(svc, nil, nil)
+	if len(shown) != 2 {
+		t.Fatalf("error dialog shown %d times after error changed, want 2", len(shown))
+	}
+}
+
+type failingSaveSvc struct {
+	nopClient
+	err error
+}
+
+func (f *failingSaveSvc) SaveSettings(api.Settings) error { return f.err }
 
 // TestFormatSeedRatio 表驱动:分享率用最短十进制形式,不显示多余的 0。
 func TestFormatSeedRatio(t *testing.T) {

@@ -25,6 +25,9 @@ func errorParent(parent *mygo.Window) *mygo.Window {
 	return globalWin
 }
 
+// showErrorDialog 弹出错误对话框；抽成变量便于测试断言「错误是否弹给用户」。
+var showErrorDialog = showError
+
 // showError 弹一个错误对话框。
 //
 // parent 可能为 nil（lgom:// 转发路径），此时退回全局主窗口；实在没有
@@ -153,6 +156,49 @@ func showConfirm(parent *mygo.Window, title, message, confirmText string, onConf
 			// 对话框阻塞在一个独立 goroutine 上，回来时不在主线程：动作里
 			// 通常会写信号、改任务，必须切回主线程再执行。
 			postMain(onConfirm)
+		}
+	}()
+}
+
+// showConfirmCancelDialog 与 showConfirmDialog 相同，但会区分用户取消：
+// 取消时调用 onCancel（例如把输入框回退到原值）。抽成变量便于测试替换。
+var showConfirmCancelDialog = showConfirmCancel
+
+func showConfirmCancel(parent *mygo.Window, title, message, confirmText string, onConfirm, onCancel func()) {
+	p := errorParent(parent)
+	if p == nil {
+		logging.Printf("ui: no window to show the confirm dialog: %q", title)
+		// 没法问的时候按取消处理：调用方通常要把未确认的输入改回去。
+		if onCancel != nil {
+			onCancel()
+		}
+		return
+	}
+	go func() {
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:        p,
+			Type:          mygo.MessageQuestion,
+			Title:         title,
+			Message:       message,
+			Buttons:       []string{confirmText, locales.CommonCancel()},
+			DefaultButton: -1,
+			CancelButton:  1,
+		})
+		if err != nil {
+			logging.Printf("ui: show confirm dialog: %v", err)
+			if onCancel != nil {
+				postMain(onCancel)
+			}
+			return
+		}
+		if res.Button == 0 {
+			if onConfirm != nil {
+				postMain(onConfirm)
+			}
+			return
+		}
+		if onCancel != nil {
+			postMain(onCancel)
 		}
 	}()
 }

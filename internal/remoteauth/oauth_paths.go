@@ -66,6 +66,22 @@ func (a *DB) ListIdentities() ([]Identity, error) {
 	return out, rows.Err()
 }
 
+// IdentityForUser 返回某用户在指定 provider 下的绑定；未绑定返回 (nil, nil)。
+// OAuth 绑定时用它挡住「一个账号被第二个 subject 抢绑」：同一 provider 下
+// 一个账号只允许一个身份，换身份必须先在设置页解绑。
+func (a *DB) IdentityForUser(provider, userID string) (*Identity, error) {
+	var id Identity
+	err := a.db.QueryRow(`SELECT provider, subject, user_id FROM oauth_identities
+		WHERE provider=? AND user_id=? LIMIT 1`, provider, userID).Scan(&id.Provider, &id.Subject, &id.UserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("auth identity for user: %w", err)
+	}
+	return &id, nil
+}
+
 // SetPaths 覆盖某用户可访问的目录 ACL（空列表表示清空）。
 func (a *DB) SetPaths(userID string, roots []string) error {
 	a.mu.Lock()

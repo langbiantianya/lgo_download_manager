@@ -143,6 +143,13 @@ func (a e2eSystemAuth) Lookup(username string) (SystemUserInfo, error) {
 	return a.info, nil
 }
 
+func (a e2eSystemAuth) AccountUsable(username string) (bool, error) {
+	if username != "sysworker" {
+		return false, errors.New("no such user")
+	}
+	return true, nil
+}
+
 // TestWorkerPoolRealProcessProxyAndRespawn 端到端验证 worker 池：
 // 登录系统用户 → 真实子进程拉起 → unix socket 0600/目录0700/属主校验 →
 // 反向代理把会话 token 换成 worker token 并透传请求体 → 杀掉 worker 后

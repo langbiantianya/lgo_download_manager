@@ -54,6 +54,9 @@
   经 `SysProcAttr.Credential` 以目标用户 uid/gid 启动。内置用户无 worker，无需这些机制。
 - 启用期间 `enginemgr.WatchIdle` 不释放主引擎；引擎崩溃时托盘自动重启（否则远程口闪断）。
 - 监听独立于内部 RPC 通道；默认 `127.0.0.1`，非回环绑定保存前弹安全警告。
+- `--remote-trust-proxy`（CLI，与 `--remote-system-auth` 同机制，托盘 → 引擎透传）：仅在可信
+  反代之后开启。开启后采信 `X-Forwarded-For`（登录限速的客户端 IP）与 `X-Forwarded-Proto`
+  （OAuth 回调协议）；未开启时忽略这两个头，防止客户端伪造。
 - 本地桌面用户与远程内置用户共用主引擎 appservice 与主 `lgdm.sqlite`，**数据互通**；  
   只有系统用户走独立 worker，与桌面/内置用户数据互不可见。
 
@@ -77,7 +80,7 @@
 | `RemoteEnabled`                  | 服务开关                                                                                                                                    | false               |
 | `RemoteMode`                     | `api`（仅业务 API）/ `api_static`（另托管前端静态资源）                                                                                                 | `api`               |
 | `RemoteHost` / `RemotePort`      | 绑定地址与端口（端口复用 `portcheck` 探测）                                                                                                            | `127.0.0.1` / 18710 |
-| `RemoteStaticDir`                | 静态资源根目录（`api_static` 必填，须存在且为目录）                                                                                                        | 空                   |
+| `RemoteStaticDir`                | 静态资源目录覆盖：默认托管内嵌前端资源（`internal/webassets`，构建期打进二进制，运行期不读文件系统）；填写后改用该目录，须为绝对路径、存在且为目录、不在系统敏感目录（`/etc`、`/usr`、`/var/lib` 等）之下，目录模式不托管 `.` 开头的隐藏文件、用 `os.Root` 防软链接逃逸 | 空（用内嵌资源） |
 | `RemoteTLSCert` / `RemoteTLSKey` | TLS 终止的 PEM 证书/私钥文件路径；两者都空 = 明文 HTTP，只填其一报错                                                                                             | 空                   |
 | `RemoteOAuthConfig`              | JSON（同 `BandwidthSchedule` 模式）：issuer/client_id/client_secret/端点/scopes/用户名 claim/路径 claim（无自动创建开关）；`client_secret` 落库前加密为 `enc:v1:...` | 空                   |
 | 远程数据根目录 | 仅系统用户 worker 的数据根（内置用户不隔离）；root + 系统认证且配置目录不可穿越时落到 `/var/lib/lgo-download-manager-<hash>/system/<user>` | `<config>/remote/<user>` |
@@ -97,7 +100,7 @@
 
 - **业务 API**：复用 `api.CallMethods` 全部方法（REST 路径 + NDJSON 事件流，风格对齐 `rpc/httpx`）。
 - **认证端点**（新 REST）：`/auth/login`、`/auth/logout`、`/auth/oauth/{provider}/start`、  
-  `/auth/oauth/{provider}/callback`、`/me`。
+  `/auth/oauth/{provider}/callback`、`/auth/me`。
 - **契约新增管理方法**（同步 `api/methods.go` + `openapi.yaml` + proto 重生成 + 契约测试）：  
   `remote_builtin_get/configure`（单用户配置：用户名/密码/可访问路径，无增删改列表）、  
   `oauth_binding_list/delete`（绑定列表含系统用户绑定记录，只读用户名）。
@@ -110,17 +113,26 @@
    改密/禁用撤销旧会话）；拥有程序全部功能、无角色分级；会话 token 随机 32B、库存哈希，  
    滑动窗口（剩余不足 30min 续到 12h，持续活跃可一直续期）；登录失败按 IP+用户名与 IP  
    双维度限速（防轮换用户名绕过），反代后可开启 `TrustProxy` 信任 XFF。  
-   未知用户名也做一次假 argon2 校验，避免计时枚举；auth.sqlite 目录 0700 / 文件 0600。
+   未知用户名也做一次假 argon2 校验，避免计时枚举；auth.sqlite 目录 0700 / 文件 0600。  
+   密码校验有并发上限（同时最多 4 个 argon2/shadow 校验，等待超时返回 429），避免未认证的  
+   登录端点被打成内存/CPU 放大器；禁用判定放在口令校验之后（不拿 403 泄露账号存在）；  
+   登录成功响应带 `Cache-Control: no-store`（响应体里有会话 token）。
 2. **系统用户**（仅 `--remote-system-auth`，Linux 含 Alpine/musl，免 cgo）：  
    进程需 root/shadow 组读 `/etc/shadow`；权限不足明确报错，不静默放行；  
-   常数时间比较；校验支持 `$y$`/`$6$`/`$5$`/`$1$`。未开启时系统账号登录一律拒绝。  
-   密码登录校验成功后幂等落地 system 绑定行（只绑不建 OS 账号）。  
+   常数时间比较；校验支持 `$y$`/`$6$`/`$5$`/`$1$`。未开启时系统账号登录一律拒绝（按认证  
+   失败 401 处理，不用 403 泄露「该用户名是系统用户」）。  
+   密码登录校验成功后幂等落地 system 绑定行（只绑不建 OS 账号）；锁定（`passwd -l`/无密码）  
+   与过期（shadow 过期日期）的账号一律拒绝，密码登录与 OAuth 绑定走同一套可用性判断。  
    非回环绑定必须有认证来源（内置用户已配置或系统认证已启用），否则拒绝启动。
 3. **OAuth（OIDC 授权码 + PKCE）**：
    - 回调解 `(provider, subject)`：命中 → 签发会话（路由到对应用户 worker）；
    - 未命中 → **一律不自动创建账号**：claim 用户名匹配已配置的内置用户（或 CLI 开启时匹配已存在  
-     系统账号）则绑定 identity、签发会话；都不匹配则拒绝并提示先在设置页绑定；
+     系统账号，且该账号未被锁定/过期）则绑定 identity、签发会话；都不匹配则拒绝并提示先在设置页绑定；
+   - 同一 provider 下一个账号只允许绑定一个 subject：已绑定后再遇到另一个 subject 用同名 claim  
+     登录一律 403（防止 IdP 上能自选用户名的账号抢绑），换身份必须先在设置页解绑；
    - 路径 claim 写已绑定用户的 `user_paths`（`paths_claim_mode` 覆盖/追加）；
+   - `/start` 未认证且会外呼 IdP：按 IP 限流（每分钟 20 次）、discovery 端点缓存 10 分钟、  
+     state 表上限 256 条（超限淘汰最旧），防放大与内存撑爆；
    - 设置页支持手动绑定/解绑；`client_secret` **静态加密**：AES-256-GCM（`internal/secretbox`），  
      主密钥随机 32B 存配置目录 `remote-secret.key`（0600，不依赖系统密钥环/DBus 会话，  
      无桌面服务器/容器同样可用）；库内只存 `enc:v1:...` 密文、不落日志；读取时透明解密，  
@@ -141,13 +153,13 @@
 
 `settings_dialog.go` 在「自适应」与「关于」之间插一页；locales 六语言 + `mygo generate` 重生成。
 
-1. 服务开关；模式单选（API / API + 静态资源）；选 `api_static` 时显示静态资源目录输入框；
+1. 服务开关；模式单选（API / API + 静态资源）；选 `api_static` 时显示静态资源目录输入框（留空 = 用内嵌资源）；
 2. 监听地址 + 端口（`portcheck` 实时探测）；非回环绑定保存弹警告；
 3. 认证面板（**只有一个内置用户，普通权限/全部功能**）：
    - 单用户配置面板：用户名 + 密码（覆盖式配置）+ 可访问目录编辑，无列表/增删改/角色项；
    - OAuth：provider 配置表单、claim 映射、绑定列表（含系统用户绑定，只读用户名）；无自动创建开关；
-   - CLI 开启系统认证时显示「系统认证已启用」只读状态行；
-4. 服务状态行（运行中/已停止/监听地址），保存后热重启提示；
+   - CLI 开启系统认证时显示「系统认证已启用」只读状态行；开启反代信任时显示「反代信任已启用」；
+4. 服务状态行（已启用（地址）/已停止），保存后热重启提示；监听启动失败（端口占用等）在保存时弹错；
 5. 设置保存副作用热重启监听（仿 `ApplyProxy`）；端口占用保留旧监听并报错到 UI。
 
 ## 八、分期与验收
@@ -196,13 +208,34 @@
 ### P4 — 兑现预留
 
 - [x] 静态资源托管（兑现 `api_static` 开关）：GET/HEAD、防路径穿越、不列目录、SPA 回退 `index.html`；  
-  静态资源免登录（登录页资源需可加载），业务/认证前缀仍由更具体路由优先处理
+  静态资源免登录（登录页资源需可加载），业务/认证前缀仍由更具体路由优先处理；  
+  默认托管**内嵌前端资源**（`internal/webassets` go:embed，运行期不读文件系统），  
+  `RemoteStaticDir` 仅作显式覆盖（绝对路径 + 拒绝系统敏感目录 + 隐藏文件不托管 + `os.Root` 防软链接逃逸）
 - [x] TLS 终止（`RemoteTLSCert`/`RemoteTLSKey`）：PEM 证书+私钥在构造期校验，  
   `http.Server.ServeTLS` 自动协商 HTTP/2，最低 TLS 1.2；只填其一/证书无效在绑端口前报错，  
   配置变更热重启且失败保留旧监听；同一路径上的证书文件更新（续期覆盖）通过文件  
   指纹感知并重载；设置页提供证书/私钥路径输入与六语言说明
 - [x] `client_secret` 静态加密（AES-256-GCM + 配置目录 0600 `remote-secret.key`，  
   保存加密/加载解密/旧明文自动迁移/损坏清空不阻断启动；settings 测试见验收清单）
+
+### P5 — Review 修复（审计发现项）
+
+- [x] 反代支持（解待办项的前置实现）：`--remote-trust-proxy` CLI（托盘 → 引擎透传），  
+  开启后登录限速采信 `X-Forwarded-For`、OAuth 回调地址采信 `X-Forwarded-Proto`；  
+  设置页提供「反代信任已启用」只读状态行（`LDM_REMOTE_TRUST_PROXY`）
+- [x] 系统账号可用性：`sysauth.AccountUsable`（锁定/无密码/过期）同时约束 OAuth 绑定与密码登录；  
+  `Authenticate` 增加 shadow 过期日期校验（`ErrExpired`）
+- [x] OAuth 绑定加固：同一 provider 下一个账号只允许一个 subject（防抢绑），  
+  换身份必须先在设置页解绑；`/start` 按 IP 限流（20/min）、discovery 缓存 10 分钟、state 上限 256
+- [x] 登录入口加固：密码校验并发上限 4（超时 429）、禁用判定移到口令校验之后、  
+  登录成功响应 `Cache-Control: no-store`、系统认证关闭时系统账号登录按 401 处理
+- [x] 非回环绑定校验按文档口径收紧：只认内置用户或系统认证（OAuth 只绑不建，不算认证来源）
+- [x] 静态托管改为内嵌资源优先；目录覆盖加安全校验（见 P4）
+- [x] worker socket 校验前置：先 Lstat + 校验权限/属主（含目录属主）再握手发 token
+- [x] 进程内业务通道只接受 POST（与 worker 通道 `newMux` 方法语义一致）
+- [x] 设置页补齐文档要求的行为：非回环地址写入前弹确认框（取消回退原值、已确认地址不重复弹）、
+  保存失败错误（端口占用/静态目录非法/TLS 无效等）弹给用户且同一错误只弹一次、
+  静态目录提示改为「留空托管内嵌资源」；远程页配置项齐全性由 UI 测试锁定
 
 ## 测试基线（每期均需通过）
 
@@ -262,7 +295,7 @@
 - [x] `TestInvalidSessionTokenReturns401` — 伪造 token 返回 401，不再因 `(nil,nil)` 解引用变 500。
 - [x] `TestUnknownUsernameReturns401` — 不存在用户名返回 401（同时走假 argon2 防计时枚举）。
 - [x] `TestDisabledUserForbidden` / `TestLogoutRevokesSession` — 禁用用户 403；登出后旧 token 失效。
-- [ ] [x]（历史）`api_static` 曾明确返回 501 不静默托管；P4 已实现托管，对应测试见 P4 验收。
+- [x]（历史）`api_static` 曾明确返回 501 不静默托管；P4 已实现托管，对应测试见 P4 验收。
 - [x] `TestNonLoopbackRequiresAuth` — 非回环绑定无认证来源时 `NewServer` 拒绝。
 - [x] `TestSanitizeUserIDRejectsDotPaths` — `.`/`..` 不保留为目录片段。
 - [x] `TestConfigureBuiltinUserRejectsEmptyPassword` / `TestPasswordChangeRevokesSessions` —  
@@ -329,9 +362,29 @@
   根的 index.html、真实 JS 文件、SPA 无扩展名路由回退 index、缺失带扩展名资源 404、  
   POST 405；认证端点与业务前缀不被静态托管接管。
 - [x] `TestStaticModeRejectsTraversalOutsideRoot` — `..` 路径穿越不能读出静态根目录外的文件。
-- [x] `TestStaticModeRequiresValidDir` — 空目录/不存在/非目录时 `NewServer` 报错。
+- [x] `TestStaticModeRejectsSymlinkOutsideRoot` — 目录里的软链接不能把读取带出根目录（`os.Root`）。
+- [x] `TestStaticModeServesEmbeddedAssets` — 未配置目录时托管内嵌前端资源（不读文件系统）。
+- [x] `TestStaticModeRejectsSensitiveDir` — `/etc`、`/etc/…`、`/`、`/proc` 作为静态目录被拒绝。
+- [x] `TestStaticModeRequiresValidDir` — 不存在/非目录/相对路径时 `NewServer` 报错；合法目录通过。
 - [x] `TestGuardWriterPreservesFlusher` — 包装层透传 `http.Flusher`，反代事件流可实时 flush。
 - [x] 六语言设置页文案移除「即将支持/预留」，`mygo generate` 重生成。
+
+### P5 Review 修复
+
+- [x] `internal/sysauth/sysauth_test.go::TestAccountUsableRejectsLockedAndExpired` —  
+  锁定（`!`/`*`）、过期账号 `AccountUsable=false`；过期账号密码正确也被 `Authenticate` 拒绝（`ErrExpired`）。
+- [x] `internal/remotehttp/oauth_test.go::TestOAuthRejectsSecondSubjectForSameUser` —  
+  已绑定 sub-legit 的账号遇到 sub-attacker 同名 claim 登录 403，不留绑定行。
+- [x] `TestOAuthStartRateLimited` — 未认证 `/start` 超过每分钟 20 次返回 429。
+- [x] `TestOAuthRedirectURIHonorsForwardedProto` — 信任反代时 `X-Forwarded-Proto: https` 让回调地址变 https。
+- [x] `internal/remotehttp/server_test.go::TestSystemUserLoginRejectedWhenAuthDisabled` —  
+  系统认证关闭时系统账号登录返回 401（不用 403 泄露账号类型）。
+- [x] `TestBusinessEndpointRejectsGET` — 进程内业务通道 GET 返回 405（方法语义与 worker 通道一致）。
+- [x] `TestLoginRejectsWhenVerifiesSaturated` — 密码校验并发闸门占满时登录返回 429。
+- [x] `internal/ui/settings_dialog_test.go::TestBuildSettingsContent_RemotePaneFields` —  
+  远程页签包含开关/模式/地址端口/TLS/状态行/内置用户/OAuth 配置与绑定/解绑；`api` 模式隐藏静态目录；未启用显示「已停止」。
+- [x] `TestIsLoopbackHostUI` — 回环判定与引擎侧一致（空/localhost/回环 IP 为回环，其余含域名为非回环）。
+- [x] `TestSettingsPersist_SurfacesSaveErrorOnce` — 保存失败弹错且同一错误只弹一次，错误变化后重新弹。
 
 ### P4 TLS 终止
 
@@ -413,7 +466,10 @@
 
 ### 尚未执行（受环境或定位限制，随后续补齐）
 
-- [ ] 真实 Nginx 反代链路部署级验证（TLS 终止本身已用真实 CA 证书验证；反代场景的 `TrustProxy` 与客户端 IP 透传尚未在本机部署）。
+- [x] 反代链路实现：`--remote-trust-proxy`（托盘 → 引擎透传）+ 登录限速采信 `X-Forwarded-For` +
+  OAuth 回调采信 `X-Forwarded-Proto` + 设置页只读状态行（单元测试见 P5）。
+- [ ] 真实 Nginx 反代链路部署级验证（TLS 终止本身已用真实 CA 证书验证；反代场景的
+  `--remote-trust-proxy`、`X-Forwarded-For`/`Proto` 透传与限速维度尚未在本机部署验证）。
 
 ## 待定项
 

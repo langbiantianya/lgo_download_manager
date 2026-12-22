@@ -125,6 +125,9 @@ const (
 	// RemoteSystemAuthEnv 由托盘在拉起引擎/UI 子进程时注入，供设置页显示
 	// 「系统认证已启用」只读状态。真正开关仍是引擎 CLI -remote-system-auth。
 	RemoteSystemAuthEnv = "LDM_REMOTE_SYSTEM_AUTH"
+	// RemoteTrustProxyEnv 由托盘在拉起 UI 子进程时注入，供设置页显示
+	// 「反代信任已启用」只读状态。真正开关仍是引擎 CLI -remote-trust-proxy。
+	RemoteTrustProxyEnv = "LDM_REMOTE_TRUST_PROXY"
 )
 
 // AllRemoteModes 列出所有可选的远程服务模式，供 UI 渲染与归一校验共用。

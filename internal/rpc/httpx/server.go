@@ -85,17 +85,30 @@ func ServeListener(ctx context.Context, ln net.Listener, token string, h Handler
 //
 // 用途：远程服务的唯一内置用户与本地桌面用户共用同一个 appservice 与数据库，
 // 请求直接在进程内交给 appservice，无需反向代理、无需 worker 子进程。
+//
+// 与 newMux 一样只接受 POST：写操作不该被 GET 触发，方法语义要与 worker
+// 通道保持一致，否则同一个 api 在两条路径上的行为会不一样。
 func NewInProcessHandler(h Handler) http.Handler {
 	mux := http.NewServeMux()
+	postOnly := func(fn http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost {
+				w.Header().Set("Allow", http.MethodPost)
+				writeError(w, http.StatusMethodNotAllowed, "只接受 POST")
+				return
+			}
+			fn(w, r)
+		}
+	}
 	for _, m := range api.CallMethods {
 		method := m
-		mux.HandleFunc(servicePrefix+method, func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(servicePrefix+method, postOnly(func(w http.ResponseWriter, r *http.Request) {
 			serveCall(w, r, h, method)
-		})
+		}))
 	}
-	mux.HandleFunc(servicePrefix+api.MethodStreamMessages, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(servicePrefix+api.MethodStreamMessages, postOnly(func(w http.ResponseWriter, r *http.Request) {
 		serveStream(w, r, h)
-	})
+	}))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "未知路径 "+r.URL.Path)
 	})

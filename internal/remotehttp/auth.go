@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"lgo_download_manager/internal/remoteauth"
 )
@@ -28,6 +29,40 @@ var (
 	dummyHashOnce sync.Once
 	dummyHash     string
 )
+
+const (
+	// maxConcurrentVerifies 是同时进行的密码校验数上限。argon2id 每次要占
+	// 64 MiB 内存，shadow crypt 也要烧 CPU；不限并发等于给未认证的登录端点
+	// 送了一台放大器。
+	maxConcurrentVerifies = 4
+)
+
+// verifyWaitTimeout 是等待校验名额的时限，超时按服务繁忙拒绝。它是变量而非
+// 常量，方便测试缩短等待。
+var verifyWaitTimeout = 3 * time.Second
+
+// acquireVerify 占用一个密码校验名额。名额耗尽时按 429 拒绝，而不是排队
+// 无限等待（排队的请求会一直占着连接与内存）。
+func (s *Server) acquireVerify(w http.ResponseWriter) bool {
+	if s.verifySem == nil {
+		return true
+	}
+	select {
+	case s.verifySem <- struct{}{}:
+		return true
+	case <-time.After(verifyWaitTimeout):
+		writeError(w, http.StatusTooManyRequests, "服务繁忙，请稍后再试")
+		return false
+	}
+}
+
+// releaseVerify 归还校验名额。
+func (s *Server) releaseVerify() {
+	if s.verifySem == nil {
+		return
+	}
+	<-s.verifySem
+}
 
 func fakePasswordCheck(password string) {
 	dummyHashOnce.Do(func() {
@@ -73,6 +108,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "登录失败次数过多，请稍后再试")
 		return
 	}
+	// 密码校验很贵（argon2id / shadow crypt），并发必须限量。
+	if !s.acquireVerify(w) {
+		return
+	}
+	defer s.releaseVerify()
 
 	u, err := s.cfg.AuthDB.GetUserByUsername(in.Username)
 	if err != nil {
@@ -102,13 +142,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// u 非 nil 才有后续解引用；上面每个分支都保证了这一点。
-	if u.Disabled {
-		writeError(w, http.StatusForbidden, "用户已禁用")
-		return
-	}
+	// 系统认证未开启时，系统账号无从校验口令（也不该能登录）。按认证失败
+	// 处理而不是 403，避免用状态码泄露「这个用户名是系统用户」。
 	if u.Kind == remoteauth.UserSystem && s.cfg.SystemAuth == nil {
-		writeError(w, http.StatusForbidden, "系统用户认证未启用（需要 --remote-system-auth）")
+		s.cfg.Limiter.Fail(ip, in.Username)
+		fakePasswordCheck(in.Password)
+		writeError(w, http.StatusUnauthorized, "用户名或密码错误")
 		return
 	}
 
@@ -129,6 +168,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "用户名或密码错误")
 		return
 	}
+	// 禁用判定放在口令校验之后：否则「用户名存在但被禁用」与「用户名不存在」
+	// 的状态码不同，攻击者能靠它枚举账号。
+	if u.Disabled {
+		writeError(w, http.StatusForbidden, "用户已禁用")
+		return
+	}
 
 	s.cfg.Limiter.Clear(ip, in.Username)
 	token, err := s.cfg.AuthDB.IssueSession(u.ID)
@@ -136,6 +181,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "签发会话失败")
 		return
 	}
+	// 响应体里有会话 token：禁止缓存。
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token": token,
 		"user":  publicUser(u),

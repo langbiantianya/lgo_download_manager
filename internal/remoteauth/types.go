@@ -44,11 +44,15 @@ type SystemUserInfo struct {
 }
 
 // SystemAuthenticator 是系统用户认证的抽象。Authenticate 用系统账号密码
-// 校验；Lookup 只取 uid/gid/home（OAuth 绑定已有账号时用）。二者都不创建
+// 校验；Lookup 只取 uid/gid/home（OAuth 绑定已有账号时用）；AccountUsable
+// 只看账号状态（是否存在、是否锁定/过期），不需要密码。三者都不创建
 // 系统账号——系统账号只由操作系统管理。
 type SystemAuthenticator interface {
 	Authenticate(username, password string) (SystemUserInfo, error)
 	Lookup(username string) (SystemUserInfo, error)
+	// AccountUsable 报告账号当前是否可用于登录；账号不存在时返回错误，
+	// 账号被锁定或已过期时返回 (false, nil)。
+	AccountUsable(username string) (bool, error)
 }
 
 // Identity 是一条 OAuth 身份绑定：(provider, subject) → 用户。
