@@ -210,6 +210,9 @@ func main() {
 			Pool:         pool,
 			DataRoot:     dataRoot,
 			TrustProxy:   *remoteTrustProxy,
+			// /disk 用它定位默认保存目录所在卷，好让 Web 端状态栏
+			// 显示与桌面端一样的磁盘占用。设置改了这里立刻跟着变。
+			SaveDir: func() string { return svc.Settings().DefaultSaveDir },
 		})
 		settings.SetRemoteApplier(func(st store.Settings) error { return remoteMgr.Apply(st) })
 		defer settings.SetRemoteApplier(nil)

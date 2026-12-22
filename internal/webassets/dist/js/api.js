@@ -125,6 +125,18 @@ const API = (() => {
     }
   }
 
+  // diskInfo 问服务端磁盘占用。桌面端状态栏有这一格，Web 端靠它对齐。
+  //
+  // 老服务端没有 /disk 这个端点，会回 404；这里吞掉错误返回 null，调用方
+  // 按「不可用」显示，不弹错误提示。
+  async function diskInfo() {
+    try {
+      return await request('/disk', { method: 'GET' });
+    } catch (e) {
+      return null;
+    }
+  }
+
   // oauthStart 换取授权地址。服务端返回 {"url": ...}，浏览器直接跳过去。
   function oauthStart(provider) {
     return request('/auth/oauth/' + encodeURIComponent(provider) + '/start', { method: 'POST' });
@@ -190,7 +202,7 @@ const API = (() => {
   }
 
   return {
-    call, login, logout, me, authMethods, oauthStart, oauthProbe, openStream,
+    call, login, logout, me, authMethods, diskInfo, oauthStart, oauthProbe, openStream,
     loadToken, storeToken, getToken, onUnauthorized,
   };
 })();

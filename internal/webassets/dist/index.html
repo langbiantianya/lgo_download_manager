@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <title>LGDM Remote</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6bd8'/%3E%3Cpath d='M16 7v13m0 0l-5-5m5 5l5-5' stroke='%23fff' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M16 7v13m0 0l-5-5m5 5l5-5' stroke='%23fff' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -47,30 +47,29 @@
 
 <!-- ===================== 主界面 ===================== -->
 <section id="view-app" class="app-view" hidden>
+  <!-- 工具栏：与桌面端的 ui.Toolbar 对齐——左边是图标按钮，右边是搜索与
+       视图控制。图标由 js/icons.js 按桌面端同一套 Lucide 图形渲染。 -->
   <header class="topbar">
-    <button class="icon-btn only-narrow" id="btn-sidebar" type="button" aria-label="menu">&#9776;</button>
+    <button class="icon-btn only-narrow" id="btn-sidebar" type="button" aria-label="menu"></button>
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">&#8595;</span>
       <span class="brand-text" data-i18n="web.appTitle"></span>
     </div>
 
-    <div class="stats" id="stats">
-      <span class="stat" id="stat-down"></span>
-      <span class="stat" id="stat-up"></span>
-      <span class="stat" id="stat-total-down"></span>
-      <span class="stat" id="stat-total-up"></span>
+    <div class="tb-actions" id="tb-actions"></div>
+    <div class="tb-spacer"></div>
+
+    <div class="search">
+      <input id="search-input" type="search" data-i18n-attr="placeholder:mainToolbarSearchPlaceholder" aria-label="search">
+      <button class="icon-btn" id="btn-search-clear" type="button" hidden aria-label="clear"></button>
     </div>
 
     <div class="topbar-right">
-      <div class="search">
-        <input id="search-input" type="search" data-i18n-attr="placeholder:mainToolbarSearchPlaceholder" aria-label="search">
-        <button class="icon-btn" id="btn-search-clear" type="button" hidden aria-label="clear">&#10005;</button>
-      </div>
+      <select id="sort-select" class="lang-mini" aria-label="sort"></select>
       <select id="lang-select" class="lang-mini" aria-label="language"></select>
       <button class="icon-btn" id="btn-theme" type="button" title="theme"></button>
-      <button class="icon-btn" id="btn-settings" type="button" title="settings">&#9881;</button>
+      <button class="icon-btn" id="btn-settings" type="button" title="settings"></button>
       <div class="user-menu">
-        <button class="icon-btn" id="btn-user" type="button" aria-haspopup="true" aria-expanded="false">&#128100;</button>
+        <button class="icon-btn" id="btn-user" type="button" aria-haspopup="true" aria-expanded="false"></button>
         <div class="menu" id="user-menu" hidden>
           <div class="menu-head" id="user-menu-name"></div>
           <button class="menu-item" id="btn-logout" type="button" data-i18n="web.logout"></button>
@@ -93,21 +92,6 @@
     <div class="sidebar-scrim" id="sidebar-scrim" hidden></div>
 
     <main class="main">
-      <div class="toolbar">
-        <div class="toolbar-left">
-          <button class="btn primary" id="btn-new" type="button" data-i18n="mainToolbarNew"></button>
-          <button class="btn" id="btn-pause-all" type="button" data-i18n="mainToolbarPauseAll"></button>
-          <button class="btn" id="btn-resume-all" type="button" data-i18n="mainToolbarResumeAll"></button>
-          <button class="btn" id="btn-retry-failed" type="button" data-i18n="mainToolbarRetryFailed"></button>
-          <button class="btn" id="btn-clear-completed" type="button" data-i18n="mainToolbarClearCompleted"></button>
-          <button class="btn" id="btn-clear-failed" type="button" data-i18n="mainToolbarClearFailed"></button>
-        </div>
-        <div class="toolbar-right">
-          <span class="hint" id="task-stats"></span>
-          <select id="sort-select" class="lang-mini" aria-label="sort"></select>
-        </div>
-      </div>
-
       <div class="table-wrap" id="table-wrap">
         <table class="task-table">
           <thead>
@@ -127,9 +111,20 @@
         <div class="empty-state" id="empty-state" hidden></div>
       </div>
 
+      <!-- 状态栏：与桌面端一致，左边是流量与任务统计，右边是磁盘占用。 -->
       <footer class="statusbar">
         <span id="conn-state" class="conn"></span>
-        <span id="selection-info" class="hint"></span>
+        <span id="stat-total-down" class="stat"></span>
+        <span id="stat-total-up" class="stat"></span>
+        <span id="stat-down" class="stat"></span>
+        <span id="stat-up" class="stat"></span>
+        <span id="task-stats" class="stat"></span>
+        <span id="selection-info" class="stat"></span>
+        <span class="sb-spacer"></span>
+        <span class="disk-group">
+          <span id="disk-label" class="stat"></span>
+          <span class="disk-bar" id="disk-bar"><i></i></span>
+        </span>
       </footer>
     </main>
   </div>
@@ -138,8 +133,9 @@
 <!-- ===================== 设置页 ===================== -->
 <section id="view-settings" class="settings-view" hidden>
   <header class="topbar">
-    <button class="icon-btn" id="btn-settings-back" type="button" aria-label="back">&#8592;</button>
+    <button class="icon-btn" id="btn-settings-back" type="button" aria-label="back"></button>
     <div class="brand"><span class="brand-text" data-i18n="settingsHeaderTitle"></span></div>
+    <div class="tb-spacer"></div>
     <div class="topbar-right">
       <button class="btn" id="btn-settings-reset" type="button" data-i18n="settingsResetDefaultsBtn"></button>
       <button class="btn primary" id="btn-settings-save" type="button" data-i18n="web.saveSettings"></button>
@@ -187,6 +183,7 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
 <script src="/js/i18n.js"></script>
+<script src="/js/icons.js"></script>
 <script src="/js/api.js"></script>
 <script src="/js/ui.js"></script>
 <script src="/js/dialogs.js"></script>

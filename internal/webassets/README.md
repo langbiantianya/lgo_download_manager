@@ -21,6 +21,7 @@ internal/webassets/
     ├── app.css         全部样式（CSS 自定义属性做深浅色主题）
     ├── js/
     │   ├── i18n.js     语言包运行时
+    │   ├── icons.js    Lucide 图标集（与桌面端同一套矢量）
     │   ├── api.js      远程服务 API 客户端（含 NDJSON 消息流）
     │   ├── ui.js       DOM 与格式化小工具
     │   ├── dialogs.js  新建/编辑任务对话框、任务详情面板
@@ -59,6 +60,45 @@ python3 scripts/gen_web_locales.py --check  # 只校验是否与输入同步（C
 `:root[data-theme="dark"]`（手动指定）与 `@media (prefers-color-scheme: dark)`
 下的 `:root:not([data-theme="light"])`（跟随系统）。**改了一处要改另一处。**
 
+## 样式对齐桌面端（mygo）
+
+Web 前端和桌面端（mygo 原生 UI）是同一个应用的两种皮肤，所以配色与尺寸**不另起
+一套**，直接取桌面端的实际取值：
+
+| 项目 | 取值 | 来源 |
+| --- | --- | --- |
+| 窗口底色 / 控件面 | `#ffffff` / `#f4f4f5` | mygo `LightTheme` 的 `Background` / `Surface` |
+| 悬停 / 按下 | `#e9e9ec` / `#dddde1` | `SurfaceHover` / `SurfacePressed` |
+| 描边 | `#d9d9de` | `Border`（更显眼的 `--border-strong` 是它到 `Text` 的四分之一处） |
+| 正文 / 次要文字 | `#18181b` / `#71717a` | `Text` / `TextMuted` |
+| 强调色 | `#2563eb`（深色 `#3b82f6`） | `Accent` |
+| 圆角 | 6px（菜单 8px、对话框 12px） | mygo `Theme.Radius` |
+| 间距 | 4px 基准 | mygo `Theme.Spacing` |
+| 字号 | 正文 14px、状态栏 12px | mygo `Theme.FontSize` |
+
+深色值取 mygo 的 `DarkTheme`（底 `#18181b`、面 `#27272a`、强调 `#3b82f6`）。
+mygo 改了主题色，这里要跟着改，否则两端又不像了。
+
+结构上也按桌面端排：
+
+- **工具栏**是图标按钮（新建 / 暂停全部 / 恢复全部 / 重试失败 / 清理），
+  「清理」带下拉菜单（清除已完成 / 清除失败），与桌面端的 `ui.Toolbar` 一致；
+- **任务行**的操作是纯图标按钮（开始/暂停/重新下载/详情/编辑/删除），图形与
+  桌面端同一套 Lucide 矢量——`dist/js/icons.js` 就是从 `lucide-static v1.89.0`
+  里取的那批文件（与 `internal/ui/assets/icons` 同版本、同许可）；
+- **状态栏**与桌面端同款：下载总量 / 上传总量 / 下行 / 上行 / 任务统计在左，
+  磁盘占用（文案 + 200×4 的进度条）在右。
+
+磁盘占用来自服务端新加的只读端点（契约里没有磁盘信息的方法，业务 API 也代理
+不到）：
+
+```text
+GET /disk  ->  {"ok":true,"unset":false,"free":15686504448,"total":16656756736}
+```
+
+它只报容量，不报路径；默认保存目录没设置时回 `{"unset":true}`。老服务端没有这个
+端点（回 404），前端按「不可用」显示，因此前端仍可单独替换。
+
 ## 窄屏（<=900px）
 
 移动端视口下界面重排，规则写在 `app.css` 末尾的 `@media (max-width: 900px)` 块里。
@@ -77,7 +117,7 @@ python3 scripts/gen_web_locales.py --check  # 只校验是否与输入同步（C
 
 | 区域 | 窄屏做法 |
 | --- | --- |
-| 顶栏 | 折成两行：上行是导航、品牌与图标按钮，下行是搜索框与语言下拉。`--topbar-h` 随之改成 96px——抽屉侧边栏与遮罩都靠它定位，必须一起改 |
+| 顶栏 | 折成两行：上行是抽屉按钮、图标按钮组与搜索框，下行是语言/排序下拉与主题/设置/用户。`--topbar-h` 随之改成 92px——抽屉侧边栏与遮罩都靠它定位，必须一起改。窄屏下的下拉框必须定宽（`width` + `min-width: 0`）：它们的自然宽度由最长的选项决定（「Сначала новые」这类文案能撑到 280px），不定宽就会把顶栏挤成四行、整条溢出到屏幕上方 |
 | 侧边栏 | 固定定位的抽屉，`transform: translateX(-100%)` 收起，打开时 `.open` 归零 |
 | 任务表 | 改成卡片式行：表格列宽合计远超屏宽，操作列会被推到屏幕外点不到。窄屏下 `thead` 隐藏、`tbody` 变网格、`tr` 变可换行的 flex 盒子 |
 | 设置页页签 | 竖排页签在手机上吃掉四成屏宽，改成横向可滚动的页签条 |

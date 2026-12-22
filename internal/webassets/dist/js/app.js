@@ -69,6 +69,10 @@ const App = (() => {
       renderSidebar();
       renderTasks();
       updateStats();
+      // 工具栏的图标按钮带语言文案（title），磁盘那一格也是拼出来的句子，
+      // 两者都不在 I18n.apply() 的射程里，得自己重画/重取。
+      renderToolbar();
+      refreshDisk();
       // 连接状态与用户名是两处独立写进去的文案，不在上面的重画范围里：
       // 连接状态只在流断开/重连时刷新，用户名只在登录时写一次。换语言后
       // 不补这两下，状态栏会留着一个旧语言的词。
@@ -122,6 +126,7 @@ const App = (() => {
     updateUserMenuName();
     await loadTasks();
     startStream();
+    startDiskWatch();
     syncLanguageFromServer();
   }
 
@@ -166,7 +171,9 @@ const App = (() => {
     if (btn) {
       const label = theme === 'auto' ? I18n.t('web.themeAuto')
         : (theme === 'light' ? I18n.t('web.themeLight') : I18n.t('web.themeDark'));
-      btn.textContent = theme === 'auto' ? '◐' : (theme === 'light' ? '☀' : '☾');
+      UI.clear(btn);
+      const svg = ICONS.svg(theme === 'auto' ? 'monitor' : (theme === 'light' ? 'sun' : 'moon'));
+      if (svg) btn.appendChild(svg);
       btn.title = I18n.t('web.theme') + ': ' + label;
     }
   }
@@ -216,6 +223,94 @@ const App = (() => {
 
   // ------------------------------------------------------------ 顶栏
 
+  // TOOLBAR_BUTTONS 是工具栏左侧的图标按钮。图标与桌面端同一套 lucide
+  // 图形（js/icons.js），文案取同一套语言键，两端看起来是同一个应用。
+  const TOOLBAR_BUTTONS = [
+    { icon: 'plus', labelKey: 'mainToolbarNew', action: () => TaskDialog.open('add') },
+    { icon: 'pause', labelKey: 'mainToolbarPauseAll', action: () => bulk('pause') },
+    { icon: 'play', labelKey: 'mainToolbarResumeAll', action: () => bulk('resume') },
+    { icon: 'rotate-ccw', labelKey: 'mainToolbarRetryFailed', action: () => bulk('retry') },
+  ];
+
+  // iconButton 造一个纯图标按钮：桌面端的工具栏与任务行用的就是这种，
+  // 文字靠 title 与 aria-label 给出。
+  function iconButton(iconName, label, onClick, cls) {
+    const btn = UI.el('button', {
+      type: 'button',
+      class: 'icon-btn' + (cls ? ' ' + cls : ''),
+      title: label,
+      'aria-label': label,
+      onClick: onClick,
+    });
+    const svg = ICONS.svg(iconName);
+    if (svg) btn.appendChild(svg);
+    return btn;
+  }
+
+  // renderToolbar 画工具栏左侧的图标按钮组。「清理」在桌面端是一个带菜单
+  // 的按钮（清除已完成 / 清除失败），这里照搬。
+  function renderToolbar() {
+    const host = UI.$('tb-actions');
+    if (!host) return;
+    UI.clear(host);
+
+    TOOLBAR_BUTTONS.forEach((spec) => {
+      host.appendChild(iconButton(spec.icon, I18n.t(spec.labelKey), spec.action));
+    });
+
+    const wrap = UI.el('div', { class: 'menu-wrap' });
+    const menu = UI.el('div', { class: 'menu left' });
+    menu.hidden = true;
+
+    const btn = iconButton('trash-2', I18n.t('mainToolbarCleanup'), (ev) => {
+      ev.stopPropagation();
+      toggleMenu(menu, menu.hidden);
+    });
+    const caret = ICONS.svg('chevron-down');
+    if (caret) {
+      caret.classList.add('caret');
+      btn.appendChild(caret);
+    }
+    wrap.appendChild(btn);
+
+    menu.appendChild(UI.el('button', {
+      type: 'button', class: 'menu-item', text: I18n.t('mainToolbarClearCompleted'),
+      onClick: () => { menu.hidden = true; bulk('clear-completed'); },
+    }));
+    menu.appendChild(UI.el('button', {
+      type: 'button', class: 'menu-item', text: I18n.t('mainToolbarClearFailed'),
+      onClick: () => { menu.hidden = true; bulk('clear-failed'); },
+    }));
+    wrap.appendChild(menu);
+    host.appendChild(wrap);
+  }
+
+  // toggleMenu 开合一个下拉菜单，顺手把别的菜单收起来。
+  function toggleMenu(menu, show) {
+    closeMenus(menu);
+    menu.hidden = !show;
+  }
+
+  function closeMenus(except) {
+    const menus = document.querySelectorAll('.menu');
+    for (let i = 0; i < menus.length; i++) {
+      if (menus[i] !== except) menus[i].hidden = true;
+    }
+  }
+
+  // paintStaticIcons 给写死在 HTML 里的纯图标按钮装上图形。
+  function paintStaticIcons() {
+    [['btn-sidebar', 'menu'], ['btn-settings-back', 'arrow-left'], ['btn-search-clear', 'x'],
+      ['btn-settings', 'settings'], ['btn-user', 'user']].forEach((pair) => {
+      const btn = UI.$(pair[0]);
+      if (!btn) return;
+      const svg = ICONS.svg(pair[1]);
+      if (!svg) return;
+      UI.clear(btn);
+      btn.appendChild(svg);
+    });
+  }
+
   function bindHeader() {
     UI.$('btn-theme').addEventListener('click', cycleTheme);
     UI.$('btn-settings').addEventListener('click', () => {
@@ -228,9 +323,16 @@ const App = (() => {
       startStream();
     });
     UI.$('btn-user').addEventListener('click', (ev) => {
+      ev.stopPropagation();
       const menu = UI.$('user-menu');
-      menu.hidden = !menu.hidden;
+      toggleMenu(menu, menu.hidden);
       ev.currentTarget.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true');
+    });
+    // 点到别处就收起下拉菜单。
+    document.addEventListener('click', () => {
+      closeMenus(null);
+      const user = UI.$('btn-user');
+      if (user) user.setAttribute('aria-expanded', 'false');
     });
     UI.$('btn-logout').addEventListener('click', doLogout);
     UI.$('lang-select').addEventListener('change', (ev) => setLanguage(ev.target.value));
@@ -263,12 +365,8 @@ const App = (() => {
       renderTasks();
     });
 
-    UI.$('btn-new').addEventListener('click', () => TaskDialog.open('add'));
-    UI.$('btn-pause-all').addEventListener('click', () => bulk('pause'));
-    UI.$('btn-resume-all').addEventListener('click', () => bulk('resume'));
-    UI.$('btn-retry-failed').addEventListener('click', () => bulk('retry'));
-    UI.$('btn-clear-completed').addEventListener('click', () => bulk('clear-completed'));
-    UI.$('btn-clear-failed').addEventListener('click', () => bulk('clear-failed'));
+    paintStaticIcons();
+    renderToolbar();
     UI.$('btn-sidebar').addEventListener('click', toggleSidebar);
     UI.$('sidebar-scrim').addEventListener('click', toggleSidebar);
 
@@ -334,6 +432,7 @@ const App = (() => {
     } catch (e) { /* 登出失败也照常清本地状态 */ }
     API.storeToken(null);
     stopStream();
+    stopDiskWatch();
     user = null;
     tasks = [];
     selection = new Set();
@@ -555,37 +654,32 @@ const App = (() => {
       UI.el('span', { class: 'chip ' + UI.statusClass(t.status), text: statusLabel }),
     ]);
 
+    // 行内操作与桌面端一样是纯图标按钮：图形来自同一套 lucide 矢量，
+    // 文字靠 title 给出，鼠标悬停能看到。
     const actions = UI.el('div', { class: 'row-actions' });
     // 已完成的任务没有「开始」可言：按钮是「重新下载」——清零进度再下，
     // 与桌面端一致（reset_task + start）。
     const redownload = t.status === 'Completed';
+    const running = t.status === 'Downloading' || t.status === 'Pending';
+    const seeding = t.status === 'Seeding';
     const toggleLabel = redownload
       ? I18n.t('taskRowActionRedownload')
-      : ((t.status === 'Downloading' || t.status === 'Pending')
-        ? I18n.t('taskRowActionPause')
-        : (t.status === 'Seeding' ? I18n.t('taskRowActionStopSeeding') : I18n.t('taskRowActionStart')));
-    const toggle = UI.el('button', {
-      type: 'button', class: 'btn', text: toggleLabel,
-      onclick: () => {
-        if (redownload) taskAction(t, 'redownload');
-        else if (t.status === 'Downloading' || t.status === 'Pending') taskAction(t, 'pause');
-        else if (t.status === 'Seeding') taskAction(t, 'stop-seeding');
-        else taskAction(t, 'start');
-      },
-    });
-    actions.appendChild(toggle);
-    actions.appendChild(UI.el('button', {
-      type: 'button', class: 'btn', text: I18n.t('taskRowActionDetails'),
-      onclick: () => DetailDialog.open(t, speeds[t.id]),
+      : (running ? I18n.t('taskRowActionPause')
+        : (seeding ? I18n.t('taskRowActionStopSeeding') : I18n.t('taskRowActionStart')));
+    // 图标与桌面端一致：重新下载=回转箭头，暂停/停止做种=暂停，开始=播放。
+    const toggleIcon = redownload ? 'rotate-ccw' : (running || seeding ? 'pause' : 'play');
+    actions.appendChild(iconButton(toggleIcon, toggleLabel, () => {
+      if (redownload) taskAction(t, 'redownload');
+      else if (running) taskAction(t, 'pause');
+      else if (seeding) taskAction(t, 'stop-seeding');
+      else taskAction(t, 'start');
     }));
-    actions.appendChild(UI.el('button', {
-      type: 'button', class: 'btn', text: I18n.t('taskRowActionEdit'),
-      onclick: () => TaskDialog.open('edit', t),
-    }));
-    actions.appendChild(UI.el('button', {
-      type: 'button', class: 'btn danger', text: I18n.t('taskRowActionDelete'),
-      onclick: () => taskAction(t, 'delete'),
-    }));
+    actions.appendChild(iconButton('info', I18n.t('taskRowActionDetails'),
+      () => DetailDialog.open(t, speeds[t.id])));
+    actions.appendChild(iconButton('pencil', I18n.t('taskRowActionEdit'),
+      () => TaskDialog.open('edit', t)));
+    actions.appendChild(iconButton('trash-2', I18n.t('taskRowActionDelete'),
+      () => taskAction(t, 'delete'), 'danger'));
 
     const tr = UI.el('tr', { class: selection.has(t.id) ? 'selected' : '' }, [
       UI.el('td', { class: 'col-check' }, [check]),
@@ -769,6 +863,63 @@ const App = (() => {
     const node = UI.$('conn-state');
     node.classList.toggle('off', !ok);
     node.textContent = ok ? I18n.t('web.connectionOk') : I18n.t('web.connectionLost');
+  }
+
+  // ------------------------------------------------------------ 磁盘占用
+
+  let diskTimer = null;
+
+  // refreshDisk 拉一次磁盘占用。桌面端的状态栏有这一格，Web 端靠 /disk
+  // 端点补齐：契约里没有磁盘信息的方法，业务 API 也代理不到。
+  async function refreshDisk() {
+    const label = UI.$('disk-label');
+    if (!label) return;
+    const res = await API.diskInfo();
+    if (!res) {
+      label.textContent = I18n.t('mainStatusDiskUnavailable');
+      setDiskPct(0);
+      return;
+    }
+    if (res.unset) {
+      label.textContent = I18n.t('mainStatusDiskUnset');
+      setDiskPct(0);
+      return;
+    }
+    if (!res.total) {
+      label.textContent = I18n.t('mainStatusDiskUnavailable');
+      setDiskPct(0);
+      return;
+    }
+    const frac = 1 - Number(res.free) / Number(res.total);
+    label.textContent = I18n.t('mainStatusDiskFormat', {
+      free: UI.fmtBytes(res.free), total: UI.fmtBytes(res.total),
+    });
+    setDiskPct(frac);
+  }
+
+  // setDiskPct 画占用条：85% 起转黄，95% 起转红。
+  function setDiskPct(frac) {
+    const bar = UI.$('disk-bar');
+    if (!bar) return;
+    const fill = bar.querySelector('i');
+    const value = Math.max(0, Math.min(1, frac || 0));
+    if (fill) fill.style.width = (value * 100).toFixed(1) + '%';
+    bar.classList.toggle('warn', value >= 0.85 && value < 0.95);
+    bar.classList.toggle('danger', value >= 0.95);
+  }
+
+  // startDiskWatch 定时刷新磁盘占用。桌面端也是定时刷的（30 秒一刷）。
+  function startDiskWatch() {
+    stopDiskWatch();
+    refreshDisk();
+    diskTimer = setInterval(refreshDisk, 30000);
+  }
+
+  function stopDiskWatch() {
+    if (diskTimer) {
+      clearInterval(diskTimer);
+      diskTimer = null;
+    }
   }
 
   // ------------------------------------------------------------ 事件流

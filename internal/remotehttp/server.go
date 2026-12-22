@@ -64,6 +64,11 @@ type Config struct {
 
 	// OAuth 来自设置的 remote_oauth_config；nil 表示未启用。
 	OAuth *OAuthConfig
+
+	// SaveDir 返回当前的默认保存目录，可为空。/disk 用它定位所在文件系统，
+	// 好让 Web 端的状态栏显示与桌面端一样的磁盘占用。nil 表示不提供，
+	// 此时 /disk 一律回「未设置」。
+	SaveDir func() string
 }
 
 // Server 是远程 HTTP 服务的监督者。
@@ -224,6 +229,9 @@ func (s *Server) routes() http.Handler {
 	// 登录方式探测：公开只读端点，前端靠它知道有没有 OAuth、provider 叫什么。
 	mux.HandleFunc("/auth/methods", s.handleAuthMethods)
 	mux.HandleFunc("/auth/oauth/", s.handleOAuth)
+
+	// 磁盘占用：只读端点，需要会话。桌面端状态栏有这一格，Web 端靠它对齐。
+	mux.HandleFunc("/disk", s.authed(s.handleDisk))
 
 	// 业务端点：与 worker 的 httpx 路径完全一致，鉴权后原样转发。
 	mux.HandleFunc(servicePrefix, s.authed(s.handleProxy))
