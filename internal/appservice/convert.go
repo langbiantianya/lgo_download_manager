@@ -121,6 +121,14 @@ func toAPISettings(s store.Settings) api.Settings {
 		BandwidthBTDownloadWeight: s.BandwidthBTDownloadWeight,
 		BandwidthBTUploadWeight:   s.BandwidthBTUploadWeight,
 		BandwidthSchedule:         s.BandwidthSchedule,
+		RemoteEnabled:             s.RemoteEnabled,
+		RemoteMode:                s.RemoteMode,
+		RemoteHost:                s.RemoteHost,
+		RemotePort:                s.RemotePort,
+		RemoteStaticDir:           s.RemoteStaticDir,
+		RemoteTLSCert:             s.RemoteTLSCert,
+		RemoteTLSKey:              s.RemoteTLSKey,
+		RemoteOAuthConfig:         s.RemoteOAuthConfig,
 	}
 }
 
@@ -180,6 +188,14 @@ func toStoreSettings(s api.Settings) store.Settings {
 		BandwidthBTDownloadWeight: s.BandwidthBTDownloadWeight,
 		BandwidthBTUploadWeight:   s.BandwidthBTUploadWeight,
 		BandwidthSchedule:         s.BandwidthSchedule,
+		RemoteEnabled:             s.RemoteEnabled,
+		RemoteMode:                s.RemoteMode,
+		RemoteHost:                s.RemoteHost,
+		RemotePort:                s.RemotePort,
+		RemoteStaticDir:           s.RemoteStaticDir,
+		RemoteTLSCert:             s.RemoteTLSCert,
+		RemoteTLSKey:              s.RemoteTLSKey,
+		RemoteOAuthConfig:         s.RemoteOAuthConfig,
 	}
 }
 

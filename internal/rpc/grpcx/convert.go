@@ -369,6 +369,14 @@ func settingsToPB(s api.Settings) *pb.Settings {
 		BandwidthBtDownloadWeight: int32(s.BandwidthBTDownloadWeight),
 		BandwidthBtUploadWeight:   int32(s.BandwidthBTUploadWeight),
 		BandwidthSchedule:         s.BandwidthSchedule,
+		RemoteEnabled:             s.RemoteEnabled,
+		RemoteMode:                s.RemoteMode,
+		RemoteHost:                s.RemoteHost,
+		RemotePort:                int32(s.RemotePort),
+		RemoteStaticDir:           s.RemoteStaticDir,
+		RemoteTlsCert:             s.RemoteTLSCert,
+		RemoteTlsKey:              s.RemoteTLSKey,
+		RemoteOauthConfig:         s.RemoteOAuthConfig,
 	}
 }
 
@@ -430,7 +438,73 @@ func settingsFromPB(s *pb.Settings) api.Settings {
 		BandwidthBTDownloadWeight: int(s.GetBandwidthBtDownloadWeight()),
 		BandwidthBTUploadWeight:   int(s.GetBandwidthBtUploadWeight()),
 		BandwidthSchedule:         s.GetBandwidthSchedule(),
+		RemoteEnabled:             s.GetRemoteEnabled(),
+		RemoteMode:                s.GetRemoteMode(),
+		RemoteHost:                s.GetRemoteHost(),
+		RemotePort:                int(s.GetRemotePort()),
+		RemoteStaticDir:           s.GetRemoteStaticDir(),
+		RemoteTLSCert:             s.GetRemoteTlsCert(),
+		RemoteTLSKey:              s.GetRemoteTlsKey(),
+		RemoteOAuthConfig:         s.GetRemoteOauthConfig(),
 	}
+}
+
+// ---- 远程 HTTP 服务管理 DTO ----
+
+func remoteBuiltinConfigToPB(c api.RemoteBuiltinConfig) *pb.RemoteBuiltinConfig {
+	return &pb.RemoteBuiltinConfig{
+		Username: c.Username,
+		Password: c.Password,
+		Paths:    slices.Clone(c.Paths),
+		Disabled: c.Disabled,
+	}
+}
+
+func remoteBuiltinConfigFromPB(c *pb.RemoteBuiltinConfig) api.RemoteBuiltinConfig {
+	if c == nil {
+		return api.RemoteBuiltinConfig{}
+	}
+	return api.RemoteBuiltinConfig{
+		Username: c.GetUsername(),
+		Password: c.GetPassword(),
+		Paths:    nilIfEmptyStrings(slices.Clone(c.GetPaths())),
+		Disabled: c.GetDisabled(),
+	}
+}
+
+func oauthBindingListToPB(l api.OAuthBindingList) *pb.OAuthBindingList {
+	out := &pb.OAuthBindingList{}
+	for _, b := range l.Bindings {
+		out.Bindings = append(out.Bindings, &pb.OAuthBinding{
+			Provider: b.Provider, Subject: b.Subject, Username: b.Username, Kind: b.Kind,
+		})
+	}
+	return out
+}
+
+func oauthBindingListFromPB(l *pb.OAuthBindingList) api.OAuthBindingList {
+	if l == nil {
+		return api.OAuthBindingList{}
+	}
+	out := api.OAuthBindingList{}
+	for _, b := range l.GetBindings() {
+		out.Bindings = append(out.Bindings, api.OAuthBinding{
+			Provider: b.GetProvider(), Subject: b.GetSubject(),
+			Username: b.GetUsername(), Kind: b.GetKind(),
+		})
+	}
+	return out
+}
+
+func oauthBindingDeleteToPB(d api.OAuthBindingDelete) *pb.OAuthBindingDelete {
+	return &pb.OAuthBindingDelete{Provider: d.Provider, Subject: d.Subject}
+}
+
+func oauthBindingDeleteFromPB(d *pb.OAuthBindingDelete) api.OAuthBindingDelete {
+	if d == nil {
+		return api.OAuthBindingDelete{}
+	}
+	return api.OAuthBindingDelete{Provider: d.GetProvider(), Subject: d.GetSubject()}
 }
 
 // authToPB 把凭据转成 proto 消息。

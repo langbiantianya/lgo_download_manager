@@ -14,10 +14,47 @@ import (
 	"path/filepath"
 	"testing"
 
+	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/downloaddir"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/store"
 )
+
+// TestNormalizeRemoteSettings 守住远程服务配置的归一规则：非法模式、
+// 空地址、越界端口与坏 JSON 都要被夹到安全值，避免服务启动期反复报错。
+func TestNormalizeRemoteSettings(t *testing.T) {
+	cases := []struct {
+		name      string
+		in        store.Settings
+		wantMode  string
+		wantHost  string
+		wantPort  int
+		wantOAuth string
+	}{
+		{"非法模式落 api", store.Settings{RemoteMode: "oauth", RemoteHost: "0.0.0.0", RemotePort: 8080}, api.RemoteModeAPI, "0.0.0.0", 8080, ""},
+		{"空地址落回环", store.Settings{RemoteMode: "api_static", RemoteHost: "   ", RemotePort: 0}, api.RemoteModeAPIStatic, store.DefaultRemoteHost, store.DefaultRemotePort, ""},
+		{"越界端口落默认", store.Settings{RemoteMode: "api", RemoteHost: "127.0.0.1", RemotePort: 70000}, api.RemoteModeAPI, "127.0.0.1", store.DefaultRemotePort, ""},
+		{"坏 JSON 落空", store.Settings{RemoteMode: "api", RemoteHost: "127.0.0.1", RemotePort: 1234, RemoteOAuthConfig: "{bad"}, api.RemoteModeAPI, "127.0.0.1", 1234, ""},
+		{"合法 JSON 保留", store.Settings{RemoteMode: "api", RemoteHost: "127.0.0.1", RemotePort: 1234, RemoteOAuthConfig: `{"issuer":"x"}`}, api.RemoteModeAPI, "127.0.0.1", 1234, `{"issuer":"x"}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := Normalize(c.in)
+			if got.RemoteMode != c.wantMode {
+				t.Errorf("RemoteMode = %q, want %q", got.RemoteMode, c.wantMode)
+			}
+			if got.RemoteHost != c.wantHost {
+				t.Errorf("RemoteHost = %q, want %q", got.RemoteHost, c.wantHost)
+			}
+			if got.RemotePort != c.wantPort {
+				t.Errorf("RemotePort = %d, want %d", got.RemotePort, c.wantPort)
+			}
+			if got.RemoteOAuthConfig != c.wantOAuth {
+				t.Errorf("RemoteOAuthConfig = %q, want %q", got.RemoteOAuthConfig, c.wantOAuth)
+			}
+		})
+	}
+}
 
 // TestLoad_FirstRunDefaults 验证首次运行的默认值——尤其是 LightMode
 // 默认开启:点击主窗口 X 直接退出 UI 子进程,符合用户对窗口关闭按钮的

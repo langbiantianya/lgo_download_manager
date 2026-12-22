@@ -261,6 +261,9 @@ type Task struct {
 type Store struct {
 	mu sync.Mutex
 	db *sql.DB
+	// path 是打开数据库时的文件路径，供需要与库同目录保存配套文件
+	// （例如远程 OAuth 密钥文件）的调用方使用。
+	path string
 
 	// 高频刷盘语句的缓存：UpdateTaskProgress 每 2 秒会被每个下载中的
 	// 任务调用一次，缓存在此避免每次都让驱动重新编译 SQL。
@@ -304,7 +307,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("store ping: %w", err)
 	}
-	s := &Store{db: db}
+	s := &Store{db: db, path: path}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store migrate: %w", err)
@@ -621,6 +624,33 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if err := s.addColumnIfMissing("settings", "bandwidth_schedule", `TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
+	// 远程 HTTP 服务配置。默认关闭、仅回环、api 模式；端口缺省 0 由
+	// settings.Normalize 兜底为 DefaultRemotePort（新库列默认值直接给常量，
+	// 老库升级得到的 0 由归一逻辑修正，避免每次加载都重写库）。
+	if err := s.addColumnIfMissing("settings", "remote_enabled", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "remote_mode", `TEXT NOT NULL DEFAULT 'api'`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "remote_host", fmt.Sprintf(`TEXT NOT NULL DEFAULT '%s'`, DefaultRemoteHost)); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "remote_port", fmt.Sprintf(`INTEGER NOT NULL DEFAULT %d`, DefaultRemotePort)); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "remote_static_dir", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "remote_oauth_config", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "remote_tls_cert", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "remote_tls_key", `TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
 	// initialized 标记「这份设置已经被保存过一次」。
 	//
 	// settings 表要求恰好一行(id=1),LoadSettings 在库里没有行时会插入
@@ -682,6 +712,9 @@ func (s *Store) addColumnIfMissing(table, col, decl string) error {
 	}
 	return nil
 }
+
+// Path 返回数据库文件路径（Open 时传入的路径）。
+func (s *Store) Path() string { return s.path }
 
 // Close 释放数据库句柄。engine 在关闭时应通过 defer 调用。
 func (s *Store) Close() error {
@@ -1673,7 +1706,33 @@ type Settings struct {
 	// BandwidthSchedule 是时段限速表 JSON（[]adaptive.BandwidthScheduleEntry）。
 	// 空串表示不启用时段策略。
 	BandwidthSchedule string
+
+	// ---- 远程 HTTP 服务（迁移/读写已接入，设置页 UI 待 P1-6）----
+
+	// RemoteEnabled 是否启用远程 HTTP 服务。
+	RemoteEnabled bool
+	// RemoteMode 服务模式：api / api_static（见 api.AllRemoteModes）。
+	RemoteMode string
+	// RemoteHost 监听地址，默认 127.0.0.1。
+	RemoteHost string
+	// RemotePort 监听端口。
+	RemotePort int
+	// RemoteStaticDir 前端静态资源根目录（api_static 模式托管）。
+	RemoteStaticDir string
+	// RemoteTLSCert / RemoteTLSKey 是 TLS 终止使用的 PEM 证书与私钥路径；
+	// 两者都为空表示明文 HTTP，缺一个视为配置错误。
+	RemoteTLSCert string
+	RemoteTLSKey  string
+	// RemoteOAuthConfig OAuth 配置 JSON（issuer/client_id/端点/claim 映射等）；
+	// 其中 client_secret 在落库前由 settings 加密，读取时透明解密。
+	RemoteOAuthConfig string
 }
+
+// 远程 HTTP 服务的默认监听地址与端口。默认仅回环，避免开箱暴露到局域网。
+const (
+	DefaultRemoteHost = "127.0.0.1"
+	DefaultRemotePort = 18710
+)
 
 // DefaultMaxConcurrent 是 MaxConcurrent 为 0/负数时的兜底默认值;
 // 同时也是首次运行 / 列缺省时落盘的初始值。设 3 是为了与主流下载器
@@ -1948,9 +2007,17 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		bandwidthBTUlWeight int
 		bandwidthSchedule   string
 		rpcTransport        string
+		remoteEnabled       int
+		remoteMode          string
+		remoteHost          string
+		remotePort          int
+		remoteStaticDir     string
+		remoteTLSCert       string
+		remoteTLSKey        string
+		remoteOAuthConfig   string
 		initialized         int
 	)
-	err := s.db.QueryRow(`SELECT default_save_dir, default_threads, min_chunk_size,
+	err := s.db.QueryRow(fmt.Sprintf(`SELECT default_save_dir, default_threads, min_chunk_size,
 		user_agent, cookies, ftp_passive, prealloc, task_sort,
 		COALESCE(proxy_mode, ''), COALESCE(proxy_url, ''), COALESCE(proxy_bypass, ''),
 		COALESCE(proxy_pac_url, ''), COALESCE(download_limit, 0),
@@ -1994,8 +2061,16 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(bandwidth_bt_download_weight, 0),
 		COALESCE(bandwidth_bt_upload_weight, 0),
 		COALESCE(bandwidth_schedule, ''),
+		COALESCE(remote_enabled, 0),
+		COALESCE(remote_mode, 'api'),
+		COALESCE(remote_host, '%s'),
+		COALESCE(remote_port, %d),
+		COALESCE(remote_static_dir, ''),
+		COALESCE(remote_tls_cert, ''),
+		COALESCE(remote_tls_key, ''),
+		COALESCE(remote_oauth_config, ''),
 		COALESCE(initialized, 0)
-		FROM settings WHERE id=1`,
+		FROM settings WHERE id=1`, DefaultRemoteHost, DefaultRemotePort),
 	).Scan(&saveDir, &threads, &minChunk, &ua, &cookies, &passive, &prealloc, &taskSort,
 		&proxyMode, &proxyURL, &proxyBypass, &proxyPACURL, &downloadLimit, &uploadLimit,
 		&lightMode, &maxConc, &maxRetries, &stallTimeoutSec, &autoStart, &startMinimized, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &clipboardWatch, &postDownloadAction, &postDownloadScript, &logLevel, &language, &rpcTransport,
@@ -2004,6 +2079,8 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		&adaptiveEnabled, &adaptiveConc, &adaptiveRetry, &multiSource, &bandwidthBroker,
 		&adaptiveMinConc, &adaptiveMaxConc,
 		&bandwidthBTDlWeight, &bandwidthBTUlWeight, &bandwidthSchedule,
+		&remoteEnabled, &remoteMode, &remoteHost, &remotePort, &remoteStaticDir,
+		&remoteTLSCert, &remoteTLSKey, &remoteOAuthConfig,
 		&initialized)
 	if errors.Is(err, sql.ErrNoRows) {
 		// 首次运行：插入一条全零行，以便后续 LoadSettings 能读到。
@@ -2116,6 +2193,14 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		BandwidthBTDownloadWeight: bandwidthBTDlWeight,
 		BandwidthBTUploadWeight:   bandwidthBTUlWeight,
 		BandwidthSchedule:         bandwidthSchedule,
+		RemoteEnabled:             remoteEnabled != 0,
+		RemoteMode:                remoteMode,
+		RemoteHost:                remoteHost,
+		RemotePort:                remotePort,
+		RemoteStaticDir:           remoteStaticDir,
+		RemoteTLSCert:             remoteTLSCert,
+		RemoteTLSKey:              remoteTLSKey,
+		RemoteOAuthConfig:         remoteOAuthConfig,
 	}, initialized != 0, nil
 }
 
@@ -2138,8 +2223,10 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		bandwidth_bt_download_weight, bandwidth_bt_upload_weight, bandwidth_schedule,
 		resume_on_startup, confirm_before_exit, desktop_notifications, clipboard_watch,
 		post_download_action, post_download_script, log_level,
+		remote_enabled, remote_mode, remote_host, remote_port, remote_static_dir,
+		remote_tls_cert, remote_tls_key, remote_oauth_config,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -2195,6 +2282,14 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			post_download_action=excluded.post_download_action,
 			post_download_script=excluded.post_download_script,
 			log_level=excluded.log_level,
+			remote_enabled=excluded.remote_enabled,
+			remote_mode=excluded.remote_mode,
+			remote_host=excluded.remote_host,
+			remote_port=excluded.remote_port,
+			remote_static_dir=excluded.remote_static_dir,
+			remote_tls_cert=excluded.remote_tls_cert,
+			remote_tls_key=excluded.remote_tls_key,
+			remote_oauth_config=excluded.remote_oauth_config,
 			initialized=excluded.initialized`,
 		s2.DefaultSaveDir, s2.DefaultThreads, s2.MinChunkSize,
 		s2.UserAgent, s2.Cookies, boolToInt(s2.FTPPassive), boolToInt(s2.Prealloc),
@@ -2241,6 +2336,14 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		s2.PostDownloadAction,
 		s2.PostDownloadScript,
 		s2.LogLevel,
+		boolToInt(s2.RemoteEnabled),
+		s2.RemoteMode,
+		s2.RemoteHost,
+		s2.RemotePort,
+		s2.RemoteStaticDir,
+		s2.RemoteTLSCert,
+		s2.RemoteTLSKey,
+		s2.RemoteOAuthConfig,
 	)
 	if err != nil {
 		return fmt.Errorf("settings save: %w", err)

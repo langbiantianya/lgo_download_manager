@@ -19,6 +19,7 @@ import (
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/protocol"
+	"lgo_download_manager/internal/remoteauth"
 	"lgo_download_manager/internal/scheduler"
 	"lgo_download_manager/internal/settings"
 	"lgo_download_manager/internal/store"
@@ -28,6 +29,10 @@ import (
 type Service struct {
 	st *store.Store
 	sc *scheduler.Scheduler
+
+	// remoteAuth 是监督者的独立认证库。只有引擎进程会注入；测试里为 nil，
+	// 远程管理方法会给出明确错误而不是 panic。
+	remoteAuth *remoteauth.DB
 
 	mu       sync.Mutex
 	settings store.Settings
@@ -69,6 +74,10 @@ func New(st *store.Store, sc *scheduler.Scheduler) *Service {
 		controls: make(chan api.Message, ControlBuffer),
 	}
 }
+
+// SetRemoteAuth 注入远程 HTTP 服务的认证库。nil 时所有远程管理端点
+// 返回「未启用」，不影响普通下载契约。
+func (s *Service) SetRemoteAuth(db *remoteauth.DB) { s.remoteAuth = db }
 
 // SetSettings 更新服务持有的权威设置快照，并把设置应用到调度器。
 //
@@ -437,6 +446,46 @@ func (s *Service) Call(ctx context.Context, method string, in, out any) error {
 			return fmt.Errorf("appservice: reset_source_profiles 结果类型不对")
 		}
 		return s.sc.ResetSourceProfiles()
+
+	case api.MethodRemoteBuiltinGet:
+		if _, ok := in.(*api.Empty); !ok {
+			return fmt.Errorf("appservice: remote_builtin_get 参数类型不对")
+		}
+		res, ok := out.(*api.RemoteBuiltinConfig)
+		if !ok {
+			return fmt.Errorf("appservice: remote_builtin_get 结果类型不对")
+		}
+		return s.remoteBuiltinGet(res)
+
+	case api.MethodRemoteBuiltinConfigure:
+		p, ok := in.(*api.RemoteBuiltinConfig)
+		if !ok {
+			return fmt.Errorf("appservice: remote_builtin_configure 参数类型不对")
+		}
+		if _, ok := out.(*api.Empty); !ok {
+			return fmt.Errorf("appservice: remote_builtin_configure 结果类型不对")
+		}
+		return s.remoteBuiltinConfigure(*p)
+
+	case api.MethodOAuthBindingList:
+		if _, ok := in.(*api.Empty); !ok {
+			return fmt.Errorf("appservice: oauth_binding_list 参数类型不对")
+		}
+		res, ok := out.(*api.OAuthBindingList)
+		if !ok {
+			return fmt.Errorf("appservice: oauth_binding_list 结果类型不对")
+		}
+		return s.oauthBindingList(res)
+
+	case api.MethodOAuthBindingDelete:
+		p, ok := in.(*api.OAuthBindingDelete)
+		if !ok {
+			return fmt.Errorf("appservice: oauth_binding_delete 参数类型不对")
+		}
+		if _, ok := out.(*api.Empty); !ok {
+			return fmt.Errorf("appservice: oauth_binding_delete 结果类型不对")
+		}
+		return s.oauthBindingDelete(*p)
 
 	case api.MethodBTInfo:
 		p, ok := in.(*api.BTInfoParams)

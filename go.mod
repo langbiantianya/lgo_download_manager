@@ -6,8 +6,11 @@ require (
 	github.com/anacrolix/torrent v1.65.0
 	github.com/dop251/goja v0.0.0-20261209232028-59046cd90c27
 	github.com/egoist/mygo v1.0.0-beta.10
+	github.com/go-encryptions/unixcrypt v0.4.0
 	github.com/jlaffaye/ftp v0.2.4
+	github.com/openwall/yescrypt-go v1.0.0
 	go.yaml.in/yaml/v3 v3.0.6
+	golang.org/x/crypto v0.61.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/time v0.16.0
@@ -93,7 +96,6 @@ require (
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/exp v0.0.0-20261206190424-7640f1e0f9bf // indirect
 	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

@@ -8,26 +8,30 @@ package api
 
 // 方法名。沿用已删除的旧 IPC 协议的取值，两种传输共用同一张表。
 const (
-	MethodList                = "list"
-	MethodAdd                 = "add"
-	MethodStart               = "start"
-	MethodPause               = "pause"
-	MethodResetTask           = "reset_task"
-	MethodDelete              = "delete"
-	MethodSetPriority         = "set_priority"
-	MethodEditTask            = "edit_task"
-	MethodSetBTFiles          = "set_bt_files"
-	MethodExportTorrent       = "export_torrent"
-	MethodResumeSeeding       = "resume_seeding"
-	MethodStopSeeding         = "stop_seeding"
-	MethodIsPreparing         = "is_preparing"
-	MethodProbe               = "probe"
-	MethodGetSettings         = "get_settings"
-	MethodSaveSettings        = "save_settings"
-	MethodResetSettings       = "reset_settings"
-	MethodBTInfo              = "bt_info"
-	MethodResetSourceProfiles = "reset_source_profiles"
-	MethodStreamMessages      = "stream_messages"
+	MethodList                   = "list"
+	MethodAdd                    = "add"
+	MethodStart                  = "start"
+	MethodPause                  = "pause"
+	MethodResetTask              = "reset_task"
+	MethodDelete                 = "delete"
+	MethodSetPriority            = "set_priority"
+	MethodEditTask               = "edit_task"
+	MethodSetBTFiles             = "set_bt_files"
+	MethodExportTorrent          = "export_torrent"
+	MethodResumeSeeding          = "resume_seeding"
+	MethodStopSeeding            = "stop_seeding"
+	MethodIsPreparing            = "is_preparing"
+	MethodProbe                  = "probe"
+	MethodGetSettings            = "get_settings"
+	MethodSaveSettings           = "save_settings"
+	MethodResetSettings          = "reset_settings"
+	MethodBTInfo                 = "bt_info"
+	MethodResetSourceProfiles    = "reset_source_profiles"
+	MethodRemoteBuiltinGet       = "remote_builtin_get"
+	MethodRemoteBuiltinConfigure = "remote_builtin_configure"
+	MethodOAuthBindingList       = "oauth_binding_list"
+	MethodOAuthBindingDelete     = "oauth_binding_delete"
+	MethodStreamMessages         = "stream_messages"
 )
 
 // AllMethods 列出全部方法名，供契约测试与 OpenAPI 一致性测试遍历。
@@ -38,7 +42,9 @@ var AllMethods = []string{
 	MethodList, MethodAdd, MethodStart, MethodPause, MethodResetTask, MethodDelete, MethodSetPriority,
 	MethodEditTask, MethodSetBTFiles, MethodExportTorrent, MethodResumeSeeding, MethodStopSeeding,
 	MethodIsPreparing, MethodProbe, MethodGetSettings, MethodSaveSettings,
-	MethodResetSettings, MethodBTInfo, MethodResetSourceProfiles, MethodStreamMessages,
+	MethodResetSettings, MethodBTInfo, MethodResetSourceProfiles,
+	MethodRemoteBuiltinGet, MethodRemoteBuiltinConfigure,
+	MethodOAuthBindingList, MethodOAuthBindingDelete, MethodStreamMessages,
 }
 
 // MethodSpec 描述一个方法在契约层的请求与响应类型。
@@ -131,6 +137,22 @@ var specs = map[string]*MethodSpec{
 		NewIn:  func() any { return &Empty{} },
 		NewOut: func() any { return &Settings{} },
 	},
+	MethodRemoteBuiltinGet: {
+		NewIn:  func() any { return &Empty{} },
+		NewOut: func() any { return &RemoteBuiltinConfig{} },
+	},
+	MethodRemoteBuiltinConfigure: {
+		NewIn:  func() any { return &RemoteBuiltinConfig{} },
+		NewOut: func() any { return &Empty{} },
+	},
+	MethodOAuthBindingList: {
+		NewIn:  func() any { return &Empty{} },
+		NewOut: func() any { return &OAuthBindingList{} },
+	},
+	MethodOAuthBindingDelete: {
+		NewIn:  func() any { return &OAuthBindingDelete{} },
+		NewOut: func() any { return &Empty{} },
+	},
 	MethodBTInfo: {
 		NewIn:  func() any { return &BTInfoParams{} },
 		NewOut: func() any { return &BTDetail{} },
@@ -171,6 +193,8 @@ var CallMethods = []string{
 	MethodEditTask, MethodSetBTFiles, MethodExportTorrent, MethodResumeSeeding, MethodStopSeeding,
 	MethodIsPreparing, MethodProbe, MethodGetSettings, MethodSaveSettings,
 	MethodResetSettings, MethodBTInfo, MethodResetSourceProfiles,
+	MethodRemoteBuiltinGet, MethodRemoteBuiltinConfigure,
+	MethodOAuthBindingList, MethodOAuthBindingDelete,
 }
 
 // IsStreamMethod 报告该方法是不是流式方法。

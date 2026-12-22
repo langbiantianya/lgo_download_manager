@@ -402,6 +402,62 @@ func (c *Client) Call(ctx context.Context, method string, in, out any) error {
 		}
 		return nil
 
+	case api.MethodRemoteBuiltinGet:
+		if _, ok := asPtr[api.Empty](in); !ok {
+			return badIn(method, in, "*api.Empty")
+		}
+		r, ok := asPtr[api.RemoteBuiltinConfig](out)
+		if !ok {
+			return badOut(method, out, "*api.RemoteBuiltinConfig")
+		}
+		res, err := c.cli.RemoteBuiltinGet(ctx, &pb.Empty{})
+		if err != nil {
+			return methodErrorf(method, err)
+		}
+		*r = remoteBuiltinConfigFromPB(res)
+		return nil
+
+	case api.MethodRemoteBuiltinConfigure:
+		p, ok := asPtr[api.RemoteBuiltinConfig](in)
+		if !ok {
+			return badIn(method, in, "*api.RemoteBuiltinConfig")
+		}
+		if _, ok := asPtr[api.Empty](out); !ok {
+			return badOut(method, out, "*api.Empty")
+		}
+		if _, err := c.cli.RemoteBuiltinConfigure(ctx, remoteBuiltinConfigToPB(*p)); err != nil {
+			return methodErrorf(method, err)
+		}
+		return nil
+
+	case api.MethodOAuthBindingList:
+		if _, ok := asPtr[api.Empty](in); !ok {
+			return badIn(method, in, "*api.Empty")
+		}
+		r, ok := asPtr[api.OAuthBindingList](out)
+		if !ok {
+			return badOut(method, out, "*api.OAuthBindingList")
+		}
+		res, err := c.cli.OAuthBindingList(ctx, &pb.Empty{})
+		if err != nil {
+			return methodErrorf(method, err)
+		}
+		*r = oauthBindingListFromPB(res)
+		return nil
+
+	case api.MethodOAuthBindingDelete:
+		p, ok := asPtr[api.OAuthBindingDelete](in)
+		if !ok {
+			return badIn(method, in, "*api.OAuthBindingDelete")
+		}
+		if _, ok := asPtr[api.Empty](out); !ok {
+			return badOut(method, out, "*api.Empty")
+		}
+		if _, err := c.cli.OAuthBindingDelete(ctx, oauthBindingDeleteToPB(*p)); err != nil {
+			return methodErrorf(method, err)
+		}
+		return nil
+
 	case api.MethodBTInfo:
 		p, ok := asPtr[api.BTInfoParams](in)
 		if !ok {

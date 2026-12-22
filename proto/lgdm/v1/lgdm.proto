@@ -35,6 +35,11 @@ service DownloadService {
   rpc SaveSettings(SaveSettingsRequest) returns (Empty);
   rpc ResetSettings(Empty) returns (GetSettingsResponse);
   rpc ResetSourceProfiles(Empty) returns (Empty);
+  // 远程 HTTP 服务的管理端点（与 internal/api 的方法名逐字对应）。
+  rpc RemoteBuiltinGet(Empty) returns (RemoteBuiltinConfig);
+  rpc RemoteBuiltinConfigure(RemoteBuiltinConfig) returns (Empty);
+  rpc OAuthBindingList(Empty) returns (.lgdm.v1.OAuthBindingList);
+  rpc OAuthBindingDelete(.lgdm.v1.OAuthBindingDelete) returns (Empty);
   rpc BTTaskDetail(BTInfoRequest) returns (BTDetailResponse);
   rpc StreamMessages(Empty) returns (stream Message);
 }
@@ -362,6 +367,43 @@ message Settings {
   string post_download_action = 51;
   // 运行脚本动作使用的脚本路径。
   string post_download_script = 52;
+  // ---- 远程 HTTP 服务（与 api.Settings 逐字对应）----
+  bool remote_enabled = 53;
+  string remote_mode = 54;
+  string remote_host = 55;
+  int32 remote_port = 56;
+  string remote_static_dir = 57;
+  string remote_oauth_config = 58;
+  string remote_tls_cert = 59;
+  string remote_tls_key = 60;
+}
+
+// RemoteBuiltinConfig 是唯一内置用户的配置快照。
+// password 只上行配置；读取时永远为空，哈希绝不越过进程边界。
+message RemoteBuiltinConfig {
+  string username = 1;
+  string password = 2;
+  repeated string paths = 3;
+  bool disabled = 4;
+}
+
+// OAuthBinding 是一条已绑定的 OAuth 身份（只读展示）。
+message OAuthBinding {
+  string provider = 1;
+  string subject = 2;
+  string username = 3;
+  string kind = 4;
+}
+
+// OAuthBindingList 是绑定列表的响应。
+message OAuthBindingList {
+  repeated OAuthBinding bindings = 1;
+}
+
+// OAuthBindingDelete 是解绑一条 OAuth 身份的请求。
+message OAuthBindingDelete {
+  string provider = 1;
+  string subject = 2;
 }
 
 // GetSettingsResponse 返回设置快照。

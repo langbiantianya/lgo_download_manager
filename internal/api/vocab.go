@@ -110,6 +110,28 @@ func AllPostDownloadActions() []string {
 	}
 }
 
+// 远程 HTTP 服务模式。api 只暴露业务 API；api_static 额外托管前端静态资源
+// （静态托管本身在后续阶段兑现，此处先登记取值）。
+const (
+	RemoteModeAPI       = "api"
+	RemoteModeAPIStatic = "api_static"
+)
+
+// 远程 HTTP 服务的默认监听参数，与 store 层的迁移默认值保持一致。
+// UI 侧只依赖契约层，因此默认值在这里也留一份公开常量。
+const (
+	DefaultRemoteHost = "127.0.0.1"
+	DefaultRemotePort = 18710
+	// RemoteSystemAuthEnv 由托盘在拉起引擎/UI 子进程时注入，供设置页显示
+	// 「系统认证已启用」只读状态。真正开关仍是引擎 CLI -remote-system-auth。
+	RemoteSystemAuthEnv = "LDM_REMOTE_SYSTEM_AUTH"
+)
+
+// AllRemoteModes 列出所有可选的远程服务模式，供 UI 渲染与归一校验共用。
+func AllRemoteModes() []string {
+	return []string{RemoteModeAPI, RemoteModeAPIStatic}
+}
+
 // BT 详情状态取值，与 internal/bittorrent 采样结果对齐。
 const (
 	BTStateMetadata    = "metadata"

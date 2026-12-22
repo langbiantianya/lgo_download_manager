@@ -372,6 +372,82 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /lgdm.v1.DownloadService/remote_builtin_get:
+    post:
+      summary: 读取唯一内置用户的配置（不含密码）
+      operationId: remoteBuiltinGet
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Empty" }
+      responses:
+        "200":
+          description: 内置用户配置
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RemoteBuiltinConfig" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /lgdm.v1.DownloadService/remote_builtin_configure:
+    post:
+      summary: 配置唯一内置用户（覆盖式；空密码保留原密码）
+      operationId: remoteBuiltinConfigure
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RemoteBuiltinConfig" }
+      responses:
+        "200":
+          description: 已配置
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /lgdm.v1.DownloadService/oauth_binding_list:
+    post:
+      summary: 列出已绑定的 OAuth 身份
+      operationId: oauthBindingList
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Empty" }
+      responses:
+        "200":
+          description: 绑定列表
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthBindingList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /lgdm.v1.DownloadService/oauth_binding_delete:
+    post:
+      summary: 解绑一条 OAuth 身份
+      operationId: oauthBindingDelete
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OAuthBindingDelete" }
+      responses:
+        "200":
+          description: 已解绑
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/InternalError" }
   /lgdm.v1.DownloadService/bt_info:
     post:
       summary: 查询 BT 任务实时详情
@@ -629,6 +705,14 @@ components:
         bandwidth_bt_download_weight: { type: integer }
         bandwidth_bt_upload_weight: { type: integer }
         bandwidth_schedule: { type: string }
+        remote_enabled: { type: boolean }
+        remote_mode: { type: string }
+        remote_host: { type: string }
+        remote_port: { type: integer }
+        remote_static_dir: { type: string }
+        remote_tls_cert: { type: string }
+        remote_tls_key: { type: string }
+        remote_oauth_config: { type: string }
     Task:
       type: object
       properties:
@@ -778,3 +862,30 @@ components:
         ua: { type: string }
         headers: { type: string }
         cookies: { type: string }
+    RemoteBuiltinConfig:
+      type: object
+      properties:
+        username: { type: string }
+        password: { type: string }
+        paths:
+          type: array
+          items: { type: string }
+        disabled: { type: boolean }
+    OAuthBinding:
+      type: object
+      properties:
+        provider: { type: string }
+        subject: { type: string }
+        username: { type: string }
+        kind: { type: string }
+    OAuthBindingList:
+      type: object
+      properties:
+        bindings:
+          type: array
+          items: { $ref: "#/components/schemas/OAuthBinding" }
+    OAuthBindingDelete:
+      type: object
+      properties:
+        provider: { type: string }
+        subject: { type: string }

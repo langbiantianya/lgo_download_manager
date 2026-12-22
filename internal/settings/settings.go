@@ -10,9 +10,11 @@
 package settings
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/i18n"
 
@@ -58,7 +60,12 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 	if err != nil {
 		return store.Settings{}, err
 	}
+	// OAuth client_secret 在库里是密文；内存快照使用明文（旧库明文兼容）。
+	storedOAuthRaw := persisted.RemoteOAuthConfig
+	persisted.RemoteOAuthConfig = decryptOAuthConfigFromStore(storedOAuthRaw, st)
 	firstRun := !saved
+	// 旧库若还是明文 secret，加载时顺手加密回写，避免用户不手动保存就一直明文躺着。
+	needMigrateSecret := !firstRun && legacyPlaintextSecret(storedOAuthRaw)
 	if firstRun {
 		applyDefaults(&persisted)
 	}
@@ -114,10 +121,18 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 		if err := Save(st, persisted); err != nil {
 			logging.Printf("settings: save first-run defaults: %v", err)
 		}
-	} else if dirFallback {
-		// 只回写这一个修复过的字段,用 store 直写避免触发与本字段无关的副作用。
-		if err := st.SaveSettings(persisted); err != nil {
-			logging.Printf("settings: persist save dir fallback: %v", err)
+	} else if dirFallback || needMigrateSecret {
+		// 只回写需要修复/迁移的字段,用 store 直写避免触发与本字段无关的副作用；
+		// 回写副本必须保持 client_secret 加密，不能把内存明文写回库里。
+		toStore := persisted
+		enc, err := encryptOAuthConfigForStore(persisted.RemoteOAuthConfig, st)
+		if err != nil {
+			logging.Printf("settings: 加密 OAuth client_secret 失败，跳过回写: %v", err)
+		} else {
+			toStore.RemoteOAuthConfig = enc
+			if err := st.SaveSettings(toStore); err != nil {
+				logging.Printf("settings: persist load repair: %v", err)
+			}
 		}
 	}
 	return persisted, nil
@@ -173,6 +188,16 @@ func applyDefaults(s *store.Settings) {
 	s.BandwidthBTDownloadWeight = store.DefaultBandwidthBTDownloadWeight
 	s.BandwidthBTUploadWeight = store.DefaultBandwidthBTUploadWeight
 	s.BandwidthSchedule = ""
+	// 远程 HTTP 服务:默认关闭,仅回环,api 模式,端口用独立端口避免与
+	// 内部 RPC / BT 端口冲突。静态目录、TLS 证书与 OAuth 默认留空。
+	s.RemoteEnabled = false
+	s.RemoteMode = api.RemoteModeAPI
+	s.RemoteHost = store.DefaultRemoteHost
+	s.RemotePort = store.DefaultRemotePort
+	s.RemoteStaticDir = ""
+	s.RemoteTLSCert = ""
+	s.RemoteTLSKey = ""
+	s.RemoteOAuthConfig = ""
 }
 
 // Defaults 返回一份完整的默认设置（与首次运行落盘的默认值一致）。
@@ -240,7 +265,68 @@ func Normalize(s store.Settings) store.Settings {
 	if s.BTSeedTimeLimitMin < 0 {
 		s.BTSeedTimeLimitMin = 0
 	}
+	s = normalizeRemoteSettings(s)
 	return s
+}
+
+// normalizeRemoteSettings 归一远程 HTTP 服务配置：模式只认 api/api_static，
+// 监听地址空值落回环，端口夹到 [1,65535]（<=0 落默认值），OAuth 配置必须是
+// 合法 JSON（否则归一为空串，避免服务启动时反复报错）。不落库、无副作用。
+func normalizeRemoteSettings(s store.Settings) store.Settings {
+	validMode := false
+	for _, m := range api.AllRemoteModes() {
+		if s.RemoteMode == m {
+			validMode = true
+			break
+		}
+	}
+	if !validMode {
+		s.RemoteMode = api.RemoteModeAPI
+	}
+	if strings.TrimSpace(s.RemoteHost) == "" {
+		s.RemoteHost = store.DefaultRemoteHost
+	}
+	if s.RemotePort <= 0 || s.RemotePort > 65535 {
+		s.RemotePort = store.DefaultRemotePort
+	}
+	s.RemoteStaticDir = strings.TrimSpace(s.RemoteStaticDir)
+	s.RemoteTLSCert = strings.TrimSpace(s.RemoteTLSCert)
+	s.RemoteTLSKey = strings.TrimSpace(s.RemoteTLSKey)
+	if raw := strings.TrimSpace(s.RemoteOAuthConfig); raw != "" {
+		if !json.Valid([]byte(raw)) {
+			logging.Printf("settings: ignore invalid remote oauth config (not valid JSON)")
+			s.RemoteOAuthConfig = ""
+		} else {
+			s.RemoteOAuthConfig = raw
+		}
+	}
+	return s
+}
+
+// 远程 HTTP 服务的保存副作用回调，由引擎进程在启动时注册。
+// 与 ApplyProxy 同一模式：settings 包不知道远程服务的存在，只在设置落库
+// 成功后通知一次；回调失败（例如端口被占用）会原样报给 UI，但设置已经
+// 落库——下次引擎启动仍会按新配置尝试监听。
+var (
+	remoteApplyMu sync.Mutex
+	remoteApplier func(store.Settings) error
+)
+
+// SetRemoteApplier 注册「远程设置变更」回调；传 nil 可撤销。
+func SetRemoteApplier(f func(store.Settings) error) {
+	remoteApplyMu.Lock()
+	remoteApplier = f
+	remoteApplyMu.Unlock()
+}
+
+func applyRemoteSettings(s store.Settings) error {
+	remoteApplyMu.Lock()
+	f := remoteApplier
+	remoteApplyMu.Unlock()
+	if f == nil {
+		return nil
+	}
+	return f(s)
 }
 
 // Save 持久化设置并同步进程级代理配置。任何 UI 修改后均可安全调用。
@@ -248,12 +334,24 @@ func Normalize(s store.Settings) store.Settings {
 func Save(st *store.Store, s store.Settings) error {
 	// 落库前归一,库里就不会出现第三个值。
 	s = Normalize(s)
+	// 落库副本加密 client_secret；内存快照 s 与回调仍使用明文。
+	stored := s
+	encrypted, err := encryptOAuthConfigForStore(s.RemoteOAuthConfig, st)
+	if err != nil {
+		return err
+	}
+	stored.RemoteOAuthConfig = encrypted
 	ApplyProxy(s)
 	ApplyLogLevel(s)
 	if s.ProxyMode == protocol.ProxyModeSystem {
 		protocol.InvalidateProxyCache()
 	}
-	return st.SaveSettings(s)
+	if err := st.SaveSettings(stored); err != nil {
+		return err
+	}
+	// 远程监听热重启：失败不回滚落库（用户设置仍被记住），但要让 UI
+	// 立刻看到端口占用等错误，并保留旧监听不动（见 remotehttp.Manager）。
+	return applyRemoteSettings(s)
 }
 
 func normalizePostDownloadAction(raw string) string {

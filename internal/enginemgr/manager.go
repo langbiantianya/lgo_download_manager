@@ -64,6 +64,8 @@ type Config struct {
 	ConfigDir string
 	// Light 对应 --light：强制引擎使用轻量模式（关闭即退出 UI）。
 	Light bool
+	// RemoteSystemAuth 对应 --remote-system-auth：仅 CLI 开启系统账号认证。
+	RemoteSystemAuth bool
 	// Executable 可覆盖同目录 lgdm-engine 的默认查找；主要供测试使用。
 	Executable string
 	// Transport 可覆盖托盘与引擎之间的传输协议；缺省 http（JSON 契约
@@ -78,12 +80,13 @@ type Config struct {
 // Manager 管理一个（至多一个）下载引擎子进程会话，并作为 UI 侧 RPC 的
 // 后端 Handler 做调用与事件转发。
 type Manager struct {
-	configDir   string
-	light       bool
-	exe         string
-	transport   string
-	idleTimeout time.Duration
-	idleEvery   time.Duration
+	configDir        string
+	light            bool
+	remoteSystemAuth bool
+	exe              string
+	transport        string
+	idleTimeout      time.Duration
+	idleEvery        time.Duration
 
 	// startMu 串行化引擎的启动与停止（Ensure/Stop/空闲回收）。
 	startMu sync.Mutex
@@ -142,13 +145,14 @@ func New(cfg Config) *Manager {
 		transport = rpc.TransportHTTP
 	}
 	return &Manager{
-		configDir:   cfg.ConfigDir,
-		light:       cfg.Light,
-		exe:         cfg.Executable,
-		transport:   transport,
-		idleTimeout: idle,
-		idleEvery:   every,
-		controls:    make(chan api.Message, controlBuffer),
+		configDir:        cfg.ConfigDir,
+		light:            cfg.Light,
+		remoteSystemAuth: cfg.RemoteSystemAuth,
+		exe:              cfg.Executable,
+		transport:        transport,
+		idleTimeout:      idle,
+		idleEvery:        every,
+		controls:         make(chan api.Message, controlBuffer),
 	}
 }
 
@@ -267,6 +271,11 @@ func (m *Manager) WatchIdle(ctx context.Context, isUIActive func() bool) {
 			return
 		case <-t.C:
 		}
+		// 远程服务开着时引擎是对外常驻进程：空闲释放会直接掐断远程口。
+		if m.Settings().RemoteEnabled {
+			idleSince = time.Time{}
+			continue
+		}
 		if !m.Running() || m.inFlight.Load() > 0 || (isUIActive != nil && isUIActive()) {
 			idleSince = time.Time{}
 			continue
@@ -285,7 +294,8 @@ func (m *Manager) WatchIdle(ctx context.Context, isUIActive func() bool) {
 		}
 		// 持 startMu 后再确认一次条件，避免与刚到达的请求/打开 UI 竞争。
 		m.startMu.Lock()
-		if m.Running() && m.inFlight.Load() == 0 && (isUIActive == nil || !isUIActive()) {
+		if m.Running() && m.inFlight.Load() == 0 && !m.Settings().RemoteEnabled &&
+			(isUIActive == nil || !isUIActive()) {
 			logging.Printf("enginemgr: engine idle for %s with no UI, releasing subprocess", m.idleTimeout)
 			_ = m.stopLocked(ctx)
 		}
@@ -707,8 +717,12 @@ func (m *Manager) startLocked(ctx context.Context) error {
 	if m.light {
 		args = append(args, "-light")
 	}
+	if m.remoteSystemAuth {
+		args = append(args, "-remote-system-auth")
+	}
 	cmd := exec.Command(exe, args...)
 	cmd.Env = append(os.Environ(),
+		api.RemoteSystemAuthEnv+"=1",
 		rpc.EnvEngineChild+"=1",
 		rpc.EnvEngineListen+"="+addr,
 		rpc.EnvEngineToken+"="+token,

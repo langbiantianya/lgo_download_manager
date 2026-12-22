@@ -135,6 +135,25 @@ type Settings struct {
 	BandwidthBTDownloadWeight int    `json:"bandwidth_bt_download_weight"`
 	BandwidthBTUploadWeight   int    `json:"bandwidth_bt_upload_weight"`
 	BandwidthSchedule         string `json:"bandwidth_schedule"`
+
+	// ---- 远程 HTTP 服务 ----
+
+	// RemoteEnabled 是否启用远程 HTTP 服务。
+	RemoteEnabled bool `json:"remote_enabled"`
+	// RemoteMode 服务模式：api（仅业务 API）/ api_static（含静态资源托管开关）。
+	RemoteMode string `json:"remote_mode"`
+	// RemoteHost 监听地址，默认 127.0.0.1；非回环绑定需强认证。
+	RemoteHost string `json:"remote_host"`
+	// RemotePort 监听端口。
+	RemotePort int `json:"remote_port"`
+	// RemoteStaticDir 前端静态资源根目录（api_static 模式托管）。
+	RemoteStaticDir string `json:"remote_static_dir"`
+	// RemoteTLSCert / RemoteTLSKey 是 TLS 终止使用的 PEM 证书/私钥路径；
+	// 两者都为空表示明文 HTTP，只填一个视为配置错误。
+	RemoteTLSCert string `json:"remote_tls_cert"`
+	RemoteTLSKey  string `json:"remote_tls_key"`
+	// RemoteOAuthConfig OAuth 配置 JSON（issuer/client_id/端点/claim 映射等）。
+	RemoteOAuthConfig string `json:"remote_oauth_config"`
 }
 
 // AuthOptions 是随任务一起传递的凭据。字段与 internal/protocol.AuthOptions
@@ -355,6 +374,37 @@ type BoolResult struct {
 // BTInfoParams 是 BT 详情查询的请求。
 type BTInfoParams struct {
 	TaskID string `json:"task_id"`
+}
+
+// RemoteBuiltinConfig 是唯一内置用户的配置快照。
+//
+// Password 只在「配置」请求里由 UI 明文提交（走已鉴权的本地业务通道），
+// 「读取」响应里永远为空——密码哈希绝不越过进程边界。
+// Paths 是该用户的可访问目录 ACL；空密码表示保留现有密码不改。
+type RemoteBuiltinConfig struct {
+	Username string   `json:"username"`
+	Password string   `json:"password,omitempty"`
+	Paths    []string `json:"paths,omitempty"`
+	Disabled bool     `json:"disabled,omitempty"`
+}
+
+// OAuthBinding 是一条已绑定的 OAuth 身份（只读展示用）。
+type OAuthBinding struct {
+	Provider string `json:"provider"`
+	Subject  string `json:"subject"`
+	Username string `json:"username"`
+	Kind     string `json:"kind"`
+}
+
+// OAuthBindingList 是绑定列表的响应。
+type OAuthBindingList struct {
+	Bindings []OAuthBinding `json:"bindings,omitempty"`
+}
+
+// OAuthBindingDelete 是解绑一条 OAuth 身份的请求。
+type OAuthBindingDelete struct {
+	Provider string `json:"provider"`
+	Subject  string `json:"subject"`
 }
 
 // Empty 是无负载请求/响应的占位类型。

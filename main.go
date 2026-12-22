@@ -46,6 +46,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -122,6 +123,7 @@ func main() {
 	openURL := flag.String("open-url", "", "download URL or local .torrent path (lgom://... or file path)")
 	light := flag.Bool("light", false, "force lightweight mode (destroy UI on close)")
 	debugFlag := flag.Bool("debug", false, "log to stderr instead of rotating file (also enables pprof on 127.0.0.1:6060)")
+	remoteSystemAuth := flag.Bool("remote-system-auth", false, "enable system account authentication for the remote HTTP service (Linux, needs root or shadow group)")
 	autostartSilent := flag.Bool("autostart", false, "legacy OS login autostart flag (initial visibility follows the start-minimized setting)")
 	rpcListen := flag.String("rpc-listen", "", "UI channel listen address (unix:<path> or tcp:<host:port>)")
 	flag.Parse()
@@ -225,14 +227,21 @@ func main() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// 远程服务启用时引擎必须常驻；只在主动退出流程里抑制「崩溃重拉」。
+	var shuttingDown atomic.Bool
 
 	// 下载引擎管理器：启动时拉起一次引擎拿到权威设置（语言、UI 连接协议
 	// 等），之后由 WatchIdle 在无 UI 且无活动任务时释放子进程，有请求/打开
 	// UI 时再按需拉起。
 	eng := enginemgr.New(enginemgr.Config{
-		ConfigDir: *configPath,
-		Light:     *light,
+		ConfigDir:        *configPath,
+		Light:            *light,
+		RemoteSystemAuth: *remoteSystemAuth,
 	})
+	if *remoteSystemAuth {
+		// UI 子进程继承托盘环境，设置页据此显示「系统认证已启用」。
+		_ = os.Setenv(api.RemoteSystemAuthEnv, "1")
+	}
 	if err := eng.Ensure(ctx); err != nil {
 		logging.Fatalf("engine: %v", err)
 	}
@@ -254,6 +263,25 @@ func main() {
 		return nil
 	}
 
+	// 引擎退出回调：远程服务开着时引擎是常驻进程，意外崩溃必须自动重拉，
+	// 否则远程口一直闪断。主动退出（shutdown 已置位）时不重拉。
+	eng.SetOnExit(func() {
+		trayTracker.Reset()
+		tray.UpdateStatus(tray.Status{})
+		if !eng.Settings().RemoteEnabled || shuttingDown.Load() || ctx.Err() != nil {
+			return
+		}
+		logging.Println("tray: engine exited while remote service enabled, restarting")
+		time.AfterFunc(2*time.Second, func() {
+			if shuttingDown.Load() || ctx.Err() != nil || !eng.Settings().RemoteEnabled {
+				return
+			}
+			if err := ensureEngine(); err != nil {
+				logging.Printf("tray: restart engine for remote service: %v", err)
+			}
+		})
+	})
+
 	// UI 管理器：在托盘进程内起 UI 通道服务并拉起独立 lgdm-ui；业务调用
 	// 与事件流由 enginemgr 转发到下载引擎子进程。
 	uim := uimgr.New(eng)
@@ -265,10 +293,6 @@ func main() {
 		uim.SetSettings(s)
 		uim.SetLanguage(s.Language)
 		syncOpenAtLogin(s.AutoStart)
-	})
-	eng.SetOnExit(func() {
-		trayTracker.Reset()
-		tray.UpdateStatus(tray.Status{})
 	})
 	// 语言切到 mygo 官方 i18n:权威 Language 交给 mygo.App.SetLocale,本进程
 	// 所有 locales.* 文案与原生控件都跟着 App.Locale() 走。UI 在「设置」里
@@ -474,6 +498,7 @@ func main() {
 	shutdown := func() {
 		stopOnce.Do(func() {
 			defer close(done)
+			shuttingDown.Store(true)
 			logging.Println("shutting down...")
 			// 先停掉空闲巡检与 UI 子进程，再优雅关闭引擎（引擎内部会
 			// PauseAll 落盘 Paused 并 CloseBittorrent；若超时则强杀，

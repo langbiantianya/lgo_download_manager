@@ -79,6 +79,29 @@ func ServeListener(ctx context.Context, ln net.Listener, token string, h Handler
 	return err
 }
 
+// NewInProcessHandler 构造一个「进程内」业务 handler：它复用的正是 Serve
+// 路径上的 serveCall / serveStream，因此业务方法零重写、api 新增方法自动覆盖；
+// 但不做 token 校验（鉴权由调用方在前面完成）。
+//
+// 用途：远程服务的唯一内置用户与本地桌面用户共用同一个 appservice 与数据库，
+// 请求直接在进程内交给 appservice，无需反向代理、无需 worker 子进程。
+func NewInProcessHandler(h Handler) http.Handler {
+	mux := http.NewServeMux()
+	for _, m := range api.CallMethods {
+		method := m
+		mux.HandleFunc(servicePrefix+method, func(w http.ResponseWriter, r *http.Request) {
+			serveCall(w, r, h, method)
+		})
+	}
+	mux.HandleFunc(servicePrefix+api.MethodStreamMessages, func(w http.ResponseWriter, r *http.Request) {
+		serveStream(w, r, h)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "未知路径 "+r.URL.Path)
+	})
+	return recoverMiddleware(mux)
+}
+
 // newMux 组装路由与中间件。
 func newMux(h Handler, token string) *http.ServeMux {
 	mux := http.NewServeMux()

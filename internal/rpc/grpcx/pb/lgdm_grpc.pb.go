@@ -25,26 +25,30 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	DownloadService_List_FullMethodName                = "/lgdm.v1.DownloadService/List"
-	DownloadService_AddTask_FullMethodName             = "/lgdm.v1.DownloadService/AddTask"
-	DownloadService_StartTask_FullMethodName           = "/lgdm.v1.DownloadService/StartTask"
-	DownloadService_PauseTask_FullMethodName           = "/lgdm.v1.DownloadService/PauseTask"
-	DownloadService_ResetTask_FullMethodName           = "/lgdm.v1.DownloadService/ResetTask"
-	DownloadService_DeleteTask_FullMethodName          = "/lgdm.v1.DownloadService/DeleteTask"
-	DownloadService_SetPriority_FullMethodName         = "/lgdm.v1.DownloadService/SetPriority"
-	DownloadService_EditTask_FullMethodName            = "/lgdm.v1.DownloadService/EditTask"
-	DownloadService_SetBTFiles_FullMethodName          = "/lgdm.v1.DownloadService/SetBTFiles"
-	DownloadService_ExportTorrent_FullMethodName       = "/lgdm.v1.DownloadService/ExportTorrent"
-	DownloadService_ResumeSeeding_FullMethodName       = "/lgdm.v1.DownloadService/ResumeSeeding"
-	DownloadService_StopSeeding_FullMethodName         = "/lgdm.v1.DownloadService/StopSeeding"
-	DownloadService_IsPreparing_FullMethodName         = "/lgdm.v1.DownloadService/IsPreparing"
-	DownloadService_Probe_FullMethodName               = "/lgdm.v1.DownloadService/Probe"
-	DownloadService_GetSettings_FullMethodName         = "/lgdm.v1.DownloadService/GetSettings"
-	DownloadService_SaveSettings_FullMethodName        = "/lgdm.v1.DownloadService/SaveSettings"
-	DownloadService_ResetSettings_FullMethodName       = "/lgdm.v1.DownloadService/ResetSettings"
-	DownloadService_ResetSourceProfiles_FullMethodName = "/lgdm.v1.DownloadService/ResetSourceProfiles"
-	DownloadService_BTTaskDetail_FullMethodName        = "/lgdm.v1.DownloadService/BTTaskDetail"
-	DownloadService_StreamMessages_FullMethodName      = "/lgdm.v1.DownloadService/StreamMessages"
+	DownloadService_List_FullMethodName                   = "/lgdm.v1.DownloadService/List"
+	DownloadService_AddTask_FullMethodName                = "/lgdm.v1.DownloadService/AddTask"
+	DownloadService_StartTask_FullMethodName              = "/lgdm.v1.DownloadService/StartTask"
+	DownloadService_PauseTask_FullMethodName              = "/lgdm.v1.DownloadService/PauseTask"
+	DownloadService_ResetTask_FullMethodName              = "/lgdm.v1.DownloadService/ResetTask"
+	DownloadService_DeleteTask_FullMethodName             = "/lgdm.v1.DownloadService/DeleteTask"
+	DownloadService_SetPriority_FullMethodName            = "/lgdm.v1.DownloadService/SetPriority"
+	DownloadService_EditTask_FullMethodName               = "/lgdm.v1.DownloadService/EditTask"
+	DownloadService_SetBTFiles_FullMethodName             = "/lgdm.v1.DownloadService/SetBTFiles"
+	DownloadService_ExportTorrent_FullMethodName          = "/lgdm.v1.DownloadService/ExportTorrent"
+	DownloadService_ResumeSeeding_FullMethodName          = "/lgdm.v1.DownloadService/ResumeSeeding"
+	DownloadService_StopSeeding_FullMethodName            = "/lgdm.v1.DownloadService/StopSeeding"
+	DownloadService_IsPreparing_FullMethodName            = "/lgdm.v1.DownloadService/IsPreparing"
+	DownloadService_Probe_FullMethodName                  = "/lgdm.v1.DownloadService/Probe"
+	DownloadService_GetSettings_FullMethodName            = "/lgdm.v1.DownloadService/GetSettings"
+	DownloadService_SaveSettings_FullMethodName           = "/lgdm.v1.DownloadService/SaveSettings"
+	DownloadService_ResetSettings_FullMethodName          = "/lgdm.v1.DownloadService/ResetSettings"
+	DownloadService_ResetSourceProfiles_FullMethodName    = "/lgdm.v1.DownloadService/ResetSourceProfiles"
+	DownloadService_RemoteBuiltinGet_FullMethodName       = "/lgdm.v1.DownloadService/RemoteBuiltinGet"
+	DownloadService_RemoteBuiltinConfigure_FullMethodName = "/lgdm.v1.DownloadService/RemoteBuiltinConfigure"
+	DownloadService_OAuthBindingList_FullMethodName       = "/lgdm.v1.DownloadService/OAuthBindingList"
+	DownloadService_OAuthBindingDelete_FullMethodName     = "/lgdm.v1.DownloadService/OAuthBindingDelete"
+	DownloadService_BTTaskDetail_FullMethodName           = "/lgdm.v1.DownloadService/BTTaskDetail"
+	DownloadService_StreamMessages_FullMethodName         = "/lgdm.v1.DownloadService/StreamMessages"
 )
 
 // DownloadServiceClient is the client API for DownloadService service.
@@ -76,6 +80,11 @@ type DownloadServiceClient interface {
 	SaveSettings(ctx context.Context, in *SaveSettingsRequest, opts ...grpc.CallOption) (*Empty, error)
 	ResetSettings(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*GetSettingsResponse, error)
 	ResetSourceProfiles(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*Empty, error)
+	// 远程 HTTP 服务的管理端点（与 internal/api 的方法名逐字对应）。
+	RemoteBuiltinGet(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*RemoteBuiltinConfig, error)
+	RemoteBuiltinConfigure(ctx context.Context, in *RemoteBuiltinConfig, opts ...grpc.CallOption) (*Empty, error)
+	OAuthBindingList(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*OAuthBindingList, error)
+	OAuthBindingDelete(ctx context.Context, in *OAuthBindingDelete, opts ...grpc.CallOption) (*Empty, error)
 	BTTaskDetail(ctx context.Context, in *BTInfoRequest, opts ...grpc.CallOption) (*BTDetailResponse, error)
 	StreamMessages(ctx context.Context, in *Empty, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Message], error)
 }
@@ -268,6 +277,46 @@ func (c *downloadServiceClient) ResetSourceProfiles(ctx context.Context, in *Emp
 	return out, nil
 }
 
+func (c *downloadServiceClient) RemoteBuiltinGet(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*RemoteBuiltinConfig, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoteBuiltinConfig)
+	err := c.cc.Invoke(ctx, DownloadService_RemoteBuiltinGet_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *downloadServiceClient) RemoteBuiltinConfigure(ctx context.Context, in *RemoteBuiltinConfig, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, DownloadService_RemoteBuiltinConfigure_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *downloadServiceClient) OAuthBindingList(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*OAuthBindingList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OAuthBindingList)
+	err := c.cc.Invoke(ctx, DownloadService_OAuthBindingList_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *downloadServiceClient) OAuthBindingDelete(ctx context.Context, in *OAuthBindingDelete, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, DownloadService_OAuthBindingDelete_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *downloadServiceClient) BTTaskDetail(ctx context.Context, in *BTInfoRequest, opts ...grpc.CallOption) (*BTDetailResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(BTDetailResponse)
@@ -326,6 +375,11 @@ type DownloadServiceServer interface {
 	SaveSettings(context.Context, *SaveSettingsRequest) (*Empty, error)
 	ResetSettings(context.Context, *Empty) (*GetSettingsResponse, error)
 	ResetSourceProfiles(context.Context, *Empty) (*Empty, error)
+	// 远程 HTTP 服务的管理端点（与 internal/api 的方法名逐字对应）。
+	RemoteBuiltinGet(context.Context, *Empty) (*RemoteBuiltinConfig, error)
+	RemoteBuiltinConfigure(context.Context, *RemoteBuiltinConfig) (*Empty, error)
+	OAuthBindingList(context.Context, *Empty) (*OAuthBindingList, error)
+	OAuthBindingDelete(context.Context, *OAuthBindingDelete) (*Empty, error)
 	BTTaskDetail(context.Context, *BTInfoRequest) (*BTDetailResponse, error)
 	StreamMessages(*Empty, grpc.ServerStreamingServer[Message]) error
 	mustEmbedUnimplementedDownloadServiceServer()
@@ -391,6 +445,18 @@ func (UnimplementedDownloadServiceServer) ResetSettings(context.Context, *Empty)
 }
 func (UnimplementedDownloadServiceServer) ResetSourceProfiles(context.Context, *Empty) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResetSourceProfiles not implemented")
+}
+func (UnimplementedDownloadServiceServer) RemoteBuiltinGet(context.Context, *Empty) (*RemoteBuiltinConfig, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoteBuiltinGet not implemented")
+}
+func (UnimplementedDownloadServiceServer) RemoteBuiltinConfigure(context.Context, *RemoteBuiltinConfig) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoteBuiltinConfigure not implemented")
+}
+func (UnimplementedDownloadServiceServer) OAuthBindingList(context.Context, *Empty) (*OAuthBindingList, error) {
+	return nil, status.Error(codes.Unimplemented, "method OAuthBindingList not implemented")
+}
+func (UnimplementedDownloadServiceServer) OAuthBindingDelete(context.Context, *OAuthBindingDelete) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method OAuthBindingDelete not implemented")
 }
 func (UnimplementedDownloadServiceServer) BTTaskDetail(context.Context, *BTInfoRequest) (*BTDetailResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method BTTaskDetail not implemented")
@@ -743,6 +809,78 @@ func _DownloadService_ResetSourceProfiles_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DownloadService_RemoteBuiltinGet_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DownloadServiceServer).RemoteBuiltinGet(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DownloadService_RemoteBuiltinGet_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DownloadServiceServer).RemoteBuiltinGet(ctx, req.(*Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DownloadService_RemoteBuiltinConfigure_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoteBuiltinConfig)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DownloadServiceServer).RemoteBuiltinConfigure(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DownloadService_RemoteBuiltinConfigure_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DownloadServiceServer).RemoteBuiltinConfigure(ctx, req.(*RemoteBuiltinConfig))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DownloadService_OAuthBindingList_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DownloadServiceServer).OAuthBindingList(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DownloadService_OAuthBindingList_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DownloadServiceServer).OAuthBindingList(ctx, req.(*Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DownloadService_OAuthBindingDelete_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OAuthBindingDelete)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DownloadServiceServer).OAuthBindingDelete(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DownloadService_OAuthBindingDelete_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DownloadServiceServer).OAuthBindingDelete(ctx, req.(*OAuthBindingDelete))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DownloadService_BTTaskDetail_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(BTInfoRequest)
 	if err := dec(in); err != nil {
@@ -850,6 +988,22 @@ var DownloadService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ResetSourceProfiles",
 			Handler:    _DownloadService_ResetSourceProfiles_Handler,
+		},
+		{
+			MethodName: "RemoteBuiltinGet",
+			Handler:    _DownloadService_RemoteBuiltinGet_Handler,
+		},
+		{
+			MethodName: "RemoteBuiltinConfigure",
+			Handler:    _DownloadService_RemoteBuiltinConfigure_Handler,
+		},
+		{
+			MethodName: "OAuthBindingList",
+			Handler:    _DownloadService_OAuthBindingList_Handler,
+		},
+		{
+			MethodName: "OAuthBindingDelete",
+			Handler:    _DownloadService_OAuthBindingDelete_Handler,
 		},
 		{
 			MethodName: "BTTaskDetail",

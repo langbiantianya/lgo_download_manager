@@ -4788,3 +4788,349 @@ func DetailsBtTrackerError(message string, successes string, failures string) st
 func (msgs Messages) DetailsBtTrackerError(message string, successes string, failures string) string {
 	return Catalog.Format(msgs.locale, "detailsBtTrackerError", map[string]any{"message": message, "successes": successes, "failures": failures})
 }
+
+// SettingsTabRemote says "远程服务"
+// in the language the app shows.
+func SettingsTabRemote() string { return In(i18n.Locale()).SettingsTabRemote() }
+
+// SettingsTabRemote says "远程服务"
+// in the language of msgs.
+func (msgs Messages) SettingsTabRemote() string {
+	return Catalog.Format(msgs.locale, "settingsTabRemote", nil)
+}
+
+// SettingsRemoteEnableLabel says "启用远程 HTTP 服务"
+// in the language the app shows.
+func SettingsRemoteEnableLabel() string { return In(i18n.Locale()).SettingsRemoteEnableLabel() }
+
+// SettingsRemoteEnableLabel says "启用远程 HTTP 服务"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteEnableLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteEnableLabel", nil)
+}
+
+// SettingsRemoteModeLabel says "服务模式"
+// in the language the app shows.
+func SettingsRemoteModeLabel() string { return In(i18n.Locale()).SettingsRemoteModeLabel() }
+
+// SettingsRemoteModeLabel says "服务模式"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteModeLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteModeLabel", nil)
+}
+
+// SettingsRemoteModeAPI says "仅 API"
+// in the language the app shows.
+func SettingsRemoteModeAPI() string { return In(i18n.Locale()).SettingsRemoteModeAPI() }
+
+// SettingsRemoteModeAPI says "仅 API"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteModeAPI() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteModeAPI", nil)
+}
+
+// SettingsRemoteModeStatic says "API + 静态资源"
+// in the language the app shows.
+func SettingsRemoteModeStatic() string { return In(i18n.Locale()).SettingsRemoteModeStatic() }
+
+// SettingsRemoteModeStatic says "API + 静态资源"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteModeStatic() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteModeStatic", nil)
+}
+
+// SettingsRemoteHostLabel says "监听地址"
+// in the language the app shows.
+func SettingsRemoteHostLabel() string { return In(i18n.Locale()).SettingsRemoteHostLabel() }
+
+// SettingsRemoteHostLabel says "监听地址"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteHostLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteHostLabel", nil)
+}
+
+// SettingsRemotePortLabel says "监听端口"
+// in the language the app shows.
+func SettingsRemotePortLabel() string { return In(i18n.Locale()).SettingsRemotePortLabel() }
+
+// SettingsRemotePortLabel says "监听端口"
+// in the language of msgs.
+func (msgs Messages) SettingsRemotePortLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemotePortLabel", nil)
+}
+
+// SettingsRemoteStaticDirLabel says "静态资源目录"
+// in the language the app shows.
+func SettingsRemoteStaticDirLabel() string { return In(i18n.Locale()).SettingsRemoteStaticDirLabel() }
+
+// SettingsRemoteStaticDirLabel says "静态资源目录"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteStaticDirLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteStaticDirLabel", nil)
+}
+
+// SettingsRemotePortBusy says "端口 {port} 已被占用（旧监听保持不变）"
+// in the language the app shows.
+func SettingsRemotePortBusy(port string) string {
+	return In(i18n.Locale()).SettingsRemotePortBusy(port)
+}
+
+// SettingsRemotePortBusy says "端口 {port} 已被占用（旧监听保持不变）"
+// in the language of msgs.
+func (msgs Messages) SettingsRemotePortBusy(port string) string {
+	return Catalog.Format(msgs.locale, "settingsRemotePortBusy", map[string]any{"port": port})
+}
+
+// SettingsRemoteUserGroup says "内置用户（唯一，拥有全部功能）"
+// in the language the app shows.
+func SettingsRemoteUserGroup() string { return In(i18n.Locale()).SettingsRemoteUserGroup() }
+
+// SettingsRemoteUserGroup says "内置用户（唯一，拥有全部功能）"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteUserGroup() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteUserGroup", nil)
+}
+
+// SettingsRemoteUsernameLabel says "用户名"
+// in the language the app shows.
+func SettingsRemoteUsernameLabel() string { return In(i18n.Locale()).SettingsRemoteUsernameLabel() }
+
+// SettingsRemoteUsernameLabel says "用户名"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteUsernameLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteUsernameLabel", nil)
+}
+
+// SettingsRemotePasswordLabel says "密码（留空表示不修改）"
+// in the language the app shows.
+func SettingsRemotePasswordLabel() string { return In(i18n.Locale()).SettingsRemotePasswordLabel() }
+
+// SettingsRemotePasswordLabel says "密码（留空表示不修改）"
+// in the language of msgs.
+func (msgs Messages) SettingsRemotePasswordLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemotePasswordLabel", nil)
+}
+
+// SettingsRemotePathsLabel says "可访问目录（每行一个）"
+// in the language the app shows.
+func SettingsRemotePathsLabel() string { return In(i18n.Locale()).SettingsRemotePathsLabel() }
+
+// SettingsRemotePathsLabel says "可访问目录（每行一个）"
+// in the language of msgs.
+func (msgs Messages) SettingsRemotePathsLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemotePathsLabel", nil)
+}
+
+// SettingsRemoteSaveUserBtn says "保存内置用户"
+// in the language the app shows.
+func SettingsRemoteSaveUserBtn() string { return In(i18n.Locale()).SettingsRemoteSaveUserBtn() }
+
+// SettingsRemoteSaveUserBtn says "保存内置用户"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteSaveUserBtn() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteSaveUserBtn", nil)
+}
+
+// SettingsRemoteUserSaved says "内置用户已保存"
+// in the language the app shows.
+func SettingsRemoteUserSaved() string { return In(i18n.Locale()).SettingsRemoteUserSaved() }
+
+// SettingsRemoteUserSaved says "内置用户已保存"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteUserSaved() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteUserSaved", nil)
+}
+
+// SettingsRemoteUserMissing says "尚未配置内置用户"
+// in the language the app shows.
+func SettingsRemoteUserMissing() string { return In(i18n.Locale()).SettingsRemoteUserMissing() }
+
+// SettingsRemoteUserMissing says "尚未配置内置用户"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteUserMissing() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteUserMissing", nil)
+}
+
+// SettingsRemoteUserConfigured says "已配置用户：{user}"
+// in the language the app shows.
+func SettingsRemoteUserConfigured(user string) string {
+	return In(i18n.Locale()).SettingsRemoteUserConfigured(user)
+}
+
+// SettingsRemoteUserConfigured says "已配置用户：{user}"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteUserConfigured(user string) string {
+	return Catalog.Format(msgs.locale, "settingsRemoteUserConfigured", map[string]any{"user": user})
+}
+
+// SettingsRemoteStatusLabel says "服务状态"
+// in the language the app shows.
+func SettingsRemoteStatusLabel() string { return In(i18n.Locale()).SettingsRemoteStatusLabel() }
+
+// SettingsRemoteStatusLabel says "服务状态"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteStatusLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteStatusLabel", nil)
+}
+
+// SettingsRemoteStatusRunning says "已启用（{addr}）"
+// in the language the app shows.
+func SettingsRemoteStatusRunning(addr string) string {
+	return In(i18n.Locale()).SettingsRemoteStatusRunning(addr)
+}
+
+// SettingsRemoteStatusRunning says "已启用（{addr}）"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteStatusRunning(addr string) string {
+	return Catalog.Format(msgs.locale, "settingsRemoteStatusRunning", map[string]any{"addr": addr})
+}
+
+// SettingsRemoteStatusStopped says "已停止"
+// in the language the app shows.
+func SettingsRemoteStatusStopped() string { return In(i18n.Locale()).SettingsRemoteStatusStopped() }
+
+// SettingsRemoteStatusStopped says "已停止"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteStatusStopped() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteStatusStopped", nil)
+}
+
+// SettingsRemoteHint says "非回环地址请先配置内置用户；保存后自动重启监听。"
+// in the language the app shows.
+func SettingsRemoteHint() string { return In(i18n.Locale()).SettingsRemoteHint() }
+
+// SettingsRemoteHint says "非回环地址请先配置内置用户；保存后自动重启监听。"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteHint() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteHint", nil)
+}
+
+// SettingsRemoteOAuthConfigLabel says "OAuth 配置（JSON）"
+// in the language the app shows.
+func SettingsRemoteOAuthConfigLabel() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthConfigLabel()
+}
+
+// SettingsRemoteOAuthConfigLabel says "OAuth 配置（JSON）"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthConfigLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthConfigLabel", nil)
+}
+
+// SettingsRemoteBindingsLabel says "OAuth 绑定"
+// in the language the app shows.
+func SettingsRemoteBindingsLabel() string { return In(i18n.Locale()).SettingsRemoteBindingsLabel() }
+
+// SettingsRemoteBindingsLabel says "OAuth 绑定"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteBindingsLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteBindingsLabel", nil)
+}
+
+// SettingsRemoteBindingNone says "暂无绑定"
+// in the language the app shows.
+func SettingsRemoteBindingNone() string { return In(i18n.Locale()).SettingsRemoteBindingNone() }
+
+// SettingsRemoteBindingNone says "暂无绑定"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteBindingNone() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteBindingNone", nil)
+}
+
+// SettingsRemoteUnbindBtn says "解绑"
+// in the language the app shows.
+func SettingsRemoteUnbindBtn() string { return In(i18n.Locale()).SettingsRemoteUnbindBtn() }
+
+// SettingsRemoteUnbindBtn says "解绑"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteUnbindBtn() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteUnbindBtn", nil)
+}
+
+// SettingsRemoteSystemAuthEnabled says "系统认证已启用"
+// in the language the app shows.
+func SettingsRemoteSystemAuthEnabled() string {
+	return In(i18n.Locale()).SettingsRemoteSystemAuthEnabled()
+}
+
+// SettingsRemoteSystemAuthEnabled says "系统认证已启用"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteSystemAuthEnabled() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteSystemAuthEnabled", nil)
+}
+
+// SettingsRemoteSystemAuthDisabled says "系统认证未启用（需要 --remote-system-auth）"
+// in the language the app shows.
+func SettingsRemoteSystemAuthDisabled() string {
+	return In(i18n.Locale()).SettingsRemoteSystemAuthDisabled()
+}
+
+// SettingsRemoteSystemAuthDisabled says "系统认证未启用（需要 --remote-system-auth）"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteSystemAuthDisabled() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteSystemAuthDisabled", nil)
+}
+
+// SettingsRemoteBindProviderLabel says "Provider"
+// in the language the app shows.
+func SettingsRemoteBindProviderLabel() string {
+	return In(i18n.Locale()).SettingsRemoteBindProviderLabel()
+}
+
+// SettingsRemoteBindProviderLabel says "Provider"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteBindProviderLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteBindProviderLabel", nil)
+}
+
+// SettingsRemoteBindSubjectLabel says "Subject"
+// in the language the app shows.
+func SettingsRemoteBindSubjectLabel() string {
+	return In(i18n.Locale()).SettingsRemoteBindSubjectLabel()
+}
+
+// SettingsRemoteBindSubjectLabel says "Subject"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteBindSubjectLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteBindSubjectLabel", nil)
+}
+
+// SettingsRemoteStaticDirHint says "目录必须存在且为文件夹；找不到静态文件的无扩展名路径会回退到其中的 index.html…"
+// in the language the app shows.
+func SettingsRemoteStaticDirHint() string { return In(i18n.Locale()).SettingsRemoteStaticDirHint() }
+
+// SettingsRemoteStaticDirHint says "目录必须存在且为文件夹；找不到静态文件的无扩展名路径会回退到其中的 index.html…"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteStaticDirHint() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteStaticDirHint", nil)
+}
+
+// SettingsRemoteTLSCertLabel says "TLS 证书文件（PEM）"
+// in the language the app shows.
+func SettingsRemoteTLSCertLabel() string { return In(i18n.Locale()).SettingsRemoteTLSCertLabel() }
+
+// SettingsRemoteTLSCertLabel says "TLS 证书文件（PEM）"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteTLSCertLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteTLSCertLabel", nil)
+}
+
+// SettingsRemoteTLSKeyLabel says "TLS 私钥文件（PEM）"
+// in the language the app shows.
+func SettingsRemoteTLSKeyLabel() string { return In(i18n.Locale()).SettingsRemoteTLSKeyLabel() }
+
+// SettingsRemoteTLSKeyLabel says "TLS 私钥文件（PEM）"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteTLSKeyLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteTLSKeyLabel", nil)
+}
+
+// SettingsRemoteTLSHint says "证书与私钥都填写后启用 HTTPS（TLS 1.2+）；两者留空保持明文 HTTP…"
+// in the language the app shows.
+func SettingsRemoteTLSHint() string { return In(i18n.Locale()).SettingsRemoteTLSHint() }
+
+// SettingsRemoteTLSHint says "证书与私钥都填写后启用 HTTPS（TLS 1.2+）；两者留空保持明文 HTTP…"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteTLSHint() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteTLSHint", nil)
+}

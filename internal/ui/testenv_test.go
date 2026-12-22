@@ -164,30 +164,38 @@ func (nopClient) Subscribe() (<-chan api.Event, func()) {
 	return make(chan api.Event), func() {}
 }
 
-func (nopClient) AddTask(api.AddTaskInput) (*api.Task, error)  { return nil, nil }
-func (nopClient) Start(string) error                           { return nil }
-func (nopClient) Pause(string) error                           { return nil }
-func (nopClient) ResetTask(string) error                       { return nil }
-func (nopClient) Delete(string, bool) error                    { return nil }
-func (nopClient) SetPriority(string, int) error                { return nil }
-func (nopClient) ExportTorrent(string) ([]byte, error)         { return nil, nil }
-func (nopClient) EditTask(api.EditTaskParams) error            { return nil }
-func (nopClient) SetBTFiles(string, []string) error            { return nil }
-func (nopClient) ResumeSeeding(string) error                   { return nil }
-func (nopClient) StopSeeding(string) error                     { return nil }
-func (nopClient) IsPreparing(string) bool                      { return false }
-func (nopClient) Probe(string) (*api.ProbeResult, error)       { return &api.ProbeResult{}, nil }
-func (nopClient) BTTaskDetail(string) (*api.BTDetail, error)   { return nil, nil }
-func (nopClient) Settings() api.Settings                       { return api.Settings{} }
-func (nopClient) SaveSettings(api.Settings) error              { return nil }
-func (nopClient) ResetSettings() (api.Settings, error)         { return api.Settings{}, nil }
-func (nopClient) ResetSourceProfiles() error                   { return nil }
-func (nopClient) SetOnShow(func())                             {}
-func (nopClient) SetOnShowAddTask(func(api.ShowAddTaskParams)) {}
-func (nopClient) SetOnShowSettings(func())                     {}
-func (nopClient) SetOnLanguage(func())                         {}
-func (nopClient) SetOnClose(func())                            {}
-func (nopClient) Close() error                                 { return nil }
+func (nopClient) AddTask(api.AddTaskInput) (*api.Task, error) { return nil, nil }
+func (nopClient) Start(string) error                          { return nil }
+func (nopClient) Pause(string) error                          { return nil }
+func (nopClient) ResetTask(string) error                      { return nil }
+func (nopClient) Delete(string, bool) error                   { return nil }
+func (nopClient) SetPriority(string, int) error               { return nil }
+func (nopClient) ExportTorrent(string) ([]byte, error)        { return nil, nil }
+func (nopClient) EditTask(api.EditTaskParams) error           { return nil }
+func (nopClient) SetBTFiles(string, []string) error           { return nil }
+func (nopClient) ResumeSeeding(string) error                  { return nil }
+func (nopClient) StopSeeding(string) error                    { return nil }
+func (nopClient) IsPreparing(string) bool                     { return false }
+func (nopClient) Probe(string) (*api.ProbeResult, error)      { return &api.ProbeResult{}, nil }
+func (nopClient) BTTaskDetail(string) (*api.BTDetail, error)  { return nil, nil }
+func (nopClient) Settings() api.Settings                      { return api.Settings{} }
+func (nopClient) SaveSettings(api.Settings) error             { return nil }
+func (nopClient) ResetSettings() (api.Settings, error)        { return api.Settings{}, nil }
+func (nopClient) ResetSourceProfiles() error                  { return nil }
+func (nopClient) RemoteBuiltinGet() (api.RemoteBuiltinConfig, error) {
+	return api.RemoteBuiltinConfig{}, nil
+}
+func (nopClient) RemoteBuiltinConfigure(api.RemoteBuiltinConfig) error { return nil }
+func (nopClient) OAuthBindingList() (api.OAuthBindingList, error) {
+	return api.OAuthBindingList{}, nil
+}
+func (nopClient) OAuthBindingDelete(api.OAuthBindingDelete) error { return nil }
+func (nopClient) SetOnShow(func())                                {}
+func (nopClient) SetOnShowAddTask(func(api.ShowAddTaskParams))    {}
+func (nopClient) SetOnShowSettings(func())                        {}
+func (nopClient) SetOnLanguage(func())                            {}
+func (nopClient) SetOnClose(func())                               {}
+func (nopClient) Close() error                                    { return nil }
 
 // errStartFailed 是 Start 失败路径测试里注入的业务侧错误。
 var errStartFailed = errors.New("start failed: boom")

@@ -41,6 +41,11 @@ type Client interface {
 	SaveSettings(s api.Settings) error
 	ResetSettings() (api.Settings, error)
 	ResetSourceProfiles() error
+	// 远程 HTTP 服务的管理端点。
+	RemoteBuiltinGet() (api.RemoteBuiltinConfig, error)
+	RemoteBuiltinConfigure(api.RemoteBuiltinConfig) error
+	OAuthBindingList() (api.OAuthBindingList, error)
+	OAuthBindingDelete(api.OAuthBindingDelete) error
 
 	// Subscribe 订阅进度事件；unsub 取消订阅。
 	Subscribe() (<-chan api.Event, func())
@@ -478,6 +483,27 @@ func (c *client) ResetSettings() (api.Settings, error) {
 // ResetSourceProfiles 清空学习到的源画像与熔断冷却状态。
 func (c *client) ResetSourceProfiles() error {
 	return c.call(c.session(), api.MethodResetSourceProfiles, &api.Empty{}, &api.Empty{})
+}
+
+// RemoteBuiltinGet 读取唯一内置用户的配置（不含密码）。
+func (c *client) RemoteBuiltinGet() (api.RemoteBuiltinConfig, error) {
+	var out api.RemoteBuiltinConfig
+	err := c.call(c.session(), api.MethodRemoteBuiltinGet, &api.Empty{}, &out)
+	return out, err
+}
+
+func (c *client) RemoteBuiltinConfigure(in api.RemoteBuiltinConfig) error {
+	return c.call(c.session(), api.MethodRemoteBuiltinConfigure, &in, &api.Empty{})
+}
+
+func (c *client) OAuthBindingList() (api.OAuthBindingList, error) {
+	var out api.OAuthBindingList
+	err := c.call(c.session(), api.MethodOAuthBindingList, &api.Empty{}, &out)
+	return out, err
+}
+
+func (c *client) OAuthBindingDelete(in api.OAuthBindingDelete) error {
+	return c.call(c.session(), api.MethodOAuthBindingDelete, &in, &api.Empty{})
 }
 
 // Close 关闭连接：停掉读循环、释放底层传输，并触发一次 onClose 通知。

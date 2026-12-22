@@ -566,6 +566,170 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		persist()
 	})
 
+	// ---- 远程 HTTP 服务 ----
+	// 每一项改动都走同一条 SaveSettings 路径：引擎侧 settings.Save 成功后
+	// 热重启监听；端口被占用时错误回传到日志，旧监听保持不动。
+	remoteEnabled := ui.NewSignal(GlobalSettings.RemoteEnabled)
+	watchChange(remoteEnabled, func(on bool) {
+		GlobalSettings.RemoteEnabled = on
+		persist()
+	})
+	remoteModeOpts := []string{locales.SettingsRemoteModeAPI(), locales.SettingsRemoteModeStatic()}
+	remoteModeSig := ui.NewSignal(remoteModeLabel(GlobalSettings.RemoteMode))
+	watchChange(remoteModeSig, func(lbl string) {
+		if m, ok := remoteModeFromLabel(lbl); ok {
+			GlobalSettings.RemoteMode = m
+			persist()
+		}
+	})
+	remoteHost := ui.NewSignal(GlobalSettings.RemoteHost)
+	watchChange(remoteHost, func(v string) {
+		GlobalSettings.RemoteHost = strings.TrimSpace(v)
+		persist()
+	})
+	remotePort := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.RemotePort))
+	bindIntSetting(remotePort, 1, 65535, func(n int) {
+		GlobalSettings.RemotePort = n
+	}, persist)
+	remotePortHint := ui.NewSignal("")
+	checkRemotePort := func(port int) {
+		go func() {
+			busy := portBusy(port)
+			postMain(func() {
+				if GlobalSettings.RemotePort != port {
+					return
+				}
+				if busy {
+					remotePortHint.Set(locales.SettingsRemotePortBusy(strconv.Itoa(port)))
+				} else {
+					remotePortHint.Set("")
+				}
+			})
+		}()
+	}
+	watchChange(remotePort, func(v string) {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err == nil && n >= 1 && n <= 65535 {
+			checkRemotePort(n)
+		}
+	})
+	remoteStaticDir := ui.NewSignal(GlobalSettings.RemoteStaticDir)
+	watchChange(remoteStaticDir, func(v string) {
+		GlobalSettings.RemoteStaticDir = strings.TrimSpace(v)
+		persist()
+	})
+	remoteTLSCert := ui.NewSignal(GlobalSettings.RemoteTLSCert)
+	watchChange(remoteTLSCert, func(v string) {
+		GlobalSettings.RemoteTLSCert = strings.TrimSpace(v)
+		persist()
+	})
+	remoteTLSKey := ui.NewSignal(GlobalSettings.RemoteTLSKey)
+	watchChange(remoteTLSKey, func(v string) {
+		GlobalSettings.RemoteTLSKey = strings.TrimSpace(v)
+		persist()
+	})
+	remoteOAuthConfig := ui.NewSignal(GlobalSettings.RemoteOAuthConfig)
+	watchChange(remoteOAuthConfig, func(v string) {
+		GlobalSettings.RemoteOAuthConfig = strings.TrimSpace(v)
+		persist()
+	})
+
+	// 内置用户面板：密码只上行，读取永远拿不到哈希。留空表示保留原密码，
+	// 这样只改用户名/目录时不会把已登录的会话全部踢掉。
+	builtinStatus := ui.NewSignal(locales.SettingsRemoteUserMissing())
+	builtinName := ui.NewSignal("")
+	builtinPassword := ui.NewSignal("")
+	builtinPaths := ui.NewSignal("")
+	refreshBuiltin := func() {
+		if svc == nil {
+			return
+		}
+		cfg, err := svc.RemoteBuiltinGet()
+		if err != nil {
+			logging.Printf("ui: load remote builtin user: %v", err)
+			return
+		}
+		builtinName.Set(cfg.Username)
+		builtinPaths.Set(strings.Join(cfg.Paths, "\n"))
+		if cfg.Username == "" {
+			builtinStatus.Set(locales.SettingsRemoteUserMissing())
+		} else {
+			builtinStatus.Set(locales.SettingsRemoteUserConfigured(cfg.Username))
+		}
+	}
+	refreshBuiltin()
+	saveBuiltin := func() {
+		if svc == nil {
+			return
+		}
+		cfg := api.RemoteBuiltinConfig{
+			Username: builtinName.Peek(),
+			Password: builtinPassword.Peek(),
+		}
+		for _, p := range strings.Split(builtinPaths.Peek(), "\n") {
+			if p = strings.TrimSpace(p); p != "" {
+				cfg.Paths = append(cfg.Paths, p)
+			}
+		}
+		if err := svc.RemoteBuiltinConfigure(cfg); err != nil {
+			showError(globalWin, err)
+			return
+		}
+		builtinPassword.Set("")
+		builtinStatus.Set(locales.SettingsRemoteUserSaved())
+	}
+
+	// OAuth 绑定列表只读展示；解绑入口在 P3 的 OAuth 流程里接上。
+	bindingsText := ui.NewSignal(locales.SettingsRemoteBindingNone())
+	refreshBindings := func() {
+		if svc == nil {
+			return
+		}
+		list, err := svc.OAuthBindingList()
+		if err != nil {
+			logging.Printf("ui: load oauth bindings: %v", err)
+			return
+		}
+		if len(list.Bindings) == 0 {
+			bindingsText.Set(locales.SettingsRemoteBindingNone())
+			return
+		}
+		lines := make([]string, 0, len(list.Bindings))
+		for _, b := range list.Bindings {
+			lines = append(lines, b.Provider+": "+b.Username+" ("+b.Kind+")")
+		}
+		bindingsText.Set(strings.Join(lines, "\n"))
+	}
+	refreshBindings()
+	oauthUnbindProvider := ui.NewSignal("")
+	oauthUnbindSubject := ui.NewSignal("")
+	unbindOAuth := func() {
+		if svc == nil {
+			return
+		}
+		in := api.OAuthBindingDelete{
+			Provider: strings.TrimSpace(oauthUnbindProvider.Peek()),
+			Subject:  strings.TrimSpace(oauthUnbindSubject.Peek()),
+		}
+		if in.Provider == "" || in.Subject == "" {
+			return
+		}
+		if err := svc.OAuthBindingDelete(in); err != nil {
+			showError(globalWin, err)
+			return
+		}
+		oauthUnbindSubject.Set("")
+		refreshBindings()
+	}
+
+	remoteStatus := ui.NewMemo(func() string {
+		if !GlobalSettings.RemoteEnabled {
+			return locales.SettingsRemoteStatusStopped()
+		}
+		return locales.SettingsRemoteStatusRunning(
+			fmt.Sprintf("%s:%d", GlobalSettings.RemoteHost, GlobalSettings.RemotePort))
+	})
+
 	// 开机自启:启用后托盘主进程会在操作系统登录时自动启动。
 	// 初始是否显示主窗口由独立的「启动时最小化到托盘」开关决定。
 	// UI 只保存开关位;托盘主进程随设置变更调用 mygo.App.SetOpenAtLogin
@@ -950,6 +1114,83 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		})
 	}
 
+	remotePane := func() {
+		ui.Form(func() {
+			ui.Field(locales.SettingsRemoteEnableLabel(), func() {
+				ui.Switch(remoteEnabled, "")
+			})
+			ui.Field(locales.SettingsRemoteModeLabel(), func() {
+				ui.Select(remoteModeSig, remoteModeOpts)
+			})
+			ui.Field(locales.SettingsRemoteHostLabel(), func() {
+				ui.TextInput(remoteHost).Placeholder(api.DefaultRemoteHost)
+			})
+			ui.Field(locales.SettingsRemotePortLabel(), func() {
+				ui.Column().Style(s.Gap(2)).Children(func() {
+					ui.TextInput(remotePort).Placeholder(strconv.Itoa(api.DefaultRemotePort))
+					ui.Text(remotePortHint).
+						Style(s.FontSize(11), s.Italic(true), s.TextColor(s.Palette.TextMuted)).
+						Hidden(func() bool { return remotePortHint.Get() == "" })
+				})
+			})
+			ui.Show(func() bool { return remoteModeSig.Get() == locales.SettingsRemoteModeStatic() }, func() {
+				ui.Field(locales.SettingsRemoteStaticDirLabel(), func() {
+					ui.TextInput(remoteStaticDir)
+				}).Description(func() string { return locales.SettingsRemoteStaticDirHint() })
+			})
+			ui.Field(locales.SettingsRemoteTLSCertLabel(), func() {
+				ui.TextInput(remoteTLSCert).Placeholder("/path/to/fullchain.pem")
+			}).Description(func() string { return locales.SettingsRemoteTLSHint() })
+			ui.Field(locales.SettingsRemoteTLSKeyLabel(), func() {
+				ui.TextInput(remoteTLSKey).Placeholder("/path/to/privkey.pem")
+			})
+			ui.Field(locales.SettingsRemoteStatusLabel(), func() {
+				ui.DynamicOn(remoteStatus.Get, func(text string) {
+					ui.Text(text).Style(s.TextColor(s.Palette.TextMuted))
+				})
+			}).Description(func() string { return locales.SettingsRemoteHint() })
+
+			ui.Field(locales.SettingsRemoteUserGroup(), func() {
+				ui.Column().Style(s.Gap(8)).Children(func() {
+					ui.Text(builtinStatus).Style(s.TextColor(s.Palette.TextMuted))
+					ui.Field(locales.SettingsRemoteUsernameLabel(), func() {
+						ui.TextInput(builtinName)
+					})
+					ui.Field(locales.SettingsRemotePasswordLabel(), func() {
+						ui.TextInput(builtinPassword)
+					})
+					ui.Field(locales.SettingsRemotePathsLabel(), func() {
+						ui.TextArea(builtinPaths).Style(s.Height(72))
+					})
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						ui.Button(locales.SettingsRemoteSaveUserBtn()).OnClick(saveBuiltin)
+						ui.Button(locales.SettingsLogViewerRefreshBtn()).OnClick(func() { refreshBuiltin(); refreshBindings() })
+					})
+				})
+			})
+			ui.Field(locales.SettingsRemoteOAuthConfigLabel(), func() {
+				ui.TextArea(remoteOAuthConfig).Style(s.Height(72))
+			})
+			ui.Field(locales.SettingsRemoteBindingsLabel(), func() {
+				ui.Column().Style(s.Gap(6)).Children(func() {
+					ui.Text(bindingsText).Style(s.TextColor(s.Palette.TextMuted))
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.TextInput(oauthUnbindProvider).Placeholder(locales.SettingsRemoteBindProviderLabel())
+						ui.TextInput(oauthUnbindSubject).Placeholder(locales.SettingsRemoteBindSubjectLabel())
+						ui.Button(locales.SettingsRemoteUnbindBtn()).OnClick(unbindOAuth)
+					})
+				})
+			})
+			ui.Field("", func() {
+				if os.Getenv(api.RemoteSystemAuthEnv) == "1" {
+					ui.Text(locales.SettingsRemoteSystemAuthEnabled())
+				} else {
+					ui.Text(locales.SettingsRemoteSystemAuthDisabled())
+				}
+			})
+		})
+	}
+
 	adaptivePane := func() {
 		ui.Form(func() {
 			ui.Field(locales.SettingsLabelAdaptiveEnabled(), func() {
@@ -998,10 +1239,12 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			locales.SettingsTabNetwork(),
 			locales.SettingsTabBittorrent(),
 			locales.SettingsTabAdaptive(),
+			locales.SettingsTabRemote(),
 			locales.SettingsTabAbout(),
 		)
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(360)).Children(func() {
-			ui.TabPanels(tab, generalPane, downloadPane, limitPane, networkPane, bittorrentPane, adaptivePane, aboutPane)
+			ui.TabPanels(tab, generalPane, downloadPane, limitPane, networkPane, bittorrentPane,
+				adaptivePane, remotePane, aboutPane)
 		})
 	})
 }
@@ -1012,6 +1255,24 @@ func unitRow(sig *ui.Signal[string], unit string) {
 		ui.TextInput(sig).Style(s.Grow(1))
 		ui.Text(unit).Style(s.TextColor(s.Palette.TextMuted))
 	})
+}
+
+// remoteModeLabel 把契约层模式映射成当前语言的显示标签。
+func remoteModeLabel(mode string) string {
+	if mode == api.RemoteModeAPIStatic {
+		return locales.SettingsRemoteModeStatic()
+	}
+	return locales.SettingsRemoteModeAPI()
+}
+
+func remoteModeFromLabel(lbl string) (string, bool) {
+	switch lbl {
+	case locales.SettingsRemoteModeAPI():
+		return api.RemoteModeAPI, true
+	case locales.SettingsRemoteModeStatic():
+		return api.RemoteModeAPIStatic, true
+	}
+	return "", false
 }
 
 // proxyModeLabel 返回代理模式在当前语言下的显示标签。

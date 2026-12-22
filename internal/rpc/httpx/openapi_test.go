@@ -61,6 +61,10 @@ var dtoSchemas = []struct {
 	{"ProbeResult", api.ProbeResult{}},
 	{"BTInfoParams", api.BTInfoParams{}},
 	{"Empty", api.Empty{}},
+	{"RemoteBuiltinConfig", api.RemoteBuiltinConfig{}},
+	{"OAuthBinding", api.OAuthBinding{}},
+	{"OAuthBindingList", api.OAuthBindingList{}},
+	{"OAuthBindingDelete", api.OAuthBindingDelete{}},
 }
 
 // TestOpenAPIParses 验证规范能转成 JSON，且版本号是 3.0.3。

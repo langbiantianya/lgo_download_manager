@@ -37,18 +37,22 @@ import (
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/appservice"
 	"lgo_download_manager/internal/logging"
+	"lgo_download_manager/internal/remoteauth"
+	"lgo_download_manager/internal/remotehttp"
 	"lgo_download_manager/internal/rpc"
 	"lgo_download_manager/internal/scheduler"
 	"lgo_download_manager/internal/settings"
 	"lgo_download_manager/internal/store"
+	"lgo_download_manager/internal/sysauth"
 	"lgo_download_manager/internal/version"
 )
 
 const (
-	memoryLimitBytes = 256 << 20
-	gcPercent        = 50
-	defaultDBFile    = "lgdm.sqlite"
-	validateEvery    = 10 * time.Second
+	memoryLimitBytes  = 256 << 20
+	gcPercent         = 50
+	defaultDBFile     = "lgdm.sqlite"
+	defaultAuthDBFile = "auth.sqlite"
+	validateEvery     = 10 * time.Second
 )
 
 func main() {
@@ -58,6 +62,7 @@ func main() {
 	configPath := flag.String("config", defaultConfigPath(), "directory for lgdm runtime files (db + logs)")
 	light := flag.Bool("light", false, "force lightweight mode (destroy UI on close)")
 	debugFlag := flag.Bool("debug", false, "log to stderr instead of rotating file")
+	remoteSystemAuth := flag.Bool("remote-system-auth", false, "enable /etc/shadow system account login for the remote HTTP service")
 	flag.Parse()
 
 	if *debugFlag {
@@ -153,6 +158,67 @@ func main() {
 
 	svc := appservice.New(st, sc)
 	svc.SetSettings(cur)
+
+	// 远程 HTTP 服务只在「主引擎」里启动。系统用户的 worker 复用同一个
+	// 可执行文件，但它只跑 appservice + scheduler，不能再抢对外端口、
+	// 也不能开自己的认证库（数据/权限已由监督者隔离）。
+	if os.Getenv(remotehttp.EnvRemoteWorker) != "1" {
+		authDB, err := remoteauth.Open(filepath.Join(*configPath, defaultAuthDBFile))
+		if err != nil {
+			logging.Fatalf("remoteauth: %v", err)
+		}
+		defer authDB.Close()
+		svc.SetRemoteAuth(authDB)
+
+		// 系统账号认证只在 CLI 显式开启时构造；权限不足明确报错并只保留
+		// 内置用户登录，绝不放行 shadow 登录。
+		var sysAuth remoteauth.SystemAuthenticator
+		var pool remotehttp.WorkerPool
+		// 系统用户 worker 的隔离数据根与 socket 运行目录：以 root 运行且
+		// 配置目录祖先对普通用户不可穿越时（默认 /root/.config/...），
+		// 自动落到 /var/lib 下的实例目录，避免 setuid worker 进不去。
+		dataRoot, runtimeDir := remotehttp.DefaultWorkerStatePaths(*configPath, *remoteSystemAuth)
+		if *remoteSystemAuth {
+			sa, err := sysauth.New(sysauth.DefaultShadowPath)
+			if err != nil {
+				logging.Printf("remotehttp: 系统认证不可用（系统账号登录已禁用）: %v", err)
+			} else {
+				sysAuth = sa
+				exe, err := os.Executable()
+				if err != nil {
+					logging.Fatalf("remotehttp: 定位引擎程序失败: %v", err)
+				}
+				pool, err = remotehttp.NewWorkerPool(remotehttp.PoolOptions{
+					EnginePath: exe,
+					RuntimeDir: runtimeDir,
+					DataRoot:   dataRoot,
+					SystemAuth: true,
+				})
+				if err != nil {
+					logging.Fatalf("remotehttp: worker 池初始化失败: %v", err)
+				}
+				defer pool.Close()
+			}
+		}
+
+		remoteMgr := remotehttp.NewManager(remotehttp.Config{
+			AuthDB:       authDB,
+			LocalHandler: svc,
+			Limiter:      remoteauth.NewLoginLimiter(),
+			SystemAuth:   sysAuth,
+			Pool:         pool,
+			DataRoot:     dataRoot,
+		})
+		settings.SetRemoteApplier(func(st store.Settings) error { return remoteMgr.Apply(st) })
+		defer settings.SetRemoteApplier(nil)
+		defer remoteMgr.Close()
+		// 首次启动按库里的设置拉起监听；端口被占用只记日志，不阻断
+		// 本地下载业务。设置页保存时会再次 Apply，并把错误回传给 UI。
+		if err := remoteMgr.Apply(cur); err != nil {
+			logging.Printf("remotehttp: 启动远程服务失败: %v", err)
+		}
+	}
+
 	// 恢复已完成 BT 任务在本次引擎会话中的做种上传(受分享率与同时
 	// 做种上限约束;缺失数据的任务会被跳过)。
 	sc.ResumeCompletedSeeds()

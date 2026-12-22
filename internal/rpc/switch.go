@@ -589,6 +589,38 @@ func (s *ResilientClient) ResetSourceProfiles() error {
 	return c.ResetSourceProfiles()
 }
 
+func (s *ResilientClient) RemoteBuiltinGet() (api.RemoteBuiltinConfig, error) {
+	c := s.current()
+	if c == nil {
+		return api.RemoteBuiltinConfig{}, errResilientClosed
+	}
+	return c.RemoteBuiltinGet()
+}
+
+func (s *ResilientClient) RemoteBuiltinConfigure(in api.RemoteBuiltinConfig) error {
+	c := s.current()
+	if c == nil {
+		return errResilientClosed
+	}
+	return c.RemoteBuiltinConfigure(in)
+}
+
+func (s *ResilientClient) OAuthBindingList() (api.OAuthBindingList, error) {
+	c := s.current()
+	if c == nil {
+		return api.OAuthBindingList{}, errResilientClosed
+	}
+	return c.OAuthBindingList()
+}
+
+func (s *ResilientClient) OAuthBindingDelete(in api.OAuthBindingDelete) error {
+	c := s.current()
+	if c == nil {
+		return errResilientClosed
+	}
+	return c.OAuthBindingDelete(in)
+}
+
 // Close 结束会话：停掉读循环与事件转发，并通知一次 onClose。
 func (s *ResilientClient) Close() error {
 	s.mu.Lock()

@@ -323,6 +323,38 @@ func (s *server) ResetSourceProfiles(ctx context.Context, _ *pb.Empty) (*pb.Empt
 	return &pb.Empty{}, nil
 }
 
+func (s *server) RemoteBuiltinGet(ctx context.Context, _ *pb.Empty) (*pb.RemoteBuiltinConfig, error) {
+	out := &api.RemoteBuiltinConfig{}
+	if err := s.h.Call(ctx, api.MethodRemoteBuiltinGet, &api.Empty{}, out); err != nil {
+		return nil, internalErr(err)
+	}
+	return remoteBuiltinConfigToPB(*out), nil
+}
+
+func (s *server) RemoteBuiltinConfigure(ctx context.Context, req *pb.RemoteBuiltinConfig) (*pb.Empty, error) {
+	in := remoteBuiltinConfigFromPB(req)
+	if err := s.h.Call(ctx, api.MethodRemoteBuiltinConfigure, &in, &api.Empty{}); err != nil {
+		return nil, internalErr(err)
+	}
+	return &pb.Empty{}, nil
+}
+
+func (s *server) OAuthBindingList(ctx context.Context, _ *pb.Empty) (*pb.OAuthBindingList, error) {
+	out := &api.OAuthBindingList{}
+	if err := s.h.Call(ctx, api.MethodOAuthBindingList, &api.Empty{}, out); err != nil {
+		return nil, internalErr(err)
+	}
+	return oauthBindingListToPB(*out), nil
+}
+
+func (s *server) OAuthBindingDelete(ctx context.Context, req *pb.OAuthBindingDelete) (*pb.Empty, error) {
+	in := oauthBindingDeleteFromPB(req)
+	if err := s.h.Call(ctx, api.MethodOAuthBindingDelete, &in, &api.Empty{}); err != nil {
+		return nil, internalErr(err)
+	}
+	return &pb.Empty{}, nil
+}
+
 func (s *server) BTTaskDetail(ctx context.Context, req *pb.BTInfoRequest) (*pb.BTDetailResponse, error) {
 	out := &api.BTDetail{}
 	if err := s.h.Call(ctx, api.MethodBTInfo, &api.BTInfoParams{TaskID: req.GetTaskId()}, out); err != nil {
