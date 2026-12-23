@@ -59,7 +59,7 @@ func (a *DB) ResolveSession(token string) (*User, error) {
 			return nil, fmt.Errorf("auth renew session: %w", err)
 		}
 	}
-	return a.queryUser(`SELECT id, username, kind, password_hash, disabled, created_at FROM users WHERE id=?`, userID)
+	return a.queryUser(`SELECT id, username, password_hash, disabled, created_at FROM users WHERE id=? AND kind='builtin'`, userID)
 }
 
 // RevokeSession 登出：删除 token 对应的会话。

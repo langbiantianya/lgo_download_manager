@@ -476,7 +476,7 @@ func oauthBindingListToPB(l api.OAuthBindingList) *pb.OAuthBindingList {
 	out := &pb.OAuthBindingList{}
 	for _, b := range l.Bindings {
 		out.Bindings = append(out.Bindings, &pb.OAuthBinding{
-			Provider: b.Provider, Subject: b.Subject, Username: b.Username, Kind: b.Kind,
+			Provider: b.Provider, Subject: b.Subject, Username: b.Username,
 		})
 	}
 	return out
@@ -490,7 +490,7 @@ func oauthBindingListFromPB(l *pb.OAuthBindingList) api.OAuthBindingList {
 	for _, b := range l.GetBindings() {
 		out.Bindings = append(out.Bindings, api.OAuthBinding{
 			Provider: b.GetProvider(), Subject: b.GetSubject(),
-			Username: b.GetUsername(), Kind: b.GetKind(),
+			Username: b.GetUsername(),
 		})
 	}
 	return out

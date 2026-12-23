@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS users (
 	disabled        INTEGER NOT NULL DEFAULT 0,
 	created_at      DATETIME NOT NULL
 );
--- 内置用户全库唯一（system 行的 kind 不等于 builtin，CASE 返回 NULL 不参与唯一约束）。
+-- 内置用户全库唯一（kind 列保留用于兼容旧库，单用户模式下只写入 builtin）。
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_builtin
 	ON users((CASE WHEN kind='builtin' THEN 1 ELSE NULL END));
 CREATE TABLE IF NOT EXISTS sessions (
@@ -100,6 +100,21 @@ CREATE TABLE IF NOT EXISTS user_paths (
 	PRIMARY KEY (user_id, root_path)
 );
 `
-	_, err := a.db.Exec(ddl)
-	return err
+	if _, err := a.db.Exec(ddl); err != nil {
+		return err
+	}
+	// 旧版本曾支持多个系统用户（kind='system'）。单内置用户模式下这些
+	// 记录不再可用，连同其会话、OAuth 绑定与路径 ACL 一并清理，避免遗留
+	// 绑定继续签发会话。
+	for _, stmt := range []string{
+		`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE kind <> 'builtin')`,
+		`DELETE FROM oauth_identities WHERE user_id IN (SELECT id FROM users WHERE kind <> 'builtin')`,
+		`DELETE FROM user_paths WHERE user_id IN (SELECT id FROM users WHERE kind <> 'builtin')`,
+		`DELETE FROM users WHERE kind <> 'builtin'`,
+	} {
+		if _, err := a.db.Exec(stmt); err != nil {
+			return fmt.Errorf("auth cleanup legacy users: %w", err)
+		}
+	}
+	return nil
 }

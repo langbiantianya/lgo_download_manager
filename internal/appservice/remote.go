@@ -63,11 +63,15 @@ func (s *Service) remoteBuiltinConfigure(in api.RemoteBuiltinConfig) error {
 	if existing == nil && password == "" {
 		return errors.New("appservice: 首次配置内置用户必须设置密码")
 	}
-	var u = existing
+	var u *remoteauth.User
 	if password != "" {
 		u, err = db.ConfigureBuiltinUser(username, password)
 	} else {
-		err = db.SetBuiltinUsername(username)
+		// 密码留空表示只改用户名：改名后重新读一次，免得后面拿到的
+		// 还是改名前的旧对象（用户名已变、状态字段却是旧的）。
+		if err = db.SetBuiltinUsername(username); err == nil {
+			u, err = db.GetBuiltinUser()
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("appservice: 配置内置用户: %w", err)
@@ -78,7 +82,11 @@ func (s *Service) remoteBuiltinConfigure(in api.RemoteBuiltinConfig) error {
 	if err := db.SetPaths(u.ID, in.Paths); err != nil {
 		return fmt.Errorf("appservice: 设置内置用户目录: %w", err)
 	}
-	if existing != nil && existing.Disabled != in.Disabled {
+	// 禁用状态按「请求里的目标状态」对齐，不看用户是不是新建的：首次配置
+	// 时用户刚建好（disabled=0），若请求要求禁用，同样要落库。只在状态
+	// 真的变化时才写——SetDisabled 会顺带撤销该用户的全部会话，无谓调用
+	// 会把正在用的会话踢掉。
+	if u.Disabled != in.Disabled {
 		if err := db.SetDisabled(u.ID, in.Disabled); err != nil {
 			return fmt.Errorf("appservice: 设置内置用户状态: %w", err)
 		}
@@ -107,7 +115,6 @@ func (s *Service) oauthBindingList(out *api.OAuthBindingList) error {
 			Provider: id.Provider,
 			Subject:  id.Subject,
 			Username: u.Username,
-			Kind:     string(u.Kind),
 		})
 	}
 	return nil

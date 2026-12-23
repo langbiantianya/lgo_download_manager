@@ -70,11 +70,10 @@ func (l *oauthStartLimiter) allow(ip string) bool {
 	return true
 }
 
-// OIDC 授权码 + PKCE。此流程只绑定**已存在**的账号：
-//   - (provider, subject) 已有绑定 → 直接签发会话；
-//   - 否则 claim 用户名命中唯一内置用户，或（CLI 开启系统认证时）命中已存在的
-//     系统账号 → 绑定 identity 后签发会话；
-//   - 都不命中 → 403，绝不自动创建账号。
+// OIDC 授权码 + PKCE。此流程只绑定**已存在**的唯一内置用户：
+//   - (provider, subject) 已有绑定且仍属于当前内置用户 → 直接签发会话；
+//   - 否则 claim 用户名与配置的内置用户一致 → 绑定 identity 后签发会话；
+//   - 都不匹配 → 403，绝不自动创建账号。
 //
 // state 只存内存、10 分钟有效、一次性使用；服务重启会作废旧 state。
 
@@ -272,7 +271,7 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request, cfg *OAut
 		return
 	}
 	if u == nil {
-		u, err = s.oauthBindExisting(r.Context(), cfg, username, subject)
+		u, err = s.oauthBindExisting(cfg, username, subject)
 		if err != nil {
 			var forbidden *bindingError
 			if errors.As(err, &forbidden) {
@@ -283,14 +282,23 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request, cfg *OAut
 			return
 		}
 	}
-	// 已存在的 identity 同样要过账号状态与系统认证门控：禁用用户不能借
-	// OAuth 绕回会话，系统认证关闭时绑定过的系统用户也不能再登录。
-	if u.Disabled {
-		writeError(w, http.StatusForbidden, "用户已禁用")
+	// 纵深防御：确认拿到会话的用户就是当前唯一的内置用户。
+	//
+	// 正常路径下这个检查走不到——FindIdentityBySubject 内部的 GetUserByID
+	// 已限定 kind='builtin'，而内置用户全库唯一；旧版多用户遗留数据也会在
+	// 打开认证库时被清理。保留它是为了万一上述约束将来被放宽（比如查询
+	// 口径变化、旧库清理逻辑被删），OAuth 也不会把会话发给别的账号。
+	builtin, err := s.cfg.AuthDB.GetBuiltinUser()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "查询内置用户失败")
 		return
 	}
-	if u.Kind == remoteauth.UserSystem && s.cfg.SystemAuth == nil {
-		writeError(w, http.StatusForbidden, "系统用户认证未启用（需要 --remote-system-auth）")
+	if builtin == nil || u.ID != builtin.ID {
+		writeError(w, http.StatusForbidden, "OAuth 绑定不属于当前内置用户，请解绑后重新绑定")
+		return
+	}
+	if u.Disabled {
+		writeError(w, http.StatusForbidden, "用户已禁用")
 		return
 	}
 	if paths := claimPaths(claims, cfg.PathsClaim); len(paths) > 0 {
@@ -316,35 +324,17 @@ type bindingError struct{ msg string }
 
 func (e *bindingError) Error() string { return e.msg }
 
-// oauthBindExisting 只绑定已存在的账号，绝不创建系统账号或第二个内置用户。
-func (s *Server) oauthBindExisting(ctx context.Context, cfg *OAuthConfig, username, subject string) (*remoteauth.User, error) {
-	candidate, err := s.cfg.AuthDB.GetUserByUsername(username)
+// oauthBindExisting 只绑定已配置的唯一内置用户，绝不创建任何账号。
+func (s *Server) oauthBindExisting(cfg *OAuthConfig, username, subject string) (*remoteauth.User, error) {
+	candidate, err := s.cfg.AuthDB.GetBuiltinUser()
 	if err != nil {
 		return nil, err
 	}
-	if candidate == nil && s.cfg.SystemAuth != nil {
-		// Lookup 只查 passwd，不创建任何 OS 账号；随后落一条 system 绑定行。
-		if _, err := s.cfg.SystemAuth.Lookup(username); err == nil {
-			// 账号必须当前可用：被锁定（passwd -l、无密码）或已过期的系统
-			// 账号不该通过 OAuth 拿到会话——密码登录路径本来就会拒绝它们。
-			usable, err := s.cfg.SystemAuth.AccountUsable(username)
-			if err != nil {
-				return nil, err
-			}
-			if !usable {
-				return nil, &bindingError{"账号 " + username + " 已被锁定或过期，无法绑定"}
-			}
-			candidate, err = s.cfg.AuthDB.CreateSystemUser(username)
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
 	if candidate == nil {
-		return nil, &bindingError{"账号 " + username + " 不存在，请先在设置页配置内置用户或确保系统账号存在"}
+		return nil, &bindingError{"尚未配置内置用户，请先在设置页配置"}
 	}
-	if candidate.Kind == remoteauth.UserSystem && s.cfg.SystemAuth == nil {
-		return nil, &bindingError{"系统用户认证未启用（需要 -remote-system-auth）"}
+	if candidate.Username != username {
+		return nil, &bindingError{"账号 " + username + " 不是已配置的内置用户，请先在设置页配置内置用户"}
 	}
 	if candidate.Disabled {
 		return nil, &bindingError{"账号已禁用"}

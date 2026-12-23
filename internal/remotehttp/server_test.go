@@ -9,13 +9,11 @@ package remotehttp
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -54,36 +52,7 @@ func (f *fakeService) Controls() <-chan api.Message {
 	return ch
 }
 
-// fakePool 返回一个连到 httptest 服务器的 handle，用于验证系统用户反向代理。
-type fakePool struct {
-	baseURL string
-	token   string
-	used    bool
-}
-
-func (p *fakePool) Acquire(_ context.Context, _ WorkerIdentity) (*WorkerHandle, error) {
-	p.used = true
-	return &WorkerHandle{
-		client:  http.DefaultClient,
-		baseURL: p.baseURL,
-		token:   p.token,
-	}, nil
-}
-func (p *fakePool) Close() error { return nil }
-
-// fakeSystemAuth 通过任意密码校验，供系统用户登录路径测试。
-type fakeSystemAuth struct{}
-
-func (fakeSystemAuth) Authenticate(_, _ string) (SystemUserInfo, error) {
-	return SystemUserInfo{UID: 1000, GID: 1000, HomeDir: "/home/sysuser"}, nil
-}
-func (fakeSystemAuth) Lookup(_ string) (SystemUserInfo, error) {
-	return SystemUserInfo{UID: 1000, GID: 1000, HomeDir: "/home/sysuser"}, nil
-}
-
-func (fakeSystemAuth) AccountUsable(_ string) (bool, error) { return true, nil }
-
-func newTestServer(t *testing.T, svc *fakeService, sysAuth SystemAuthenticator, pool WorkerPool) (*Server, *remoteauth.DB) {
+func newTestServer(t *testing.T, svc *fakeService) (*Server, *remoteauth.DB) {
 	t.Helper()
 	db, err := remoteauth.Open(filepath.Join(t.TempDir(), "auth.sqlite"))
 	if err != nil {
@@ -97,11 +66,6 @@ func newTestServer(t *testing.T, svc *fakeService, sysAuth SystemAuthenticator, 
 	cfg := Config{
 		Host: "127.0.0.1", Port: 18080, Mode: ModeAPI,
 		AuthDB: db, LocalHandler: svc,
-	}
-	if sysAuth != nil || pool != nil {
-		cfg.SystemAuth = sysAuth
-		cfg.Pool = pool
-		cfg.DataRoot = t.TempDir()
 	}
 	s, err := NewServer(cfg)
 	if err != nil {
@@ -137,11 +101,10 @@ func callMethod(s *Server, token, method, body string) *httptest.ResponseRecorde
 }
 
 // TestBuiltinUsesInProcessAppservice 验证唯一内置用户的业务请求直接在进程内
-// 交给 appservice：请求体被解码为契约类型、响应回写，且不触达 worker 池。
+// 交给 appservice：请求体被解码为契约类型、响应回写，与本地桌面数据互通。
 func TestBuiltinUsesInProcessAppservice(t *testing.T) {
 	svc := &fakeService{}
-	pool := &fakePool{baseURL: "http://127.0.0.1:1" + servicePrefix, token: "x"}
-	s, _ := newTestServer(t, svc, nil, pool)
+	s, _ := newTestServer(t, svc)
 	token := login(t, s, "alice", "secret")
 
 	rec := callMethod(s, token, api.MethodList, `{"filter":"all","sort":"name"}`)
@@ -157,60 +120,11 @@ func TestBuiltinUsesInProcessAppservice(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"tasks":[]`) {
 		t.Fatalf("响应体未回写: %s", rec.Body.String())
 	}
-	if pool.used {
-		t.Fatal("内置用户不应触达 worker 池（数据应与主引擎互通）")
-	}
-}
-
-// TestSystemUserProxiesToWorker 验证系统用户请求被反向代理到该用户的 worker：
-// 会话 token 被换成 worker token，请求体透传，响应原样回写。
-func TestSystemUserProxiesToWorker(t *testing.T) {
-	seenAuth, seenBody := "", ""
-	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seenAuth = r.Header.Get("Authorization")
-		b, _ := io.ReadAll(r.Body)
-		seenBody = string(b)
-		w.Header().Set("X-Worker", "yes")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"tasks":[],"from":"worker"}`))
-	}))
-	defer worker.Close()
-
-	svc := &fakeService{}
-	pool := &fakePool{baseURL: worker.URL + servicePrefix, token: "worker-secret-token"}
-	s, db := newTestServer(t, svc, fakeSystemAuth{}, pool)
-	if _, err := db.CreateSystemUser("sysuser"); err != nil {
-		t.Fatal(err)
-	}
-	token := login(t, s, "sysuser", "anypass")
-
-	rec := callMethod(s, token, api.MethodList, `{"filter":"downloading"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("代理返回 %d: %s", rec.Code, rec.Body.String())
-	}
-	if !pool.used {
-		t.Fatal("系统用户请求未走 worker 池")
-	}
-	if seenAuth != "Bearer worker-secret-token" {
-		t.Fatalf("worker 收到的 Authorization = %q", seenAuth)
-	}
-	if seenAuth == "Bearer "+token {
-		t.Fatal("会话 token 泄漏到了 worker")
-	}
-	if !strings.Contains(seenBody, `"filter":"downloading"`) {
-		t.Fatalf("请求体未透传给 worker: %s", seenBody)
-	}
-	if got := rec.Header().Get("X-Worker"); got != "yes" {
-		t.Fatalf("上游响应头未透传: %q", got)
-	}
-	if svc.gotMethod != "" {
-		t.Fatalf("系统用户请求不应落到本地 appservice: %q", svc.gotMethod)
-	}
 }
 
 // TestAuthRequired 验证业务端点无会话 token 时被拒。
 func TestAuthRequired(t *testing.T) {
-	s, _ := newTestServer(t, &fakeService{}, nil, nil)
+	s, _ := newTestServer(t, &fakeService{})
 	rec := callMethod(s, "", api.MethodList, "")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("无 token 应返回 401，实际 %d", rec.Code)
@@ -219,7 +133,7 @@ func TestAuthRequired(t *testing.T) {
 
 // TestLoginBadPassword 验证错误密码被拒且会话不签发。
 func TestLoginBadPassword(t *testing.T) {
-	s, _ := newTestServer(t, &fakeService{}, nil, nil)
+	s, _ := newTestServer(t, &fakeService{})
 	body, _ := json.Marshal(map[string]string{"username": "alice", "password": "wrong"})
 	req := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(string(body)))
 	rec := httptest.NewRecorder()
@@ -232,7 +146,7 @@ func TestLoginBadPassword(t *testing.T) {
 // TestInvalidSessionTokenReturns401 验证未知/伪造 token 返回 401 而不是
 // 因 ResolveSession 返回 (nil,nil) 触发 nil 解引用变成 500。
 func TestInvalidSessionTokenReturns401(t *testing.T) {
-	s, _ := newTestServer(t, &fakeService{}, nil, nil)
+	s, _ := newTestServer(t, &fakeService{})
 	rec := callMethod(s, "not-a-valid-token", api.MethodList, "")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("无效 token 应返回 401，实际 %d: %s", rec.Code, rec.Body.String())
@@ -241,7 +155,7 @@ func TestInvalidSessionTokenReturns401(t *testing.T) {
 
 // TestUnknownUsernameReturns401 验证不存在的用户名返回 401 而不是 panic。
 func TestUnknownUsernameReturns401(t *testing.T) {
-	s, _ := newTestServer(t, &fakeService{}, nil, nil)
+	s, _ := newTestServer(t, &fakeService{})
 	body, _ := json.Marshal(map[string]string{"username": "nobody", "password": "x"})
 	req := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(string(body)))
 	rec := httptest.NewRecorder()
@@ -252,7 +166,7 @@ func TestUnknownUsernameReturns401(t *testing.T) {
 }
 
 func TestDisabledUserForbidden(t *testing.T) {
-	s, db := newTestServer(t, &fakeService{}, nil, nil)
+	s, db := newTestServer(t, &fakeService{})
 	u, err := db.GetBuiltinUser()
 	if err != nil || u == nil {
 		t.Fatalf("读取内置用户失败: %v %+v", err, u)
@@ -269,26 +183,9 @@ func TestDisabledUserForbidden(t *testing.T) {
 	}
 }
 
-// TestSystemUserLoginRejectedWhenAuthDisabled 验证系统认证未开启时，系统账号
-// 登录按认证失败处理（401），不用 403 泄露「这个用户名是系统用户」。
-func TestSystemUserLoginRejectedWhenAuthDisabled(t *testing.T) {
-	s, db := newTestServer(t, &fakeService{}, nil, nil)
-	if _, err := db.CreateSystemUser("sysuser"); err != nil {
-		t.Fatal(err)
-	}
-	body, _ := json.Marshal(map[string]string{"username": "sysuser", "password": "secret"})
-	req := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(string(body)))
-	rec := httptest.NewRecorder()
-	s.routes().ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("系统认证未开启时系统用户登录应返回 401，实际 %d: %s", rec.Code, rec.Body.String())
-	}
-}
-
-// TestBusinessEndpointRejectsGET 验证业务端点只接受 POST：进程内通道与
-// worker 通道的方法语义保持一致，写操作不会被 GET 触发。
+// TestBusinessEndpointRejectsGET 验证业务端点只接受 POST：写操作不会被 GET 触发。
 func TestBusinessEndpointRejectsGET(t *testing.T) {
-	s, _ := newTestServer(t, &fakeService{}, nil, nil)
+	s, _ := newTestServer(t, &fakeService{})
 	token := login(t, s, "alice", "secret")
 	req := httptest.NewRequest(http.MethodGet, servicePrefix+api.MethodList, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -302,7 +199,7 @@ func TestBusinessEndpointRejectsGET(t *testing.T) {
 // TestLoginRejectsWhenVerifiesSaturated 验证密码校验并发有上限：闸门占满时
 // 登录请求按 429 拒绝，不排队无限堆积。
 func TestLoginRejectsWhenVerifiesSaturated(t *testing.T) {
-	s, _ := newTestServer(t, &fakeService{}, nil, nil)
+	s, _ := newTestServer(t, &fakeService{})
 	// 占满校验名额。
 	for i := 0; i < maxConcurrentVerifies; i++ {
 		s.verifySem <- struct{}{}
@@ -329,7 +226,7 @@ func TestLoginRejectsWhenVerifiesSaturated(t *testing.T) {
 }
 
 func TestLogoutRevokesSession(t *testing.T) {
-	s, _ := newTestServer(t, &fakeService{}, nil, nil)
+	s, _ := newTestServer(t, &fakeService{})
 	token := login(t, s, "alice", "secret")
 	req := httptest.NewRequest(http.MethodPost, "/auth/logout", http.NoBody)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -555,7 +452,7 @@ func TestNonLoopbackRequiresAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	// 未配置内置用户、也未启用系统认证：非回环绑定必须拒绝。
+	// 未配置内置用户：非回环绑定必须拒绝。
 	if _, err := NewServer(Config{
 		Host: "0.0.0.0", Port: 18080, AuthDB: db, LocalHandler: &fakeService{},
 	}); err == nil {
@@ -563,95 +460,8 @@ func TestNonLoopbackRequiresAuth(t *testing.T) {
 	}
 }
 
-// TestPoolConcurrentBorrowRelease 验证并发请求借出的句柄各自 Release 后
-// active 归零——否则长连接会被空闲回收误杀，或计数泄漏导致永不释放。
-func TestPoolConcurrentBorrowRelease(t *testing.T) {
-	p := &pool{
-		workers:  make(map[string]*workerEntry),
-		starting: make(map[string]*startState),
-		idle:     time.Minute,
-	}
-	e := &workerEntry{
-		id:     WorkerIdentity{UserID: "u1"},
-		handle: &WorkerHandle{baseURL: "http://worker"},
-		last:   time.Now(),
-	}
-	p.workers["u1"] = e
-
-	const n = 8
-	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			h, err := p.Acquire(context.Background(), WorkerIdentity{UserID: "u1"})
-			if err != nil {
-				t.Errorf("Acquire: %v", err)
-				return
-			}
-			h.Release()
-		}()
-	}
-	wg.Wait()
-
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if e.active != 0 {
-		t.Fatalf("active = %d, want 0（所有句柄都已归还）", e.active)
-	}
-}
-
-// TestPoolAcquireWaitsForInFlightStart 验证同用户并发首请求只等待同一个
-// 启动流程，不会各自拉起一个 worker 去抢 socket 路径。
-func TestPoolAcquireWaitsForInFlightStart(t *testing.T) {
-	p := &pool{
-		workers:  make(map[string]*workerEntry),
-		starting: make(map[string]*startState),
-		idle:     time.Minute,
-	}
-	st := &startState{done: make(chan struct{})}
-	p.starting["u1"] = st
-
-	type result struct {
-		h   *WorkerHandle
-		err error
-	}
-	done := make(chan result, 1)
-	go func() {
-		h, err := p.Acquire(context.Background(), WorkerIdentity{UserID: "u1"})
-		done <- result{h, err}
-	}()
-
-	p.mu.Lock()
-	p.workers["u1"] = &workerEntry{
-		id:     WorkerIdentity{UserID: "u1"},
-		handle: &WorkerHandle{baseURL: "http://worker"},
-		last:   time.Now(),
-	}
-	delete(p.starting, "u1")
-	p.mu.Unlock()
-	close(st.done)
-
-	r := <-done
-	if r.err != nil {
-		t.Fatal(r.err)
-	}
-	if r.h == nil {
-		t.Fatal("等待启动的调用者应拿到句柄")
-	}
-	r.h.Release()
-}
-
-func TestSanitizeUserIDRejectsDotPaths(t *testing.T) {
-	for _, in := range []string{".", "..", ""} {
-		if got := sanitizeUserID(in); got == "." || got == ".." || got == "" {
-			t.Fatalf("sanitizeUserID(%q) = %q，不应保留路径片段", in, got)
-		}
-	}
-}
-
 // TestGuardWriterPreservesFlusher 验证 recoverMiddleware 的包装层不吞掉
-// http.Flusher：系统用户反向代理转发的 NDJSON 事件流依赖它实时 flush。
+// http.Flusher：NDJSON 事件流依赖它实时 flush。
 func TestGuardWriterPreservesFlusher(t *testing.T) {
 	rec := httptest.NewRecorder()
 	seen := false
@@ -676,7 +486,7 @@ func TestGuardWriterPreservesFlusher(t *testing.T) {
 // provider 名只有服务端知道，前端猜不出来。同时它不能泄露 issuer /
 // client_id / client_secret——那是未认证端点，不该往外送。
 func TestAuthMethodsReportsLoginMethods(t *testing.T) {
-	s, _ := newTestServer(t, &fakeService{}, nil, nil)
+	s, _ := newTestServer(t, &fakeService{})
 
 	rec := httptest.NewRecorder()
 	s.routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/methods", http.NoBody))

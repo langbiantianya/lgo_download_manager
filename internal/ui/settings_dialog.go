@@ -697,6 +697,9 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	builtinName := ui.NewSignal("")
 	builtinPassword := ui.NewSignal("")
 	builtinPaths := ui.NewSignal("")
+	// 当前禁用状态：面板本身不提供禁用开关，保存时必须原样回传，
+	// 否则「改用户名/目录」这种无关操作会把被禁用的账号悄悄恢复启用。
+	builtinDisabled := ui.NewSignal(false)
 	refreshBuiltin := func() {
 		if svc == nil {
 			return
@@ -708,6 +711,7 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		}
 		builtinName.Set(cfg.Username)
 		builtinPaths.Set(strings.Join(cfg.Paths, "\n"))
+		builtinDisabled.Set(cfg.Disabled)
 		if cfg.Username == "" {
 			builtinStatus.Set(locales.SettingsRemoteUserMissing())
 		} else {
@@ -722,6 +726,7 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		cfg := api.RemoteBuiltinConfig{
 			Username: builtinName.Peek(),
 			Password: builtinPassword.Peek(),
+			Disabled: builtinDisabled.Peek(),
 		}
 		for _, p := range strings.Split(builtinPaths.Peek(), "\n") {
 			if p = strings.TrimSpace(p); p != "" {
@@ -753,7 +758,7 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		}
 		lines := make([]string, 0, len(list.Bindings))
 		for _, b := range list.Bindings {
-			lines = append(lines, b.Provider+": "+b.Username+" ("+b.Kind+")")
+			lines = append(lines, b.Provider+": "+b.Username)
 		}
 		bindingsText.Set(strings.Join(lines, "\n"))
 	}
@@ -1237,13 +1242,6 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 						ui.Button(locales.SettingsRemoteUnbindBtn()).OnClick(unbindOAuth)
 					})
 				})
-			})
-			ui.Field("", func() {
-				if os.Getenv(api.RemoteSystemAuthEnv) == "1" {
-					ui.Text(locales.SettingsRemoteSystemAuthEnabled())
-				} else {
-					ui.Text(locales.SettingsRemoteSystemAuthDisabled())
-				}
 			})
 			ui.Field("", func() {
 				if os.Getenv(api.RemoteTrustProxyEnv) == "1" {

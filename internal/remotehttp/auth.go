@@ -17,12 +17,6 @@ import (
 	"lgo_download_manager/internal/remoteauth"
 )
 
-// SystemUserInfo 是系统账号校验成功后得到的身份信息。
-type SystemUserInfo = remoteauth.SystemUserInfo
-
-// SystemAuthenticator 与 remoteauth 里的定义同源，便于 sysauth 直接实现。
-type SystemAuthenticator = remoteauth.SystemAuthenticator
-
 // dummyPasswordHash 在首次「用户不存在」登录时惰性生成，用于让未知用户名的
 // 响应耗时与「密码错误」接近，避免攻击者靠计时枚举已注册用户名。
 var (
@@ -32,8 +26,7 @@ var (
 
 const (
 	// maxConcurrentVerifies 是同时进行的密码校验数上限。argon2id 每次要占
-	// 64 MiB 内存，shadow crypt 也要烧 CPU；不限并发等于给未认证的登录端点
-	// 送了一台放大器。
+	// 64 MiB 内存；不限并发等于给未认证的登录端点送了一台放大器。
 	maxConcurrentVerifies = 4
 )
 
@@ -76,13 +69,8 @@ func fakePasswordCheck(password string) {
 	}
 }
 
-// handleLogin 校验用户名密码并签发会话。
-//
-// 内置用户走 argon2id（remoteauth.VerifyPassword）；系统用户走
-// SystemAuthenticator（未启用时一律拒绝）。失败按 IP+用户名与 IP 双维度限速。
-//
-// 系统用户在 CLI 开启时可以直接用系统账号密码登录：校验成功后落地一条 system
-// 绑定行（幂等，绝不创建 OS 账号），后续走该用户的 setuid worker。
+// handleLogin 校验内置用户的用户名与 argon2id 密码并签发会话。未知用户名
+// 与密码错误统一返回 401，并按 IP+用户名与 IP 双维度限速。
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -108,7 +96,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "登录失败次数过多，请稍后再试")
 		return
 	}
-	// 密码校验很贵（argon2id / shadow crypt），并发必须限量。
+	// 密码校验很贵（argon2id），并发必须限量。
 	if !s.acquireVerify(w) {
 		return
 	}
@@ -119,51 +107,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "查询用户失败")
 		return
 	}
-
-	// 未知用户名：CLI 开启系统认证时尝试系统账号密码登录。校验通过后落地
-	// system 绑定行（只绑不建 OS 账号）；未开启则走假哈希后统一拒绝。
-	systemVerified := false
 	if u == nil {
-		if s.cfg.SystemAuth == nil {
-			s.cfg.Limiter.Fail(ip, in.Username)
-			fakePasswordCheck(in.Password)
-			writeError(w, http.StatusUnauthorized, "用户名或密码错误")
-			return
-		}
-		if _, authErr := s.cfg.SystemAuth.Authenticate(in.Username, in.Password); authErr != nil {
-			s.cfg.Limiter.Fail(ip, in.Username)
-			writeError(w, http.StatusUnauthorized, "用户名或密码错误")
-			return
-		}
-		systemVerified = true
-		u, err = s.cfg.AuthDB.CreateSystemUser(in.Username)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "登记系统用户失败")
-			return
-		}
-	}
-	// 系统认证未开启时，系统账号无从校验口令（也不该能登录）。按认证失败
-	// 处理而不是 403，避免用状态码泄露「这个用户名是系统用户」。
-	if u.Kind == remoteauth.UserSystem && s.cfg.SystemAuth == nil {
+		// 未知用户名也走一次假哈希，让耗时与密码错误接近，避免计时枚举。
 		s.cfg.Limiter.Fail(ip, in.Username)
 		fakePasswordCheck(in.Password)
 		writeError(w, http.StatusUnauthorized, "用户名或密码错误")
 		return
 	}
-
-	verified := systemVerified
-	switch u.Kind {
-	case remoteauth.UserBuiltin:
-		verified = remoteauth.VerifyPassword(u.PasswordHash, in.Password)
-	case remoteauth.UserSystem:
-		if !verified {
-			_, authErr := s.cfg.SystemAuth.Authenticate(in.Username, in.Password)
-			verified = authErr == nil
-		}
-	default:
-		verified = false
-	}
-	if !verified {
+	if !remoteauth.VerifyPassword(u.PasswordHash, in.Password) {
 		s.cfg.Limiter.Fail(ip, in.Username)
 		writeError(w, http.StatusUnauthorized, "用户名或密码错误")
 		return
@@ -225,12 +176,11 @@ func (s *Server) handleMe(w http.ResponseWriter, _ *http.Request, u *remoteauth.
 }
 
 // publicUser 去掉密码哈希后的用户信息。内置用户代表普通使用者、拥有全部
-// 功能，无角色分级；系统用户标注其来源 kind。
+// 功能，无角色分级。
 func publicUser(u *remoteauth.User) map[string]any {
 	return map[string]any{
 		"id":       u.ID,
 		"username": u.Username,
-		"kind":     string(u.Kind),
 	}
 }
 
@@ -249,24 +199,4 @@ func clientIP(r *http.Request, trustProxy bool) string {
 		return r.RemoteAddr
 	}
 	return host
-}
-
-// sanitizeUserID 把用户名收敛成安全的文件名片段（用于数据目录名）。
-// 认证层的用户名来自系统或设置页，这里做最后一道防目录穿越的防线：
-// "." / ".." 与空串一律换成安全占位符。
-func sanitizeUserID(name string) string {
-	var b strings.Builder
-	for _, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
-			b.WriteRune(r)
-		default:
-			b.WriteRune('_')
-		}
-	}
-	s := b.String()
-	if s == "" || s == "." || s == ".." {
-		return "unknown"
-	}
-	return s
 }

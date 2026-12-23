@@ -72,7 +72,7 @@ func tlsConfigStamp(certFile, keyFile string) string {
 	return b.String()
 }
 
-// NewManager 用固定的依赖（认证库、本地 appservice、worker 池等）创建管理器。
+// NewManager 用固定的依赖（认证库、本地 appservice 等）创建管理器。
 // Host/Port/Mode/StaticDir 由每次 Apply 的设置快照提供。
 func NewManager(deps Config) *Manager {
 	return &Manager{deps: deps}

@@ -246,6 +246,9 @@ const SettingsPage = (() => {
     const passInput = UI.el('input', { type: 'password', placeholder: I18n.t('settingsRemotePasswordLabel') });
     const pathsInput = UI.el('textarea', { placeholder: I18n.t('settingsRemotePathsLabel') });
     const status = UI.el('div', { class: 'status-line', text: I18n.t('web.loading') });
+    // 面板没有禁用开关，保存时必须回传当前禁用状态：否则「改用户名/目录」
+    // 这种无关保存会把被禁用的账号悄悄恢复启用。
+    let builtinDisabled = false;
 
     function row(label, control) {
       return UI.el('div', { class: 'row' }, [UI.el('label', { text: label }), UI.el('div', { class: 'control' }, [control])]);
@@ -266,10 +269,11 @@ const SettingsPage = (() => {
             username: nameInput.value.trim(),
             password: passInput.value,
             paths: pathsInput.value.split('\n').map((s) => s.trim()).filter(Boolean),
+            disabled: builtinDisabled,
           });
           passInput.value = '';
           UI.toast(I18n.t('settingsRemoteUserSaved'));
-          loadBuiltinUser(nameInput, pathsInput, status);
+          loadBuiltinUser(nameInput, pathsInput, status, (d) => { builtinDisabled = d; });
         } catch (e) {
           UI.toast(e.message, 'bad');
         }
@@ -278,13 +282,14 @@ const SettingsPage = (() => {
     box.appendChild(UI.el('div', { class: 'row' }, [UI.el('div'), UI.el('div', { class: 'control' }, [saveBtn])]));
     box.appendChild(UI.el('div', { class: 'row' }, [UI.el('div'), status]));
 
-    loadBuiltinUser(nameInput, pathsInput, status);
+    loadBuiltinUser(nameInput, pathsInput, status, (d) => { builtinDisabled = d; });
     return box;
   }
 
-  async function loadBuiltinUser(nameInput, pathsInput, status) {
+  async function loadBuiltinUser(nameInput, pathsInput, status, onDisabled) {
     try {
       const cfg = await API.call('remote_builtin_get', {});
+      if (onDisabled) onDisabled(!!(cfg && cfg.disabled));
       if (cfg && cfg.username) {
         nameInput.value = cfg.username;
         pathsInput.value = (cfg.paths || []).join('\n');
@@ -346,7 +351,6 @@ const SettingsPage = (() => {
       bindings.forEach((b) => {
         table.appendChild(UI.el('div', { class: 'file-row' }, [
           UI.el('span', { class: 'p', text: b.provider + ' · ' + (b.username || b.subject) }),
-          UI.el('span', { class: 's', text: b.kind || '' }),
           UI.el('button', {
             type: 'button', class: 'btn', text: I18n.t('settingsRemoteUnbindBtn'),
             onclick: async () => {

@@ -23,6 +23,18 @@ func newTestDB(t *testing.T) *DB {
 	return a
 }
 
+// countRows 直查表里的行数。刻意不用带 kind 过滤的查询函数：那些函数按
+// 设计只看内置用户，用它们断言「遗留数据已清理」会被过滤掩盖——即使清理
+// SQL 没执行，断言照样会绿。
+func countRows(t *testing.T, a *DB, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := a.db.QueryRow(query, args...).Scan(&n); err != nil {
+		t.Fatalf("统计 %q 失败: %v", query, err)
+	}
+	return n
+}
+
 func TestHashPassword(t *testing.T) {
 	h, err := HashPassword("correct horse battery staple")
 	if err != nil {
@@ -50,9 +62,6 @@ func TestSingleBuiltinUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Kind != UserBuiltin {
-		t.Fatalf("内置用户类型 = %q, want builtin", first.Kind)
-	}
 
 	// 再次配置只覆盖，不产生第二个 builtin 行。
 	updated, err := a.ConfigureBuiltinUser("bob", "pw2")
@@ -62,36 +71,19 @@ func TestSingleBuiltinUser(t *testing.T) {
 	if updated.ID != first.ID {
 		t.Fatal("重复配置内置用户应复用同一 ID")
 	}
-	users, err := a.ListUsers()
-	if err != nil || len(users) != 1 {
-		t.Fatalf("内置用户应唯一, ListUsers = %d, err=%v", len(users), err)
-	}
-	if users[0].Username != "bob" {
-		t.Fatalf("用户名未更新: %q", users[0].Username)
+	// 直查整张 users 表：库里只应剩一行，且就是内置用户。
+	if n := countRows(t, a, `SELECT COUNT(*) FROM users`); n != 1 {
+		t.Fatalf("users 表应只剩 1 行, got %d", n)
 	}
 	got, err := a.GetBuiltinUser()
 	if err != nil || got == nil || got.ID != first.ID {
 		t.Fatalf("GetBuiltinUser 失败: %v %+v", err, got)
 	}
+	if got.Username != "bob" {
+		t.Fatalf("用户名未更新: %q", got.Username)
+	}
 	if !VerifyPassword(got.PasswordHash, "pw2") || VerifyPassword(got.PasswordHash, "pw1") {
 		t.Fatal("覆盖配置后密码未更新")
-	}
-
-	// 系统用户绑定记录可多条，与唯一内置用户共存。
-	sys1, err := a.CreateSystemUser("root")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sys2, err := a.CreateSystemUser("www-data")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sys1.Kind != UserSystem || sys2.Kind != UserSystem {
-		t.Fatal("系统用户类型错误")
-	}
-	users, _ = a.ListUsers()
-	if len(users) != 3 {
-		t.Fatalf("1 内置 + 2 系统应共 3 条, got %d", len(users))
 	}
 
 	// 按用户名查询走 argon2id 校验；改密后旧密码失效。
@@ -274,21 +266,72 @@ func TestPasswordChangeRevokesSessions(t *testing.T) {
 	}
 }
 
-func TestCreateSystemUserIdempotent(t *testing.T) {
-	a := newTestDB(t)
-	u1, err := a.CreateSystemUser("root")
+// TestOpenCleansLegacySystemUsers 验证旧版多系统用户遗留的 kind='system'
+// 行及其会话、OAuth 绑定、路径记录在打开认证库时被清理，只保留内置用户。
+func TestOpenCleansLegacySystemUsers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "auth.db")
+	a, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	u2, err := a.CreateSystemUser("root")
+	builtin, err := a.ConfigureBuiltinUser("alice", "pw")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u1.ID != u2.ID {
-		t.Fatal("重复登记同一系统账号应复用绑定行")
+	// 手工模拟旧版多系统用户数据。
+	if _, err := a.db.Exec(`INSERT INTO users (id, username, kind, password_hash, disabled, created_at)
+		VALUES ('legacy-sys', 'root', 'system', '', 0, ?)`, time.Now().UTC()); err != nil {
+		t.Fatal(err)
 	}
-	users, _ := a.ListUsers()
-	if len(users) != 1 {
-		t.Fatalf("重复登记不应产生多行, got %d", len(users))
+	if _, err := a.db.Exec(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('h', 'legacy-sys', ?)`,
+		time.Now().UTC().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO oauth_identities (provider, subject, user_id) VALUES ('idp', 'sub-sys', 'legacy-sys')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO user_paths (user_id, root_path) VALUES ('legacy-sys', '/tmp')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	a, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+
+	// 逐表直查行数：查询函数（GetUserByUsername / FindIdentityBySubject /
+	// ListUsers）按设计都只认 kind='builtin'，用它们断言「遗留数据已清理」
+	// 会被过滤掩盖——即使清理 SQL 整段没执行，断言照样会绿。这里必须绕过
+	// 业务查询直接数原始行。
+	for _, tc := range []struct {
+		table string
+		query string
+	}{
+		{"users", `SELECT COUNT(*) FROM users WHERE kind <> 'builtin'`},
+		{"sessions", `SELECT COUNT(*) FROM sessions WHERE user_id='legacy-sys'`},
+		{"oauth_identities", `SELECT COUNT(*) FROM oauth_identities WHERE user_id='legacy-sys'`},
+		{"user_paths", `SELECT COUNT(*) FROM user_paths WHERE user_id='legacy-sys'`},
+	} {
+		if n := countRows(t, a, tc.query); n != 0 {
+			t.Fatalf("%s 表的旧系统用户数据未清理: %d 行", tc.table, n)
+		}
+	}
+	// 内置用户必须完好保留。
+	if n := countRows(t, a, `SELECT COUNT(*) FROM users`); n != 1 {
+		t.Fatalf("users 表应只剩 1 行（内置用户）, got %d", n)
+	}
+	kept, err := a.GetBuiltinUser()
+	if err != nil || kept == nil || kept.ID != builtin.ID {
+		t.Fatalf("内置用户应保留: %v %+v", err, kept)
+	}
+	if u, err := a.GetUserByUsername("root"); err != nil || u != nil {
+		t.Fatalf("旧系统用户不应可查: %v %+v", err, u)
+	}
+	if found, err := a.FindIdentityBySubject("idp", "sub-sys"); err != nil || found != nil {
+		t.Fatalf("旧系统用户 OAuth 绑定应被清理: %v %+v", err, found)
 	}
 }

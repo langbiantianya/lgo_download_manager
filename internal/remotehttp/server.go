@@ -5,24 +5,22 @@
 // Copyright (c) 2026 langbiantianya
 
 // Package remotehttp 是远程 HTTP 服务的监督者：对外监听、认证、会话管理，
-// 并按用户类型分流业务请求。
+// 并把业务请求交给主引擎 appservice。
 //
-// 唯一内置用户在进程内直连主引擎 appservice（与本地桌面用户共用主
-// lgdm.sqlite，数据互通）；只有开启 --remote-system-auth 时，系统用户才走
-// setuid worker 子进程 + 反向代理。两条路径都复用项目现成的 HTTP 传输
-// （internal/rpc/httpx）暴露的 /lgdm.v1.DownloadService/* 接口，监督者不
-// 重新实现任何业务方法——api 契约新增方法时这里零改动、自动透传。
+// 服务只有一个内置用户；鉴权通过后请求在进程内直连主引擎 appservice
+// （与本地桌面用户共用主 lgdm.sqlite，数据互通），没有多用户、worker 子进程
+// 或反向代理。业务接口复用项目现成的 HTTP 传输（internal/rpc/httpx）暴露的
+// /lgdm.v1.DownloadService/*，监督者不重新实现任何业务方法——api 契约新增
+// 方法时这里零改动、自动透传。
 package remotehttp
 
 import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"io"
 	"io/fs"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +28,9 @@ import (
 	"lgo_download_manager/internal/remoteauth"
 	"lgo_download_manager/internal/rpc/httpx"
 )
+
+// servicePrefix 与 httpx 保持一致：业务方法挂在 /lgdm.v1.DownloadService/<方法>。
+const servicePrefix = "/lgdm.v1.DownloadService/"
 
 // Mode 是远程服务对外暴露的内容。
 type Mode string
@@ -49,10 +50,7 @@ type Config struct {
 	StaticDir string
 
 	AuthDB       *remoteauth.DB
-	LocalHandler httpx.Handler       // 主引擎 appservice：内置用户进程内直连，数据互通
-	Pool         WorkerPool          // 仅系统用户 worker 使用（--remote-system-auth 开启时）
-	SystemAuth   SystemAuthenticator // nil 表示系统用户认证未启用
-	DataRoot     string              // 每用户任务数据根目录（系统用户 worker 用）
+	LocalHandler httpx.Handler // 主引擎 appservice：内置用户进程内直连，数据互通
 
 	Limiter    *remoteauth.LoginLimiter
 	TrustProxy bool // 信任 X-Forwarded-For（仅反代后开启，否则可伪造绕过限速）
@@ -85,8 +83,8 @@ type Server struct {
 	oauthEPAt   time.Time
 
 	oauthStartLimiter *oauthStartLimiter
-	// verifySem 是密码校验的并发闸门：argon2id 每次要占 64 MiB、shadow
-	// crypt 也要消耗 CPU，不限量并发等于把监督者变成 DoS 放大器。
+	// verifySem 是密码校验的并发闸门：argon2id 每次要占 64 MiB，不限量
+	// 并发等于把监督者变成 DoS 放大器。
 	verifySem chan struct{}
 }
 
@@ -120,31 +118,21 @@ func NewServer(cfg Config) (*Server, error) {
 	if cfg.Limiter == nil {
 		cfg.Limiter = remoteauth.NewLoginLimiter()
 	}
-	// 内置用户进程内直连 appservice，不需要 worker 池与数据根目录；
-	// 只有启用了系统用户认证才需要它们，缺了在启用处明确报错。
-	if cfg.SystemAuth != nil {
-		if cfg.Pool == nil {
-			return nil, errors.New("remotehttp: 启用系统认证但 worker 池为空")
-		}
-		if cfg.DataRoot == "" {
-			return nil, errors.New("remotehttp: 启用系统认证但用户数据根目录为空")
-		}
-	}
 	// TLS 配置在构造期就校验：无效证书/缺私钥直接失败，不会先绑端口再报错。
 	tlsConfig, err := loadServerTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
 	if err != nil {
 		return nil, err
 	}
-	// 非回环绑定必须有认证来源：内置用户或系统认证至少有一个可用。
-	// OAuth 只绑定已有账号、从不建号，单独配置它并不会带来任何可登录的
-	// 账号，因此不能算作认证来源。否则服务会把无密码的 api 直接暴露到局域网。
-	if !isLoopbackHost(cfg.Host) && cfg.SystemAuth == nil {
+	// 非回环绑定必须有认证来源：内置用户必须已配置。OAuth 只绑定已有账号、
+	// 从不建号，单独配置它并不会带来任何可登录的账号，因此不能算作认证来源。
+	// 否则服务会把无密码的 api 直接暴露到局域网。
+	if !isLoopbackHost(cfg.Host) {
 		builtin, err := cfg.AuthDB.GetBuiltinUser()
 		if err != nil {
 			return nil, errors.New("remotehttp: 校验内置用户失败")
 		}
 		if builtin == nil {
-			return nil, errors.New("remotehttp: 非回环绑定必须先配置内置用户或启用系统认证")
+			return nil, errors.New("remotehttp: 非回环绑定必须先配置内置用户")
 		}
 	}
 	return &Server{
@@ -233,7 +221,7 @@ func (s *Server) routes() http.Handler {
 	// 磁盘占用：只读端点，需要会话。桌面端状态栏有这一格，Web 端靠它对齐。
 	mux.HandleFunc("/disk", s.authed(s.handleDisk))
 
-	// 业务端点：与 worker 的 httpx 路径完全一致，鉴权后原样转发。
+	// 业务端点：与 httpx 的路径完全一致，鉴权后交给进程内 appservice。
 	mux.HandleFunc(servicePrefix, s.authed(s.handleProxy))
 
 	// 静态资源：仅 api_static 模式托管前端资源（默认内嵌，目录为显式覆盖）；
@@ -271,117 +259,11 @@ func (s *Server) authed(next func(http.ResponseWriter, *http.Request, *remoteaut
 	}
 }
 
-// handleProxy 处理业务请求，按用户类型走两条完全不同的数据路径：
-//
-//   - 唯一内置用户：进程内直接交给主引擎 appservice，与本地桌面用户共用
-//     同一份 lgdm.sqlite（数据互通）。没有 worker 子进程、没有数据目录隔离。
-//   - 系统用户（仅 --remote-system-auth 开启）：反向代理到该用户的 setuid
-//     worker，数据落在独立目录，系统用户之间互不可见。
-//
-// 两条路径都复用同一套 api 契约（httpx 的 serveCall/serveStream），业务方法
-// 零重写。系统用户分支的请求体、方法、路径、查询串原样透传，只把 Authorization
-// 换成 worker 的 Bearer token；响应（含 NDJSON 事件流）逐字节回写并及时 flush。
-func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request, u *remoteauth.User) {
-	method := strings.TrimPrefix(r.URL.Path, servicePrefix)
-	if method == "" {
-		writeError(w, http.StatusNotFound, "未知方法")
-		return
-	}
-
-	// 内置用户：进程内直连主引擎 appservice，零转发、零 worker。
-	if u.Kind == remoteauth.UserBuiltin {
-		s.local.ServeHTTP(w, r)
-		return
-	}
-
-	// 系统用户：必须启用 CLI 门控的系统认证，否则一律拒绝。
-	if s.cfg.SystemAuth == nil || s.cfg.Pool == nil {
-		writeError(w, http.StatusForbidden, "系统用户认证未启用（需要 --remote-system-auth）")
-		return
-	}
-	id := s.identityFor(u)
-	h, err := s.cfg.Pool.Acquire(r.Context(), id)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "worker 不可用: "+err.Error())
-		return
-	}
-	defer h.Release()
-
-	target := h.baseURL + method
-	if r.URL.RawQuery != "" {
-		target += "?" + r.URL.RawQuery
-	}
-	out, err := http.NewRequestWithContext(r.Context(), r.Method, target, r.Body)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "构造上游请求: "+err.Error())
-		return
-	}
-	// 透传业务相关头，去掉 hop-by-hop 与长度头；token 换成 worker 的。
-	for k, vs := range r.Header {
-		if isHopByHop(k) {
-			continue
-		}
-		for _, v := range vs {
-			out.Header.Add(k, v)
-		}
-	}
-	out.Header.Set("Authorization", "Bearer "+h.token)
-	out.Host = ""
-	out.ContentLength = -1
-
-	resp, err := h.client.Do(out)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "转发失败: "+err.Error())
-		return
-	}
-	defer resp.Body.Close()
-
-	for k, vs := range resp.Header {
-		if isHopByHop(k) {
-			continue
-		}
-		for _, v := range vs {
-			w.Header().Add(k, v)
-		}
-	}
-	w.WriteHeader(resp.StatusCode)
-	fw := &flushWriter{w: w}
-	if f, ok := w.(http.Flusher); ok {
-		fw.flusher = f
-	}
-	_, _ = io.Copy(fw, resp.Body)
-}
-
-// identityFor 把认证用户映射到其 worker 身份（数据目录 + 降权参数）。
-func (s *Server) identityFor(u *remoteauth.User) WorkerIdentity {
-	name := sanitizeUserID(u.Username)
-	id := WorkerIdentity{
-		UserID:   u.ID,
-		Username: u.Username,
-		Kind:     u.Kind,
-		DataDir:  s.cfg.DataRoot + string(os.PathSeparator) + string(u.Kind) + string(os.PathSeparator) + name,
-	}
-	if u.Kind == remoteauth.UserSystem && s.cfg.SystemAuth != nil {
-		if info, err := s.cfg.SystemAuth.Lookup(u.Username); err == nil {
-			id.UID, id.GID = info.UID, info.GID
-			id.HomeDir = info.HomeDir
-		}
-	}
-	return id
-}
-
-// flushWriter 每次 Write 后 flush，保证 NDJSON 事件流实时到达客户端。
-type flushWriter struct {
-	w       http.ResponseWriter
-	flusher http.Flusher
-}
-
-func (fw *flushWriter) Write(p []byte) (int, error) {
-	n, err := fw.w.Write(p)
-	if fw.flusher != nil {
-		fw.flusher.Flush()
-	}
-	return n, err
+// handleProxy 把业务请求直接交给进程内 appservice：唯一内置用户与本地
+// 桌面用户共用同一份 lgdm.sqlite（数据互通），没有反向代理或独立数据目录。
+// 业务方法复用 httpx 的 serveCall/serveStream，契约新增方法自动生效。
+func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request, _ *remoteauth.User) {
+	s.local.ServeHTTP(w, r)
 }
 
 // bearer 解析 Authorization: Bearer <token>。
@@ -391,15 +273,6 @@ func bearer(header string) (string, bool) {
 		return "", false
 	}
 	return strings.TrimSpace(header[len(prefix):]), true
-}
-
-func isHopByHop(k string) bool {
-	switch strings.ToLower(k) {
-	case "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
-		"te", "trailer", "transfer-encoding", "upgrade", "content-length":
-		return true
-	}
-	return false
 }
 
 func itoa(n int) string {

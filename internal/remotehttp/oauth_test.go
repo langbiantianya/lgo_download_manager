@@ -20,14 +20,14 @@ import (
 
 // newOAuthTestServer 起一个最小 OIDC IdP 和监督者，userinfo 的 claims 由
 // 参数决定；返回监督者的路由与认证库供断言绑定结果。
-func newOAuthTestServer(t *testing.T, claims map[string]any, sysAuth SystemAuthenticator) (http.Handler, *remoteauth.DB) {
+func newOAuthTestServer(t *testing.T, claims map[string]any) (http.Handler, *remoteauth.DB) {
 	t.Helper()
-	return newOAuthTestServerOpts(t, claims, sysAuth, false)
+	return newOAuthTestServerOpts(t, claims, false)
 }
 
 // newOAuthTestServerOpts 与 newOAuthTestServer 相同，但可以打开「信任反代」
 // 开关，用来验证 X-Forwarded-* 头的处理。
-func newOAuthTestServerOpts(t *testing.T, claims map[string]any, sysAuth SystemAuthenticator, trustProxy bool) (http.Handler, *remoteauth.DB) {
+func newOAuthTestServerOpts(t *testing.T, claims map[string]any, trustProxy bool) (http.Handler, *remoteauth.DB) {
 	t.Helper()
 	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -61,9 +61,6 @@ func newOAuthTestServerOpts(t *testing.T, claims map[string]any, sysAuth SystemA
 	cfg := Config{
 		Host: "127.0.0.1", Port: 18081, Mode: ModeAPI,
 		AuthDB: db, LocalHandler: &fakeService{},
-		SystemAuth: sysAuth,
-		Pool:       &fakePool{token: "worker-token"},
-		DataRoot:   t.TempDir(),
 		TrustProxy: trustProxy,
 		OAuth: &OAuthConfig{
 			Provider: "testidp", ClientID: "client", ClientSecret: "secret",
@@ -111,7 +108,7 @@ func oauthStartState(t *testing.T, h http.Handler) (string, string) {
 func TestOAuthFlowBindsExistingBuiltin(t *testing.T) {
 	h, db := newOAuthTestServer(t, map[string]any{
 		"sub": "sub-1", "preferred_username": "alice", "allowed_paths": []any{"/data/a", "/data/b"},
-	}, nil)
+	})
 	state, stateInURL := oauthStartState(t, h)
 	if state != stateInURL {
 		t.Fatal("state 与授权 URL 不一致")
@@ -127,7 +124,7 @@ func TestOAuthFlowBindsExistingBuiltin(t *testing.T) {
 		t.Fatalf("未签发会话: %v %s", err, rec.Body.String())
 	}
 	u, err := db.ResolveSession(out.Token)
-	if err != nil || u == nil || u.Username != "alice" || u.Kind != remoteauth.UserBuiltin {
+	if err != nil || u == nil || u.Username != "alice" {
 		t.Fatalf("会话用户不对: %+v %v", u, err)
 	}
 	bound, err := db.FindIdentityBySubject("testidp", "sub-1")
@@ -150,7 +147,7 @@ func TestOAuthFlowBindsExistingBuiltin(t *testing.T) {
 func TestOAuthFlowRejectsUnknownUser(t *testing.T) {
 	h, db := newOAuthTestServer(t, map[string]any{
 		"sub": "sub-2", "preferred_username": "nobody",
-	}, nil)
+	})
 	state, _ := oauthStartState(t, h)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
@@ -164,41 +161,12 @@ func TestOAuthFlowRejectsUnknownUser(t *testing.T) {
 	}
 }
 
-func TestOAuthFlowBindsSystemUser(t *testing.T) {
-	h, db := newOAuthTestServer(t, map[string]any{
-		"sub": "sub-3", "preferred_username": "sysuser",
-	}, fakeSystemAuth{})
-	state, _ := oauthStartState(t, h)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
-		"http://lgdm.local/auth/oauth/testidp/callback?code=abc&state="+url.QueryEscape(state), http.NoBody))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("系统用户绑定失败: %d %s", rec.Code, rec.Body.String())
-	}
-	u, err := db.FindIdentityBySubject("testidp", "sub-3")
-	if err != nil || u == nil || u.Kind != remoteauth.UserSystem {
-		t.Fatalf("未绑定系统用户: %+v %v", u, err)
-	}
-	if _, err := db.ResolveSession(tokenFromCallback(t, rec)); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func tokenFromCallback(t *testing.T, rec *httptest.ResponseRecorder) string {
-	t.Helper()
-	var out struct{ Token string }
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
-	return out.Token
-}
-
 // TestOAuthCallbackRejectsDisabledUser 验证禁用用户不能借已绑定的 OAuth
 // identity 绕过密码登录限制拿到新会话。
 func TestOAuthCallbackRejectsDisabledUser(t *testing.T) {
 	h, db := newOAuthTestServer(t, map[string]any{
 		"sub": "sub-disabled", "preferred_username": "alice",
-	}, nil)
+	})
 	u, err := db.GetUserByUsername("alice")
 	if err != nil || u == nil {
 		t.Fatalf("读取内置用户: %v", err)
@@ -215,34 +183,12 @@ func TestOAuthCallbackRejectsDisabledUser(t *testing.T) {
 	}
 }
 
-// TestOAuthCallbackRejectsSystemUserWhenAuthDisabled 验证系统认证关闭后，
-// 之前绑定过的系统用户 identity 不能再通过 OAuth 签发会话。
-func TestOAuthCallbackRejectsSystemUserWhenAuthDisabled(t *testing.T) {
-	h, db := newOAuthTestServer(t, map[string]any{
-		"sub": "sub-sys", "preferred_username": "sysuser",
-	}, nil)
-	u, err := db.CreateSystemUser("sysuser")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.BindIdentity("testidp", "sub-sys", u.ID); err != nil {
-		t.Fatal(err)
-	}
-	state, _ := oauthStartState(t, h)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
-		"http://lgdm.local/auth/oauth/testidp/callback?code=abc&state="+url.QueryEscape(state), http.NoBody))
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("系统认证关闭时系统用户 OAuth 登录应拒绝: %d %s", rec.Code, rec.Body.String())
-	}
-}
-
 // TestOAuthFlowDoesNotBindDisabledUser 验证首次 OAuth 绑定遇到禁用账号时
 // 直接拒绝且不留下 identity 绑定行。
 func TestOAuthFlowDoesNotBindDisabledUser(t *testing.T) {
 	h, db := newOAuthTestServer(t, map[string]any{
 		"sub": "sub-disabled-new", "preferred_username": "alice",
-	}, nil)
+	})
 	u, err := db.GetUserByUsername("alice")
 	if err != nil || u == nil {
 		t.Fatalf("读取内置用户: %v", err)
@@ -269,7 +215,7 @@ func TestOAuthFlowDoesNotBindDisabledUser(t *testing.T) {
 func TestOAuthRejectsSecondSubjectForSameUser(t *testing.T) {
 	h, db := newOAuthTestServer(t, map[string]any{
 		"sub": "sub-attacker", "preferred_username": "alice",
-	}, nil)
+	})
 	u, err := db.GetUserByUsername("alice")
 	if err != nil || u == nil {
 		t.Fatalf("读取内置用户: %v", err)
@@ -293,7 +239,7 @@ func TestOAuthRejectsSecondSubjectForSameUser(t *testing.T) {
 
 // TestOAuthStartRateLimited 验证未认证的授权入口按 IP 限流。
 func TestOAuthStartRateLimited(t *testing.T) {
-	h, _ := newOAuthTestServer(t, map[string]any{"sub": "sub-1"}, nil)
+	h, _ := newOAuthTestServer(t, map[string]any{"sub": "sub-1"})
 	limited := false
 	for i := 0; i < oauthStartLimit+5; i++ {
 		rec := httptest.NewRecorder()
@@ -311,7 +257,7 @@ func TestOAuthStartRateLimited(t *testing.T) {
 // TestOAuthRedirectURIHonorsForwardedProto 验证信任反代时回调地址用
 // X-Forwarded-Proto 的协议，否则 TLS 终止在反代上的部署拿到的回调是 http。
 func TestOAuthRedirectURIHonorsForwardedProto(t *testing.T) {
-	h, _ := newOAuthTestServerOpts(t, map[string]any{"sub": "sub-1"}, nil, true)
+	h, _ := newOAuthTestServerOpts(t, map[string]any{"sub": "sub-1"}, true)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "http://lgdm.local/auth/oauth/testidp/start", http.NoBody)
 	req.Header.Set("X-Forwarded-Proto", "https")

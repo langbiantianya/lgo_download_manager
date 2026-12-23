@@ -284,7 +284,7 @@ func TestLanguageSelectSwitchPersistsChosenLanguage(t *testing.T) {
 
 // TestBuildSettingsContent_RemotePaneFields 锁定「远程服务」页签的配置项：
 // 开关、模式、监听地址/端口、TLS、状态、内置用户、OAuth 配置与绑定、
-// 系统认证与反代信任状态行都要在。
+// 反代信任状态行都要在。
 func TestBuildSettingsContent_RemotePaneFields(t *testing.T) {
 	settingsTestLocale(t, "en")
 	settingsTestSettings(t, api.Settings{

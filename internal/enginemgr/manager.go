@@ -64,8 +64,6 @@ type Config struct {
 	ConfigDir string
 	// Light 对应 --light：强制引擎使用轻量模式（关闭即退出 UI）。
 	Light bool
-	// RemoteSystemAuth 对应 --remote-system-auth：仅 CLI 开启系统账号认证。
-	RemoteSystemAuth bool
 	// RemoteTrustProxy 对应 --remote-trust-proxy：仅在可信反代之后开启，
 	// 让远程服务采信 X-Forwarded-For/Proto（客户端 IP 与回调协议）。
 	RemoteTrustProxy bool
@@ -85,7 +83,6 @@ type Config struct {
 type Manager struct {
 	configDir        string
 	light            bool
-	remoteSystemAuth bool
 	remoteTrustProxy bool
 	exe              string
 	transport        string
@@ -151,7 +148,6 @@ func New(cfg Config) *Manager {
 	return &Manager{
 		configDir:        cfg.ConfigDir,
 		light:            cfg.Light,
-		remoteSystemAuth: cfg.RemoteSystemAuth,
 		remoteTrustProxy: cfg.RemoteTrustProxy,
 		exe:              cfg.Executable,
 		transport:        transport,
@@ -772,15 +768,11 @@ func (m *Manager) startLocked(ctx context.Context) error {
 	if m.light {
 		args = append(args, "-light")
 	}
-	if m.remoteSystemAuth {
-		args = append(args, "-remote-system-auth")
-	}
 	if m.remoteTrustProxy {
 		args = append(args, "-remote-trust-proxy")
 	}
 	cmd := exec.Command(exe, args...)
 	cmd.Env = append(os.Environ(),
-		api.RemoteSystemAuthEnv+"=1",
 		rpc.EnvEngineChild+"=1",
 		rpc.EnvEngineListen+"="+addr,
 		rpc.EnvEngineToken+"="+token,

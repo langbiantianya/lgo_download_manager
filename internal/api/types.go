@@ -393,7 +393,6 @@ type OAuthBinding struct {
 	Provider string `json:"provider"`
 	Subject  string `json:"subject"`
 	Username string `json:"username"`
-	Kind     string `json:"kind"`
 }
 
 // OAuthBindingList 是绑定列表的响应。

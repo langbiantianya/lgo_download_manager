@@ -6,9 +6,7 @@ require (
 	github.com/anacrolix/torrent v1.65.0
 	github.com/dop251/goja v0.0.0-20261209232028-59046cd90c27
 	github.com/egoist/mygo v1.0.0-beta.10
-	github.com/go-encryptions/unixcrypt v0.4.0
 	github.com/jlaffaye/ftp v0.2.4
-	github.com/openwall/yescrypt-go v1.0.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.61.0
 	golang.org/x/net v0.65.0

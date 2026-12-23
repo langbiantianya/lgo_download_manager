@@ -392,7 +392,6 @@ message OAuthBinding {
   string provider = 1;
   string subject = 2;
   string username = 3;
-  string kind = 4;
 }
 
 // OAuthBindingList 是绑定列表的响应。

@@ -5047,30 +5047,6 @@ func (msgs Messages) SettingsRemoteUnbindBtn() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteUnbindBtn", nil)
 }
 
-// SettingsRemoteSystemAuthEnabled says "系统认证已启用"
-// in the language the app shows.
-func SettingsRemoteSystemAuthEnabled() string {
-	return In(i18n.Locale()).SettingsRemoteSystemAuthEnabled()
-}
-
-// SettingsRemoteSystemAuthEnabled says "系统认证已启用"
-// in the language of msgs.
-func (msgs Messages) SettingsRemoteSystemAuthEnabled() string {
-	return Catalog.Format(msgs.locale, "settingsRemoteSystemAuthEnabled", nil)
-}
-
-// SettingsRemoteSystemAuthDisabled says "系统认证未启用（需要 --remote-system-auth）"
-// in the language the app shows.
-func SettingsRemoteSystemAuthDisabled() string {
-	return In(i18n.Locale()).SettingsRemoteSystemAuthDisabled()
-}
-
-// SettingsRemoteSystemAuthDisabled says "系统认证未启用（需要 --remote-system-auth）"
-// in the language of msgs.
-func (msgs Messages) SettingsRemoteSystemAuthDisabled() string {
-	return Catalog.Format(msgs.locale, "settingsRemoteSystemAuthDisabled", nil)
-}
-
 // SettingsRemoteTrustProxyEnabled says "反代信任已启用"
 // in the language the app shows.
 func SettingsRemoteTrustProxyEnabled() string {
@@ -5107,13 +5083,13 @@ func (msgs Messages) SettingsRemoteNonLoopbackConfirmTitle() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteNonLoopbackConfirmTitle", nil)
 }
 
-// SettingsRemoteNonLoopbackConfirmMessage says "该地址会把远程服务暴露到局域网或公网。请先配置内置用户或开启系统认证，并确保前面有可信的反向代理或 TLS。"
+// SettingsRemoteNonLoopbackConfirmMessage says "…"
 // in the language the app shows.
 func SettingsRemoteNonLoopbackConfirmMessage() string {
 	return In(i18n.Locale()).SettingsRemoteNonLoopbackConfirmMessage()
 }
 
-// SettingsRemoteNonLoopbackConfirmMessage says "该地址会把远程服务暴露到局域网或公网。请先配置内置用户或开启系统认证，并确保前面有可信的反向代理或 TLS。"
+// SettingsRemoteNonLoopbackConfirmMessage says "…"
 // in the language of msgs.
 func (msgs Messages) SettingsRemoteNonLoopbackConfirmMessage() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteNonLoopbackConfirmMessage", nil)
@@ -5143,11 +5119,11 @@ func (msgs Messages) SettingsRemoteBindSubjectLabel() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteBindSubjectLabel", nil)
 }
 
-// SettingsRemoteStaticDirHint says "目录必须存在且为文件夹；找不到静态文件的无扩展名路径会回退到其中的 index.html…"
+// SettingsRemoteStaticDirHint says "…"
 // in the language the app shows.
 func SettingsRemoteStaticDirHint() string { return In(i18n.Locale()).SettingsRemoteStaticDirHint() }
 
-// SettingsRemoteStaticDirHint says "目录必须存在且为文件夹；找不到静态文件的无扩展名路径会回退到其中的 index.html…"
+// SettingsRemoteStaticDirHint says "…"
 // in the language of msgs.
 func (msgs Messages) SettingsRemoteStaticDirHint() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteStaticDirHint", nil)

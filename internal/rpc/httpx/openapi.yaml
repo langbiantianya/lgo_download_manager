@@ -877,7 +877,6 @@ components:
         provider: { type: string }
         subject: { type: string }
         username: { type: string }
-        kind: { type: string }
     OAuthBindingList:
       type: object
       properties:

@@ -2452,7 +2452,6 @@ type OAuthBinding struct {
 	Provider      string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
 	Subject       string                 `protobuf:"bytes,2,opt,name=subject,proto3" json:"subject,omitempty"`
 	Username      string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
-	Kind          string                 `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2504,13 +2503,6 @@ func (x *OAuthBinding) GetSubject() string {
 func (x *OAuthBinding) GetUsername() string {
 	if x != nil {
 		return x.Username
-	}
-	return ""
-}
-
-func (x *OAuthBinding) GetKind() string {
-	if x != nil {
-		return x.Kind
 	}
 	return ""
 }
@@ -3843,12 +3835,11 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\x12\x14\n" +
 	"\x05paths\x18\x03 \x03(\tR\x05paths\x12\x1a\n" +
-	"\bdisabled\x18\x04 \x01(\bR\bdisabled\"t\n" +
+	"\bdisabled\x18\x04 \x01(\bR\bdisabled\"`\n" +
 	"\fOAuthBinding\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\x12\x1a\n" +
-	"\busername\x18\x03 \x01(\tR\busername\x12\x12\n" +
-	"\x04kind\x18\x04 \x01(\tR\x04kind\"E\n" +
+	"\busername\x18\x03 \x01(\tR\busername\"E\n" +
 	"\x10OAuthBindingList\x121\n" +
 	"\bbindings\x18\x01 \x03(\v2\x15.lgdm.v1.OAuthBindingR\bbindings\"J\n" +
 	"\x12OAuthBindingDelete\x12\x1a\n" +
