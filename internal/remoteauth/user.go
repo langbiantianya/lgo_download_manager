@@ -231,7 +231,6 @@ func (a *DB) DeleteUser(id string) error {
 	for _, stmt := range []string{
 		`DELETE FROM sessions WHERE user_id=?`,
 		`DELETE FROM oauth_identities WHERE user_id=?`,
-		`DELETE FROM user_paths WHERE user_id=?`,
 		`DELETE FROM users WHERE id=?`,
 	} {
 		if _, err := tx.Exec(stmt, id); err != nil {

@@ -16,8 +16,8 @@
    没有 setuid 降权或按用户数据隔离。
 5. **进程模型**：远程服务与本地桌面用户共享主引擎进程；业务请求复用 `internal/rpc/httpx` 的  
    `NewInProcessHandler`，api 契约新增方法零改动自动生效。
-6. 「可访问路径」= 内置用户的下载目录 ACL（`user_paths` 表），OAuth 可经 claim 下发路径；  
-   当前仅作目录记录，不裁剪 api 方法。
+6. **不配置可访问目录**：唯一内置用户拥有全部功能，无目录 ACL 概念；设置页不提供可访问目录配置，
+   OAuth 也不再做路径 claim 下发（旧库 `user_paths` 表在打开认证库时删除）。
 
 ## 一、架构落点
 
@@ -28,7 +28,7 @@
   - 业务请求模型：`/lgdm.v1.DownloadService/*` 鉴权后直接交给主引擎 appservice  
     （`httpx.NewInProcessHandler`），没有反向代理与独立数据目录。
 - `internal/remoteauth`：独立认证库 `auth.sqlite`（与任务库分离），保存唯一内置用户、会话、
-  OAuth 身份绑定与路径 ACL。打开旧库时清理历史遗留的 `kind='system'` 用户及其会话/绑定/路径。
+  OAuth 身份绑定。打开旧库时清理历史遗留的 `kind='system'` 用户及其会话/绑定，并 DROP 废弃的 `user_paths` 表。
 - `internal/secretbox`：OAuth `client_secret` 静态加密（AES-256-GCM）。
 - 监听独立于内部 RPC 通道；默认 `127.0.0.1`，非回环绑定必须已配置内置用户，保存前弹安全警告。
 - `--remote-trust-proxy`（CLI，托盘 → 引擎透传）：仅在可信反代之后开启。开启后采信
@@ -37,13 +37,12 @@
 
 ## 二、数据与权限边界
 
-- **认证库与任务库分离**：监督者持有独立 `auth.sqlite`（users / sessions / oauth_identities / user_paths）；
+- **认证库与任务库分离**：监督者持有独立 `auth.sqlite`（users / sessions / oauth_identities）；
   任务数据仍在主 `lgdm.sqlite`。
 - **内置用户无隔离**：进程内直连主 appservice，任务落在主 `lgdm.sqlite`，与本地桌面用户互通；
   远程会话仅做认证，不改数据路径。
-- **唯一内置用户拥有程序全部功能**：不做角色分级，不限制任何 api 方法（含 `save_settings` /
+- **唯一内置用户拥有程序全部功能**：不做角色分级、不做目录 ACL，不限制任何 api 方法（含 `save_settings` /
   `reset_settings` 等）。
-- 路径 ACL（`user_paths`）仅作为 OAuth claim 下发的可访问目录记录，当前不用于裁剪 api 方法。
 
 ## 三、配置模型
 
@@ -56,7 +55,7 @@
 | `RemoteHost` / `RemotePort` | 绑定地址与端口（端口复用 `portcheck` 探测） | `127.0.0.1` / 18710 |
 | `RemoteStaticDir` | 静态资源目录覆盖：留空托管内嵌资源（`internal/webassets`）；填写后须为绝对路径、存在且为目录、不在系统敏感目录；目录模式不托管隐藏文件、`os.Root` 防软链接逃逸 | 空（内嵌资源） |
 | `RemoteTLSCert` / `RemoteTLSKey` | TLS 终止的 PEM 证书/私钥路径；两者都空 = 明文 HTTP，只填其一报错 | 空 |
-| `RemoteOAuthConfig` | OAuth JSON（issuer/client_id/client_secret/端点/scopes/用户名 claim/路径 claim）；`client_secret` 落库前加密为 `enc:v1:...` | 空 |
+| `RemoteOAuthConfig` | OAuth JSON（provider/issuer/client_id/client_secret/端点/scopes/用户名 claim）；由设置页表单序列化，用户无需手填 JSON；`client_secret` 落库前加密为 `enc:v1:...` | 空 |
 
 认证库表（`internal/remoteauth`，`auth.sqlite` 目录 0700 / 文件 0600）：
 
@@ -64,7 +63,6 @@
   `kind='builtin'` 行全库唯一；`kind` 列保留用于兼容旧库。
 - `sessions(token_hash, user_id, expires_at)`
 - `oauth_identities(provider, subject, user_id)`
-- `user_paths(user_id, root_path)`
 
 ## 四、API 表面
 
@@ -73,7 +71,7 @@
   `/auth/oauth/{provider}/start`、`/auth/oauth/{provider}/callback`。
 - **只读辅助**：`GET /disk`（需会话）报默认保存目录所在卷容量，不报路径。
 - **契约新增管理方法**（同步 `api/methods.go` + `openapi.yaml` + proto 重生成 + 契约测试）：
-  `remote_builtin_get/configure`（单内置用户：用户名/密码/可访问路径，无列表/增删改）、
+  `remote_builtin_get/configure`（单内置用户：用户名/密码/disabled，无列表/增删改）、
   `oauth_binding_list/delete`（绑定列表仅 provider/subject/username）。
 - **事件流**：走进程内 appservice 的事件订阅，与桌面端一致。
 
@@ -90,7 +88,6 @@
    - 未命中 → claim 用户名与已配置内置用户一致才绑定 identity 并签发会话，否则 403；  
      **绝不自动创建任何账号**；已绑定 identity 若不属于当前内置用户同样拒绝；
    - 同一 provider 下一个账号只允许绑定一个 subject，换身份必须先在设置页解绑（防抢绑）；
-   - 路径 claim 写内置用户的 `user_paths`（`paths_claim_mode` 覆盖/追加）；
    - `/start` 未认证且会外呼 IdP：按 IP 限流（每分钟 20 次）、discovery 缓存 10 分钟、  
      state 表上限 256 条（超限淘汰最旧），state 一次性、10 分钟有效；
    - 设置页支持绑定列表展示与解绑；`client_secret` 静态加密：AES-256-GCM（`internal/secretbox`），  
@@ -106,8 +103,10 @@ Web 端 `internal/webassets/dist/js/settings.js` 使用同一套文案（`script
 1. 服务开关；模式单选（API / API + 静态资源）；选 `api_static` 时显示静态资源目录输入框（留空 = 内嵌资源）；
 2. 监听地址 + 端口（`portcheck` 实时探测）；非回环绑定保存弹确认；TLS 证书/私钥路径输入与说明；
 3. 认证面板（**只有一个内置用户，拥有全部功能**）：
-   - 单用户配置面板：用户名 + 密码（覆盖式配置）+ 可访问目录编辑；
-   - OAuth 配置 JSON + 绑定列表（只展示 provider/username/subject）+ 解绑（provider + subject）；
+   - 单用户配置面板：用户名 + 密码（覆盖式配置，掩码输入）；
+   - OAuth 表单（启用开关 + provider / issuer / client_id / client_secret / scopes / 用户名 claim /
+     三个可选自定义端点，附回调地址提示）+ 独立「保存 OAuth 配置」按钮（校验后落库，不逐键保存）；
+   - OAuth 绑定列表：逐行展示 provider · username（subject）并附解绑按钮，Web 端同口径；
    - 开启反代信任时显示「反代信任已启用」只读状态行；
 4. 服务状态行（已启用（地址）/已停止），保存后热重启提示；监听启动失败（端口占用等）在保存时弹错；
 5. 设置保存副作用热重启监听（仿 `ApplyProxy`）；端口占用保留旧监听并报错到 UI。
@@ -120,7 +119,7 @@ Web 端 `internal/webassets/dist/js/settings.js` 使用同一套文案（`script
 - [x] 设置页「远程服务」页签（开关/模式/地址端口/单用户配置/状态行，六语言）
 - [x] `internal/remotehttp` 监督者骨架 + 鉴权中间件 + 静态资源开关
 - [x] 内置用户**进程内直连 appservice**（`httpx.NewInProcessHandler`，与主 `lgdm.sqlite` 数据互通）
-- [x] 唯一内置用户配置 / 会话 / 登录限速（argon2id、会话续期、OAuth 绑定表、路径 ACL 表）
+- [x] 唯一内置用户配置 / 会话 / 登录限速（argon2id、会话续期、OAuth 绑定表）
 - [x] `enginemgr.WatchIdle` 联动（远程启用不释放引擎）+ 引擎意外退出时托盘自动重拉
 - [x] 引擎接线：`lgdm-engine` 启动监督者（`remotehttp.Manager`）+ 设置保存热重启；认证库 `auth.sqlite`
 - [x] 契约新增管理方法：`remote_builtin_get/configure`、`oauth_binding_list/delete`
@@ -131,8 +130,7 @@ Web 端 `internal/webassets/dist/js/settings.js` 使用同一套文案（`script
 
 - [x] OIDC 授权码 + PKCE 流程（start/callback/会话签发）；state 一次性、10 分钟有效
 - [x] 绑定唯一内置用户，**不自动创建任何账号**
-- [x] 路径 claim → `user_paths`（`paths_claim_mode` 覆盖/追加）
-- [x] 设置页绑定列表 + 解绑入口；契约管理方法 + `openapi.yaml` 同步 + 契约测试
+- [x] 设置页表单式 OAuth 配置 + 绑定列表逐行解绑入口；契约管理方法 + `openapi.yaml` 同步 + 契约测试
 - [x] 验收：绑定登录成功；账号不存在一律拒绝且不创建；state 重放被拒。
 
 ### P3 — 静态资源托管与 Web 前端
@@ -171,11 +169,13 @@ Web 端 `internal/webassets/dist/js/settings.js` 使用同一套文案（`script
 - [x] 移除多系统用户架构：删除系统认证（shadow crypt / `--remote-system-auth`）、setuid worker
   子进程、unix socket 隔离与按用户数据目录；认证库打开时清理旧 `kind='system'` 遗留数据；
   `OAuthBinding` 不再暴露 `kind` 字段
+- [x] 去掉可访问目录配置：删除 `RemoteBuiltinConfig.paths`、`user_paths` 表（migrate 时 DROP）与
+  OAuth `paths_claim`/`paths_claim_mode`；OAuth 配置由手写 JSON 改为桌面/Web 两端表单字段
 
 ## 测试基线
 
 - `go build ./...`、`go vet ./...`、`go test -count=1 ./...`、`go test -race ./internal/ui/`
-- 新增：认证/ACL/加密单测、契约方法与 `openapi.yaml` 一致性测试、
+- 新增：认证/加密单测、契约方法与 `openapi.yaml` 一致性测试、
   `boundary_test` 确认 `remotehttp` 只进引擎不进托盘/UI。
 
 ## 验收清单（已执行验证）
@@ -200,11 +200,11 @@ Web 端 `internal/webassets/dist/js/settings.js` 使用同一套文案（`script
   直查 `users` 表确认只有 1 行（不依赖带 `kind` 过滤的查询函数）。
 - [x] `TestSessionLifecycle` — 会话签发、解析、撤销。
 - [x] `TestSessionExpiryAndSliding` — 固定过期与滑动续期。
-- [x] `TestOAuthBindAndPaths` — identity 绑定与查找、路径 ACL 覆盖/追加/读取。
+- [x] `TestOAuthBind` — identity 绑定、查找与解绑。
 - [x] `TestLoginLimiter` / `TestLoginLimiterIPDimension` — 失败计数、临时封禁、IP 维度防绕过。
-- [x] `TestOpenCleansLegacySystemUsers` — 旧版 `kind='system'` 用户及其会话、OAuth 绑定、
-  路径记录在打开认证库时清理，只保留内置用户；四类遗留数据均用**原始 SQL 计数**断言清理干净
-  （查询函数带 `kind='builtin'` 过滤，用它断言会掩盖清理缺失）。
+- [x] `TestOpenCleansLegacySystemUsers` — 旧版 `kind='system'` 用户及其会话、OAuth 绑定在打开认证库时
+  清理，旧 `user_paths` 表被 DROP，只保留内置用户；遗留用户数据用**原始 SQL 计数**断言清理干净
+  （查询函数带 `kind='builtin'` 过滤，用它断言会掩盖清理缺失），并查 `sqlite_master` 确认表已删除。
 - [x] `TestConfigureBuiltinUserRejectsEmptyPassword` / `TestPasswordChangeRevokesSessions` —
   空密码拒绝；密码未变不踢会话、真改密撤销旧会话。
 - [x] `go test ./internal/remoteauth/` 通过。
@@ -228,7 +228,7 @@ Web 端 `internal/webassets/dist/js/settings.js` 使用同一套文案（`script
 - [x] `internal/remotehttp/manager_test.go::TestManagerHotRestartAndBusyPortKeepsOld` —
   首次 Apply 起监听；占用目标端口时 Apply 返回错误且**旧监听继续可达**；关闭后地址清空。
 - [x] `internal/appservice/remote_test.go::TestRemoteBuiltinManagement` — 首次配置必须有密码；
-  读取不回传密码；密码留空改名/改目录不丢原密码。
+  读取不回传密码；密码留空改名不丢原密码。
 - [x] `TestRemoteBuiltinDisabledState` — 首次配置请求禁用即落库；状态未变不重复写（改密码不把
   禁用改回启用）；显式启用/禁用均落库。
 - [x] `TestOAuthBindingListAndDelete` — 绑定列表展示 provider/subject/username、解绑生效。
@@ -240,11 +240,15 @@ Web 端 `internal/webassets/dist/js/settings.js` 使用同一套文案（`script
   远程页签包含开关/模式/地址端口/TLS/状态行/内置用户/OAuth 配置与绑定/解绑；`api` 模式隐藏静态目录；
   未启用显示「已停止」。
 - [x] `TestIsLoopbackHostUI` / `TestSettingsPersist_SurfacesSaveErrorOnce`。
+- [x] `internal/ui/remote_oauth_form_test.go::TestOAuthFormRoundTrip` /
+  `TestOAuthFormLegacyPathsDroppedAndValidation` / `TestBuildSettingsContent_RemoteOAuthExpanded` —
+  表单 JSON 与 `remotehttp.ParseOAuthConfig` 往返一致、重复序列化文本稳定、旧 `paths_claim` 字段丢弃、
+  缺 client_id / issuer 校验拦截、启用后表单字段展开。
 
 ### OAuth / 加密 / TLS
 
 - [x] `internal/remotehttp/oauth_test.go::TestOAuthFlowBindsExistingBuiltin` —
-  start 返回带 PKCE S256 的授权 URL；callback 换 token/claims、绑定 identity、写路径 ACL、
+  start 返回带 PKCE S256 的授权 URL；callback 换 token/claims、绑定 identity、
   签发会话；state 重放返回 400。
 - [x] `TestOAuthFlowRejectsUnknownUser` — claim 用户名不是内置用户时 403 且不创建用户。
 - [x] `TestOAuthCallbackRejectsDisabledUser` — 已绑定 identity 的禁用用户不能借 OAuth 拿到会话。

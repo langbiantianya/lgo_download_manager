@@ -301,17 +301,6 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request, cfg *OAut
 		writeError(w, http.StatusForbidden, "用户已禁用")
 		return
 	}
-	if paths := claimPaths(claims, cfg.PathsClaim); len(paths) > 0 {
-		if cfg.PathsClaimMode == PathsClaimAppend {
-			err = s.cfg.AuthDB.AddPaths(u.ID, paths)
-		} else {
-			err = s.cfg.AuthDB.SetPaths(u.ID, paths)
-		}
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "写入可访问目录失败: "+err.Error())
-			return
-		}
-	}
 	token, err := s.cfg.AuthDB.IssueSession(u.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "签发会话失败")
@@ -501,28 +490,4 @@ func claimString(claims map[string]any, key string) (string, bool) {
 	}
 	s, ok := cur.(string)
 	return s, ok
-}
-
-// claimPaths 支持字符串数组或以空格分隔的单个字符串。
-func claimPaths(claims map[string]any, key string) []string {
-	if key == "" {
-		return nil
-	}
-	v, ok := claims[key]
-	if !ok {
-		return nil
-	}
-	switch x := v.(type) {
-	case string:
-		return strings.Fields(x)
-	case []any:
-		var out []string
-		for _, item := range x {
-			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
-				out = append(out, s)
-			}
-		}
-		return out
-	}
-	return nil
 }

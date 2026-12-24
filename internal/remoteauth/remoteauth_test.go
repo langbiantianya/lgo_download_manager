@@ -157,7 +157,7 @@ func TestSessionExpiryAndSliding(t *testing.T) {
 	}
 }
 
-func TestOAuthBindAndPaths(t *testing.T) {
+func TestOAuthBind(t *testing.T) {
 	a := newTestDB(t)
 	u, _ := a.ConfigureBuiltinUser("alice", "pw")
 
@@ -170,21 +170,6 @@ func TestOAuthBindAndPaths(t *testing.T) {
 	found, err := a.FindIdentityBySubject("github", "s-1")
 	if err != nil || found == nil || found.ID != u.ID {
 		t.Fatalf("绑定后查询失败: %v %+v", err, found)
-	}
-
-	if err := a.SetPaths(u.ID, []string{"/data/a", "/data/b", "/data/a"}); err != nil {
-		t.Fatal(err)
-	}
-	paths, _ := a.GetPaths(u.ID)
-	if len(paths) != 2 {
-		t.Fatalf("路径去重后应为 2, got %v", paths)
-	}
-	if err := a.AddPaths(u.ID, []string{"/data/c", "/data/a"}); err != nil {
-		t.Fatal(err)
-	}
-	paths, _ = a.GetPaths(u.ID)
-	if len(paths) != 3 {
-		t.Fatalf("追加去重后应为 3, got %v", paths)
 	}
 	if err := a.DeleteIdentity("github", "s-1"); err != nil {
 		t.Fatal(err)
@@ -267,7 +252,7 @@ func TestPasswordChangeRevokesSessions(t *testing.T) {
 }
 
 // TestOpenCleansLegacySystemUsers 验证旧版多系统用户遗留的 kind='system'
-// 行及其会话、OAuth 绑定、路径记录在打开认证库时被清理，只保留内置用户。
+// 行及其会话、OAuth 绑定在打开认证库时被清理，废弃的 user_paths 表被删除，只保留内置用户。
 func TestOpenCleansLegacySystemUsers(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "auth.db")
 	a, err := Open(path)
@@ -290,6 +275,10 @@ func TestOpenCleansLegacySystemUsers(t *testing.T) {
 	if _, err := a.db.Exec(`INSERT INTO oauth_identities (provider, subject, user_id) VALUES ('idp', 'sub-sys', 'legacy-sys')`); err != nil {
 		t.Fatal(err)
 	}
+	// 模拟旧库残留的 user_paths 表（新版 migrate 应直接 DROP 掉）。
+	if _, err := a.db.Exec(`CREATE TABLE user_paths (user_id TEXT NOT NULL, root_path TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := a.db.Exec(`INSERT INTO user_paths (user_id, root_path) VALUES ('legacy-sys', '/tmp')`); err != nil {
 		t.Fatal(err)
 	}
@@ -303,10 +292,9 @@ func TestOpenCleansLegacySystemUsers(t *testing.T) {
 	}
 	defer a.Close()
 
-	// 逐表直查行数：查询函数（GetUserByUsername / FindIdentityBySubject /
-	// ListUsers）按设计都只认 kind='builtin'，用它们断言「遗留数据已清理」
-	// 会被过滤掩盖——即使清理 SQL 整段没执行，断言照样会绿。这里必须绕过
-	// 业务查询直接数原始行。
+	// 逐表直查行数：查询函数（GetUserByUsername / FindIdentityBySubject 等）
+	// 按设计都只认 kind='builtin'，用它们断言「遗留数据已清理」会被过滤掩盖。
+	// 这里必须绕过业务查询直接数原始行。
 	for _, tc := range []struct {
 		table string
 		query string
@@ -314,11 +302,13 @@ func TestOpenCleansLegacySystemUsers(t *testing.T) {
 		{"users", `SELECT COUNT(*) FROM users WHERE kind <> 'builtin'`},
 		{"sessions", `SELECT COUNT(*) FROM sessions WHERE user_id='legacy-sys'`},
 		{"oauth_identities", `SELECT COUNT(*) FROM oauth_identities WHERE user_id='legacy-sys'`},
-		{"user_paths", `SELECT COUNT(*) FROM user_paths WHERE user_id='legacy-sys'`},
 	} {
 		if n := countRows(t, a, tc.query); n != 0 {
 			t.Fatalf("%s 表的旧系统用户数据未清理: %d 行", tc.table, n)
 		}
+	}
+	if n := countRows(t, a, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='user_paths'`); n != 0 {
+		t.Fatalf("废弃的 user_paths 表应被删除, 仍存在 %d 个同名表", n)
 	}
 	// 内置用户必须完好保留。
 	if n := countRows(t, a, `SELECT COUNT(*) FROM users`); n != 1 {

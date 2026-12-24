@@ -380,12 +380,11 @@ type BTInfoParams struct {
 //
 // Password 只在「配置」请求里由 UI 明文提交（走已鉴权的本地业务通道），
 // 「读取」响应里永远为空——密码哈希绝不越过进程边界。
-// Paths 是该用户的可访问目录 ACL；空密码表示保留现有密码不改。
+// 空密码表示保留现有密码不改。
 type RemoteBuiltinConfig struct {
-	Username string   `json:"username"`
-	Password string   `json:"password,omitempty"`
-	Paths    []string `json:"paths,omitempty"`
-	Disabled bool     `json:"disabled,omitempty"`
+	Username string `json:"username"`
+	Password string `json:"password,omitempty"`
+	Disabled bool   `json:"disabled,omitempty"`
 }
 
 // OAuthBinding 是一条已绑定的 OAuth 身份（只读展示用）。

@@ -455,7 +455,6 @@ func remoteBuiltinConfigToPB(c api.RemoteBuiltinConfig) *pb.RemoteBuiltinConfig 
 	return &pb.RemoteBuiltinConfig{
 		Username: c.Username,
 		Password: c.Password,
-		Paths:    slices.Clone(c.Paths),
 		Disabled: c.Disabled,
 	}
 }
@@ -467,7 +466,6 @@ func remoteBuiltinConfigFromPB(c *pb.RemoteBuiltinConfig) api.RemoteBuiltinConfi
 	return api.RemoteBuiltinConfig{
 		Username: c.GetUsername(),
 		Password: c.GetPassword(),
-		Paths:    nilIfEmptyStrings(slices.Clone(c.GetPaths())),
 		Disabled: c.GetDisabled(),
 	}
 }

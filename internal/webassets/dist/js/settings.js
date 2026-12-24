@@ -244,9 +244,8 @@ const SettingsPage = (() => {
     const box = UI.el('div', { class: 'group' }, [UI.el('h4', { text: I18n.t('settingsRemoteUserGroup') })]);
     const nameInput = UI.el('input', { type: 'text' });
     const passInput = UI.el('input', { type: 'password', placeholder: I18n.t('settingsRemotePasswordLabel') });
-    const pathsInput = UI.el('textarea', { placeholder: I18n.t('settingsRemotePathsLabel') });
     const status = UI.el('div', { class: 'status-line', text: I18n.t('web.loading') });
-    // 面板没有禁用开关，保存时必须回传当前禁用状态：否则「改用户名/目录」
+    // 面板没有禁用开关，保存时必须回传当前禁用状态：否则「改用户名/密码」
     // 这种无关保存会把被禁用的账号悄悄恢复启用。
     let builtinDisabled = false;
 
@@ -256,10 +255,6 @@ const SettingsPage = (() => {
 
     box.appendChild(row(I18n.t('settingsRemoteUsernameLabel'), nameInput));
     box.appendChild(row(I18n.t('settingsRemotePasswordLabel'), passInput));
-    box.appendChild(UI.el('div', { class: 'row stack' }, [
-      UI.el('label', { text: I18n.t('settingsRemotePathsLabel') }),
-      UI.el('div', { class: 'control' }, [pathsInput]),
-    ]));
 
     const saveBtn = UI.el('button', {
       type: 'button', class: 'btn primary', text: I18n.t('settingsRemoteSaveUserBtn'),
@@ -268,12 +263,11 @@ const SettingsPage = (() => {
           await API.call('remote_builtin_configure', {
             username: nameInput.value.trim(),
             password: passInput.value,
-            paths: pathsInput.value.split('\n').map((s) => s.trim()).filter(Boolean),
             disabled: builtinDisabled,
           });
           passInput.value = '';
           UI.toast(I18n.t('settingsRemoteUserSaved'));
-          loadBuiltinUser(nameInput, pathsInput, status, (d) => { builtinDisabled = d; });
+          loadBuiltinUser(nameInput, status, (d) => { builtinDisabled = d; });
         } catch (e) {
           UI.toast(e.message, 'bad');
         }
@@ -282,22 +276,20 @@ const SettingsPage = (() => {
     box.appendChild(UI.el('div', { class: 'row' }, [UI.el('div'), UI.el('div', { class: 'control' }, [saveBtn])]));
     box.appendChild(UI.el('div', { class: 'row' }, [UI.el('div'), status]));
 
-    loadBuiltinUser(nameInput, pathsInput, status, (d) => { builtinDisabled = d; });
+    loadBuiltinUser(nameInput, status, (d) => { builtinDisabled = d; });
     return box;
   }
 
-  async function loadBuiltinUser(nameInput, pathsInput, status, onDisabled) {
+  async function loadBuiltinUser(nameInput, status, onDisabled) {
     try {
       const cfg = await API.call('remote_builtin_get', {});
       if (onDisabled) onDisabled(!!(cfg && cfg.disabled));
       if (cfg && cfg.username) {
         nameInput.value = cfg.username;
-        pathsInput.value = (cfg.paths || []).join('\n');
         status.textContent = I18n.t('settingsRemoteUserConfigured', { user: cfg.username });
         status.className = 'status-line ok';
       } else {
         nameInput.value = '';
-        pathsInput.value = '';
         status.textContent = I18n.t('settingsRemoteUserMissing');
         status.className = 'status-line';
       }
@@ -307,25 +299,123 @@ const SettingsPage = (() => {
     }
   }
 
-  // oauthBox 是 OAuth 配置与绑定列表。绑定列表走 oauth_binding_list。
+  // oauthBox 用表单字段编辑 OAuth 配置（不再让用户手写 JSON），存回
+  // settings.remote_oauth_config 时仍序列化成后端契约要求的 JSON 字符串。
   function oauthBox() {
     const box = UI.el('div', { class: 'group' }, [UI.el('h4', { text: I18n.t('settingsRemoteOAuthConfigLabel') })]);
-    const area = UI.el('textarea', {
-      placeholder: '{"provider":"oidc","issuer":"https://...","client_id":"..."}',
-      style: { minHeight: '110px' },
-    });
     const raw = (settings && settings.remote_oauth_config) || '';
-    area.value = raw;
-    // 把配置里的 provider 名记下来：登录页拿不到设置（get_settings 要鉴权），
-    // 靠这份缓存才能在登录页找到自定义 provider 的 OAuth 入口。
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.provider) {
-        localStorage.setItem('lgdm.oauth.provider', parsed.provider);
+    let parsed = null;
+    if (raw.trim()) {
+      try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+    }
+    if (parsed && parsed.provider) {
+      // 把配置里的 provider 名记下来：登录页拿不到设置（get_settings 要鉴权），
+      // 靠这份缓存才能在登录页找到自定义 provider 的 OAuth 入口。
+      try { localStorage.setItem('lgdm.oauth.provider', parsed.provider); } catch (e) { /* 忽略 */ }
+    }
+
+    function row(label, control) {
+      return UI.el('div', { class: 'row' }, [UI.el('label', { text: label }), UI.el('div', { class: 'control' }, [control])]);
+    }
+
+    const enableInput = UI.el('input', { type: 'checkbox' });
+    enableInput.checked = !!raw.trim();
+    const fieldsWrap = UI.el('div');
+
+    const providerInput = UI.el('input', { type: 'text', placeholder: 'oidc' });
+    providerInput.value = (parsed && parsed.provider) || 'oidc';
+    const issuerInput = UI.el('input', { type: 'text', placeholder: 'https://idp.example.com' });
+    issuerInput.value = (parsed && parsed.issuer) || '';
+    const clientIdInput = UI.el('input', { type: 'text' });
+    clientIdInput.value = (parsed && parsed.client_id) || '';
+    const clientSecretInput = UI.el('input', { type: 'password' });
+    clientSecretInput.value = (parsed && parsed.client_secret) || '';
+    const scopesInput = UI.el('input', { type: 'text', placeholder: 'openid profile' });
+    scopesInput.value = (parsed && Array.isArray(parsed.scopes) && parsed.scopes.length)
+      ? parsed.scopes.join(' ') : 'openid profile';
+    const usernameClaimInput = UI.el('input', { type: 'text', placeholder: 'preferred_username' });
+    usernameClaimInput.value = (parsed && parsed.username_claim) || 'preferred_username';
+    const authEPInput = UI.el('input', { type: 'text' });
+    authEPInput.value = (parsed && parsed.authorization_endpoint) || '';
+    const tokenEPInput = UI.el('input', { type: 'text' });
+    tokenEPInput.value = (parsed && parsed.token_endpoint) || '';
+    const userinfoEPInput = UI.el('input', { type: 'text' });
+    userinfoEPInput.value = (parsed && parsed.userinfo_endpoint) || '';
+
+    fieldsWrap.appendChild(row(I18n.t('settingsRemoteOAuthProviderLabel'), providerInput));
+    fieldsWrap.appendChild(row(I18n.t('settingsRemoteOAuthIssuerLabel'), issuerInput));
+    fieldsWrap.appendChild(UI.el('div', { class: 'desc', text: I18n.t('settingsRemoteOAuthIssuerHint') }));
+    fieldsWrap.appendChild(row(I18n.t('settingsRemoteOAuthClientIDLabel'), clientIdInput));
+    fieldsWrap.appendChild(row(I18n.t('settingsRemoteOAuthClientSecretLabel'), clientSecretInput));
+    fieldsWrap.appendChild(row(I18n.t('settingsRemoteOAuthScopesLabel'), scopesInput));
+    fieldsWrap.appendChild(row(I18n.t('settingsRemoteOAuthUsernameClaimLabel'), usernameClaimInput));
+    fieldsWrap.appendChild(UI.el('div', { class: 'desc', text: I18n.t('settingsRemoteOAuthEndpointsLabel') }));
+    fieldsWrap.appendChild(row(I18n.t('settingsRemoteOAuthAuthEndpointLabel'), authEPInput));
+    fieldsWrap.appendChild(row(I18n.t('settingsRemoteOAuthTokenEndpointLabel'), tokenEPInput));
+    fieldsWrap.appendChild(row(I18n.t('settingsRemoteOAuthUserinfoEndpointLabel'), userinfoEPInput));
+
+    const callbackHint = UI.el('div', { class: 'desc' });
+    function refreshOAuthVisibility() {
+      fieldsWrap.hidden = !enableInput.checked;
+      const provider = providerInput.value.trim() || 'oidc';
+      callbackHint.textContent = I18n.t('settingsRemoteOAuthCallbackHint', {
+        url: window.location.origin + '/auth/oauth/' + encodeURIComponent(provider) + '/callback',
+      });
+    }
+    enableInput.addEventListener('change', refreshOAuthVisibility);
+    providerInput.addEventListener('input', refreshOAuthVisibility);
+    refreshOAuthVisibility();
+
+    box.appendChild(row(I18n.t('settingsRemoteOAuthEnableLabel'), enableInput));
+    box.appendChild(fieldsWrap);
+
+    const buildRaw = () => {
+      if (!enableInput.checked) return '';
+      const clientId = clientIdInput.value.trim();
+      if (!clientId) throw new Error(I18n.t('settingsRemoteOAuthClientIDRequired'));
+      const issuer = issuerInput.value.trim();
+      const authEP = authEPInput.value.trim();
+      const tokenEP = tokenEPInput.value.trim();
+      const userinfoEP = userinfoEPInput.value.trim();
+      if (!issuer && (!authEP || !tokenEP || !userinfoEP)) {
+        throw new Error(I18n.t('settingsRemoteOAuthIssuerRequired'));
       }
-    } catch (e) { /* 没配或不是合法 JSON：登录页会退回默认 provider */ }
-    box.appendChild(area);
-    box.appendChild(UI.el('div', { class: 'desc', text: I18n.t('settingsRemoteHint') }));
+      const scopes = scopesInput.value.split(/[\s,]+/).filter(Boolean);
+      return JSON.stringify({
+        provider: providerInput.value.trim() || 'oidc',
+        issuer: issuer || undefined,
+        client_id: clientId,
+        client_secret: clientSecretInput.value || undefined,
+        authorization_endpoint: authEP || undefined,
+        token_endpoint: tokenEP || undefined,
+        userinfo_endpoint: userinfoEP || undefined,
+        scopes: scopes.length ? scopes : ['openid', 'profile'],
+        username_claim: usernameClaimInput.value.trim() || 'preferred_username',
+      });
+    };
+
+    const saveBtn = UI.el('button', {
+      type: 'button', class: 'btn primary', text: I18n.t('settingsRemoteSaveOAuthBtn'),
+      onclick: async () => {
+        try {
+          const nextRaw = buildRaw();
+          // save_settings 收整个 Settings；同步更新本地 settings，避免之后
+          // 再点页面底部「保存」时把旧 remote_oauth_config 覆盖回去。
+          const payload = Object.assign({}, settings, { remote_oauth_config: nextRaw });
+          await API.call('save_settings', payload);
+          settings = payload;
+          try {
+            if (nextRaw) localStorage.setItem('lgdm.oauth.provider', JSON.parse(nextRaw).provider);
+            else localStorage.removeItem('lgdm.oauth.provider');
+          } catch (e) { /* 忽略 */ }
+          UI.toast(I18n.t('settingsRemoteOAuthSaved'));
+        } catch (e) {
+          UI.toast(e.message || I18n.t('web.error'), 'bad');
+        }
+      },
+    });
+    box.appendChild(row('', saveBtn));
+    box.appendChild(callbackHint);
 
     const listBox = UI.el('div', { class: 'group', style: { marginTop: '14px', marginBottom: '0' } }, [
       UI.el('h4', { text: I18n.t('settingsRemoteBindingsLabel') }),

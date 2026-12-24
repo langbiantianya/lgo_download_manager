@@ -4911,16 +4911,6 @@ func (msgs Messages) SettingsRemotePasswordLabel() string {
 	return Catalog.Format(msgs.locale, "settingsRemotePasswordLabel", nil)
 }
 
-// SettingsRemotePathsLabel says "可访问目录（每行一个）"
-// in the language the app shows.
-func SettingsRemotePathsLabel() string { return In(i18n.Locale()).SettingsRemotePathsLabel() }
-
-// SettingsRemotePathsLabel says "可访问目录（每行一个）"
-// in the language of msgs.
-func (msgs Messages) SettingsRemotePathsLabel() string {
-	return Catalog.Format(msgs.locale, "settingsRemotePathsLabel", nil)
-}
-
 // SettingsRemoteSaveUserBtn says "保存内置用户"
 // in the language the app shows.
 func SettingsRemoteSaveUserBtn() string { return In(i18n.Locale()).SettingsRemoteSaveUserBtn() }
@@ -5005,16 +4995,214 @@ func (msgs Messages) SettingsRemoteHint() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteHint", nil)
 }
 
-// SettingsRemoteOAuthConfigLabel says "OAuth 配置（JSON）"
+// SettingsRemoteOAuthConfigLabel says "OAuth 登录"
 // in the language the app shows.
 func SettingsRemoteOAuthConfigLabel() string {
 	return In(i18n.Locale()).SettingsRemoteOAuthConfigLabel()
 }
 
-// SettingsRemoteOAuthConfigLabel says "OAuth 配置（JSON）"
+// SettingsRemoteOAuthConfigLabel says "OAuth 登录"
 // in the language of msgs.
 func (msgs Messages) SettingsRemoteOAuthConfigLabel() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteOAuthConfigLabel", nil)
+}
+
+// SettingsRemoteOAuthEnableLabel says "启用 OAuth 登录"
+// in the language the app shows.
+func SettingsRemoteOAuthEnableLabel() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthEnableLabel()
+}
+
+// SettingsRemoteOAuthEnableLabel says "启用 OAuth 登录"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthEnableLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthEnableLabel", nil)
+}
+
+// SettingsRemoteOAuthProviderLabel says "Provider 标识"
+// in the language the app shows.
+func SettingsRemoteOAuthProviderLabel() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthProviderLabel()
+}
+
+// SettingsRemoteOAuthProviderLabel says "Provider 标识"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthProviderLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthProviderLabel", nil)
+}
+
+// SettingsRemoteOAuthIssuerLabel says "Issuer 地址"
+// in the language the app shows.
+func SettingsRemoteOAuthIssuerLabel() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthIssuerLabel()
+}
+
+// SettingsRemoteOAuthIssuerLabel says "Issuer 地址"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthIssuerLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthIssuerLabel", nil)
+}
+
+// SettingsRemoteOAuthIssuerHint says "OIDC 服务填 Issuer 即可自动发现端点；非标准 OAuth 服务需完整填写下方三个端点。"
+// in the language the app shows.
+func SettingsRemoteOAuthIssuerHint() string { return In(i18n.Locale()).SettingsRemoteOAuthIssuerHint() }
+
+// SettingsRemoteOAuthIssuerHint says "OIDC 服务填 Issuer 即可自动发现端点；非标准 OAuth 服务需完整填写下方三个端点。"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthIssuerHint() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthIssuerHint", nil)
+}
+
+// SettingsRemoteOAuthClientIDLabel says "Client ID"
+// in the language the app shows.
+func SettingsRemoteOAuthClientIDLabel() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthClientIDLabel()
+}
+
+// SettingsRemoteOAuthClientIDLabel says "Client ID"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthClientIDLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthClientIDLabel", nil)
+}
+
+// SettingsRemoteOAuthClientSecretLabel says "Client Secret"
+// in the language the app shows.
+func SettingsRemoteOAuthClientSecretLabel() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthClientSecretLabel()
+}
+
+// SettingsRemoteOAuthClientSecretLabel says "Client Secret"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthClientSecretLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthClientSecretLabel", nil)
+}
+
+// SettingsRemoteOAuthScopesLabel says "Scopes（空格分隔）"
+// in the language the app shows.
+func SettingsRemoteOAuthScopesLabel() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthScopesLabel()
+}
+
+// SettingsRemoteOAuthScopesLabel says "Scopes（空格分隔）"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthScopesLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthScopesLabel", nil)
+}
+
+// SettingsRemoteOAuthUsernameClaimLabel says "用户名 Claim"
+// in the language the app shows.
+func SettingsRemoteOAuthUsernameClaimLabel() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthUsernameClaimLabel()
+}
+
+// SettingsRemoteOAuthUsernameClaimLabel says "用户名 Claim"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthUsernameClaimLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthUsernameClaimLabel", nil)
+}
+
+// SettingsRemoteOAuthEndpointsLabel says "自定义端点（可选）"
+// in the language the app shows.
+func SettingsRemoteOAuthEndpointsLabel() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthEndpointsLabel()
+}
+
+// SettingsRemoteOAuthEndpointsLabel says "自定义端点（可选）"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthEndpointsLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthEndpointsLabel", nil)
+}
+
+// SettingsRemoteOAuthAuthEndpointLabel says "Authorization Endpoint"
+// in the language the app shows.
+func SettingsRemoteOAuthAuthEndpointLabel() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthAuthEndpointLabel()
+}
+
+// SettingsRemoteOAuthAuthEndpointLabel says "Authorization Endpoint"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthAuthEndpointLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthAuthEndpointLabel", nil)
+}
+
+// SettingsRemoteOAuthTokenEndpointLabel says "Token Endpoint"
+// in the language the app shows.
+func SettingsRemoteOAuthTokenEndpointLabel() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthTokenEndpointLabel()
+}
+
+// SettingsRemoteOAuthTokenEndpointLabel says "Token Endpoint"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthTokenEndpointLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthTokenEndpointLabel", nil)
+}
+
+// SettingsRemoteOAuthUserinfoEndpointLabel says "Userinfo Endpoint"
+// in the language the app shows.
+func SettingsRemoteOAuthUserinfoEndpointLabel() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthUserinfoEndpointLabel()
+}
+
+// SettingsRemoteOAuthUserinfoEndpointLabel says "Userinfo Endpoint"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthUserinfoEndpointLabel() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthUserinfoEndpointLabel", nil)
+}
+
+// SettingsRemoteSaveOAuthBtn says "保存 OAuth 配置"
+// in the language the app shows.
+func SettingsRemoteSaveOAuthBtn() string { return In(i18n.Locale()).SettingsRemoteSaveOAuthBtn() }
+
+// SettingsRemoteSaveOAuthBtn says "保存 OAuth 配置"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteSaveOAuthBtn() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteSaveOAuthBtn", nil)
+}
+
+// SettingsRemoteOAuthSaved says "OAuth 配置已保存"
+// in the language the app shows.
+func SettingsRemoteOAuthSaved() string { return In(i18n.Locale()).SettingsRemoteOAuthSaved() }
+
+// SettingsRemoteOAuthSaved says "OAuth 配置已保存"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthSaved() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthSaved", nil)
+}
+
+// SettingsRemoteOAuthCallbackHint says "OAuth 平台后台的回调地址（Redirect URI）请填写：{url}"
+// in the language the app shows.
+func SettingsRemoteOAuthCallbackHint(url string) string {
+	return In(i18n.Locale()).SettingsRemoteOAuthCallbackHint(url)
+}
+
+// SettingsRemoteOAuthCallbackHint says "OAuth 平台后台的回调地址（Redirect URI）请填写：{url}"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthCallbackHint(url string) string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthCallbackHint", map[string]any{"url": url})
+}
+
+// SettingsRemoteOAuthIssuerRequired says "启用 OAuth 需填写 Issuer 地址，或完整填写三个自定义端点"
+// in the language the app shows.
+func SettingsRemoteOAuthIssuerRequired() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthIssuerRequired()
+}
+
+// SettingsRemoteOAuthIssuerRequired says "启用 OAuth 需填写 Issuer 地址，或完整填写三个自定义端点"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthIssuerRequired() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthIssuerRequired", nil)
+}
+
+// SettingsRemoteOAuthClientIDRequired says "启用 OAuth 需填写 Client ID"
+// in the language the app shows.
+func SettingsRemoteOAuthClientIDRequired() string {
+	return In(i18n.Locale()).SettingsRemoteOAuthClientIDRequired()
+}
+
+// SettingsRemoteOAuthClientIDRequired says "启用 OAuth 需填写 Client ID"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteOAuthClientIDRequired() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteOAuthClientIDRequired", nil)
 }
 
 // SettingsRemoteBindingsLabel says "OAuth 绑定"
@@ -5093,30 +5281,6 @@ func SettingsRemoteNonLoopbackConfirmMessage() string {
 // in the language of msgs.
 func (msgs Messages) SettingsRemoteNonLoopbackConfirmMessage() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteNonLoopbackConfirmMessage", nil)
-}
-
-// SettingsRemoteBindProviderLabel says "Provider"
-// in the language the app shows.
-func SettingsRemoteBindProviderLabel() string {
-	return In(i18n.Locale()).SettingsRemoteBindProviderLabel()
-}
-
-// SettingsRemoteBindProviderLabel says "Provider"
-// in the language of msgs.
-func (msgs Messages) SettingsRemoteBindProviderLabel() string {
-	return Catalog.Format(msgs.locale, "settingsRemoteBindProviderLabel", nil)
-}
-
-// SettingsRemoteBindSubjectLabel says "Subject"
-// in the language the app shows.
-func SettingsRemoteBindSubjectLabel() string {
-	return In(i18n.Locale()).SettingsRemoteBindSubjectLabel()
-}
-
-// SettingsRemoteBindSubjectLabel says "Subject"
-// in the language of msgs.
-func (msgs Messages) SettingsRemoteBindSubjectLabel() string {
-	return Catalog.Format(msgs.locale, "settingsRemoteBindSubjectLabel", nil)
 }
 
 // SettingsRemoteStaticDirHint says "…"

@@ -94,23 +94,18 @@ CREATE TABLE IF NOT EXISTS oauth_identities (
 	PRIMARY KEY (provider, subject)
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_identities_user ON oauth_identities(user_id);
-CREATE TABLE IF NOT EXISTS user_paths (
-	user_id         TEXT NOT NULL,
-	root_path       TEXT NOT NULL,
-	PRIMARY KEY (user_id, root_path)
-);
 `
 	if _, err := a.db.Exec(ddl); err != nil {
 		return err
 	}
-	// 旧版本曾支持多个系统用户（kind='system'）。单内置用户模式下这些
-	// 记录不再可用，连同其会话、OAuth 绑定与路径 ACL 一并清理，避免遗留
-	// 绑定继续签发会话。
+	// 旧版本曾支持多个系统用户（kind='system'）和可访问目录 ACL（user_paths）。
+	// 单内置用户拥有全部功能，目录 ACL 与路径 claim 均不再使用：遗留系统用户
+	// 连同其会话、OAuth 绑定一并清理，user_paths 表直接删除。
 	for _, stmt := range []string{
 		`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE kind <> 'builtin')`,
 		`DELETE FROM oauth_identities WHERE user_id IN (SELECT id FROM users WHERE kind <> 'builtin')`,
-		`DELETE FROM user_paths WHERE user_id IN (SELECT id FROM users WHERE kind <> 'builtin')`,
 		`DELETE FROM users WHERE kind <> 'builtin'`,
+		`DROP TABLE IF EXISTS user_paths`,
 	} {
 		if _, err := a.db.Exec(stmt); err != nil {
 			return fmt.Errorf("auth cleanup legacy users: %w", err)

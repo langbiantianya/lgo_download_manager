@@ -494,7 +494,7 @@ func TestRemoteManagementMethodsForwardToEngine(t *testing.T) {
 		t.Fatalf("remote_builtin_get 结果不对: %+v", out)
 	}
 
-	in := api.RemoteBuiltinConfig{Username: "alice", Password: "secret", Paths: []string{"/data"}}
+	in := api.RemoteBuiltinConfig{Username: "alice", Password: "secret"}
 	if err := m.Call(ctx, api.MethodRemoteBuiltinConfigure, &in, &api.Empty{}); err != nil {
 		t.Fatalf("remote_builtin_configure 应能转发到引擎: %v", err)
 	}

@@ -7,10 +7,12 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -685,20 +687,57 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		GlobalSettings.RemoteTLSKey = strings.TrimSpace(v)
 		persist()
 	})
-	remoteOAuthConfig := ui.NewSignal(GlobalSettings.RemoteOAuthConfig)
-	watchChange(remoteOAuthConfig, func(v string) {
-		GlobalSettings.RemoteOAuthConfig = strings.TrimSpace(v)
+	// OAuth 表单：不随每次按键自动保存——输入到一半时 issuer/client_id 往往
+	// 还没填全，逐键落库只会反复弹校验错误。改成点「保存 OAuth 配置」时统一校验落库。
+	initOAuth := parseOAuthForm(GlobalSettings.RemoteOAuthConfig)
+	oauthEnabled := ui.NewSignal(initOAuth.Enabled)
+	oauthProvider := ui.NewSignal(initOAuth.Provider)
+	oauthIssuer := ui.NewSignal(initOAuth.Issuer)
+	oauthClientID := ui.NewSignal(initOAuth.ClientID)
+	oauthClientSecret := ui.NewSignal(initOAuth.ClientSecret)
+	oauthScopes := ui.NewSignal(initOAuth.Scopes)
+	oauthUsernameClaim := ui.NewSignal(initOAuth.UsernameClaim)
+	oauthAuthEP := ui.NewSignal(initOAuth.AuthEndpoint)
+	oauthTokenEP := ui.NewSignal(initOAuth.TokenEndpoint)
+	oauthUserinfoEP := ui.NewSignal(initOAuth.UserinfoEndpoint)
+	oauthSavedMsg := ui.NewSignal("")
+	saveOAuth := func() {
+		raw, err := buildOAuthConfigJSON(oauthFormValues{
+			Enabled:          oauthEnabled.Peek(),
+			Provider:         oauthProvider.Peek(),
+			Issuer:           oauthIssuer.Peek(),
+			ClientID:         oauthClientID.Peek(),
+			ClientSecret:     oauthClientSecret.Peek(),
+			Scopes:           oauthScopes.Peek(),
+			UsernameClaim:    oauthUsernameClaim.Peek(),
+			AuthEndpoint:     oauthAuthEP.Peek(),
+			TokenEndpoint:    oauthTokenEP.Peek(),
+			UserinfoEndpoint: oauthUserinfoEP.Peek(),
+		})
+		if errors.Is(err, errOAuthClientIDRequired) {
+			showError(globalWin, errors.New(locales.SettingsRemoteOAuthClientIDRequired()))
+			return
+		}
+		if errors.Is(err, errOAuthIssuerRequired) {
+			showError(globalWin, errors.New(locales.SettingsRemoteOAuthIssuerRequired()))
+			return
+		}
+		if err != nil {
+			showError(globalWin, err)
+			return
+		}
+		GlobalSettings.RemoteOAuthConfig = raw
 		persist()
-	})
+		oauthSavedMsg.Set(locales.SettingsRemoteOAuthSaved())
+	}
 
 	// 内置用户面板：密码只上行，读取永远拿不到哈希。留空表示保留原密码，
-	// 这样只改用户名/目录时不会把已登录的会话全部踢掉。
+	// 这样只改用户名时不会把已登录的会话全部踢掉。
 	builtinStatus := ui.NewSignal(locales.SettingsRemoteUserMissing())
 	builtinName := ui.NewSignal("")
 	builtinPassword := ui.NewSignal("")
-	builtinPaths := ui.NewSignal("")
 	// 当前禁用状态：面板本身不提供禁用开关，保存时必须原样回传，
-	// 否则「改用户名/目录」这种无关操作会把被禁用的账号悄悄恢复启用。
+	// 否则「改用户名/密码」这种无关操作会把被禁用的账号悄悄恢复启用。
 	builtinDisabled := ui.NewSignal(false)
 	refreshBuiltin := func() {
 		if svc == nil {
@@ -710,7 +749,6 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			return
 		}
 		builtinName.Set(cfg.Username)
-		builtinPaths.Set(strings.Join(cfg.Paths, "\n"))
 		builtinDisabled.Set(cfg.Disabled)
 		if cfg.Username == "" {
 			builtinStatus.Set(locales.SettingsRemoteUserMissing())
@@ -728,11 +766,6 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			Password: builtinPassword.Peek(),
 			Disabled: builtinDisabled.Peek(),
 		}
-		for _, p := range strings.Split(builtinPaths.Peek(), "\n") {
-			if p = strings.TrimSpace(p); p != "" {
-				cfg.Paths = append(cfg.Paths, p)
-			}
-		}
 		if err := svc.RemoteBuiltinConfigure(cfg); err != nil {
 			showError(globalWin, err)
 			return
@@ -741,8 +774,8 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		builtinStatus.Set(locales.SettingsRemoteUserSaved())
 	}
 
-	// OAuth 绑定列表只读展示；解绑入口在下方（provider + subject）。
-	bindingsText := ui.NewSignal(locales.SettingsRemoteBindingNone())
+	// OAuth 绑定列表：每行直接带解绑按钮，不必让用户手敲看不见的 subject。
+	bindings := ui.NewSignalFunc([]api.OAuthBinding(nil), slices.Equal)
 	refreshBindings := func() {
 		if svc == nil {
 			return
@@ -752,37 +785,9 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			logging.Printf("ui: load oauth bindings: %v", err)
 			return
 		}
-		if len(list.Bindings) == 0 {
-			bindingsText.Set(locales.SettingsRemoteBindingNone())
-			return
-		}
-		lines := make([]string, 0, len(list.Bindings))
-		for _, b := range list.Bindings {
-			lines = append(lines, b.Provider+": "+b.Username)
-		}
-		bindingsText.Set(strings.Join(lines, "\n"))
+		bindings.Set(append([]api.OAuthBinding(nil), list.Bindings...))
 	}
 	refreshBindings()
-	oauthUnbindProvider := ui.NewSignal("")
-	oauthUnbindSubject := ui.NewSignal("")
-	unbindOAuth := func() {
-		if svc == nil {
-			return
-		}
-		in := api.OAuthBindingDelete{
-			Provider: strings.TrimSpace(oauthUnbindProvider.Peek()),
-			Subject:  strings.TrimSpace(oauthUnbindSubject.Peek()),
-		}
-		if in.Provider == "" || in.Subject == "" {
-			return
-		}
-		if err := svc.OAuthBindingDelete(in); err != nil {
-			showError(globalWin, err)
-			return
-		}
-		oauthUnbindSubject.Set("")
-		refreshBindings()
-	}
 
 	remoteStatus := ui.NewMemo(func() string {
 		if !GlobalSettings.RemoteEnabled {
@@ -1219,10 +1224,7 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 						ui.TextInput(builtinName)
 					})
 					ui.Field(locales.SettingsRemotePasswordLabel(), func() {
-						ui.TextInput(builtinPassword)
-					})
-					ui.Field(locales.SettingsRemotePathsLabel(), func() {
-						ui.TextArea(builtinPaths).Style(s.Height(72))
+						ui.TextInput(builtinPassword).Password(true)
 					})
 					ui.Row().Style(s.Gap(8)).Children(func() {
 						ui.Button(locales.SettingsRemoteSaveUserBtn()).OnClick(saveBuiltin)
@@ -1231,15 +1233,97 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 				})
 			})
 			ui.Field(locales.SettingsRemoteOAuthConfigLabel(), func() {
-				ui.TextArea(remoteOAuthConfig).Style(s.Height(72))
+				ui.Column().Style(s.Gap(8)).Children(func() {
+					ui.Switch(oauthEnabled, locales.SettingsRemoteOAuthEnableLabel())
+					ui.Show(oauthEnabled, func() {
+						ui.Column().Style(s.Gap(8)).Children(func() {
+							ui.Field(locales.SettingsRemoteOAuthProviderLabel(), func() {
+								ui.TextInput(oauthProvider).Placeholder("oidc")
+							})
+							ui.Field(locales.SettingsRemoteOAuthIssuerLabel(), func() {
+								ui.TextInput(oauthIssuer).Placeholder("https://idp.example.com")
+							}).Description(func() string { return locales.SettingsRemoteOAuthIssuerHint() })
+							ui.Field(locales.SettingsRemoteOAuthClientIDLabel(), func() {
+								ui.TextInput(oauthClientID)
+							})
+							ui.Field(locales.SettingsRemoteOAuthClientSecretLabel(), func() {
+								ui.TextInput(oauthClientSecret).Password(true)
+							})
+							ui.Field(locales.SettingsRemoteOAuthScopesLabel(), func() {
+								ui.TextInput(oauthScopes).Placeholder("openid profile")
+							})
+							ui.Field(locales.SettingsRemoteOAuthUsernameClaimLabel(), func() {
+								ui.TextInput(oauthUsernameClaim).Placeholder("preferred_username")
+							})
+							ui.Text(locales.SettingsRemoteOAuthEndpointsLabel()).
+								Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+							ui.Field(locales.SettingsRemoteOAuthAuthEndpointLabel(), func() {
+								ui.TextInput(oauthAuthEP)
+							})
+							ui.Field(locales.SettingsRemoteOAuthTokenEndpointLabel(), func() {
+								ui.TextInput(oauthTokenEP)
+							})
+							ui.Field(locales.SettingsRemoteOAuthUserinfoEndpointLabel(), func() {
+								ui.TextInput(oauthUserinfoEP)
+							})
+						})
+					})
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Button(locales.SettingsRemoteSaveOAuthBtn()).OnClick(saveOAuth)
+						ui.DynamicOn(oauthSavedMsg.Get, func(txt string) {
+							if txt != "" {
+								ui.Text(txt).Style(s.TextColor(s.Palette.TextMuted))
+							}
+						})
+					})
+					ui.DynamicOn(func() string {
+						provider := strings.TrimSpace(oauthProvider.Get())
+						if provider == "" {
+							provider = "oidc"
+						}
+						scheme := "http"
+						if strings.TrimSpace(remoteTLSCert.Get()) != "" && strings.TrimSpace(remoteTLSKey.Get()) != "" {
+							scheme = "https"
+						}
+						host := strings.TrimSpace(remoteHost.Get())
+						if host == "" {
+							host = api.DefaultRemoteHost
+						}
+						port := strings.TrimSpace(remotePort.Get())
+						if port == "" {
+							port = strconv.Itoa(api.DefaultRemotePort)
+						}
+						return scheme + "://" + net.JoinHostPort(host, port) + "/auth/oauth/" + provider + "/callback"
+					}, func(u string) {
+						ui.Text(locales.SettingsRemoteOAuthCallbackHint(u)).
+							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					})
+				})
 			})
 			ui.Field(locales.SettingsRemoteBindingsLabel(), func() {
 				ui.Column().Style(s.Gap(6)).Children(func() {
-					ui.Text(bindingsText).Style(s.TextColor(s.Palette.TextMuted))
-					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.TextInput(oauthUnbindProvider).Placeholder(locales.SettingsRemoteBindProviderLabel())
-						ui.TextInput(oauthUnbindSubject).Placeholder(locales.SettingsRemoteBindSubjectLabel())
-						ui.Button(locales.SettingsRemoteUnbindBtn()).OnClick(unbindOAuth)
+					ui.Show(func() bool { return len(bindings.Get()) == 0 }, func() {
+						ui.Text(locales.SettingsRemoteBindingNone()).Style(s.TextColor(s.Palette.TextMuted))
+					})
+					ui.For(bindings, func(b api.OAuthBinding) string {
+						return b.Provider + "\x00" + b.Subject
+					}, func(b api.OAuthBinding) {
+						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.Text(b.Provider+" · "+b.Username+" ("+b.Subject+")").
+								Style(s.Grow(1), s.TextColor(s.Palette.TextMuted))
+							ui.Button(locales.SettingsRemoteUnbindBtn()).OnClick(func() {
+								if svc == nil {
+									return
+								}
+								if err := svc.OAuthBindingDelete(api.OAuthBindingDelete{
+									Provider: b.Provider, Subject: b.Subject,
+								}); err != nil {
+									showError(globalWin, err)
+									return
+								}
+								refreshBindings()
+							})
+						})
 					})
 				})
 			})

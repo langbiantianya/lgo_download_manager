@@ -68,7 +68,6 @@ func newOAuthTestServerOpts(t *testing.T, claims map[string]any, trustProxy bool
 			TokenEndpoint:         idp.URL + "/token",
 			UserinfoEndpoint:      idp.URL + "/userinfo",
 			UsernameClaim:         "preferred_username",
-			PathsClaim:            "allowed_paths",
 		},
 	}
 	s, err := NewServer(cfg)
@@ -107,7 +106,7 @@ func oauthStartState(t *testing.T, h http.Handler) (string, string) {
 
 func TestOAuthFlowBindsExistingBuiltin(t *testing.T) {
 	h, db := newOAuthTestServer(t, map[string]any{
-		"sub": "sub-1", "preferred_username": "alice", "allowed_paths": []any{"/data/a", "/data/b"},
+		"sub": "sub-1", "preferred_username": "alice",
 	})
 	state, stateInURL := oauthStartState(t, h)
 	if state != stateInURL {
@@ -130,10 +129,6 @@ func TestOAuthFlowBindsExistingBuiltin(t *testing.T) {
 	bound, err := db.FindIdentityBySubject("testidp", "sub-1")
 	if err != nil || bound == nil || bound.ID != u.ID {
 		t.Fatalf("identity 未绑定: %+v %v", bound, err)
-	}
-	paths, err := db.GetPaths(u.ID)
-	if err != nil || len(paths) != 2 || paths[0] != "/data/a" {
-		t.Fatalf("路径 claim 未落地: %v %v", paths, err)
 	}
 	// state 一次性：重放必须失败。
 	rec = httptest.NewRecorder()

@@ -383,7 +383,6 @@ message Settings {
 message RemoteBuiltinConfig {
   string username = 1;
   string password = 2;
-  repeated string paths = 3;
   bool disabled = 4;
 }
 

@@ -867,9 +867,6 @@ components:
       properties:
         username: { type: string }
         password: { type: string }
-        paths:
-          type: array
-          items: { type: string }
         disabled: { type: boolean }
     OAuthBinding:
       type: object

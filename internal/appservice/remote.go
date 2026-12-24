@@ -42,8 +42,7 @@ func (s *Service) remoteBuiltinGet(out *api.RemoteBuiltinConfig) error {
 	out.Username = u.Username
 	out.Disabled = u.Disabled
 	out.Password = "" // 绝不回传哈希，也不回传原文。
-	out.Paths, err = db.GetPaths(u.ID)
-	return err
+	return nil
 }
 
 func (s *Service) remoteBuiltinConfigure(in api.RemoteBuiltinConfig) error {
@@ -78,9 +77,6 @@ func (s *Service) remoteBuiltinConfigure(in api.RemoteBuiltinConfig) error {
 	}
 	if u == nil {
 		return errors.New("appservice: 配置内置用户后未拿到用户记录")
-	}
-	if err := db.SetPaths(u.ID, in.Paths); err != nil {
-		return fmt.Errorf("appservice: 设置内置用户目录: %w", err)
 	}
 	// 禁用状态按「请求里的目标状态」对齐，不看用户是不是新建的：首次配置
 	// 时用户刚建好（disabled=0），若请求要求禁用，同样要落库。只在状态

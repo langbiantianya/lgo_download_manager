@@ -2382,7 +2382,6 @@ type RemoteBuiltinConfig struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
 	Password      string                 `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
-	Paths         []string               `protobuf:"bytes,3,rep,name=paths,proto3" json:"paths,omitempty"`
 	Disabled      bool                   `protobuf:"varint,4,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2430,13 +2429,6 @@ func (x *RemoteBuiltinConfig) GetPassword() string {
 		return x.Password
 	}
 	return ""
-}
-
-func (x *RemoteBuiltinConfig) GetPaths() []string {
-	if x != nil {
-		return x.Paths
-	}
-	return nil
 }
 
 func (x *RemoteBuiltinConfig) GetDisabled() bool {
@@ -3830,11 +3822,10 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x11remote_static_dir\x189 \x01(\tR\x0fremoteStaticDir\x12.\n" +
 	"\x13remote_oauth_config\x18: \x01(\tR\x11remoteOauthConfig\x12&\n" +
 	"\x0fremote_tls_cert\x18; \x01(\tR\rremoteTlsCert\x12$\n" +
-	"\x0eremote_tls_key\x18< \x01(\tR\fremoteTlsKey\"\x7f\n" +
+	"\x0eremote_tls_key\x18< \x01(\tR\fremoteTlsKey\"i\n" +
 	"\x13RemoteBuiltinConfig\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
-	"\bpassword\x18\x02 \x01(\tR\bpassword\x12\x14\n" +
-	"\x05paths\x18\x03 \x03(\tR\x05paths\x12\x1a\n" +
+	"\bpassword\x18\x02 \x01(\tR\bpassword\x12\x1a\n" +
 	"\bdisabled\x18\x04 \x01(\bR\bdisabled\"`\n" +
 	"\fOAuthBinding\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x18\n" +

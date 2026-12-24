@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// OAuthConfig 是设置页 RemoteOAuthConfig 字段的 JSON 结构。
+// OAuthConfig 是设置页 RemoteOAuthConfig 字段的 JSON 结构（由表单序列化生成）。
 // 端点可留空，届时从 issuer 的 OIDC discovery 文档补齐。
 type OAuthConfig struct {
 	Provider              string   `json:"provider"`
@@ -25,14 +25,7 @@ type OAuthConfig struct {
 	UserinfoEndpoint      string   `json:"userinfo_endpoint"`
 	Scopes                []string `json:"scopes"`
 	UsernameClaim         string   `json:"username_claim"`
-	PathsClaim            string   `json:"paths_claim"`
-	PathsClaimMode        string   `json:"paths_claim_mode"` // overwrite / append
 }
-
-const (
-	PathsClaimOverwrite = "overwrite"
-	PathsClaimAppend    = "append"
-)
 
 // ParseOAuthConfig 解析设置里的 OAuth JSON；空串表示未启用。
 func ParseOAuthConfig(raw string) (*OAuthConfig, error) {
@@ -56,12 +49,6 @@ func ParseOAuthConfig(raw string) (*OAuthConfig, error) {
 	}
 	if cfg.UsernameClaim == "" {
 		cfg.UsernameClaim = "preferred_username"
-	}
-	if cfg.PathsClaimMode == "" {
-		cfg.PathsClaimMode = PathsClaimOverwrite
-	}
-	if cfg.PathsClaimMode != PathsClaimOverwrite && cfg.PathsClaimMode != PathsClaimAppend {
-		return nil, errors.New("remotehttp: OAuth paths_claim_mode 只能是 overwrite 或 append")
 	}
 	if len(cfg.Scopes) == 0 {
 		cfg.Scopes = []string{"openid", "profile"}

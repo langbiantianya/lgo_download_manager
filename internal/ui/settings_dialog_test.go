@@ -307,14 +307,19 @@ func TestBuildSettingsContent_RemotePaneFields(t *testing.T) {
 		locales.SettingsRemoteUserGroup,
 		locales.SettingsRemoteUsernameLabel,
 		locales.SettingsRemotePasswordLabel,
-		locales.SettingsRemotePathsLabel,
 		locales.SettingsRemoteOAuthConfigLabel,
+		locales.SettingsRemoteOAuthEnableLabel,
+		locales.SettingsRemoteSaveOAuthBtn,
 		locales.SettingsRemoteBindingsLabel,
-		locales.SettingsRemoteUnbindBtn,
+		locales.SettingsRemoteBindingNone,
 	} {
 		if !tt.HasExactText(label()) {
 			t.Errorf("remote pane is missing %q", label())
 		}
+	}
+	// 未启用 OAuth 时不展开 client_id 等表单字段。
+	if tt.HasExactText(locales.SettingsRemoteOAuthClientIDLabel()) {
+		t.Error("oauth client_id field should be hidden when OAuth is disabled")
 	}
 	// 非 api_static 模式不显示静态目录输入。
 	if tt.HasExactText(locales.SettingsRemoteStaticDirLabel()) {

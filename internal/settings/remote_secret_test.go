@@ -41,7 +41,7 @@ func TestOAuthClientSecretEncryptedAtRest(t *testing.T) {
 		t.Fatal(err)
 	}
 	const plainSecret = "super-secret-client-value"
-	s.RemoteOAuthConfig = `{"provider":"oidc","issuer":"https://idp.example","client_id":"cid","client_secret":"` + plainSecret + `","paths_claim_mode":"append"}`
+	s.RemoteOAuthConfig = `{"provider":"oidc","issuer":"https://idp.example","client_id":"cid","client_secret":"` + plainSecret + `","username_claim":"email"}`
 	if err := Save(st, s); err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,7 @@ func TestRemoteBuiltinManagement(t *testing.T) {
 		t.Fatal("首次配置空密码应当被拒绝")
 	}
 	in := &api.RemoteBuiltinConfig{
-		Username: "alice", Password: "secret", Paths: []string{"/data/a", "/data/b"},
+		Username: "alice", Password: "secret",
 	}
 	if err := svc.Call(ctx, api.MethodRemoteBuiltinConfigure, in, &api.Empty{}); err != nil {
 		t.Fatalf("配置内置用户: %v", err)
@@ -40,21 +40,21 @@ func TestRemoteBuiltinManagement(t *testing.T) {
 	if err := svc.Call(ctx, api.MethodRemoteBuiltinGet, &api.Empty{}, out); err != nil {
 		t.Fatalf("读取内置用户: %v", err)
 	}
-	if out.Username != "alice" || out.Password != "" || len(out.Paths) != 2 {
+	if out.Username != "alice" || out.Password != "" {
 		t.Fatalf("读取结果不对: %+v", out)
 	}
 
-	// 密码留空：保留原密码、只改用户名与目录，不能把用户删掉重建。
+	// 密码留空：保留原密码、只改用户名，不能把用户删掉重建。
 	if err := svc.Call(ctx, api.MethodRemoteBuiltinConfigure,
-		&api.RemoteBuiltinConfig{Username: "alice2", Paths: []string{"/data/c"}}, &api.Empty{}); err != nil {
+		&api.RemoteBuiltinConfig{Username: "alice2"}, &api.Empty{}); err != nil {
 		t.Fatalf("留空密码改名: %v", err)
 	}
 	out = &api.RemoteBuiltinConfig{}
 	if err := svc.Call(ctx, api.MethodRemoteBuiltinGet, &api.Empty{}, out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Username != "alice2" || len(out.Paths) != 1 || out.Paths[0] != "/data/c" {
-		t.Fatalf("改名+目录覆盖失败: %+v", out)
+	if out.Username != "alice2" {
+		t.Fatalf("改名失败: %+v", out)
 	}
 	if !remoteauth.VerifyPassword(mustHash(t, "alice2", db), "secret") {
 		t.Fatal("留空密码不应修改原密码哈希的身份校验")
