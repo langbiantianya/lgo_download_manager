@@ -1610,17 +1610,14 @@ func aggregatePiecesWithComplete(pieceLength, totalLength int64, numPieces int, 
 	if numPieces > maxPieceScan {
 		stride = (numPieces + maxPieceScan - 1) / maxPieceScan
 	}
-	// 每个桶覆盖 [lo, hi) 的分片。
-	per := (numPieces + buckets - 1) / buckets
+	// 每个桶覆盖 [lo, hi) 的分片：按 b*numPieces/buckets 取等分边界，
+	// 避免 ceil 步长在不能整除时把尾部分片堆进前几个桶、末尾桶留空。
 	out := make([]uint8, buckets)
 	for b := 0; b < buckets; b++ {
-		lo := b * per
-		if lo >= numPieces {
-			break
-		}
-		hi := lo + per
-		if hi > numPieces {
-			hi = numPieces
+		lo := b * numPieces / buckets
+		hi := (b + 1) * numPieces / buckets
+		if lo >= hi {
+			continue
 		}
 		var done, total int64
 		allComplete := completeFn != nil
@@ -1689,16 +1686,12 @@ func aggregateCompletePieces(pieceLength, totalLength int64, numPieces int, comp
 	if numPieces > maxPieceScan {
 		stride = (numPieces + maxPieceScan - 1) / maxPieceScan
 	}
-	per := (numPieces + buckets - 1) / buckets
 	out := make([]uint8, buckets)
 	for b := 0; b < buckets; b++ {
-		lo := b * per
-		if lo >= numPieces {
-			break
-		}
-		hi := lo + per
-		if hi > numPieces {
-			hi = numPieces
+		lo := b * numPieces / buckets
+		hi := (b + 1) * numPieces / buckets
+		if lo >= hi {
+			continue
 		}
 		var done, total int64
 		for i := lo; i < hi; i += stride {

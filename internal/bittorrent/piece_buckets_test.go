@@ -181,3 +181,26 @@ func TestAggregateCompletePiecesShortLastPiece(t *testing.T) {
 		}
 	}
 }
+
+func TestAggregatePiecesNonDivisibleNoEmptyTailBuckets(t *testing.T) {
+	complete := func(int) int64 { return 0 }
+	got := aggregatePieces(1024, 2000*1024, 2000, complete)
+	if len(got) != maxPieceBuckets {
+		t.Fatalf("buckets = %d, want %d", len(got), maxPieceBuckets)
+	}
+	for i, v := range got {
+		if v != 255 {
+			t.Fatalf("bucket %d = %d, want 255（尾部桶不应留空）", i, v)
+		}
+	}
+
+	gotC := aggregateCompletePieces(1024, 1025*1024, 1025, func(int) bool { return true })
+	if len(gotC) != maxPieceBuckets {
+		t.Fatalf("complete buckets = %d, want %d", len(gotC), maxPieceBuckets)
+	}
+	for i, v := range gotC {
+		if v != 255 {
+			t.Fatalf("complete bucket %d = %d, want 255", i, v)
+		}
+	}
+}

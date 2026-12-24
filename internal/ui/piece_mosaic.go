@@ -96,12 +96,30 @@ func newPieceMosaic() *pieceMosaic {
 // content 返回热力图本体,交给详情面板摆放。
 func (m *pieceMosaic) content() ui.Element { return m.el }
 
-// update 用一次分片采样刷新热力图。
-func (m *pieceMosaic) update(buckets []uint8) {
+// expandBuckets 把最多 maxPieceBuckets 个聚合桶按等距映射展开成 totalPieces
+// 个格子（一片一格）。totalPieces 无效时保持桶原样。
+func expandBuckets(buckets []uint8, totalPieces int) []uint8 {
+	if len(buckets) == 0 {
+		return nil
+	}
+	if totalPieces <= 0 || totalPieces == len(buckets) {
+		return append([]uint8(nil), buckets...)
+	}
+	out := make([]uint8, totalPieces)
+	for i := range out {
+		out[i] = buckets[i*len(buckets)/totalPieces]
+	}
+	return out
+}
+
+// update 用一次分片采样刷新热力图。后端桶数最多 1024，这里按真实分片总数
+// totalPieces 展开，使马赛克格子总数与实际分片数一致（每桶颜色映射到对应分片）。
+func (m *pieceMosaic) update(buckets []uint8, totalPieces int) {
+	next := expandBuckets(buckets, totalPieces)
 	m.mu.Lock()
-	changed := !slices.Equal(m.buckets, buckets)
+	changed := !slices.Equal(m.buckets, next)
 	if changed {
-		m.buckets = append(m.buckets[:0], buckets...)
+		m.buckets = append(m.buckets[:0], next...)
 		m.version++
 	}
 	m.mu.Unlock()
@@ -187,32 +205,36 @@ func (m *pieceMosaic) generate(w, h int) image.Image {
 		cell = 2
 	}
 
-	// 先按宽度算出每行能放几块,再按需要的行数把格子缩小,保证整幅图
-	// 放得下(放不下的桶会被裁掉,宁可少画也别让格子挤成一团)。
+	// pieceGrid 的 cell 作为绘制边长、步长为 cell+gap，据此算出真实占用高度
+	// 并收缩格子，保证所有格子都能画进画布（不再出现尾部格子被丢弃）。
 	cols, rows, gap := pieceGrid(w, len(buckets), cell)
-	for rows*cell-(rows-1)*gap > h && cell > 2 {
+	for rows*cell+(rows-1)*gap > h && cell > 1 {
 		cell--
 		cols, rows, gap = pieceGrid(w, len(buckets), cell)
 	}
 
-	tile := cell - gap
+	step := cell + gap
+	tile := cell
 	for i, b := range buckets {
 		col := i % cols
 		row := i / cols
-		x := col * (cell + gap)
-		y := row * (cell + gap)
-		if y+tile > h {
+		x := col * step
+		y := row * step
+		if y >= h {
 			break
 		}
-		tw := tile
+		tw, th := tile, tile
 		if x+tw > w {
 			tw = w - x
 		}
-		if tw <= 0 {
+		if y+th > h {
+			th = h - y
+		}
+		if tw <= 0 || th <= 0 {
 			continue
 		}
 		fill.C = heatColor(pal, float64(b)/255)
-		draw.Draw(img, image.Rect(x, y, x+tw, y+tile), fill, image.Point{}, draw.Src)
+		draw.Draw(img, image.Rect(x, y, x+tw, y+th), fill, image.Point{}, draw.Src)
 	}
 	return img
 }

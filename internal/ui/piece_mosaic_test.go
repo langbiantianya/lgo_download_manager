@@ -17,6 +17,7 @@ package ui
 import (
 	"image"
 	"image/color"
+	"math"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -183,7 +184,7 @@ func TestPieceMosaicFillsEveryBucket(t *testing.T) {
 func TestPieceMosaicKeepsBucketCount(t *testing.T) {
 	m := newTestPieceMosaic(pieceTestPalette(), nil)
 	buckets := []uint8{1, 2, 3, 4, 5}
-	m.update(buckets)
+	m.update(buckets, len(buckets))
 	got, _ := m.snapshot()
 	if len(got) != len(buckets) {
 		t.Fatalf("buckets = %d, want %d", len(got), len(buckets))
@@ -199,8 +200,8 @@ func TestPieceMosaicKeepsBucketCount(t *testing.T) {
 // 上一次的尾部桶。
 func TestPieceMosaicShrinksBucketSnapshot(t *testing.T) {
 	m := newTestPieceMosaic(pieceTestPalette(), nil)
-	m.update([]uint8{1, 2, 3, 4, 5})
-	m.update([]uint8{9, 8})
+	m.update([]uint8{1, 2, 3, 4, 5}, 5)
+	m.update([]uint8{9, 8}, 2)
 	got, _ := m.snapshot()
 	if len(got) != 2 || got[0] != 9 || got[1] != 8 {
 		t.Fatalf("buckets = %v, want [9 8]", got)
@@ -214,7 +215,7 @@ func TestPieceMosaicUpdateSkipsIdentical(t *testing.T) {
 	m.mu.Lock()
 	before := m.version
 	m.mu.Unlock()
-	m.update([]uint8{1, 2, 3})
+	m.update([]uint8{1, 2, 3}, 3)
 	m.mu.Lock()
 	after := m.version
 	m.mu.Unlock()
@@ -268,5 +269,49 @@ func TestPieceMosaicGenerateIsSafeForTinyCanvas(t *testing.T) {
 		if img.Bounds().Dx() != size.X || img.Bounds().Dy() != size.Y {
 			t.Errorf("generate(%d,%d) bounds = %v", size.X, size.Y, img.Bounds())
 		}
+	}
+}
+
+func TestPieceMosaicExpandsToRealPieceCount(t *testing.T) {
+	pal := pieceTestPalette()
+	src := make([]uint8, 1024)
+	for i := 0; i < 512; i++ {
+		src[i] = 255
+	}
+	m := newTestPieceMosaic(pal, nil)
+	m.update(src, 2500)
+
+	got, _ := m.snapshot()
+	if len(got) != 2500 {
+		t.Fatalf("展开后格子数 = %d, want 2500", len(got))
+	}
+	for i, v := range got {
+		want := uint8(0)
+		if i < 1250 {
+			want = 255
+		}
+		if v != want {
+			t.Fatalf("格子 %d = %d, want %d", i, v, want)
+		}
+	}
+
+	// 全满数据下最后一个格子必须画在画布上（此前高度收缩不足时尾部会被 break 丢弃）。
+	m.update([]uint8{255}, 2500)
+	const w, h = 560, 180
+	img := m.generate(w, h)
+	cell := int(math.Round(float64(pieceMosaicCell) * m.scale(w)))
+	if cell < 2 {
+		cell = 2
+	}
+	cols, rows, gap := pieceGrid(w, 2500, cell)
+	for rows*cell+(rows-1)*gap > h && cell > 1 {
+		cell--
+		cols, rows, gap = pieceGrid(w, 2500, cell)
+	}
+	step := cell + gap
+	lastX := (2499 % cols) * step
+	lastY := (2499 / cols) * step
+	if got := nrgbaAt(t, img, lastX, lastY); got != pal.success {
+		t.Errorf("最后一个格子像素 = %+v, want %v", got, pal.success)
 	}
 }

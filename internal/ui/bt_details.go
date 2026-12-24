@@ -78,7 +78,8 @@ type btDetailsPanel struct {
 	// buckets,视图建好后再补喂一次。
 	mosaic *pieceMosaic
 	// buckets 是最近一次采样到的分片桶,等 mosaic 建好后补喂。
-	buckets []uint8
+	buckets     []uint8
+	piecesTotal int
 
 	// completeMosaic 是「完整分片热力图」:只画已通过哈希校验的分片,
 	// 与上面的字节进度热力图互补——能看出哪些区域真正拿到了手。
@@ -587,8 +588,8 @@ func (p *btDetailsPanel) update(d *api.BTDetail) {
 	p.updatePeers(d.PeerList, d.Pieces)
 	p.updateTrackers(d.TrackerStatuses, d.Trackers)
 	p.updateFiles(d.Files)
-	p.updatePieces(d.PieceBuckets)
-	p.updateCompletePieces(d.CompletePieceBuckets)
+	p.updatePieces(d.PieceBuckets, d.Pieces)
+	p.updateCompletePieces(d.CompletePieceBuckets, d.Pieces)
 }
 
 // piecesView 在视图里创建分片热力图,并把建好之前采到的桶补喂进去。
@@ -600,20 +601,22 @@ func (p *btDetailsPanel) piecesView() {
 		p.mosaic = m
 	}
 	buckets := append([]uint8(nil), p.buckets...)
+	total := p.piecesTotal
 	p.mu.Unlock()
-	m.update(buckets)
+	m.update(buckets, total)
 	m.content()
 }
 
 // updatePieces 记录最新一次分片采样;热力图还没建好时只存着,等视图来取。
-func (p *btDetailsPanel) updatePieces(buckets []uint8) {
+func (p *btDetailsPanel) updatePieces(buckets []uint8, totalPieces int) {
 	p.mu.Lock()
 	p.buckets = append(p.buckets[:0], buckets...)
+	p.piecesTotal = totalPieces
 	m := p.mosaic
 	snapshot := append([]uint8(nil), p.buckets...)
 	p.mu.Unlock()
 	if m != nil {
-		m.update(snapshot)
+		m.update(snapshot, totalPieces)
 	}
 }
 
@@ -627,21 +630,23 @@ func (p *btDetailsPanel) completePiecesView() {
 		p.completeMosaic = m
 	}
 	buckets := append([]uint8(nil), p.completeBuckets...)
+	total := p.piecesTotal
 	p.mu.Unlock()
-	m.update(buckets)
+	m.update(buckets, total)
 	m.content()
 }
 
 // updateCompletePieces 记录最新一次完整分片采样;热力图还没建好时只存着,
 // 等视图来取。
-func (p *btDetailsPanel) updateCompletePieces(buckets []uint8) {
+func (p *btDetailsPanel) updateCompletePieces(buckets []uint8, totalPieces int) {
 	p.mu.Lock()
 	p.completeBuckets = append(p.completeBuckets[:0], buckets...)
+	p.piecesTotal = totalPieces
 	m := p.completeMosaic
 	snapshot := append([]uint8(nil), p.completeBuckets...)
 	p.mu.Unlock()
 	if m != nil {
-		m.update(snapshot)
+		m.update(snapshot, totalPieces)
 	}
 }
 

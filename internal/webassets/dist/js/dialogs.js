@@ -960,9 +960,10 @@ const DetailDialog = (() => {
     return wrap;
   }
 
-  // heatMap 画 BT 分片桶热力图（值 0-255）。verified 模式画已校验完整分片，
-  // 配色用 --ok 与进度热力图区分（对应桌面端的两张热力图）。
-  function heatMap(buckets, verified) {
+  // heatMap 画 BT 分片热力图（值 0-255）。后端最多传 1024 个聚合桶，
+  // 这里按真实分片总数 totalPieces 展开成「一片一格」，与桌面端格子数一致。
+  // verified 模式画已校验完整分片，配色用 --ok 与进度热力图区分。
+  function heatMap(buckets, verified, totalPieces) {
     // []uint8 经 Go encoding/json 序列化为 base64 字符串，先解码回字节数组。
     if (typeof buckets === 'string') {
       if (!buckets) return null;
@@ -973,8 +974,16 @@ const DetailDialog = (() => {
       }
     }
     if (!buckets || !buckets.length) return null;
+    const total = Number(totalPieces) || 0;
+    let cells = buckets;
+    if (total > 0 && total !== buckets.length) {
+      cells = new Array(total);
+      for (let i = 0; i < total; i++) {
+        cells[i] = buckets[Math.floor((i * buckets.length) / total)];
+      }
+    }
     const wrap = UI.el('div', { class: 'pieces' + (verified ? ' verified' : '') });
-    buckets.forEach((v) => {
+    cells.forEach((v) => {
       const value = Number(v) || 0;
       const cell = UI.el('i', { class: 'piece' });
       if (value >= 255) cell.classList.add('full');
@@ -1142,8 +1151,8 @@ const DetailDialog = (() => {
     ]));
 
     // 进度分片与已校验完整分片并排两张热力图，窄屏自动堆叠。
-    const progressMap = heatMap(detail.piece_buckets, false);
-    const completeMap = heatMap(detail.complete_piece_buckets, true);
+    const progressMap = heatMap(detail.piece_buckets, false, detail.pieces);
+    const completeMap = heatMap(detail.complete_piece_buckets, true, detail.pieces);
     if (progressMap || completeMap) {
       const grid = UI.el('div', { class: 'mosaic-grid' });
       if (progressMap) {
