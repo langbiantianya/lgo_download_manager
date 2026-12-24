@@ -288,11 +288,8 @@ function Invoke-Build([pscustomobject]$Spec) {
         '-X', "lgo_download_manager/internal/version.Commit=$commit",
         '-X', "lgo_download_manager/internal/version.Date=$date"
     ) -join ' '
-    # 独立 UI 只链接 RPC 客户端,不需要版本包;同样使用 windowsgui。
-    $uiLdflags = @(
-        '-s', '-w',
-        '-H', 'windowsgui'
-    ) -join ' '
+    # 独立 UI 的「关于」页直接读 internal/version，需注入与主程序一致的版本信息。
+    $uiLdflags = $ldflags
 
     $env:GOOS = 'windows'
     $env:GOARCH = $Spec.Goarch

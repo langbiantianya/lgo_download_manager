@@ -209,7 +209,7 @@ else
     LDFLAGS+=" -X lgo_download_manager/internal/version.Version=${VERSION}"
     LDFLAGS+=" -X lgo_download_manager/internal/version.Commit=${COMMIT}"
     LDFLAGS+=" -X lgo_download_manager/internal/version.Date=${DATE}"
-    UI_LDFLAGS="-s -w"
+    UI_LDFLAGS="$LDFLAGS"
 
     log_step "go build → bin/${BIN_NAME}-${ARCH}, bin/${UI_BIN_NAME}-${ARCH}, bin/${ENGINE_BIN_NAME}-${ARCH}(CGO_ENABLED=0, 纯 Go)"
     mkdir -p "${REPO_ROOT}/bin"

@@ -340,11 +340,8 @@ function Invoke-Build {
         '-X', "lgo_download_manager/internal/version.Commit=$commit",
         '-X', "lgo_download_manager/internal/version.Date=$date"
     ) -join ' '
-    # 独立 UI 不需要业务侧依赖,也不需要版本包;同样使用 windowsgui。
-    $uiLdflags = @(
-        '-s', '-w',
-        '-H', 'windowsgui'
-    ) -join ' '
+    # 独立 UI 的「关于」页直接读 internal/version，需注入与主程序一致的版本信息。
+    $uiLdflags = $ldflags
 
     # GOARCH 显式给出并与宿主一致;纯 Go 构建,显式关掉 cgo。
     $env:GOOS = 'windows'
