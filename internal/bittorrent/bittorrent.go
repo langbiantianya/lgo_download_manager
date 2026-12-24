@@ -112,6 +112,21 @@ type Config struct {
 	// protocol.PeerProxyFunc()。每次拨号动态解析,仅在用户配置手动代理时
 	// 返回代理地址;nil 表示 peer 连接沿用 anacrolix 默认直连拨号器。
 	PeerProxy func(hostPort string) (*url.URL, error)
+	// Encryption 是协议混淆/加密策略:空串或 preferred 表示优先混淆但
+	// 兼容明文;required 强制加密并拒绝明文;disabled 关闭混淆仅用明文。
+	Encryption string
+	// DisableHTTPTracker / DisableUDPTracker 分别禁用 HTTP(S) 与 UDP tracker。
+	DisableHTTPTracker bool
+	DisableUDPTracker  bool
+	// IPv6Mode 是 IP 协议模式:空串或 dual 表示 IPv4+IPv6 双栈;ipv4 仅
+	// IPv4(禁用 IPv6);ipv6 仅 IPv6(禁用 IPv4)。
+	IPv6Mode string
+	// DisableLSD 禁用本地服务发现(LSD, BEP-14)。
+	DisableLSD bool
+	// DisableUTP 禁用 uTP peer 传输(关闭后仍保留 DHT 用的 UDP socket)。
+	DisableUTP bool
+	// EnableUPnP 允许通过 UPnP/NAT-PMP 在网关上开放 TCP/UDP 监听端口。
+	EnableUPnP bool
 }
 
 // defaultMaxPeersPerTorrent 与 anacrolix/torrent 的
@@ -499,6 +514,43 @@ func (m *Manager) Active() int {
 	return m.active
 }
 
+// applyNetworkSecurityConfig 把加密混淆、IP 协议版本、LSD 与 uTP 开关写进
+// 客户端构造配置。单独成函数便于脱离网络监听做单元测试。
+func applyNetworkSecurityConfig(tc *torrent.ClientConfig, cfg Config) {
+	switch strings.ToLower(strings.TrimSpace(cfg.Encryption)) {
+	case "required":
+		tc.HeaderObfuscationPolicy = torrent.HeaderObfuscationPolicy{
+			Preferred:        true,
+			RequirePreferred: true,
+		}
+	case "disabled":
+		tc.HeaderObfuscationPolicy = torrent.HeaderObfuscationPolicy{
+			Preferred:        false,
+			RequirePreferred: true,
+		}
+	default:
+		tc.HeaderObfuscationPolicy = torrent.HeaderObfuscationPolicy{
+			Preferred:        true,
+			RequirePreferred: false,
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.IPv6Mode)) {
+	case "ipv4":
+		tc.DisableIPv6 = true
+	case "ipv6":
+		tc.DisableIPv4 = true
+	}
+	tc.DisableUTP = cfg.DisableUTP
+	tc.NoDefaultPortForwarding = !cfg.EnableUPnP
+	if cfg.DisableLSD {
+		tc.LocalServiceDiscovery = nil
+	} else {
+		tc.LocalServiceDiscovery = &torrent.LocalServiceDiscoveryConfig{
+			Ip6: strings.ToLower(strings.TrimSpace(cfg.IPv6Mode)) != "ipv4",
+		}
+	}
+}
+
 // startClientLocked 用当前 cfg 创建客户端。调用方须持有 m.mu。
 func (m *Manager) startClientLocked() error {
 	cfg := m.cfg
@@ -506,6 +558,7 @@ func (m *Manager) startClientLocked() error {
 	tc.ListenPort = cfg.ListenPort // 0 => 系统随机分配
 	tc.NoDHT = !cfg.EnableDHT
 	tc.DisablePEX = !cfg.EnablePEX
+	applyNetworkSecurityConfig(tc, cfg)
 	// 客户端层面始终允许做种(Seed=true):是否在下载完成后保留种子上传由
 	// scheduler 依据分享率/同时做种上限决定(keepSeeding/Close)。上游的
 	// config.Seed 只是「愿意无偿上传」的总开关,若它随 SeedRatio 在构造期
@@ -536,9 +589,6 @@ func (m *Manager) startClientLocked() error {
 	if tc.TorrentPeersHighWater <= 0 {
 		tc.TorrentPeersHighWater = defaultTorrentPeersHighWater
 	}
-	// 不主动改路由器配置(UPnP/NAT-PMP):BT 需要用户自行在路由器上做
-	// 端口映射时才开放入站连接,lgdm 不在用户不知情的情况下修改网关设置。
-	tc.NoDefaultPortForwarding = true
 	tc.HTTPProxy = cfg.HTTPProxy
 	if cfg.PeerProxy != nil {
 		// peer 拨号全部交给下面的 proxyDialer 处理（每次拨号按当前代理
@@ -628,7 +678,14 @@ func requiresRestart(old, cfg Config) bool {
 		old.TorrentPeersHighWater != cfg.TorrentPeersHighWater ||
 		strings.Join(old.ExtraTrackers, ",") != strings.Join(cfg.ExtraTrackers, ",") ||
 		(old.HTTPProxy == nil) != (cfg.HTTPProxy == nil) ||
-		(old.PeerProxy == nil) != (cfg.PeerProxy == nil) {
+		(old.PeerProxy == nil) != (cfg.PeerProxy == nil) ||
+		old.Encryption != cfg.Encryption ||
+		old.DisableHTTPTracker != cfg.DisableHTTPTracker ||
+		old.DisableUDPTracker != cfg.DisableUDPTracker ||
+		old.IPv6Mode != cfg.IPv6Mode ||
+		old.DisableLSD != cfg.DisableLSD ||
+		old.DisableUTP != cfg.DisableUTP ||
+		old.EnableUPnP != cfg.EnableUPnP {
 		return true
 	}
 	return false
@@ -985,6 +1042,58 @@ func sanitizeTrackerList(trackers []string) []string {
 	return out
 }
 
+// trackerSchemeAllowed 判断 tracker URL 的协议是否被当前开关允许。
+// 非 HTTP(S)/UDP 的未知协议放行，由上游按既有规则处理。
+func trackerSchemeAllowed(raw string, allowHTTP, allowUDP bool) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return true
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+		return allowHTTP
+	case "udp", "udp4", "udp6":
+		return allowUDP
+	default:
+		return true
+	}
+}
+
+// filterTrackerList 按 HTTP/UDP 协议开关过滤 tracker 列表。
+func filterTrackerList(trackers []string, allowHTTP, allowUDP bool) []string {
+	if allowHTTP && allowUDP {
+		return trackers
+	}
+	out := make([]string, 0, len(trackers))
+	for _, tr := range trackers {
+		if trackerSchemeAllowed(tr, allowHTTP, allowUDP) {
+			out = append(out, tr)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// filterTrackerTiers 按 HTTP/UDP 协议开关过滤 announce-list 分层列表，
+// 并丢弃过滤后变空的层。
+func filterTrackerTiers(tiers [][]string, allowHTTP, allowUDP bool) [][]string {
+	if allowHTTP && allowUDP {
+		return tiers
+	}
+	out := make([][]string, 0, len(tiers))
+	for _, tier := range tiers {
+		if filtered := filterTrackerList(tier, allowHTTP, allowUDP); len(filtered) > 0 {
+			out = append(out, filtered)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // sanitizeTrackerTiers 对 announce-list 的分层结构逐层清理，并丢弃清理后
 // 变空的层。
 func sanitizeTrackerTiers(tiers [][]string) [][]string {
@@ -1034,6 +1143,8 @@ func (m *Manager) addSpec(ctx context.Context, spec *torrent.TorrentSpec, dir st
 			spec.Trackers = append(spec.Trackers, []string{clean})
 		}
 	}
+	spec.Trackers = filterTrackerTiers(spec.Trackers,
+		!m.cfg.DisableHTTPTracker, !m.cfg.DisableUDPTracker)
 	// webseed 先不交给 AddTorrentSpec：它内部会用客户端下载限速器（nil）
 	// 添加 webseed，绕过全局限速；添加成功后单独挂共享下载限速器。
 	webseeds := append([]string(nil), spec.Webseeds...)
@@ -1228,6 +1339,13 @@ func (h *Handle) AddTrackers(trackers []string) {
 		return
 	}
 	clean := sanitizeTrackerList(trackers)
+	if h.m != nil {
+		h.m.mu.Lock()
+		allowHTTP := !h.m.cfg.DisableHTTPTracker
+		allowUDP := !h.m.cfg.DisableUDPTracker
+		h.m.mu.Unlock()
+		clean = filterTrackerList(clean, allowHTTP, allowUDP)
+	}
 	if len(clean) == 0 {
 		return
 	}

@@ -80,6 +80,16 @@ const UI = (() => {
       { value: 'grpc', labelKey: 'settingsRpcGrpc' },
       { value: 'http', labelKey: 'settingsRpcHttp' },
     ],
+    btEncryptionModes: [
+      { value: 'preferred', labelKey: 'settingsBtEncryptionPreferred' },
+      { value: 'required', labelKey: 'settingsBtEncryptionRequired' },
+      { value: 'disabled', labelKey: 'settingsBtEncryptionDisabled' },
+    ],
+    btIPv6Modes: [
+      { value: 'dual', labelKey: 'settingsBtIPv6Dual' },
+      { value: 'ipv4', labelKey: 'settingsBtIPv4Only' },
+      { value: 'ipv6', labelKey: 'settingsBtIPv6Only' },
+    ],
     sorts: [
       { value: 'created_desc', labelKey: 'settingsSortCreatedDesc' },
       { value: 'created_asc', labelKey: 'settingsSortCreatedAsc' },

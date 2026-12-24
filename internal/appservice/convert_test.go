@@ -91,6 +91,8 @@ func TestSettingsRoundTrip(t *testing.T) {
 		BTSeedRatio: 1.5, BTSeedTimeLimitMin: 90, BTMaxSeeding: 10, BTMaxConcurrent: 2,
 		BTTrackers:         "udp://tracker.example:1337",
 		BTMaxUnverifiedMiB: 48, BTMaxPeerReqKiB: 128, BTPeersHighWater: 300,
+		BTEncryption: "required", BTHTTPTracker: false, BTUDPTracker: true,
+		BTIPv6Mode: "ipv6", BTLocalDiscovery: false, BTUTP: true, BTUPnP: false,
 	}
 	got := toAPISettings(src)
 	if got.DefaultSaveDir != "/tmp" || got.TaskSort != api.SortNameAsc ||
@@ -100,6 +102,13 @@ func TestSettingsRoundTrip(t *testing.T) {
 		got.BTMaxUnverifiedMiB != src.BTMaxUnverifiedMiB ||
 		got.BTMaxPeerReqKiB != src.BTMaxPeerReqKiB ||
 		got.BTPeersHighWater != src.BTPeersHighWater ||
+		got.BTEncryption != src.BTEncryption ||
+		got.BTHTTPTracker != src.BTHTTPTracker ||
+		got.BTUDPTracker != src.BTUDPTracker ||
+		got.BTIPv6Mode != src.BTIPv6Mode ||
+		got.BTLocalDiscovery != src.BTLocalDiscovery ||
+		got.BTUTP != src.BTUTP ||
+		got.BTUPnP != src.BTUPnP ||
 		got.LogLevel != "warn" ||
 		!got.StartMinimized || !got.ClipboardWatch || got.PostDownloadAction != "run_script" || got.PostDownloadScript != "/tmp/hook.sh" ||
 		got.MaxRetries != 6 || got.StallTimeoutSec != 90 || got.BTSeedTimeLimitMin != 90 {
@@ -113,6 +122,13 @@ func TestSettingsRoundTrip(t *testing.T) {
 		back.BTMaxUnverifiedMiB != src.BTMaxUnverifiedMiB ||
 		back.BTMaxPeerReqKiB != src.BTMaxPeerReqKiB ||
 		back.BTPeersHighWater != src.BTPeersHighWater ||
+		back.BTEncryption != src.BTEncryption ||
+		back.BTHTTPTracker != src.BTHTTPTracker ||
+		back.BTUDPTracker != src.BTUDPTracker ||
+		back.BTIPv6Mode != src.BTIPv6Mode ||
+		back.BTLocalDiscovery != src.BTLocalDiscovery ||
+		back.BTUTP != src.BTUTP ||
+		back.BTUPnP != src.BTUPnP ||
 		back.LogLevel != "warn" ||
 		!back.StartMinimized || !back.ClipboardWatch || back.PostDownloadAction != "run_script" || back.PostDownloadScript != "/tmp/hook.sh" ||
 		back.MaxRetries != 6 || back.StallTimeoutSec != 90 || back.BTSeedTimeLimitMin != 90 {
@@ -226,6 +242,8 @@ func TestConvertCarriesEveryFieldValue(t *testing.T) {
 				BTPort: 6881, BTMaxPeers: 33, BTDownloadLimitKiB: 64,
 				BTUploadLimitKiB: 32, BTDHT: true, BTPEX: true, BTSeedRatio: 2,
 				BTMaxSeeding: 4, BTMaxConcurrent: 5, BTTrackers: "udp://t:1337",
+				BTEncryption: "required", BTHTTPTracker: true, BTUDPTracker: true,
+				BTIPv6Mode: "ipv4", BTLocalDiscovery: true, BTUTP: true, BTUPnP: true,
 			}
 			return s, toAPISettings(s)
 		}},

@@ -39,6 +39,13 @@ func TestBittorrentConfigFromSettings(t *testing.T) {
 		// 每连接请求缓冲取合法区间内的值(下限 256 KiB,越界会被夹取)。
 		BTMaxPeerReqKiB:  512,
 		BTPeersHighWater: 300,
+		BTEncryption:     "required",
+		BTHTTPTracker:    false,
+		BTUDPTracker:     true,
+		BTIPv6Mode:       "ipv4",
+		BTLocalDiscovery: false,
+		BTUTP:            true,
+		BTUPnP:           true,
 	}
 	cfg := BittorrentConfigFrom(s)
 	if cfg.ListenPort != 51413 {
@@ -78,6 +85,12 @@ func TestBittorrentConfigFromSettings(t *testing.T) {
 	}
 	if cfg.TorrentPeersHighWater != 300 {
 		t.Errorf("TorrentPeersHighWater = %d, want 300", cfg.TorrentPeersHighWater)
+	}
+	if cfg.Encryption != "required" || !cfg.DisableHTTPTracker || cfg.DisableUDPTracker ||
+		cfg.IPv6Mode != "ipv4" || !cfg.DisableLSD || cfg.DisableUTP || !cfg.EnableUPnP {
+		t.Errorf("network options = enc:%q http:%v udp:%v ipv6:%q lsd:%v utp:%v upnp:%v",
+			cfg.Encryption, cfg.DisableHTTPTracker, cfg.DisableUDPTracker,
+			cfg.IPv6Mode, cfg.DisableLSD, cfg.DisableUTP, cfg.EnableUPnP)
 	}
 
 	// MaxPeers 未配置(0)时必须落到默认值,否则客户端会以 0 连接数启动。

@@ -132,6 +132,15 @@ type Settings struct {
 	BTMaxUnverifiedMiB int `json:"bt_max_unverified_mib"`
 	BTMaxPeerReqKiB    int `json:"bt_max_peer_req_kib"`
 	BTPeersHighWater   int `json:"bt_peers_high_water"`
+	// BT 高级网络与安全选项：协议混淆/加密策略、HTTP/UDP tracker 开关、
+	// IPv4/IPv6 模式、本地服务发现（LSD）与 uTP 传输开关。
+	BTEncryption     string `json:"bt_encryption"`
+	BTHTTPTracker    bool   `json:"bt_http_tracker"`
+	BTUDPTracker     bool   `json:"bt_udp_tracker"`
+	BTIPv6Mode       string `json:"bt_ipv6_mode"`
+	BTLocalDiscovery bool   `json:"bt_local_discovery"`
+	BTUTP            bool   `json:"bt_utp"`
+	BTUPnP           bool   `json:"bt_upnp"`
 
 	// 自适应下载策略开关与并发边界（默认开启自适应）。
 	AdaptiveEnabled           bool   `json:"adaptive_enabled"`

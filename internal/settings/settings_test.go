@@ -712,3 +712,23 @@ func TestLogLevelNormalizeAndApply(t *testing.T) {
 		t.Fatal("回落到 info 后不应再放行 Debug")
 	}
 }
+
+func TestNormalizeBTNetworkOptions(t *testing.T) {
+	got := Normalize(store.Settings{
+		BTEncryption: "REQUIRED",
+		BTIPv6Mode:   " IPv6 ",
+	})
+	if got.BTEncryption != store.BTEncryptionRequired || got.BTIPv6Mode != store.BTIPv6Only {
+		t.Fatalf("normalize valid = %q / %q", got.BTEncryption, got.BTIPv6Mode)
+	}
+	got = Normalize(store.Settings{BTEncryption: "bogus", BTIPv6Mode: "ipv5"})
+	if got.BTEncryption != store.DefaultBTEncryption || got.BTIPv6Mode != store.DefaultBTIPv6Mode {
+		t.Fatalf("normalize invalid = %q / %q, want defaults", got.BTEncryption, got.BTIPv6Mode)
+	}
+	var def store.Settings
+	applyDefaults(&def)
+	if def.BTEncryption != store.DefaultBTEncryption || !def.BTHTTPTracker || !def.BTUDPTracker ||
+		def.BTIPv6Mode != store.DefaultBTIPv6Mode || !def.BTLocalDiscovery || !def.BTUTP || !def.BTUPnP {
+		t.Fatalf("first-run defaults = %+v", def)
+	}
+}

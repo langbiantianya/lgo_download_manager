@@ -699,6 +699,13 @@ components:
         bt_max_unverified_mib: { type: integer }
         bt_max_peer_req_kib: { type: integer }
         bt_peers_high_water: { type: integer }
+        bt_encryption: { type: string }
+        bt_http_tracker: { type: boolean }
+        bt_udp_tracker: { type: boolean }
+        bt_ipv6_mode: { type: string }
+        bt_local_discovery: { type: boolean }
+        bt_utp: { type: boolean }
+        bt_upnp: { type: boolean }
         adaptive_enabled: { type: boolean }
         adaptive_concurrency: { type: boolean }
         adaptive_retry: { type: boolean }

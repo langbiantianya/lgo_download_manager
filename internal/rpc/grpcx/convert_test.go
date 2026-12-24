@@ -129,6 +129,8 @@ func TestSettingsRoundTrip(t *testing.T) {
 		BTSeedRatio: 1.5, BTSeedTimeLimitMin: 90, BTMaxSeeding: 10, BTMaxConcurrent: 2,
 		BTTrackers:         "udp://tracker.example:1337",
 		BTMaxUnverifiedMiB: 48, BTMaxPeerReqKiB: 128, BTPeersHighWater: 300,
+		BTEncryption: "required", BTHTTPTracker: true, BTUDPTracker: false,
+		BTIPv6Mode: "ipv4", BTLocalDiscovery: true, BTUTP: false, BTUPnP: true,
 	}
 	got := settingsFromPB(settingsToPB(in))
 	if !reflect.DeepEqual(got, in) {

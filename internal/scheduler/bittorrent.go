@@ -102,6 +102,13 @@ func BittorrentConfigFrom(s store.Settings) bittorrent.Config {
 		MaxUnverifiedBytes:             int64(s.EffectiveBTMaxUnverifiedMiB()) << 20,
 		MaxAllocPeerRequestDataPerConn: s.EffectiveBTMaxPeerReqKiB() << 10,
 		TorrentPeersHighWater:          s.EffectiveBTPeersHighWater(),
+		Encryption:                     s.BTEncryption,
+		DisableHTTPTracker:             !s.BTHTTPTracker,
+		DisableUDPTracker:              !s.BTUDPTracker,
+		IPv6Mode:                       s.BTIPv6Mode,
+		DisableLSD:                     !s.BTLocalDiscovery,
+		DisableUTP:                     !s.BTUTP,
+		EnableUPnP:                     s.BTUPnP,
 		HTTPProxy:                      protocol.HTTPProxyFunc(),
 		PeerProxy:                      protocol.PeerProxyFunc(),
 	}

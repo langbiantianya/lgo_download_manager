@@ -600,6 +600,17 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if err := s.addColumnIfMissing("settings", "bt_peers_high_water", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
+	if err := s.addColumnIfMissing("settings", "bt_encryption", `TEXT NOT NULL DEFAULT 'preferred'`); err != nil {
+		return err
+	}
+	for _, col := range []string{"bt_http_tracker", "bt_udp_tracker", "bt_local_discovery", "bt_utp", "bt_upnp"} {
+		if err := s.addColumnIfMissing("settings", col, `INTEGER NOT NULL DEFAULT 1`); err != nil {
+			return err
+		}
+	}
+	if err := s.addColumnIfMissing("settings", "bt_ipv6_mode", `TEXT NOT NULL DEFAULT 'dual'`); err != nil {
+		return err
+	}
 	// bt_max_uploading 是同时上传的做种任务数上限, 0 是「尚未配置」哨兵。
 	if err := s.addColumnIfMissing("settings", "bt_max_uploading", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
@@ -1730,6 +1741,21 @@ type Settings struct {
 	// anacrolix 默认 500;调低减少地址簿占用,<=0 表示默认值。
 	BTPeersHighWater int
 
+	// BTEncryption 是 BT 协议混淆/加密策略:preferred(优先,兼容明文)、
+	// required(强制,拒绝明文)、disabled(关闭,仅明文)。
+	BTEncryption string
+	// BTHTTPTracker / BTUDPTracker 分别控制 HTTP(S) 与 UDP tracker 是否公告。
+	BTHTTPTracker bool
+	BTUDPTracker  bool
+	// BTIPv6Mode 是 IP 协议模式:dual(IPv4+IPv6)、ipv4(仅 IPv4)、ipv6(仅 IPv6)。
+	BTIPv6Mode string
+	// BTLocalDiscovery 控制本地服务发现(LSD, BEP-14)。
+	BTLocalDiscovery bool
+	// BTUTP 控制是否使用 uTP 作为 peer 传输(关闭后仍保留 DHT 的 UDP socket)。
+	BTUTP bool
+	// BTUPnP 控制是否通过 UPnP/NAT-PMP 在网关上开放入站端口。
+	BTUPnP bool
+
 	// ---- 自适应下载策略 ----
 
 	// AdaptiveEnabled 是自适应总开关；关闭时并发/重试/预算全部退回旧行为。
@@ -1837,6 +1863,17 @@ const (
 	DefaultBTMaxUnverifiedMiB = 32
 	DefaultBTMaxPeerReqKiB    = 256
 	DefaultBTPeersHighWater   = 200
+)
+
+// BT 加密策略与 IPv6 模式的合法取值及默认值。
+const (
+	DefaultBTEncryption  = "preferred"
+	BTEncryptionRequired = "required"
+	BTEncryptionDisabled = "disabled"
+
+	DefaultBTIPv6Mode = "dual"
+	BTIPv4Only        = "ipv4"
+	BTIPv6Only        = "ipv6"
 )
 
 // BT 客户端内存相关参数的**硬下限**。调得比这更低不会更省内存,
@@ -2095,6 +2132,13 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		btMaxUnverified     int
 		btMaxPeerReq        int
 		btPeersHigh         int
+		btEncryption        string
+		btHTTPTracker       int
+		btUDPTracker        int
+		btIPv6Mode          string
+		btLSD               int
+		btUTP               int
+		btUPnP              int
 		btMaxUploading      int
 		btSeedRotateMin     int
 		btSeedMinDwellMin   int
@@ -2174,6 +2218,13 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(remote_tls_cert, ''),
 		COALESCE(remote_tls_key, ''),
 		COALESCE(remote_oauth_config, ''),
+		COALESCE(bt_encryption, 'preferred'),
+		COALESCE(bt_http_tracker, 1),
+		COALESCE(bt_udp_tracker, 1),
+		COALESCE(bt_ipv6_mode, 'dual'),
+		COALESCE(bt_local_discovery, 1),
+		COALESCE(bt_utp, 1),
+		COALESCE(bt_upnp, 1),
 		COALESCE(initialized, 0)
 		FROM settings WHERE id=1`, DefaultRemoteHost, DefaultRemotePort),
 	).Scan(&saveDir, &threads, &minChunk, &ua, &cookies, &passive, &prealloc, &taskSort,
@@ -2187,6 +2238,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		&bandwidthBTDlWeight, &bandwidthBTUlWeight, &bandwidthSchedule,
 		&remoteEnabled, &remoteMode, &remoteHost, &remotePort, &remoteStaticDir,
 		&remoteTLSCert, &remoteTLSKey, &remoteOAuthConfig,
+		&btEncryption, &btHTTPTracker, &btUDPTracker, &btIPv6Mode, &btLSD, &btUTP, &btUPnP,
 		&initialized)
 	if errors.Is(err, sql.ErrNoRows) {
 		// 首次运行：插入一条全零行，以便后续 LoadSettings 能读到。
@@ -2299,6 +2351,13 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		BTMaxUnverifiedMiB:        btMaxUnverified,
 		BTMaxPeerReqKiB:           btMaxPeerReq,
 		BTPeersHighWater:          btPeersHigh,
+		BTEncryption:              btEncryption,
+		BTHTTPTracker:             btHTTPTracker != 0,
+		BTUDPTracker:              btUDPTracker != 0,
+		BTIPv6Mode:                btIPv6Mode,
+		BTLocalDiscovery:          btLSD != 0,
+		BTUTP:                     btUTP != 0,
+		BTUPnP:                    btUPnP != 0,
 		BTMaxUploading:            btMaxUploading,
 		BTSeedRotateMin:           btSeedRotateMin,
 		BTSeedMinDwellMin:         btSeedMinDwellMin,
@@ -2345,8 +2404,9 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		post_download_action, post_download_script, log_level,
 		remote_enabled, remote_mode, remote_host, remote_port, remote_static_dir,
 		remote_tls_cert, remote_tls_key, remote_oauth_config,
+		bt_encryption, bt_http_tracker, bt_udp_tracker, bt_ipv6_mode, bt_local_discovery, bt_utp, bt_upnp,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -2414,6 +2474,13 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			remote_tls_cert=excluded.remote_tls_cert,
 			remote_tls_key=excluded.remote_tls_key,
 			remote_oauth_config=excluded.remote_oauth_config,
+			bt_encryption=excluded.bt_encryption,
+			bt_http_tracker=excluded.bt_http_tracker,
+			bt_udp_tracker=excluded.bt_udp_tracker,
+			bt_ipv6_mode=excluded.bt_ipv6_mode,
+			bt_local_discovery=excluded.bt_local_discovery,
+			bt_utp=excluded.bt_utp,
+			bt_upnp=excluded.bt_upnp,
 			initialized=excluded.initialized`,
 		s2.DefaultSaveDir, s2.DefaultThreads, s2.MinChunkSize,
 		s2.UserAgent, s2.Cookies, boolToInt(s2.FTPPassive), boolToInt(s2.Prealloc),
@@ -2471,6 +2538,13 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		s2.RemoteTLSCert,
 		s2.RemoteTLSKey,
 		s2.RemoteOAuthConfig,
+		s2.BTEncryption,
+		boolToInt(s2.BTHTTPTracker),
+		boolToInt(s2.BTUDPTracker),
+		s2.BTIPv6Mode,
+		boolToInt(s2.BTLocalDiscovery),
+		boolToInt(s2.BTUTP),
+		boolToInt(s2.BTUPnP),
 	)
 	if err != nil {
 		return fmt.Errorf("settings save: %w", err)

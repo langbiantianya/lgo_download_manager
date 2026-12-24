@@ -488,6 +488,48 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		persist()
 	})
 
+	btEncryptionOpts, btEncryptionLabelToVal := btEncryptionOptions()
+	btEncryption := ui.NewSignal(btEncryptionLabel(GlobalSettings.BTEncryption))
+	watchChange(btEncryption, func(lbl string) {
+		if v, ok := btEncryptionLabelToVal[lbl]; ok {
+			GlobalSettings.BTEncryption = v
+			persist()
+		}
+	})
+	btIPv6Opts, btIPv6LabelToVal := btIPv6ModeOptions()
+	btIPv6Mode := ui.NewSignal(btIPv6ModeLabel(GlobalSettings.BTIPv6Mode))
+	watchChange(btIPv6Mode, func(lbl string) {
+		if v, ok := btIPv6LabelToVal[lbl]; ok {
+			GlobalSettings.BTIPv6Mode = v
+			persist()
+		}
+	})
+	btHTTPTracker := ui.NewSignal(GlobalSettings.BTHTTPTracker)
+	watchChange(btHTTPTracker, func(on bool) {
+		GlobalSettings.BTHTTPTracker = on
+		persist()
+	})
+	btUDPTracker := ui.NewSignal(GlobalSettings.BTUDPTracker)
+	watchChange(btUDPTracker, func(on bool) {
+		GlobalSettings.BTUDPTracker = on
+		persist()
+	})
+	btLSD := ui.NewSignal(GlobalSettings.BTLocalDiscovery)
+	watchChange(btLSD, func(on bool) {
+		GlobalSettings.BTLocalDiscovery = on
+		persist()
+	})
+	btUTP := ui.NewSignal(GlobalSettings.BTUTP)
+	watchChange(btUTP, func(on bool) {
+		GlobalSettings.BTUTP = on
+		persist()
+	})
+	btUPnP := ui.NewSignal(GlobalSettings.BTUPnP)
+	watchChange(btUPnP, func(on bool) {
+		GlobalSettings.BTUPnP = on
+		persist()
+	})
+
 	// 做种时间上限:自下载完成起算的分钟数;0 表示不限制。
 	btSeedTimeLimit := ui.NewSignal(fmt.Sprintf("%d", GlobalSettings.BTSeedTimeLimitMin))
 	bindIntSetting(btSeedTimeLimit, 0, maxBTSeedTimeLimitMin, func(n int) {
@@ -1079,6 +1121,27 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			})
 			ui.Field(locales.SettingsLabelBtPEX(), func() {
 				ui.Switch(btPEX, "")
+			})
+			ui.Field(locales.SettingsLabelBtEncryption(), func() {
+				ui.Select(btEncryption, btEncryptionOpts)
+			}).Description(func() string { return locales.SettingsBtNetworkRestartHint() })
+			ui.Field(locales.SettingsLabelBtIPv6Mode(), func() {
+				ui.Select(btIPv6Mode, btIPv6Opts)
+			})
+			ui.Field(locales.SettingsLabelBtHTTPTracker(), func() {
+				ui.Switch(btHTTPTracker, "")
+			})
+			ui.Field(locales.SettingsLabelBtUDPTracker(), func() {
+				ui.Switch(btUDPTracker, "")
+			})
+			ui.Field(locales.SettingsLabelBtLSD(), func() {
+				ui.Switch(btLSD, "")
+			})
+			ui.Field(locales.SettingsLabelBtUTP(), func() {
+				ui.Switch(btUTP, "")
+			})
+			ui.Field(locales.SettingsLabelBtUPnP(), func() {
+				ui.Switch(btUPnP, "")
 			})
 			ui.Field(locales.SettingsLabelBtSeeding(), func() {
 				ui.TextInput(btSeeding).Placeholder(locales.SettingsBtSeedingPlaceholder())

@@ -2371,6 +2371,146 @@ func (msgs Messages) SettingsLabelBtPEX() string {
 	return Catalog.Format(msgs.locale, "settingsLabelBtPEX", nil)
 }
 
+// SettingsLabelBtEncryption says "协议混淆与加密"
+// in the language the app shows.
+func SettingsLabelBtEncryption() string { return In(i18n.Locale()).SettingsLabelBtEncryption() }
+
+// SettingsLabelBtEncryption says "协议混淆与加密"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtEncryption() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtEncryption", nil)
+}
+
+// SettingsBtEncryptionPreferred says "优先混淆/加密（兼容明文）"
+// in the language the app shows.
+func SettingsBtEncryptionPreferred() string { return In(i18n.Locale()).SettingsBtEncryptionPreferred() }
+
+// SettingsBtEncryptionPreferred says "优先混淆/加密（兼容明文）"
+// in the language of msgs.
+func (msgs Messages) SettingsBtEncryptionPreferred() string {
+	return Catalog.Format(msgs.locale, "settingsBtEncryptionPreferred", nil)
+}
+
+// SettingsBtEncryptionRequired says "强制混淆/加密（拒绝明文）"
+// in the language the app shows.
+func SettingsBtEncryptionRequired() string { return In(i18n.Locale()).SettingsBtEncryptionRequired() }
+
+// SettingsBtEncryptionRequired says "强制混淆/加密（拒绝明文）"
+// in the language of msgs.
+func (msgs Messages) SettingsBtEncryptionRequired() string {
+	return Catalog.Format(msgs.locale, "settingsBtEncryptionRequired", nil)
+}
+
+// SettingsBtEncryptionDisabled says "关闭混淆/加密（仅明文）"
+// in the language the app shows.
+func SettingsBtEncryptionDisabled() string { return In(i18n.Locale()).SettingsBtEncryptionDisabled() }
+
+// SettingsBtEncryptionDisabled says "关闭混淆/加密（仅明文）"
+// in the language of msgs.
+func (msgs Messages) SettingsBtEncryptionDisabled() string {
+	return Catalog.Format(msgs.locale, "settingsBtEncryptionDisabled", nil)
+}
+
+// SettingsLabelBtHTTPTracker says "启用 HTTP/HTTPS Tracker"
+// in the language the app shows.
+func SettingsLabelBtHTTPTracker() string { return In(i18n.Locale()).SettingsLabelBtHTTPTracker() }
+
+// SettingsLabelBtHTTPTracker says "启用 HTTP/HTTPS Tracker"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtHTTPTracker() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtHTTPTracker", nil)
+}
+
+// SettingsLabelBtUDPTracker says "启用 UDP Tracker"
+// in the language the app shows.
+func SettingsLabelBtUDPTracker() string { return In(i18n.Locale()).SettingsLabelBtUDPTracker() }
+
+// SettingsLabelBtUDPTracker says "启用 UDP Tracker"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtUDPTracker() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtUDPTracker", nil)
+}
+
+// SettingsLabelBtIPv6Mode says "IP 协议（IPv4 / IPv6）"
+// in the language the app shows.
+func SettingsLabelBtIPv6Mode() string { return In(i18n.Locale()).SettingsLabelBtIPv6Mode() }
+
+// SettingsLabelBtIPv6Mode says "IP 协议（IPv4 / IPv6）"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtIPv6Mode() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtIPv6Mode", nil)
+}
+
+// SettingsBtIPv6Dual says "IPv4 + IPv6 双栈"
+// in the language the app shows.
+func SettingsBtIPv6Dual() string { return In(i18n.Locale()).SettingsBtIPv6Dual() }
+
+// SettingsBtIPv6Dual says "IPv4 + IPv6 双栈"
+// in the language of msgs.
+func (msgs Messages) SettingsBtIPv6Dual() string {
+	return Catalog.Format(msgs.locale, "settingsBtIPv6Dual", nil)
+}
+
+// SettingsBtIPv4Only says "仅 IPv4（禁用 IPv6）"
+// in the language the app shows.
+func SettingsBtIPv4Only() string { return In(i18n.Locale()).SettingsBtIPv4Only() }
+
+// SettingsBtIPv4Only says "仅 IPv4（禁用 IPv6）"
+// in the language of msgs.
+func (msgs Messages) SettingsBtIPv4Only() string {
+	return Catalog.Format(msgs.locale, "settingsBtIPv4Only", nil)
+}
+
+// SettingsBtIPv6Only says "仅 IPv6（禁用 IPv4）"
+// in the language the app shows.
+func SettingsBtIPv6Only() string { return In(i18n.Locale()).SettingsBtIPv6Only() }
+
+// SettingsBtIPv6Only says "仅 IPv6（禁用 IPv4）"
+// in the language of msgs.
+func (msgs Messages) SettingsBtIPv6Only() string {
+	return Catalog.Format(msgs.locale, "settingsBtIPv6Only", nil)
+}
+
+// SettingsLabelBtLSD says "启用本地服务发现（LSD）"
+// in the language the app shows.
+func SettingsLabelBtLSD() string { return In(i18n.Locale()).SettingsLabelBtLSD() }
+
+// SettingsLabelBtLSD says "启用本地服务发现（LSD）"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtLSD() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtLSD", nil)
+}
+
+// SettingsLabelBtUTP says "启用 uTP（UDP 传输）"
+// in the language the app shows.
+func SettingsLabelBtUTP() string { return In(i18n.Locale()).SettingsLabelBtUTP() }
+
+// SettingsLabelBtUTP says "启用 uTP（UDP 传输）"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtUTP() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtUTP", nil)
+}
+
+// SettingsLabelBtUPnP says "启用 UPnP/NAT-PMP 端口转发"
+// in the language the app shows.
+func SettingsLabelBtUPnP() string { return In(i18n.Locale()).SettingsLabelBtUPnP() }
+
+// SettingsLabelBtUPnP says "启用 UPnP/NAT-PMP 端口转发"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtUPnP() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtUPnP", nil)
+}
+
+// SettingsBtNetworkRestartHint says "修改加密、协议或传输选项后，如无活动 BT …"
+// in the language the app shows.
+func SettingsBtNetworkRestartHint() string { return In(i18n.Locale()).SettingsBtNetworkRestartHint() }
+
+// SettingsBtNetworkRestartHint says "修改加密、协议或传输选项后，如无活动 BT …"
+// in the language of msgs.
+func (msgs Messages) SettingsBtNetworkRestartHint() string {
+	return Catalog.Format(msgs.locale, "settingsBtNetworkRestartHint", nil)
+}
+
 // SettingsBtPEXDesc says "启用节点交换（与 peer 互相交换可用节点）"
 // in the language the app shows.
 func SettingsBtPEXDesc() string { return In(i18n.Locale()).SettingsBtPEXDesc() }

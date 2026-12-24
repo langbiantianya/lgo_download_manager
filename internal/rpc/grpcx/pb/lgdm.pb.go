@@ -1930,8 +1930,18 @@ type Settings struct {
 	BtSeedRotateMin int32 `protobuf:"varint,63,opt,name=bt_seed_rotate_min,json=btSeedRotateMin,proto3" json:"bt_seed_rotate_min,omitempty"`
 	// 做种上传最短驻留时间（分钟，0=不保护）。
 	BtSeedMinDwellMin int32 `protobuf:"varint,64,opt,name=bt_seed_min_dwell_min,json=btSeedMinDwellMin,proto3" json:"bt_seed_min_dwell_min,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// BT 高级网络与安全选项：协议混淆/加密策略、HTTP/UDP tracker 开关、
+	// IPv4/IPv6 模式、本地服务发现（LSD）与 uTP 传输开关。
+	BtEncryption     string `protobuf:"bytes,65,opt,name=bt_encryption,json=btEncryption,proto3" json:"bt_encryption,omitempty"`
+	BtHttpTracker    bool   `protobuf:"varint,66,opt,name=bt_http_tracker,json=btHttpTracker,proto3" json:"bt_http_tracker,omitempty"`
+	BtUdpTracker     bool   `protobuf:"varint,67,opt,name=bt_udp_tracker,json=btUdpTracker,proto3" json:"bt_udp_tracker,omitempty"`
+	BtIpv6Mode       string `protobuf:"bytes,68,opt,name=bt_ipv6_mode,json=btIpv6Mode,proto3" json:"bt_ipv6_mode,omitempty"`
+	BtLocalDiscovery bool   `protobuf:"varint,69,opt,name=bt_local_discovery,json=btLocalDiscovery,proto3" json:"bt_local_discovery,omitempty"`
+	BtUtp            bool   `protobuf:"varint,70,opt,name=bt_utp,json=btUtp,proto3" json:"bt_utp,omitempty"`
+	// 是否通过 UPnP/NAT-PMP 在网关上开放入站端口。
+	BtUpnp        bool `protobuf:"varint,71,opt,name=bt_upnp,json=btUpnp,proto3" json:"bt_upnp,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -2410,6 +2420,55 @@ func (x *Settings) GetBtSeedMinDwellMin() int32 {
 		return x.BtSeedMinDwellMin
 	}
 	return 0
+}
+
+func (x *Settings) GetBtEncryption() string {
+	if x != nil {
+		return x.BtEncryption
+	}
+	return ""
+}
+
+func (x *Settings) GetBtHttpTracker() bool {
+	if x != nil {
+		return x.BtHttpTracker
+	}
+	return false
+}
+
+func (x *Settings) GetBtUdpTracker() bool {
+	if x != nil {
+		return x.BtUdpTracker
+	}
+	return false
+}
+
+func (x *Settings) GetBtIpv6Mode() string {
+	if x != nil {
+		return x.BtIpv6Mode
+	}
+	return ""
+}
+
+func (x *Settings) GetBtLocalDiscovery() bool {
+	if x != nil {
+		return x.BtLocalDiscovery
+	}
+	return false
+}
+
+func (x *Settings) GetBtUtp() bool {
+	if x != nil {
+		return x.BtUtp
+	}
+	return false
+}
+
+func (x *Settings) GetBtUpnp() bool {
+	if x != nil {
+		return x.BtUpnp
+	}
+	return false
 }
 
 // RemoteBuiltinConfig 是唯一内置用户的配置快照。
@@ -3785,7 +3844,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x11scheduled_stop_at\x18' \x01(\tR\x0fscheduledStopAt\x12\x14\n" +
 	"\x05group\x18( \x01(\tR\x05group\x12,\n" +
 	"\x12download_limit_kib\x18) \x01(\x05R\x10downloadLimitKib\x12(\n" +
-	"\x10upload_limit_kib\x18* \x01(\x05R\x0euploadLimitKib\"\xd5\x14\n" +
+	"\x10upload_limit_kib\x18* \x01(\x05R\x0euploadLimitKib\"\xc8\x16\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -3862,7 +3921,15 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\rlimit_enabled\x18= \x01(\bR\flimitEnabled\x12(\n" +
 	"\x10bt_max_uploading\x18> \x01(\x05R\x0ebtMaxUploading\x12+\n" +
 	"\x12bt_seed_rotate_min\x18? \x01(\x05R\x0fbtSeedRotateMin\x120\n" +
-	"\x15bt_seed_min_dwell_min\x18@ \x01(\x05R\x11btSeedMinDwellMin\"i\n" +
+	"\x15bt_seed_min_dwell_min\x18@ \x01(\x05R\x11btSeedMinDwellMin\x12#\n" +
+	"\rbt_encryption\x18A \x01(\tR\fbtEncryption\x12&\n" +
+	"\x0fbt_http_tracker\x18B \x01(\bR\rbtHttpTracker\x12$\n" +
+	"\x0ebt_udp_tracker\x18C \x01(\bR\fbtUdpTracker\x12 \n" +
+	"\fbt_ipv6_mode\x18D \x01(\tR\n" +
+	"btIpv6Mode\x12,\n" +
+	"\x12bt_local_discovery\x18E \x01(\bR\x10btLocalDiscovery\x12\x15\n" +
+	"\x06bt_utp\x18F \x01(\bR\x05btUtp\x12\x17\n" +
+	"\abt_upnp\x18G \x01(\bR\x06btUpnp\"i\n" +
 	"\x13RemoteBuiltinConfig\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\x12\x1a\n" +

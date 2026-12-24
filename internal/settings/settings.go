@@ -100,6 +100,8 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 	persisted.BTMaxUnverifiedMiB = persisted.EffectiveBTMaxUnverifiedMiB()
 	persisted.BTMaxPeerReqKiB = persisted.EffectiveBTMaxPeerReqKiB()
 	persisted.BTPeersHighWater = persisted.EffectiveBTPeersHighWater()
+	persisted.BTEncryption = normalizeBTEncryption(persisted.BTEncryption)
+	persisted.BTIPv6Mode = normalizeBTIPv6Mode(persisted.BTIPv6Mode)
 	// Language 归一:非空值折叠到目录里的一种语言,空值/非法值/匹配不到
 	// 的都归一成 "「跟随系统」"(mygo.App.SetLocale 对 "" 就是这么解释的)。
 	// 归一还顺手把过期/未知标签替换成有效值,旧用户升级后不会因 db 里
@@ -189,6 +191,13 @@ func applyDefaults(s *store.Settings) {
 	s.BTMaxUnverifiedMiB = store.DefaultBTMaxUnverifiedMiB
 	s.BTMaxPeerReqKiB = store.DefaultBTMaxPeerReqKiB
 	s.BTPeersHighWater = store.DefaultBTPeersHighWater
+	s.BTEncryption = store.DefaultBTEncryption
+	s.BTHTTPTracker = true
+	s.BTUDPTracker = true
+	s.BTIPv6Mode = store.DefaultBTIPv6Mode
+	s.BTLocalDiscovery = true
+	s.BTUTP = true
+	s.BTUPnP = true
 	// 自适应下载策略首次运行默认开启。
 	s.AdaptiveEnabled = true
 	s.AdaptiveConcurrency = true
@@ -267,6 +276,8 @@ func Normalize(s store.Settings) store.Settings {
 	s.BTMaxUnverifiedMiB = s.EffectiveBTMaxUnverifiedMiB()
 	s.BTMaxPeerReqKiB = s.EffectiveBTMaxPeerReqKiB()
 	s.BTPeersHighWater = s.EffectiveBTPeersHighWater()
+	s.BTEncryption = normalizeBTEncryption(s.BTEncryption)
+	s.BTIPv6Mode = normalizeBTIPv6Mode(s.BTIPv6Mode)
 	s.MaxRetries = s.EffectiveMaxRetries()
 	s.StallTimeoutSec = s.EffectiveStallTimeoutSec()
 	s.AdaptiveMaxConcurrency = s.EffectiveAdaptiveMaxConcurrency()
@@ -282,6 +293,30 @@ func Normalize(s store.Settings) store.Settings {
 	s.BTSeedMinDwellMin = s.EffectiveBTSeedMinDwellMin()
 	s = normalizeRemoteSettings(s)
 	return s
+}
+
+// normalizeBTEncryption 归一 BT 协议混淆/加密策略，未知值落到 preferred。
+func normalizeBTEncryption(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case store.BTEncryptionRequired:
+		return store.BTEncryptionRequired
+	case store.BTEncryptionDisabled:
+		return store.BTEncryptionDisabled
+	default:
+		return store.DefaultBTEncryption
+	}
+}
+
+// normalizeBTIPv6Mode 归一 IP 协议模式，未知值落到 dual 双栈。
+func normalizeBTIPv6Mode(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case store.BTIPv4Only:
+		return store.BTIPv4Only
+	case store.BTIPv6Only:
+		return store.BTIPv6Only
+	default:
+		return store.DefaultBTIPv6Mode
+	}
 }
 
 // normalizeRemoteSettings 归一远程 HTTP 服务配置：模式只认 api/api_static，

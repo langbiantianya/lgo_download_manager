@@ -384,6 +384,16 @@ message Settings {
   int32 bt_seed_rotate_min = 63;
   // 做种上传最短驻留时间（分钟，0=不保护）。
   int32 bt_seed_min_dwell_min = 64;
+  // BT 高级网络与安全选项：协议混淆/加密策略、HTTP/UDP tracker 开关、
+  // IPv4/IPv6 模式、本地服务发现（LSD）与 uTP 传输开关。
+  string bt_encryption = 65;
+  bool bt_http_tracker = 66;
+  bool bt_udp_tracker = 67;
+  string bt_ipv6_mode = 68;
+  bool bt_local_discovery = 69;
+  bool bt_utp = 70;
+  // 是否通过 UPnP/NAT-PMP 在网关上开放入站端口。
+  bool bt_upnp = 71;
 }
 
 // RemoteBuiltinConfig 是唯一内置用户的配置快照。
