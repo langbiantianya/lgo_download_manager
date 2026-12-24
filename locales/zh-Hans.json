@@ -260,7 +260,7 @@
   "timeHoursMinutes": "{h} 小时 {m} 分",
   "settingsLabelBtPort": "监听端口",
   "settingsBtPortPlaceholder": "0 = 由系统随机分配",
-  "settingsLabelBtMaxConcurrent": "BT 同时下载任务数",
+  "settingsLabelBtMaxConcurrent": "同时下载任务数",
   "settingsBtMaxConcurrentPlaceholder": "默认 2",
   "settingsLabelBtDownloadLimit": "下载限速",
   "settingsLabelBtUploadLimit": "上传限速",

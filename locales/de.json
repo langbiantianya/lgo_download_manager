@@ -212,7 +212,7 @@
   "timeHoursMinutes": "{h} Std. {m} Min.",
   "settingsLabelBtPort": "Listen-Port",
   "settingsBtPortPlaceholder": "0 = zufälliger Port",
-  "settingsLabelBtMaxConcurrent": "BT max. gleichzeitige Downloads",
+  "settingsLabelBtMaxConcurrent": "Max. gleichzeitige Downloads",
   "settingsBtMaxConcurrentPlaceholder": "Standard 2",
   "settingsLabelBtDownloadLimit": "Download-Limit",
   "settingsLabelBtUploadLimit": "Upload-Limit",

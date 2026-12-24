@@ -2193,11 +2193,11 @@ func (msgs Messages) SettingsBtPortPlaceholder() string {
 	return Catalog.Format(msgs.locale, "settingsBtPortPlaceholder", nil)
 }
 
-// SettingsLabelBtMaxConcurrent says "BT 同时下载任务数"
+// SettingsLabelBtMaxConcurrent says "同时下载任务数"
 // in the language the app shows.
 func SettingsLabelBtMaxConcurrent() string { return In(i18n.Locale()).SettingsLabelBtMaxConcurrent() }
 
-// SettingsLabelBtMaxConcurrent says "BT 同时下载任务数"
+// SettingsLabelBtMaxConcurrent says "同时下载任务数"
 // in the language of msgs.
 func (msgs Messages) SettingsLabelBtMaxConcurrent() string {
 	return Catalog.Format(msgs.locale, "settingsLabelBtMaxConcurrent", nil)

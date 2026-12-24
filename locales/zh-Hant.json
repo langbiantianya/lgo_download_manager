@@ -212,7 +212,7 @@
   "timeHoursMinutes": "{h} 小時 {m} 分",
   "settingsLabelBtPort": "監聽連接埠",
   "settingsBtPortPlaceholder": "0 = 由系統隨機分配",
-  "settingsLabelBtMaxConcurrent": "BT 同時下載任務數",
+  "settingsLabelBtMaxConcurrent": "同時下載任務數",
   "settingsBtMaxConcurrentPlaceholder": "預設 2",
   "settingsLabelBtDownloadLimit": "下載限速",
   "settingsLabelBtUploadLimit": "上傳限速",

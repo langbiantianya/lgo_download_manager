@@ -212,7 +212,7 @@
   "timeHoursMinutes": "{h} ч {m} мин",
   "settingsLabelBtPort": "Порт прослушивания",
   "settingsBtPortPlaceholder": "0 = случайный порт",
-  "settingsLabelBtMaxConcurrent": "Одновременных загрузок BT",
+  "settingsLabelBtMaxConcurrent": "Одновременных загрузок",
   "settingsBtMaxConcurrentPlaceholder": "По умолчанию 2",
   "settingsLabelBtDownloadLimit": "Ограничение скачивания",
   "settingsLabelBtUploadLimit": "Ограничение отдачи",

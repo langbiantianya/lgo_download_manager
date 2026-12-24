@@ -212,7 +212,7 @@
   "timeHoursMinutes": "{h}時間 {m}分",
   "settingsLabelBtPort": "待ち受けポート",
   "settingsBtPortPlaceholder": "0 = ランダムに割り当て",
-  "settingsLabelBtMaxConcurrent": "BT 同時ダウンロード数",
+  "settingsLabelBtMaxConcurrent": "同時ダウンロード数",
   "settingsBtMaxConcurrentPlaceholder": "既定 2",
   "settingsLabelBtDownloadLimit": "ダウンロード制限",
   "settingsLabelBtUploadLimit": "アップロード制限",
