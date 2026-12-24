@@ -600,6 +600,18 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if err := s.addColumnIfMissing("settings", "bt_peers_high_water", `INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return err
 	}
+	// bt_max_uploading 是同时上传的做种任务数上限, 0 是「尚未配置」哨兵。
+	if err := s.addColumnIfMissing("settings", "bt_max_uploading", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	// bt_seed_rotate_min / bt_seed_min_dwell_min: -1 是迁移哨兵, 0 是
+	// 合法值(分别表示关闭轮换、不保护), 老库升级后落到默认值。
+	if err := s.addColumnIfMissing("settings", "bt_seed_rotate_min", `INTEGER NOT NULL DEFAULT -1`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("settings", "bt_seed_min_dwell_min", `INTEGER NOT NULL DEFAULT -1`); err != nil {
+		return err
+	}
 	// 自适应下载策略开关与并发边界。布尔列默认 1（默认开启），
 	// 旧库升级后老用户体验与「计划默认开启」一致；整数列 0 由
 	// settings.Load / Effective* 落到默认值。
@@ -1680,9 +1692,21 @@ type Settings struct {
 	// 0 表示不限制；手动恢复做种不受该上限约束。
 	BTSeedTimeLimitMin int
 
-	// BTMaxSeeding 是同时保持上传的做种任务数上限。<=0 表示使用默认值,
-	// 分享率为 0 时仍完全不做种。
+	// BTMaxSeeding 是自动做种的并发名额上限(只统计非 force 种子)。
+	// <=0 表示使用默认值, 分享率为 0 时仍完全不做种。
 	BTMaxSeeding int
+
+	// BTMaxUploading 是同时上传的做种任务数上限, 统计全部种子(含手动
+	// 恢复做种的 force 种子)。<=0 表示使用默认值。
+	BTMaxUploading int
+
+	// BTSeedRotateMin 是做种上传名额的轮换间隔(分钟)。0 表示关闭轮换,
+	// 退回先进先出的队列语义; -1 是旧库迁移哨兵(落到默认值)。
+	BTSeedRotateMin int
+
+	// BTSeedMinDwellMin 是最短驻留时间(分钟): 刚被选中上传的种子在
+	// 此时间内不会被轮换换下。0 表示不保护; -1 是旧库迁移哨兵。
+	BTSeedMinDwellMin int
 
 	// BTMaxConcurrent 是 BT 任务专用的同时下载上限。<=0 表示使用默认值。
 	BTMaxConcurrent int
@@ -1785,6 +1809,22 @@ const DefaultBTSeedRatio = 2.0
 
 // DefaultBTMaxSeeding 是同时做种任务数的兜底默认值。
 const DefaultBTMaxSeeding = 2
+
+// DefaultBTMaxUploading 是同时上传的做种任务数兜底默认值。
+const DefaultBTMaxUploading = 2
+
+// DefaultBTSeedRotateMin 是做种上传名额轮换间隔的兜底默认值(分钟)。
+const DefaultBTSeedRotateMin = 10
+
+// DefaultBTSeedMinDwellMin 是最短驻留时间的兜底默认值(分钟)。
+const DefaultBTSeedMinDwellMin = 3
+
+// 做种上传名额轮换相关参数的允许范围。上限防止手滑填出离谱的值。
+const (
+	MaxBTMaxUploading    = 64
+	MaxBTSeedRotateMin   = 24 * 60
+	MaxBTSeedMinDwellMin = 60
+)
 
 // DefaultBTMaxConcurrent 是 BTMaxConcurrent 未配置时的兜底值。
 const DefaultBTMaxConcurrent = 2
@@ -1925,6 +1965,42 @@ func (s Settings) EffectiveBTMaxSeeding() int {
 	return s.BTMaxSeeding
 }
 
+// EffectiveBTMaxUploading 返回同时上传做种任务数的有效值:<=0 视为默认,
+// 超出上限时夹到 MaxBTMaxUploading。
+func (s Settings) EffectiveBTMaxUploading() int {
+	if s.BTMaxUploading <= 0 {
+		return DefaultBTMaxUploading
+	}
+	if s.BTMaxUploading > MaxBTMaxUploading {
+		return MaxBTMaxUploading
+	}
+	return s.BTMaxUploading
+}
+
+// EffectiveBTSeedRotateMin 返回轮换间隔的有效值(分钟):<0 视为默认,
+// 0 表示关闭轮换,超出上限时夹到 MaxBTSeedRotateMin。
+func (s Settings) EffectiveBTSeedRotateMin() int {
+	if s.BTSeedRotateMin < 0 {
+		return DefaultBTSeedRotateMin
+	}
+	if s.BTSeedRotateMin > MaxBTSeedRotateMin {
+		return MaxBTSeedRotateMin
+	}
+	return s.BTSeedRotateMin
+}
+
+// EffectiveBTSeedMinDwellMin 返回最短驻留时间的有效值(分钟):<0 视为
+// 默认,0 表示不保护,超出上限时夹到 MaxBTSeedMinDwellMin。
+func (s Settings) EffectiveBTSeedMinDwellMin() int {
+	if s.BTSeedMinDwellMin < 0 {
+		return DefaultBTSeedMinDwellMin
+	}
+	if s.BTSeedMinDwellMin > MaxBTSeedMinDwellMin {
+		return MaxBTSeedMinDwellMin
+	}
+	return s.BTSeedMinDwellMin
+}
+
 // EffectiveBTMaxPeers 返回 BTMaxPeers 的有效值:<=0 视为默认。
 func (s Settings) EffectiveBTMaxPeers() int {
 	if s.BTMaxPeers <= 0 {
@@ -2019,6 +2095,9 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		btMaxUnverified     int
 		btMaxPeerReq        int
 		btPeersHigh         int
+		btMaxUploading      int
+		btSeedRotateMin     int
+		btSeedMinDwellMin   int
 		adaptiveEnabled     int
 		adaptiveConc        int
 		adaptiveRetry       int
@@ -2074,6 +2153,9 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(bt_max_unverified_mib, 0),
 		COALESCE(bt_max_peer_req_kib, 0),
 		COALESCE(bt_peers_high_water, 0),
+		COALESCE(bt_max_uploading, 0),
+		COALESCE(bt_seed_rotate_min, -1),
+		COALESCE(bt_seed_min_dwell_min, -1),
 		COALESCE(adaptive_enabled, 1),
 		COALESCE(adaptive_concurrency, 1),
 		COALESCE(adaptive_retry, 1),
@@ -2099,6 +2181,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		&lightMode, &maxConc, &maxRetries, &stallTimeoutSec, &autoStart, &startMinimized, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &clipboardWatch, &postDownloadAction, &postDownloadScript, &logLevel, &language, &rpcTransport,
 		&btPort, &btMaxPeers, &btDlLimit, &btUlLimit, &btDHT, &btPEX, &btSeedRatio, &btSeedTimeLimit, &btMaxSeeding, &btMaxConcurrent, &btTrackers,
 		&btMaxUnverified, &btMaxPeerReq, &btPeersHigh,
+		&btMaxUploading, &btSeedRotateMin, &btSeedMinDwellMin,
 		&adaptiveEnabled, &adaptiveConc, &adaptiveRetry, &multiSource, &bandwidthBroker,
 		&adaptiveMinConc, &adaptiveMaxConc,
 		&bandwidthBTDlWeight, &bandwidthBTUlWeight, &bandwidthSchedule,
@@ -2133,6 +2216,15 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 	}
 	if btSeedTimeLimit < 0 {
 		btSeedTimeLimit = 0
+	}
+	if btMaxUploading < 0 {
+		btMaxUploading = DefaultBTMaxUploading
+	}
+	if btSeedRotateMin < 0 {
+		btSeedRotateMin = DefaultBTSeedRotateMin
+	}
+	if btSeedMinDwellMin < 0 {
+		btSeedMinDwellMin = DefaultBTSeedMinDwellMin
 	}
 	// 内存相关参数夹到 [Min, Max]:库里可能存着旧版本写入的越界值
 	// (或被其它客户端直接改过),不能让它们原样流到 BT 客户端。
@@ -2207,6 +2299,9 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		BTMaxUnverifiedMiB:        btMaxUnverified,
 		BTMaxPeerReqKiB:           btMaxPeerReq,
 		BTPeersHighWater:          btPeersHigh,
+		BTMaxUploading:            btMaxUploading,
+		BTSeedRotateMin:           btSeedRotateMin,
+		BTSeedMinDwellMin:         btSeedMinDwellMin,
 		AdaptiveEnabled:           adaptiveEnabled != 0,
 		AdaptiveConcurrency:       adaptiveConc != 0,
 		AdaptiveRetry:             adaptiveRetry != 0,
@@ -2242,6 +2337,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		language, rpc_transport, bt_port, bt_max_peers, bt_download_limit, bt_upload_limit,
 		bt_dht, bt_pex, bt_seeding, bt_seed_ratio, bt_seed_time_limit_min, bt_max_seeding, bt_max_concurrent, bt_trackers,
 		bt_max_unverified_mib, bt_max_peer_req_kib, bt_peers_high_water,
+		bt_max_uploading, bt_seed_rotate_min, bt_seed_min_dwell_min,
 		adaptive_enabled, adaptive_concurrency, adaptive_retry, multi_source, bandwidth_broker,
 		adaptive_min_concurrency, adaptive_max_concurrency,
 		bandwidth_bt_download_weight, bandwidth_bt_upload_weight, bandwidth_schedule,
@@ -2250,7 +2346,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		remote_enabled, remote_mode, remote_host, remote_port, remote_static_dir,
 		remote_tls_cert, remote_tls_key, remote_oauth_config,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -2290,6 +2386,9 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			bt_max_unverified_mib=excluded.bt_max_unverified_mib,
 			bt_max_peer_req_kib=excluded.bt_max_peer_req_kib,
 			bt_peers_high_water=excluded.bt_peers_high_water,
+			bt_max_uploading=excluded.bt_max_uploading,
+			bt_seed_rotate_min=excluded.bt_seed_rotate_min,
+			bt_seed_min_dwell_min=excluded.bt_seed_min_dwell_min,
 			adaptive_enabled=excluded.adaptive_enabled,
 			adaptive_concurrency=excluded.adaptive_concurrency,
 			adaptive_retry=excluded.adaptive_retry,
@@ -2344,6 +2443,9 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		s2.BTMaxUnverifiedMiB,
 		s2.BTMaxPeerReqKiB,
 		s2.BTPeersHighWater,
+		s2.BTMaxUploading,
+		s2.BTSeedRotateMin,
+		s2.BTSeedMinDwellMin,
 		boolToInt(s2.AdaptiveEnabled),
 		boolToInt(s2.AdaptiveConcurrency),
 		boolToInt(s2.AdaptiveRetry),

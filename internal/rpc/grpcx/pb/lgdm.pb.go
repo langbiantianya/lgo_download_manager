@@ -1923,9 +1923,15 @@ type Settings struct {
 	RemoteTlsCert     string `protobuf:"bytes,59,opt,name=remote_tls_cert,json=remoteTlsCert,proto3" json:"remote_tls_cert,omitempty"`
 	RemoteTlsKey      string `protobuf:"bytes,60,opt,name=remote_tls_key,json=remoteTlsKey,proto3" json:"remote_tls_key,omitempty"`
 	// 是否应用全局限速配置（配置数值本身持久化保存，关闭仅不应用）。
-	LimitEnabled  bool `protobuf:"varint,61,opt,name=limit_enabled,json=limitEnabled,proto3" json:"limit_enabled,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	LimitEnabled bool `protobuf:"varint,61,opt,name=limit_enabled,json=limitEnabled,proto3" json:"limit_enabled,omitempty"`
+	// 同时上传的做种任务数上限（含手动恢复做种的种子）。
+	BtMaxUploading int32 `protobuf:"varint,62,opt,name=bt_max_uploading,json=btMaxUploading,proto3" json:"bt_max_uploading,omitempty"`
+	// 做种上传名额轮换间隔（分钟，0=关闭轮换）。
+	BtSeedRotateMin int32 `protobuf:"varint,63,opt,name=bt_seed_rotate_min,json=btSeedRotateMin,proto3" json:"bt_seed_rotate_min,omitempty"`
+	// 做种上传最短驻留时间（分钟，0=不保护）。
+	BtSeedMinDwellMin int32 `protobuf:"varint,64,opt,name=bt_seed_min_dwell_min,json=btSeedMinDwellMin,proto3" json:"bt_seed_min_dwell_min,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -2383,6 +2389,27 @@ func (x *Settings) GetLimitEnabled() bool {
 		return x.LimitEnabled
 	}
 	return false
+}
+
+func (x *Settings) GetBtMaxUploading() int32 {
+	if x != nil {
+		return x.BtMaxUploading
+	}
+	return 0
+}
+
+func (x *Settings) GetBtSeedRotateMin() int32 {
+	if x != nil {
+		return x.BtSeedRotateMin
+	}
+	return 0
+}
+
+func (x *Settings) GetBtSeedMinDwellMin() int32 {
+	if x != nil {
+		return x.BtSeedMinDwellMin
+	}
+	return 0
 }
 
 // RemoteBuiltinConfig 是唯一内置用户的配置快照。
@@ -3758,7 +3785,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x11scheduled_stop_at\x18' \x01(\tR\x0fscheduledStopAt\x12\x14\n" +
 	"\x05group\x18( \x01(\tR\x05group\x12,\n" +
 	"\x12download_limit_kib\x18) \x01(\x05R\x10downloadLimitKib\x12(\n" +
-	"\x10upload_limit_kib\x18* \x01(\x05R\x0euploadLimitKib\"\xcc\x13\n" +
+	"\x10upload_limit_kib\x18* \x01(\x05R\x0euploadLimitKib\"\xd5\x14\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -3832,7 +3859,10 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x13remote_oauth_config\x18: \x01(\tR\x11remoteOauthConfig\x12&\n" +
 	"\x0fremote_tls_cert\x18; \x01(\tR\rremoteTlsCert\x12$\n" +
 	"\x0eremote_tls_key\x18< \x01(\tR\fremoteTlsKey\x12#\n" +
-	"\rlimit_enabled\x18= \x01(\bR\flimitEnabled\"i\n" +
+	"\rlimit_enabled\x18= \x01(\bR\flimitEnabled\x12(\n" +
+	"\x10bt_max_uploading\x18> \x01(\x05R\x0ebtMaxUploading\x12+\n" +
+	"\x12bt_seed_rotate_min\x18? \x01(\x05R\x0fbtSeedRotateMin\x120\n" +
+	"\x15bt_seed_min_dwell_min\x18@ \x01(\x05R\x11btSeedMinDwellMin\"i\n" +
 	"\x13RemoteBuiltinConfig\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\x12\x1a\n" +

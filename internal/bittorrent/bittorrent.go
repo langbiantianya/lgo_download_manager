@@ -76,8 +76,18 @@ type Config struct {
 	// SeedTimeLimit 是单个任务自下载完成起的最长做种时长;<=0 不限制。
 	// 手动恢复做种不受该上限约束。
 	SeedTimeLimit time.Duration
-	// MaxSeeding 是 scheduler 允许同时上传的做种任务数。
+	// MaxSeeding 是 scheduler 允许同时上传的自动做种任务数(不含手动
+	// 恢复做种的 force 种子)。
 	MaxSeeding int
+	// MaxUploading 是 scheduler 允许同时上传的做种任务数上限(含 force
+	// 种子);<=0 时 scheduler 退回 MaxSeeding。
+	MaxUploading int
+	// SeedRotateMin 是做种上传名额的轮换间隔(分钟);0 表示关闭轮换,
+	// 退回先进先出的队列语义。
+	SeedRotateMin int
+	// SeedMinDwellMin 是最短驻留时间(分钟):刚被选中上传的种子在此时间
+	// 内不会被轮换换下;0 表示不保护。
+	SeedMinDwellMin int
 	// MaxConcurrentTasks 是 scheduler 允许同时运行的 BT 任务数;
 	// 该值不参与底层客户端构造,仅随配置一起传递。
 	MaxConcurrentTasks int
@@ -1118,6 +1128,30 @@ func (h *Handle) UploadedData() int64 {
 	}
 	stats := h.t.Stats()
 	return stats.BytesWrittenData.Int64()
+}
+
+// SwarmStats 是种子的 swarm 轻量统计,供调度器计算做种轮换权重使用。
+type SwarmStats struct {
+	// ActivePeers 是已建立的连接数;TotalPeers 是 tracker/DHT 报告的
+	// 候选 peer 总数;ConnectedSeeders 是其中已连接的做种者。
+	ActivePeers      int
+	TotalPeers       int
+	ConnectedSeeders int
+}
+
+// SwarmStats 读取该种子当前的 swarm 统计。与 Snapshot/Detail 不同,它只
+// 读 Torrent.Stats() 的计数,不遍历文件表、不生成分片桶与 peer 列表,
+// 适合按轮换周期对全部种子调用。
+func (h *Handle) SwarmStats() SwarmStats {
+	if h == nil || h.closed.Load() || h.t == nil {
+		return SwarmStats{}
+	}
+	st := h.t.Stats()
+	return SwarmStats{
+		ActivePeers:      st.ActivePeers,
+		TotalPeers:       st.TotalPeers,
+		ConnectedSeeders: st.ConnectedSeeders,
+	}
 }
 
 // Done 在句柄关闭后关闭,供做种监控 goroutine 退出。

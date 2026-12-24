@@ -691,6 +691,9 @@ components:
         bt_seed_ratio: { type: number }
         bt_seed_time_limit_min: { type: integer }
         bt_max_seeding: { type: integer }
+        bt_max_uploading: { type: integer }
+        bt_seed_rotate_min: { type: integer }
+        bt_seed_min_dwell_min: { type: integer }
         bt_max_concurrent: { type: integer }
         bt_trackers: { type: string }
         bt_max_unverified_mib: { type: integer }

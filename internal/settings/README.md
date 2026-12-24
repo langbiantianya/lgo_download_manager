@@ -77,7 +77,10 @@
 | --- | --- | --- |
 | BT listen port | 首次启动自动选择 | BT 监听端口；0 表示每次随机分配 |
 | BT max concurrent | 2 | BT 同时下载上限，与全局并发上限独立 |
-| BT max seeding | 2 | 同时做种上限 |
+| BT max seeding | 2 | 自动做种可占用的上传名额上限（不含手动恢复做种） |
+| BT max uploading | 2 | 同时上传的做种任务数上限（含手动恢复做种） |
+| BT seed rotate interval | 10 | 做种上传名额轮换间隔（分钟）；0 表示关闭轮换、退回 FIFO |
+| BT seed min dwell | 3 | 最短驻留时间（分钟）：刚入选的种子在该时间内不被换下；0 不保护 |
 | BT seeding ratio | 2 | 分享率上限；0 表示下载完成后不做种 |
 | BT seeding time limit | 0 | 单个任务自下载完成起最长做种分钟数；0 不限制，手动恢复做种不受限 |
 | BT max peers | 50 | 单种子最大已连接 peer 数，上限 1000 |

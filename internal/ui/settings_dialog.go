@@ -430,6 +430,24 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 		GlobalSettings.BTMaxSeeding = n
 	}, persist)
 
+	// 同时上传的做种任务数上限(含手动恢复做种的种子)。
+	btMaxUploading := ui.NewSignal(fmt.Sprintf("%d", effectiveBTMaxUploading(GlobalSettings)))
+	bindIntSetting(btMaxUploading, 1, maxBTMaxUploading, func(n int) {
+		GlobalSettings.BTMaxUploading = n
+	}, persist)
+
+	// 做种上传名额的轮换间隔(分钟):0 表示关闭轮换,退回 FIFO。
+	btSeedRotate := ui.NewSignal(fmt.Sprintf("%d", effectiveBTSeedRotateMin(GlobalSettings)))
+	bindIntSetting(btSeedRotate, 0, maxBTSeedRotateMin, func(n int) {
+		GlobalSettings.BTSeedRotateMin = n
+	}, persist)
+
+	// 做种最短驻留时间(分钟):0 表示不保护。
+	btSeedDwell := ui.NewSignal(fmt.Sprintf("%d", effectiveBTSeedMinDwellMin(GlobalSettings)))
+	bindIntSetting(btSeedDwell, 0, maxBTSeedMinDwellMin, func(n int) {
+		GlobalSettings.BTSeedMinDwellMin = n
+	}, persist)
+
 	// 每任务最大连接数(留空/0 表示使用默认值)。
 	btPeers := ui.NewSignal(fmt.Sprintf("%d", effectiveBTMaxPeers(GlobalSettings)))
 	bindIntSetting(btPeers, 1, maxBTPeers, func(n int) {
@@ -1053,6 +1071,15 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 			})
 			ui.Field(locales.SettingsLabelBtMaxSeeding(), func() {
 				ui.TextInput(btMaxSeeding).Placeholder(locales.SettingsBtMaxSeedingPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelBtMaxUploading(), func() {
+				ui.TextInput(btMaxUploading).Placeholder(locales.SettingsBtMaxUploadingPlaceholder())
+			})
+			ui.Field(locales.SettingsLabelBtSeedRotate(), func() {
+				ui.TextInput(btSeedRotate).Placeholder(locales.SettingsBtSeedRotatePlaceholder())
+			})
+			ui.Field(locales.SettingsLabelBtSeedMinDwell(), func() {
+				ui.TextInput(btSeedDwell).Placeholder(locales.SettingsBtSeedMinDwellPlaceholder())
 			})
 			ui.Field(locales.SettingsLabelBtPeers(), func() {
 				ui.TextInput(btPeers).Placeholder(locales.SettingsBtPeersPlaceholder())

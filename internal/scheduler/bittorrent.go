@@ -10,6 +10,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"math/rand"
 	"net/url"
 	"os"
 	"path"
@@ -37,6 +39,30 @@ const btMetadataLogEvery = 30 * time.Second
 // 向 peer 上传已有的分片,这段上传量属于任务的历史,中途崩溃不能丢;
 // 间隔太长会丢太多,太短则写库太频繁。
 const btUploadPersistEvery = 15 * time.Second
+
+// seedRotateCheckEvery 是做种轮换的检查周期。轮换间隔本身由设置
+// BTSeedRotateMin(分钟)决定,这里只负责周期性检查是否到点,粒度无需太细。
+const seedRotateCheckEvery = 15 * time.Second
+
+// 做种轮换权重各因子的取值边界。每个因子都是「越大越优先」的正数,
+// 夹取可以避免单一因子把权重压到 0 或拉到极端值。
+const (
+	seedColdMax    = 3.0  // coldFactor 的最大加成
+	seedRatioMax   = 3.0  // ratioFactor 的最大加成
+	seedSkipStep   = 0.5  // 每连续轮空一次增加的权重
+	seedSkipCap    = 8    // 轮空计数参与加权的上限
+	seedAgingMax   = 5.0  // agingFactor 的上限
+	seedDemandMin  = 0.25 // 无人下载时的最低需求权重(不降到 0)
+	seedDemandFull = 2.0  // 达到多少下载者时需求权重为 1
+	seedForceBonus = 2.0  // 手动恢复做种的权重加成
+)
+
+// seedClock 与 seedRandFloat 可在测试中替换,使做种轮换不依赖真实时间与
+// 真随机数。生产环境沿用 time.Now 与 math/rand 的全局源(并发安全)。
+var (
+	seedClock     = time.Now
+	seedRandFloat = rand.Float64
+)
 
 // startSeedMonitor 可在测试中替换,避免用零值句柄启动真实分享率轮询。
 // 在 init 中赋值以避开 monitor→dropSeedIf→promoteSeedQueue→本变量的
@@ -67,6 +93,9 @@ func BittorrentConfigFrom(s store.Settings) bittorrent.Config {
 		SeedRatio:          s.BTSeedRatio,
 		SeedTimeLimit:      time.Duration(s.BTSeedTimeLimitMin) * time.Minute,
 		MaxSeeding:         s.EffectiveBTMaxSeeding(),
+		MaxUploading:       s.EffectiveBTMaxUploading(),
+		SeedRotateMin:      s.EffectiveBTSeedRotateMin(),
+		SeedMinDwellMin:    s.EffectiveBTSeedMinDwellMin(),
 		MaxConcurrentTasks: s.EffectiveBTMaxConcurrent(),
 		ExtraTrackers:      SplitTrackers(s.BTTrackers),
 		// 内存相关参数:设置层存 MiB/KiB/个数,这里换算成上游的字节数。
@@ -581,11 +610,7 @@ func (s *Scheduler) keepSeedingMode(taskID string, h *bittorrent.Handle, total, 
 // keepSeedingAt 与 keepSeedingMode 相同，但显式指定做种起始时间，便于
 // 测试覆盖时间上限与跨重启计时。
 func (s *Scheduler) keepSeedingAt(taskID string, h *bittorrent.Handle, total, baseUploaded int64, force bool, startedAt time.Time) bool {
-	s.btMu.Lock()
-	ratio := s.btCfg.SeedRatio
-	limit := s.btCfg.MaxSeeding
-	timeLimit := s.btCfg.SeedTimeLimit
-	s.btMu.Unlock()
+	autoCap, totalCap, ratio, timeLimit := s.seedCaps()
 	if total <= 0 {
 		return false
 	}
@@ -596,9 +621,6 @@ func (s *Scheduler) keepSeedingAt(taskID string, h *bittorrent.Handle, total, ba
 		if seedTimeLimitReached(startedAt, timeLimit) {
 			return false
 		}
-	}
-	if limit <= 0 {
-		limit = store.DefaultBTMaxSeeding
 	}
 	// 会话基数同步给上传量记账:详情面板与分享率都用它做基数,恢复做种
 	// 时带上库里已持久化的累计上传量,不会从零重新统计。
@@ -621,26 +643,98 @@ func (s *Scheduler) keepSeedingAt(taskID string, h *bittorrent.Handle, total, ba
 		downloadLimitKiB: downloadLimitKiB, uploadLimitKiB: uploadLimitKiB,
 	}
 	s.btSeeds[taskID] = entry
-	queued := len(s.btSeedOrder) >= limit
+	queued := !s.canUploadLocked(entry, autoCap, totalCap)
 	if queued {
 		h.DisallowUpload()
 		s.btSeedQueue = append(s.btSeedQueue, taskID)
 	} else {
 		h.AllowUpload()
+		entry.lastSelected = seedClock()
 		s.btSeedOrder = append(s.btSeedOrder, taskID)
 	}
 	s.seedsMu.Unlock()
 	if old != nil && old.handle != nil && old.handle != h {
 		old.handle.Close()
 	}
+	// 监控 goroutine 在登记时启动一次(含排队种子),不随上传名额的
+	// 升降反复启停:排队种子也要落库上传量、也要按时长上限收尾。
+	// 同一句柄重复登记时复用已有监控,避免重复启动。
+	if old == nil || old.handle != h {
+		startSeedMonitor(s, taskID, h, total)
+	}
 	if queued {
-		logging.Printf("scheduler: bt task %s queued for seeding (limit %d)", taskID, limit)
+		logging.Printf("scheduler: bt task %s queued for seeding (auto limit %d, upload limit %d)", taskID, autoCap, totalCap)
 		s.notifySeedingChanged()
 		return true
 	}
-	startSeedMonitor(s, taskID, h, total)
 	s.notifySeedingChanged()
 	return true
+}
+
+// seedCaps 返回做种名额上限与做种策略:
+//   - autoCap:   BTMaxSeeding, 自动做种(非 force)可占用的上传名额;
+//   - totalCap:  BTMaxUploading, 同时上传的种子总数(含 force)。
+//
+// <=0 时退回默认值;MaxUploading 未配置时退回 autoCap。
+func (s *Scheduler) seedCaps() (autoCap, totalCap int, ratio float64, timeLimit time.Duration) {
+	s.btMu.Lock()
+	ratio = s.btCfg.SeedRatio
+	autoCap = s.btCfg.MaxSeeding
+	totalCap = s.btCfg.MaxUploading
+	timeLimit = s.btCfg.SeedTimeLimit
+	s.btMu.Unlock()
+	if autoCap <= 0 {
+		autoCap = store.DefaultBTMaxSeeding
+	}
+	if totalCap <= 0 {
+		totalCap = autoCap
+	}
+	return autoCap, totalCap, ratio, timeLimit
+}
+
+// countAutoSeedsLocked 统计给定集合里非 force 的种子数。调用方需持有 seedsMu。
+func (s *Scheduler) countAutoSeedsLocked(ids []string) int {
+	n := 0
+	for _, id := range ids {
+		if e := s.btSeeds[id]; e != nil && !e.force {
+			n++
+		}
+	}
+	return n
+}
+
+// canUploadLocked 判断种子能否获得一个上传名额。force 种子豁免自动做种
+// 名额(autoCap),但仍受同时上传名额(totalCap)约束。调用方需持有 seedsMu。
+func (s *Scheduler) canUploadLocked(e *seedEntry, autoCap, totalCap int) bool {
+	if len(s.btSeedOrder) >= totalCap {
+		return false
+	}
+	if e != nil && e.force {
+		return true
+	}
+	return s.countAutoSeedsLocked(s.btSeedOrder) < autoCap
+}
+
+// seedRotationInterval 返回轮换间隔;<=0 表示关闭轮换(退回 FIFO)。
+func (s *Scheduler) seedRotationInterval() time.Duration {
+	s.btMu.Lock()
+	m := s.btCfg.SeedRotateMin
+	s.btMu.Unlock()
+	if m <= 0 {
+		return 0
+	}
+	return time.Duration(m) * time.Minute
+}
+
+// seedMinDwell 返回最短驻留时间;<=0 表示不保护。
+func (s *Scheduler) seedMinDwell() time.Duration {
+	s.btMu.Lock()
+	m := s.btCfg.SeedMinDwellMin
+	s.btMu.Unlock()
+	if m <= 0 {
+		return 0
+	}
+	return time.Duration(m) * time.Minute
 }
 
 // activeSeedingTaskIDs 返回当前真正在对外做种的任务(已获准上传,不含因
@@ -953,18 +1047,13 @@ func (s *Scheduler) markTaskSeeding(tk *store.Task) {
 	}
 }
 
-// promoteSeedQueue 在有名额时把等待队列中的种子提升为上传状态,
-// 每个接替上传的种子启动独立的分享率监控。
-// 返回值表示是否有等待中的种子被提升为上传状态。
+// promoteSeedQueue 在有名额时把等待队列中的种子提升为上传状态。
+// 自动做种受 BTMaxSeeding 约束,force 种子豁免该约束但同样受
+// BTMaxUploading 的同时上传名额约束。
+// 监控 goroutine 在种子登记时就已经启动,这里不再重复启动。
+// 返回值表示是否有等待中的种子被提升为上传状态(或到期的自动种子被移除)。
 func (s *Scheduler) promoteSeedQueue() bool {
-	s.btMu.Lock()
-	ratio := s.btCfg.SeedRatio
-	limit := s.btCfg.MaxSeeding
-	timeLimit := s.btCfg.SeedTimeLimit
-	s.btMu.Unlock()
-	if limit <= 0 {
-		limit = store.DefaultBTMaxSeeding
-	}
+	autoCap, totalCap, ratio, timeLimit := s.seedCaps()
 
 	type promoted struct {
 		taskID string
@@ -977,11 +1066,14 @@ func (s *Scheduler) promoteSeedQueue() bool {
 	var started []promoted
 	var droppedAuto []dropped
 	s.seedsMu.Lock()
-	for len(s.btSeedQueue) > 0 && len(s.btSeedOrder) < limit {
-		taskID := s.btSeedQueue[0]
-		s.btSeedQueue = s.btSeedQueue[1:]
+	queue := s.btSeedQueue
+	s.btSeedQueue = nil
+	for _, taskID := range queue {
 		e := s.btSeeds[taskID]
-		if e == nil || e.handle == nil {
+		if e == nil || e.handle == nil || e.handle.Closed() {
+			// 已关闭的句柄既不能上传也不该占名额,直接摘除,避免轮换把它
+			// 挪回等待队列后又被重新提升。
+			s.removeSeedLocked(taskID)
 			continue
 		}
 		if !e.force && (ratio <= 0 || seedTimeLimitReached(e.startedAt, timeLimit)) {
@@ -989,7 +1081,13 @@ func (s *Scheduler) promoteSeedQueue() bool {
 			droppedAuto = append(droppedAuto, dropped{taskID: taskID, entry: e})
 			continue
 		}
+		if !s.canUploadLocked(e, autoCap, totalCap) {
+			s.btSeedQueue = append(s.btSeedQueue, taskID)
+			continue
+		}
 		e.handle.AllowUpload()
+		e.lastSelected = seedClock()
+		e.skips = 0
 		s.btSeedOrder = append(s.btSeedOrder, taskID)
 		started = append(started, promoted{taskID: taskID, entry: e})
 	}
@@ -1003,30 +1101,24 @@ func (s *Scheduler) promoteSeedQueue() bool {
 		}
 		s.finishSeeding(d.taskID)
 	}
-	for _, p := range started {
-		startSeedMonitor(s, p.taskID, p.entry.handle, p.entry.total)
-	}
 	return len(started) > 0 || len(droppedAuto) > 0
 }
 
-// rebalanceSeeds 在同时做种上限变化后调整活动集合:上限调小时把最新的
+// rebalanceSeeds 在同时做种上限变化后调整活动集合:上限调小时把超出的
 // 活动种子移入等待队列并暂停上传;调大时立即补位。关闭做种时先停止
 // 所有自动种子，手动恢复的强制种子仍按上限参与调度。
+//
+// 两级上限:先按 BTMaxUploading 裁剪总上传名额(含 force),再按
+// BTMaxSeeding 裁剪自动做种名额(force 不计入,也不会被这一级降级)。
 func (s *Scheduler) rebalanceSeeds() {
-	s.btMu.Lock()
-	ratio := s.btCfg.SeedRatio
-	limit := s.btCfg.MaxSeeding
-	s.btMu.Unlock()
+	autoCap, totalCap, ratio, _ := s.seedCaps()
 	if ratio <= 0 {
 		s.stopAutoSeeds()
-	}
-	if limit <= 0 {
-		limit = store.DefaultBTMaxSeeding
 	}
 
 	demoted := false
 	s.seedsMu.Lock()
-	for len(s.btSeedOrder) > limit {
+	for len(s.btSeedOrder) > totalCap {
 		taskID := s.btSeedOrder[len(s.btSeedOrder)-1]
 		s.btSeedOrder = s.btSeedOrder[:len(s.btSeedOrder)-1]
 		if e := s.btSeeds[taskID]; e != nil && e.handle != nil {
@@ -1036,11 +1128,377 @@ func (s *Scheduler) rebalanceSeeds() {
 			demoted = true
 		}
 	}
+	for s.countAutoSeedsLocked(s.btSeedOrder) > autoCap {
+		idx := -1
+		for i := len(s.btSeedOrder) - 1; i >= 0; i-- {
+			if e := s.btSeeds[s.btSeedOrder[i]]; e != nil && !e.force {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			break
+		}
+		taskID := s.btSeedOrder[idx]
+		s.btSeedOrder = append(s.btSeedOrder[:idx], s.btSeedOrder[idx+1:]...)
+		if e := s.btSeeds[taskID]; e != nil && e.handle != nil {
+			e.handle.DisallowUpload()
+			s.btSeedQueue = append([]string{taskID}, s.btSeedQueue...)
+			demoted = true
+		}
+	}
 	s.seedsMu.Unlock()
 	promoted := s.promoteSeedQueue()
 	if demoted || promoted {
 		s.notifySeedingChanged()
 	}
+}
+
+// maybeRotateSeeds 按 BTSeedRotateMin 的节拍触发做种上传名额的加权轮换。
+// 轮换关闭(<=0)或没有种子时直接返回。
+func (s *Scheduler) maybeRotateSeeds() {
+	interval := s.seedRotationInterval()
+	if interval <= 0 {
+		return
+	}
+	now := seedClock()
+	s.seedsMu.Lock()
+	if len(s.btSeeds) == 0 {
+		s.seedsMu.Unlock()
+		return
+	}
+	if s.btSeedRotatedAt.IsZero() {
+		// 首次只记录起点:等一个完整间隔后再轮换,避免启动后立刻重排。
+		s.btSeedRotatedAt = now
+		s.seedsMu.Unlock()
+		return
+	}
+	if now.Sub(s.btSeedRotatedAt) < interval {
+		s.seedsMu.Unlock()
+		return
+	}
+	s.seedsMu.Unlock()
+	s.rotateSeedsAt(now)
+}
+
+// rotateSeedsAt 执行一次加权轮换:在尊重最短驻留保护的前提下,按权重从
+// 全部做种中重新选出不超过 BTMaxUploading 个上传名额(自动做种另受
+// BTMaxSeeding 约束)。只切换 AllowUpload/DisallowUpload 与两个集合,
+// 不动 btSeeds 里的句柄。
+func (s *Scheduler) rotateSeedsAt(now time.Time) {
+	autoCap, totalCap, _, _ := s.seedCaps()
+	dwell := s.seedMinDwell()
+
+	type seedCandidate struct {
+		taskID string
+		entry  *seedEntry
+		key    float64
+	}
+	type seedSnapshot struct {
+		taskID string
+		entry  *seedEntry
+	}
+
+	// 1. 第一段:持锁只做纯内存操作,确定锁定集合与候选条目快照。读取
+	//    Torrent.Stats() 会进入客户端内部锁,统一挪到锁外再做。
+	s.seedsMu.Lock()
+	s.btSeedRotatedAt = now
+	if len(s.btSeeds) == 0 {
+		s.seedsMu.Unlock()
+		return
+	}
+	locked, _, _ := s.lockSeedSlotsLocked(now, dwell, autoCap, totalCap)
+	snapshots := make([]seedSnapshot, 0, len(s.btSeeds))
+	for id, e := range s.btSeeds {
+		if e == nil || e.handle == nil || e.handle.Closed() {
+			continue
+		}
+		if _, ok := locked[id]; ok {
+			continue
+		}
+		snapshots = append(snapshots, seedSnapshot{taskID: id, entry: e})
+	}
+	s.seedsMu.Unlock()
+
+	// 2. 锁外计算权重与 Efraimidis–Spirakis 抽样键:
+	//    key = u^(1/w),u 为 (0,1] 的均匀随机数,权重越大 key 越接近 1。
+	candidates := make([]seedCandidate, 0, len(snapshots))
+	for _, snap := range snapshots {
+		w := seedWeight(snap.entry)
+		u := seedRandFloat()
+		if u <= 0 {
+			u = 1e-12
+		}
+		candidates = append(candidates, seedCandidate{
+			taskID: snap.taskID, entry: snap.entry, key: math.Pow(u, 1/w),
+		})
+	}
+	sort.Slice(candidates, func(i, j int) bool { return candidates[i].key > candidates[j].key })
+
+	// 3. 第二段:重新持锁,状态可能在锁外变化(晋升、登记、删除),
+	//    重新计算锁定集合并剔除已失效的候选,再按 key 选名额。
+	s.seedsMu.Lock()
+	if len(s.btSeeds) == 0 {
+		s.seedsMu.Unlock()
+		return
+	}
+	locked, lockedAuto, lockedTotal := s.lockSeedSlotsLocked(now, dwell, autoCap, totalCap)
+	valid := candidates[:0]
+	for _, c := range candidates {
+		e := s.btSeeds[c.taskID]
+		if e == nil || e != c.entry || e.handle == nil || e.handle.Closed() {
+			continue
+		}
+		if _, ok := locked[c.taskID]; ok {
+			continue
+		}
+		valid = append(valid, c)
+	}
+	candidates = valid
+
+	selected := make(map[string]struct{}, totalCap)
+	for id := range locked {
+		selected[id] = struct{}{}
+	}
+	autoCount, totalCount := lockedAuto, lockedTotal
+	for _, c := range candidates {
+		if totalCount >= totalCap {
+			break
+		}
+		if !c.entry.force && autoCount >= autoCap {
+			continue
+		}
+		selected[c.taskID] = struct{}{}
+		totalCount++
+		if !c.entry.force {
+			autoCount++
+		}
+	}
+
+	// 4. 对比新旧集合并生效:切换上传许可、更新轮空计数与入选时间。
+	oldOrder := append([]string(nil), s.btSeedOrder...)
+	newOrder := make([]string, 0, len(selected))
+	inNewOrder := make(map[string]struct{}, len(selected))
+	for _, id := range s.btSeedOrder {
+		if _, ok := selected[id]; !ok {
+			continue
+		}
+		if _, dup := inNewOrder[id]; dup {
+			continue
+		}
+		newOrder = append(newOrder, id)
+		inNewOrder[id] = struct{}{}
+	}
+	for _, c := range candidates {
+		if _, ok := selected[c.taskID]; !ok {
+			continue
+		}
+		if _, dup := inNewOrder[c.taskID]; dup {
+			continue
+		}
+		newOrder = append(newOrder, c.taskID)
+		inNewOrder[c.taskID] = struct{}{}
+	}
+	// 顺序变更会改变活跃集合的先后;只有集合本身变化才需要通知与重算预算。
+	changed := !sameStringSet(oldOrder, newOrder)
+	oldSet := stringSet(oldOrder)
+	for id, e := range s.btSeeds {
+		if e == nil || e.handle == nil || e.handle.Closed() {
+			continue
+		}
+		_, wasActive := oldSet[id]
+		_, nowActive := selected[id]
+		if nowActive {
+			if _, isLocked := locked[id]; !isLocked {
+				e.lastSelected = now
+			}
+			e.skips = 0
+			if !wasActive {
+				e.handle.AllowUpload()
+			}
+		} else {
+			e.skips++
+			if wasActive {
+				e.handle.DisallowUpload()
+			}
+		}
+	}
+	s.btSeedOrder = newOrder
+	s.btSeedQueue = buildSeedQueue(s.btSeeds, s.btSeedQueue, oldOrder, selected)
+	s.seedsMu.Unlock()
+	if changed {
+		s.notifySeedingChanged()
+	}
+}
+
+// lockSeedSlotsLocked 计算最短驻留保护的锁定集合:当前在活动集合、且距
+// 上次入选不足 dwell 的种子视为锁定,本拍不参与候选竞争。锁定同样受
+// 名额约束,超额的不再锁定。调用方需持有 seedsMu。
+func (s *Scheduler) lockSeedSlotsLocked(now time.Time, dwell time.Duration, autoCap, totalCap int) (locked map[string]struct{}, lockedAuto, lockedTotal int) {
+	locked = make(map[string]struct{}, len(s.btSeedOrder))
+	if dwell <= 0 {
+		return locked, 0, 0
+	}
+	for _, id := range s.btSeedOrder {
+		e := s.btSeeds[id]
+		if e == nil || e.handle == nil || e.handle.Closed() || e.lastSelected.IsZero() {
+			continue
+		}
+		if now.Sub(e.lastSelected) >= dwell {
+			continue
+		}
+		if lockedTotal >= totalCap {
+			break
+		}
+		if !e.force && lockedAuto >= autoCap {
+			continue
+		}
+		locked[id] = struct{}{}
+		lockedTotal++
+		if !e.force {
+			lockedAuto++
+		}
+	}
+	return locked, lockedAuto, lockedTotal
+}
+
+// seedWeight 收集种子的实时指标并计算轮换权重。
+func seedWeight(e *seedEntry) float64 {
+	if e == nil {
+		return 1
+	}
+	var stats bittorrent.SwarmStats
+	var uploaded int64
+	if e.handle != nil {
+		stats = e.handle.SwarmStats()
+		uploaded = e.baseUploaded + e.handle.UploadedData()
+	} else {
+		uploaded = e.baseUploaded
+	}
+	return seedWeightFrom(uploaded, e.total, stats, e.skips, e.force)
+}
+
+// seedWeightFrom 是权重计算的纯函数部分(便于单测覆盖各因子方向):
+//
+//	w = coldFactor × ratioFactor × agingFactor × demandFactor × forceBonus
+//
+// 各因子都夹到 [min,max],保证权重为正且不会因为单一因子被压到 0。
+func seedWeightFrom(uploaded, total int64, stats bittorrent.SwarmStats, skips int, force bool) float64 {
+	// coldFactor: swarm 中其它做种者越少越优先(我们是稀缺源时优先上传)。
+	others := stats.ConnectedSeeders
+	if others < 0 {
+		others = 0
+	}
+	cold := clampSeedFloat(1+seedColdMax/(1+float64(others)), 1, 1+seedColdMax)
+
+	// ratioFactor: 累计上传/总大小越低越优先。
+	ratio := 0.0
+	if total > 0 {
+		ratio = float64(uploaded) / float64(total)
+		if ratio < 0 {
+			ratio = 0
+		}
+	}
+	ratioF := clampSeedFloat(1+seedRatioMax/(1+ratio), 1, 1+seedRatioMax)
+
+	// agingFactor: 连续轮空越多越优先(防饿死,计数值与结果都设上限)。
+	if skips < 0 {
+		skips = 0
+	}
+	if skips > seedSkipCap {
+		skips = seedSkipCap
+	}
+	aging := clampSeedFloat(1+float64(skips)*seedSkipStep, 1, seedAgingMax)
+
+	// demandFactor: 没有下载者时降权,但保留下限避免冷门种子被彻底饿死。
+	leechers := stats.ActivePeers - stats.ConnectedSeeders
+	if leechers < 0 {
+		leechers = 0
+	}
+	demand := float64(leechers)
+	if demand > seedDemandFull {
+		demand = seedDemandFull
+	}
+	demandF := clampSeedFloat(seedDemandMin+(1-seedDemandMin)*demand/seedDemandFull, seedDemandMin, 1)
+
+	w := cold * ratioF * aging * demandF
+	if force {
+		w *= seedForceBonus
+	}
+	if w <= 0 || math.IsNaN(w) || math.IsInf(w, 0) {
+		return 1
+	}
+	return w
+}
+
+// clampSeedFloat 把 v 夹到 [lo, hi]。
+func clampSeedFloat(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// stringSet 把切片转成集合,便于 O(1) 判断成员与比较。
+func stringSet(ids []string) map[string]struct{} {
+	out := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		out[id] = struct{}{}
+	}
+	return out
+}
+
+// sameStringSet 判断两个切片包含的元素集合是否一致(忽略顺序与重复)。
+func sameStringSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	set := stringSet(a)
+	if len(set) != len(b) {
+		return false
+	}
+	for _, id := range b {
+		if _, ok := set[id]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// buildSeedQueue 构造落选种子的等待队列:优先保留原队列顺序,再补上
+// 原活动集合里落选的,最后兜底纳入其余未入选种子,保证队列不丢不重。
+func buildSeedQueue(seeds map[string]*seedEntry, oldQueue, oldOrder []string, selected map[string]struct{}) []string {
+	queue := make([]string, 0, len(seeds))
+	seen := make(map[string]struct{}, len(seeds))
+	for _, list := range [][]string{oldQueue, oldOrder} {
+		for _, id := range list {
+			if _, ok := selected[id]; ok {
+				continue
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			if seeds[id] == nil {
+				continue
+			}
+			seen[id] = struct{}{}
+			queue = append(queue, id)
+		}
+	}
+	for id := range seeds {
+		if _, ok := selected[id]; ok {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		queue = append(queue, id)
+	}
+	return queue
 }
 
 // ---- 任务启动 ----

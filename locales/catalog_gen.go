@@ -2423,26 +2423,92 @@ func (msgs Messages) SettingsBtSeedTimeLimitPlaceholder() string {
 	return Catalog.Format(msgs.locale, "settingsBtSeedTimeLimitPlaceholder", nil)
 }
 
-// SettingsLabelBtMaxSeeding says "同时做种任务数"
+// SettingsLabelBtMaxSeeding says "同时做种任务数（自动）"
 // in the language the app shows.
 func SettingsLabelBtMaxSeeding() string { return In(i18n.Locale()).SettingsLabelBtMaxSeeding() }
 
-// SettingsLabelBtMaxSeeding says "同时做种任务数"
+// SettingsLabelBtMaxSeeding says "同时做种任务数（自动）"
 // in the language of msgs.
 func (msgs Messages) SettingsLabelBtMaxSeeding() string {
 	return Catalog.Format(msgs.locale, "settingsLabelBtMaxSeeding", nil)
 }
 
-// SettingsBtMaxSeedingPlaceholder says "默认 2"
+// SettingsBtMaxSeedingPlaceholder says "默认 2，手动恢复做种不计入"
 // in the language the app shows.
 func SettingsBtMaxSeedingPlaceholder() string {
 	return In(i18n.Locale()).SettingsBtMaxSeedingPlaceholder()
 }
 
-// SettingsBtMaxSeedingPlaceholder says "默认 2"
+// SettingsBtMaxSeedingPlaceholder says "默认 2，手动恢复做种不计入"
 // in the language of msgs.
 func (msgs Messages) SettingsBtMaxSeedingPlaceholder() string {
 	return Catalog.Format(msgs.locale, "settingsBtMaxSeedingPlaceholder", nil)
+}
+
+// SettingsLabelBtMaxUploading says "同时上传的做种任务数"
+// in the language the app shows.
+func SettingsLabelBtMaxUploading() string { return In(i18n.Locale()).SettingsLabelBtMaxUploading() }
+
+// SettingsLabelBtMaxUploading says "同时上传的做种任务数"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtMaxUploading() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtMaxUploading", nil)
+}
+
+// SettingsBtMaxUploadingPlaceholder says "含手动恢复做种，默认 2"
+// in the language the app shows.
+func SettingsBtMaxUploadingPlaceholder() string {
+	return In(i18n.Locale()).SettingsBtMaxUploadingPlaceholder()
+}
+
+// SettingsBtMaxUploadingPlaceholder says "含手动恢复做种，默认 2"
+// in the language of msgs.
+func (msgs Messages) SettingsBtMaxUploadingPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsBtMaxUploadingPlaceholder", nil)
+}
+
+// SettingsLabelBtSeedRotate says "做种上传轮换间隔（分钟）"
+// in the language the app shows.
+func SettingsLabelBtSeedRotate() string { return In(i18n.Locale()).SettingsLabelBtSeedRotate() }
+
+// SettingsLabelBtSeedRotate says "做种上传轮换间隔（分钟）"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtSeedRotate() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtSeedRotate", nil)
+}
+
+// SettingsBtSeedRotatePlaceholder says "0 = 关闭轮换，默认 10"
+// in the language the app shows.
+func SettingsBtSeedRotatePlaceholder() string {
+	return In(i18n.Locale()).SettingsBtSeedRotatePlaceholder()
+}
+
+// SettingsBtSeedRotatePlaceholder says "0 = 关闭轮换，默认 10"
+// in the language of msgs.
+func (msgs Messages) SettingsBtSeedRotatePlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsBtSeedRotatePlaceholder", nil)
+}
+
+// SettingsLabelBtSeedMinDwell says "做种最短驻留时间（分钟）"
+// in the language the app shows.
+func SettingsLabelBtSeedMinDwell() string { return In(i18n.Locale()).SettingsLabelBtSeedMinDwell() }
+
+// SettingsLabelBtSeedMinDwell says "做种最短驻留时间（分钟）"
+// in the language of msgs.
+func (msgs Messages) SettingsLabelBtSeedMinDwell() string {
+	return Catalog.Format(msgs.locale, "settingsLabelBtSeedMinDwell", nil)
+}
+
+// SettingsBtSeedMinDwellPlaceholder says "0 = 不保护，默认 3"
+// in the language the app shows.
+func SettingsBtSeedMinDwellPlaceholder() string {
+	return In(i18n.Locale()).SettingsBtSeedMinDwellPlaceholder()
+}
+
+// SettingsBtSeedMinDwellPlaceholder says "0 = 不保护，默认 3"
+// in the language of msgs.
+func (msgs Messages) SettingsBtSeedMinDwellPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsBtSeedMinDwellPlaceholder", nil)
 }
 
 // SettingsLabelBtTrackers says "附加 Tracker"

@@ -378,6 +378,12 @@ message Settings {
   string remote_tls_key = 60;
   // 是否应用全局限速配置（配置数值本身持久化保存，关闭仅不应用）。
   bool limit_enabled = 61;
+  // 同时上传的做种任务数上限（含手动恢复做种的种子）。
+  int32 bt_max_uploading = 62;
+  // 做种上传名额轮换间隔（分钟，0=关闭轮换）。
+  int32 bt_seed_rotate_min = 63;
+  // 做种上传最短驻留时间（分钟，0=不保护）。
+  int32 bt_seed_min_dwell_min = 64;
 }
 
 // RemoteBuiltinConfig 是唯一内置用户的配置快照。

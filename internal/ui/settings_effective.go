@@ -20,15 +20,22 @@ import (
 // 两处一旦漂移，设置页显示的数字就会和实际生效值对不上，
 // settings_effective_test.go 用硬编码期望值锁住这四个默认值。
 const (
-	defaultMaxConcurrent   = 3
-	defaultMaxRetries      = 8
-	maxRetriesLimit        = 32
-	defaultStallTimeoutSec = 60
-	minStallTimeoutSec     = 5
-	maxStallTimeoutSec     = 3600
-	defaultBTMaxPeers      = 50
-	defaultBTMaxSeeding    = 2
-	defaultBTMaxConcurrent = 2
+	defaultMaxConcurrent     = 3
+	defaultMaxRetries        = 8
+	maxRetriesLimit          = 32
+	defaultStallTimeoutSec   = 60
+	minStallTimeoutSec       = 5
+	maxStallTimeoutSec       = 3600
+	defaultBTMaxPeers        = 50
+	defaultBTMaxSeeding      = 2
+	defaultBTMaxUploading    = 2
+	defaultBTSeedRotateMin   = 10
+	defaultBTSeedMinDwellMin = 3
+	defaultBTMaxConcurrent   = 2
+	// 做种上传名额轮换相关参数的边界，与 internal/store 的 Max* 常量一致。
+	maxBTMaxUploading    = 64
+	maxBTSeedRotateMin   = 24 * 60
+	maxBTSeedMinDwellMin = 60
 	// BT 客户端内存相关参数默认值,与 internal/store 的 DefaultBT* 常量一致。
 	defaultBTMaxUnverifiedMiB = 32
 	defaultBTMaxPeerReqKiB    = 256
@@ -125,6 +132,44 @@ func effectiveBTMaxSeeding(s api.Settings) int {
 		return defaultBTMaxSeeding
 	}
 	return s.BTMaxSeeding
+}
+
+// effectiveBTMaxUploading 返回同时上传做种任务数的有效值：
+// <=0 视为默认，超出上限时夹到 maxBTMaxUploading。
+func effectiveBTMaxUploading(s api.Settings) int {
+	if s.BTMaxUploading <= 0 {
+		return defaultBTMaxUploading
+	}
+	if s.BTMaxUploading > maxBTMaxUploading {
+		return maxBTMaxUploading
+	}
+	return s.BTMaxUploading
+}
+
+// effectiveBTSeedRotateMin 返回做种上传轮换间隔的有效值（分钟）：
+// <0 视为默认，0 表示关闭轮换。
+func effectiveBTSeedRotateMin(s api.Settings) int {
+	v := s.BTSeedRotateMin
+	if v < 0 {
+		return defaultBTSeedRotateMin
+	}
+	if v > maxBTSeedRotateMin {
+		return maxBTSeedRotateMin
+	}
+	return v
+}
+
+// effectiveBTSeedMinDwellMin 返回做种最短驻留时间的有效值（分钟）：
+// <0 视为默认，0 表示不保护。
+func effectiveBTSeedMinDwellMin(s api.Settings) int {
+	v := s.BTSeedMinDwellMin
+	if v < 0 {
+		return defaultBTSeedMinDwellMin
+	}
+	if v > maxBTSeedMinDwellMin {
+		return maxBTSeedMinDwellMin
+	}
+	return v
 }
 
 // effectiveBTMaxPeers 返回 BTMaxPeers 的有效值：<=0 视为默认。

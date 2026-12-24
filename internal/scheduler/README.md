@@ -75,13 +75,14 @@ HTTP 链接都会标记为 `BT`）；BT 配额与目录语义用 `IsBittorrentTa
 `Seeding`。持久化的 `bt_uploaded` 作为分享率基数。下载完成时分享率未达标的任务保持
 `Seeding` 状态，只有分享率达到设置值、关闭做种或做种失败/数据缺失时才由
 `CompleteSeeding` 转为 `Completed`；引擎退出关闭 BT 客户端不会改写状态，下次启动
-继续恢复。自动恢复的做种受 `BTSeedRatio` 与 `BTMaxSeeding` 约束，超出上限的进入
-等待队列。
+继续恢复。自动恢复的做种受 `BTSeedRatio` 与 `BTMaxSeeding` 约束，超出自动做种名额
+的进入等待队列。
 
 已完成的 BT 任务支持手动「恢复做种」（`ResumeSeeding`）与「停止做种」
 （`StopSeeding`）。手动恢复会把 `bt_force_seeding` 置为 true，忽略分享率是否达标、
 是否已关闭做种以及之后的设置变化，持续上传直到用户手动停止；重启后仍按强制做种
-恢复，并同样按 `BTMaxSeeding` 参与排队。手动停止会停止上传、清除强制标记并把任务
+恢复，force 种子不占 `BTMaxSeeding` 的自动做种名额，但仍受 `BTMaxUploading` 的
+同时上传名额约束。手动停止会停止上传、清除强制标记并把任务
 转为 `Completed`，同时写入 `bt_seed_stopped`，避免下次启动被遗留任务扫描自动拉起。
 重新开始下载或重置任务会清空这两个标记。
 
@@ -99,6 +100,138 @@ cancel 的任务由下次冷启动回收兜底。
 
 UI 子进程关闭不影响调度器。托盘只在没有 UI 会话、没有在途引擎调用，且引擎中没有
 `Pending` / `Downloading` / `Seeding` 任务并持续超过空闲宽限期后，才会释放引擎。
+
+## 做种上传名额轮换（设计）
+
+> 状态：**已实现**（见本节末「实现位置」）。
+
+### 背景
+
+`BTMaxSeeding`（同时做种任务数，默认 2）已经实现了「限制同时上传的做种任务数」：
+登记做种句柄时若活动集合 `btSeedOrder` 已满，就 `DisallowUpload()` 并进
+`btSeedQueue`（种子与连接都保留，只是不传数据）；`promoteSeedQueue` 在有名额时按
+**FIFO** 接替。10 个任务同时做种时，任意时刻只有 `BTMaxSeeding` 个在上传。
+
+现存三个问题：
+
+1. **无轮换**：一个种子拿到名额后一直上传到分享率或时长达标才让出。
+2. **排队种子会饿死**：队列里的种子 `DisallowUpload` 后不再累积上传量，永远达不到
+   分享率；只要活动集合里有 `force` 种子或不达标的种子，冷门种子可能永久排队。
+3. **排队种子没有监控**：`startSeedMonitor` 只对活动种子启动，排队种子的上传量不
+   落库、做种时长上限也不检查（只在晋升时补判一次）。
+
+### 两个限制的边界（force 种子）
+
+手动恢复做种（`force`）的任务**不计入 `BTMaxSeeding`**，只受 `BTMaxUploading`
+约束：
+
+| 限制 | 统计对象 | 作用 |
+| --- | --- | --- |
+| `BTMaxSeeding` | **仅自动做种**（非 force） | 自动做种可占用的上传名额上限 |
+| `BTMaxUploading` | **全部做种**（自动 + force） | 真正占用上传带宽的总名额，由加权轮换分配 |
+
+理由：用户手动恢复做种是明确意图，不应被自动做种的配额挤掉；但它确实要占上传
+带宽，所以仍参与 `BTMaxUploading` 的名额竞争（按 `forceBonus` 加权）。
+
+实现上由 `seedCaps()` 给出两级上限，`countAutoSeedsLocked()` 只统计非 force 种子，
+`canUploadLocked()` 在登记、晋升与轮换时统一判定：force 种子跳过自动做种名额检查，
+但仍受总上传名额约束。`rebalanceSeeds()` 收紧上限时先按总名额从尾部降级，再按自动
+名额降级超额的自动种子，不会把 force 种子换下。
+
+### 新增设置
+
+| 字段 | 默认 | 说明 |
+| --- | --- | --- |
+| `BTMaxUploading` | 2 | 同时**上传**的做种任务数上限，统计自动 + force |
+| `BTSeedRotateMin` | 10 | 轮换间隔（分钟）；0 = 关闭轮换，退回现有 FIFO |
+| `BTSeedMinDwellMin` | 3 | 最短驻留时间：刚被选中的种子在此时间内不会被换下 |
+
+`BTMaxSeeding` 保留原语义但**只统计自动做种**，`BTMaxUploading` 是真正占上传带宽
+的总名额数。三个新字段都在 `Normalize` 里夹取范围（`BTSeedRotateMin` /
+`BTSeedMinDwellMin` 保留 0 的含义），UI 用 `bindIntSetting(sig, lo, hi, set, persist)`
+接入，Web 端在 `internal/webassets/dist/js/settings.js` 的字段表里加行。
+
+### 轮换节拍
+
+在 `Scheduler.Run` 里新增一个独立 ticker（与现有 `flushAll` /
+`ProcessScheduledTasks` / `publishTrafficSpeed` 并列，不要塞进 2s 的刷盘节拍）。
+每拍：
+
+1. 按 `BTMaxUploading` / `BTMaxSeeding` 两级名额筛选；没有竞争时抽样结果与当前
+   集合一致，不会触发切换。
+2. 对**全部**种子（活动 + 排队，自动 + force）计算权重，用**加权无放回抽样**重新
+   选出上传名额。实际实现用 Efraimidis–Spirakis：对每个候选取 `key = u^(1/w)`
+   （`u` 为 `(0,1]` 均匀随机数），按 key 从大到小取，直到名额用满（自动做种
+   另受 `BTMaxSeeding` 约束）。
+3. 最短驻留保护：本次仍在活动集合、且距上次入选不足 `BTSeedMinDwellMin` 的种子
+   视为**锁定**，先从候选池剔除再抽样；锁定数已占满名额时本拍不轮换。
+4. 对比新旧集合：新入选的 `AllowUpload()`，落选的 `DisallowUpload()`，重写
+   `btSeedOrder`（入选）与 `btSeedQueue`（落选）。不改 `btSeeds`——句柄不动，
+   只是上传许可变化。
+5. 集合变化时调用 `notifySeedingChanged()` 触发上传预算重算（`rebalanceBandwidth`
+   只把预算分给 `btSeedOrder` 里的任务）；顺序变化不触发通知。
+
+首次检查只记录 `btSeedRotatedAt` 起点，满一个完整间隔后才真正轮换，避免启动后
+立刻重排。已关闭的句柄不参与候选与锁定，晋升（`promoteSeedQueue`）时会从等待队列
+摘除，不会被重新提升占名额。权重计算在锁外进行：持锁只做内存快照与集合变更，
+`Torrent.Stats()` 的读取不放在 `seedsMu` 内。
+
+force 种子在轮换中与自动种子平等竞争 `BTMaxUploading` 名额（靠 `forceBonus`
+加权），但**不占** `BTMaxSeeding` 的自动做种名额。
+
+### 权重公式
+
+```text
+w = coldFactor × ratioFactor × agingFactor × demandFactor × forceBonus
+```
+
+| 因子 | 依据 | 方向 |
+| --- | --- | --- |
+| `coldFactor` | swarm 中**其它**做种者数（`ConnectedSeeders`） | 越少越高——我们是稀缺源时优先上传 |
+| `ratioFactor` | 累计上传 / `total`（用 `seedUploadedBytes`，含会话基数） | 越低越高——还没回本的优先 |
+| `agingFactor` | 连续轮空次数（`seedEntry` 新增字段，带上限） | 越多越高——保证任何种子最终都能排到 |
+| `demandFactor` | 已知/已连接下载者数 | 越少越低，但**设下限不到 0**——避免冷门种子被彻底饿死 |
+| `forceBonus` | `seedEntry.force` | 手动恢复做种的种子权重额外加成 |
+
+各项都要夹到 `[min, max]`，避免单一因子把权重压到 0 或拉到极端值。
+
+### 监控 goroutine 的调整
+
+`startSeedMonitor` 改为**每个句柄登记时启动一次**（含排队种子），随句柄 `Done()`
+退出；`promoteSeedQueue` 不再重复启动，同一句柄重复登记时复用已有监控。`monitorSeedRatio` 内部对排队种子同样：读
+配置、落库上传量、检查分享率与时长上限——排队种子不累积上传量，但仍按时长上限
+收尾。`startSeedMonitor` 保持为可替换的包级变量，测试继续用它避免启动真实轮询。
+
+### 指标采集
+
+`Handle.SwarmStats()` 是轻量 accessor，只读 `h.t.Stats()` 的 `ActivePeers` /
+`TotalPeers` / `ConnectedSeeders`，不遍历文件表、不生成分片桶与 peer 列表。
+`Snapshot()` / `Detail()` 那类重采样不适合每拍对全部种子调用。
+
+### 实现位置
+
+| 层 | 文件 | 符号/改动 |
+| --- | --- | --- |
+| 持久化 | `internal/store/store.go` | `Settings` 加 3 个字段、`addColumnIfMissing` 迁移列、SELECT/INSERT、`DefaultBTMaxUploading` / `DefaultBTSeedRotateMin` / `DefaultBTSeedMinDwellMin`、`Effective*` |
+| 契约 | `internal/api/types.go` | `api.Settings` 加 `bt_max_uploading` / `bt_seed_rotate_min` / `bt_seed_min_dwell_min` |
+| 归一 | `internal/settings/settings.go` | 默认值 + `Normalize` 夹取 |
+| gRPC | `proto/lgdm/v1/lgdm.proto` | 字段编号 62/63/64，`scripts/gen_proto.sh` 重生成 |
+| 转换 | `internal/rpc/grpcx/convert.go` | 双向转换 |
+| OpenAPI | `internal/rpc/httpx/openapi.yaml` | 加属性（一致性测试会校验） |
+| 调度 | `internal/scheduler/bittorrent.go` | `seedCaps`、`countAutoSeedsLocked`、`canUploadLocked`、`seedRotationInterval`、`seedMinDwell`、`maybeRotateSeeds`、`rotateSeedsAt`、`lockSeedSlotsLocked`、`seedWeight` / `seedWeightFrom`、`buildSeedQueue`；`seedEntry` 加 `lastSelected` / `skips`；监控改为登记时启动 |
+| 调度 | `internal/scheduler/scheduler.go` | `Run` 加 `seedRotateCheckEvery` 节拍；`Scheduler` 加 `btSeedRotatedAt`；`seedEntry` 加 `lastSelected` / `skips` |
+| BT | `internal/bittorrent/bittorrent.go` | `SwarmStats` 类型与 `Handle.SwarmStats()`；`Config` 加 `MaxUploading` / `SeedRotateMin` / `SeedMinDwellMin` |
+| 桌面 UI | `internal/ui/settings_dialog.go`、`settings_effective.go` | BitTorrent 页签加输入框与 `effectiveBT*` 有效值函数 |
+| 语言包 | `locales/*.json` × 6 | `settingsLabelBtMaxUploading` / `settingsLabelBtSeedRotate` / `settingsLabelBtSeedMinDwell` 及 Placeholder，六语言 key 集合一致 |
+| Web | `internal/webassets/dist/js/settings.js` | 字段表加 3 行（`tab: 'bittorrent', group: 'seed'`） |
+
+### 测试
+
+`internal/scheduler/bt_seed_rotation_test.go` 覆盖：force 不占 `BTMaxSeeding`、
+收紧上限时的降级、低分享率/轮空/force 的权重方向、最短驻留保护、轮换关闭、
+首次轮换要等满间隔、排队种子的监控启动、同一句柄重复登记不重复启动监控、
+`seedWeightFrom` 各因子方向。测试通过包级变量
+`seedRandFloat` / `seedClock` 注入随机源与时钟，不依赖真实时间与随机数。
 
 ## 自适应与预算
 

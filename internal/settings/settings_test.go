@@ -206,6 +206,9 @@ func TestLoad_BittorrentPersistedWins(t *testing.T) {
 	cur.PostDownloadAction = "open_folder"
 	cur.PostDownloadScript = "/tmp/hook.sh"
 	cur.BTMaxSeeding = 3
+	cur.BTMaxUploading = 5
+	cur.BTSeedRotateMin = 0
+	cur.BTSeedMinDwellMin = 7
 	cur.BTMaxConcurrent = 4
 	cur.BTTrackers = "udp://tracker.example.com:6969/announce"
 	if err := Save(st, cur); err != nil {
@@ -226,6 +229,10 @@ func TestLoad_BittorrentPersistedWins(t *testing.T) {
 		got.BTMaxSeeding != 3 || got.BTMaxConcurrent != 4 {
 		t.Errorf("BT flags = %v/%v/%v/%d/%d/%d, want false/false/1.5/120/3/4",
 			got.BTDHT, got.BTPEX, got.BTSeedRatio, got.BTSeedTimeLimitMin, got.BTMaxSeeding, got.BTMaxConcurrent)
+	}
+	if got.BTMaxUploading != 5 || got.BTSeedRotateMin != 0 || got.BTSeedMinDwellMin != 7 {
+		t.Errorf("seed rotation = %d/%d/%d, want 5/0/7",
+			got.BTMaxUploading, got.BTSeedRotateMin, got.BTSeedMinDwellMin)
 	}
 	if !got.StartMinimized {
 		t.Error("StartMinimized did not persist")
@@ -286,6 +293,35 @@ func TestNormalizeClampsNegativeSeedTimeLimit(t *testing.T) {
 	}
 	if got := Normalize(store.Settings{BTSeedTimeLimitMin: 30}).BTSeedTimeLimitMin; got != 30 {
 		t.Fatalf("Normalize(30).BTSeedTimeLimitMin = %d, want 30", got)
+	}
+}
+
+// TestNormalizeSeedRotationSettings 校验做种上传轮换相关设置的默认值、
+// 零值保留与越界夹取。
+func TestNormalizeSeedRotationSettings(t *testing.T) {
+	def := Defaults()
+	if def.BTMaxUploading != store.DefaultBTMaxUploading ||
+		def.BTSeedRotateMin != store.DefaultBTSeedRotateMin ||
+		def.BTSeedMinDwellMin != store.DefaultBTSeedMinDwellMin {
+		t.Fatalf("defaults = %d/%d/%d, want %d/%d/%d",
+			def.BTMaxUploading, def.BTSeedRotateMin, def.BTSeedMinDwellMin,
+			store.DefaultBTMaxUploading, store.DefaultBTSeedRotateMin, store.DefaultBTSeedMinDwellMin)
+	}
+	got := Normalize(store.Settings{BTMaxUploading: -3, BTSeedRotateMin: -2, BTSeedMinDwellMin: -1})
+	if got.BTMaxUploading != store.DefaultBTMaxUploading ||
+		got.BTSeedRotateMin != store.DefaultBTSeedRotateMin ||
+		got.BTSeedMinDwellMin != store.DefaultBTSeedMinDwellMin {
+		t.Fatalf("negative values = %d/%d/%d, want defaults %d/%d/%d",
+			got.BTMaxUploading, got.BTSeedRotateMin, got.BTSeedMinDwellMin,
+			store.DefaultBTMaxUploading, store.DefaultBTSeedRotateMin, store.DefaultBTSeedMinDwellMin)
+	}
+	got = Normalize(store.Settings{BTMaxUploading: 1000, BTSeedRotateMin: 0, BTSeedMinDwellMin: 0})
+	if got.BTMaxUploading != store.MaxBTMaxUploading {
+		t.Fatalf("BTMaxUploading clamp = %d, want %d", got.BTMaxUploading, store.MaxBTMaxUploading)
+	}
+	if got.BTSeedRotateMin != 0 || got.BTSeedMinDwellMin != 0 {
+		t.Fatalf("zero values must be preserved (0 = disabled/no protection), got %d/%d",
+			got.BTSeedRotateMin, got.BTSeedMinDwellMin)
 	}
 }
 

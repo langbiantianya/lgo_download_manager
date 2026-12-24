@@ -86,6 +86,12 @@ func Load(st *store.Store, forceLight bool) (store.Settings, error) {
 	if persisted.BTMaxSeeding <= 0 {
 		persisted.BTMaxSeeding = store.DefaultBTMaxSeeding
 	}
+	if persisted.BTMaxUploading <= 0 {
+		persisted.BTMaxUploading = store.DefaultBTMaxUploading
+	}
+	persisted.BTMaxUploading = persisted.EffectiveBTMaxUploading()
+	persisted.BTSeedRotateMin = persisted.EffectiveBTSeedRotateMin()
+	persisted.BTSeedMinDwellMin = persisted.EffectiveBTSeedMinDwellMin()
 	if persisted.BTMaxConcurrent <= 0 {
 		persisted.BTMaxConcurrent = store.DefaultBTMaxConcurrent
 	}
@@ -175,6 +181,9 @@ func applyDefaults(s *store.Settings) {
 	s.BTPEX = true
 	s.BTSeedRatio = store.DefaultBTSeedRatio
 	s.BTMaxSeeding = store.DefaultBTMaxSeeding
+	s.BTMaxUploading = store.DefaultBTMaxUploading
+	s.BTSeedRotateMin = store.DefaultBTSeedRotateMin
+	s.BTSeedMinDwellMin = store.DefaultBTSeedMinDwellMin
 	s.BTMaxConcurrent = store.DefaultBTMaxConcurrent
 	s.BTTrackers = ""
 	s.BTMaxUnverifiedMiB = store.DefaultBTMaxUnverifiedMiB
@@ -268,6 +277,9 @@ func Normalize(s store.Settings) store.Settings {
 	if s.BTSeedTimeLimitMin < 0 {
 		s.BTSeedTimeLimitMin = 0
 	}
+	s.BTMaxUploading = s.EffectiveBTMaxUploading()
+	s.BTSeedRotateMin = s.EffectiveBTSeedRotateMin()
+	s.BTSeedMinDwellMin = s.EffectiveBTSeedMinDwellMin()
 	s = normalizeRemoteSettings(s)
 	return s
 }

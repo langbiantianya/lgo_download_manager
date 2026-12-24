@@ -107,6 +107,9 @@ type Scheduler struct {
 	btSeeds     map[string]*seedEntry
 	btSeedOrder []string // 正在上传的种子,按进入顺序排列
 	btSeedQueue []string // 已保留种子但让出上传名额的等待队列(FIFO)
+	// btSeedRotatedAt 是上一次做种上传名额轮换的时间,用于按
+	// BTSeedRotateMin 的间隔节流。由 seedsMu 保护。
+	btSeedRotatedAt time.Time
 
 	// btTasksMu 保护 btTasks:BT 任务当前句柄的登记表(下载中与做种中
 	// 都在内)。「任务详情」窗口靠它查实时 BT 状态(peer 数、上下行
@@ -160,6 +163,10 @@ type seedEntry struct {
 	baseUploaded int64     // 本次进程启动前已持久化的累计上传字节数
 	startedAt    time.Time // 做种起始时间；有落库完成时间时沿用，跨重启有效
 	force        bool      // 用户手动恢复做种：忽略分享率、做种开关与时长上限
+	// lastSelected 是上次获得上传名额的时间，用于最短驻留保护；
+	// skips 是连续轮空(未入选上传名额)的次数，用于防饿死加权。
+	lastSelected time.Time
+	skips        int
 	// 单任务限速（KiB/s，0=不限速），登记做种时从任务表带入，供带宽
 	// 重算时对该种子单独限速；编辑任务要求先暂停，做种中不会被修改。
 	downloadLimitKiB int
@@ -2144,8 +2151,10 @@ func (s *Scheduler) IsPreparing(taskID string) bool {
 func (s *Scheduler) Run(ctx context.Context) {
 	t := time.NewTicker(FlushInterval)
 	speed := time.NewTicker(trafficSpeedEvery)
+	seedRotate := time.NewTicker(seedRotateCheckEvery)
 	defer t.Stop()
 	defer speed.Stop()
+	defer seedRotate.Stop()
 	s.ProcessScheduledTasks(time.Now())
 	for {
 		select {
@@ -2157,6 +2166,8 @@ func (s *Scheduler) Run(ctx context.Context) {
 			s.ProcessScheduledTasks(time.Now())
 		case <-speed.C:
 			s.publishTrafficSpeed()
+		case <-seedRotate.C:
+			s.maybeRotateSeeds()
 		}
 	}
 }

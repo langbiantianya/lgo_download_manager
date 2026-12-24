@@ -119,8 +119,14 @@ type Settings struct {
 	BTSeedRatio        float64 `json:"bt_seed_ratio"`
 	BTSeedTimeLimitMin int     `json:"bt_seed_time_limit_min"`
 	BTMaxSeeding       int     `json:"bt_max_seeding"`
-	BTMaxConcurrent    int     `json:"bt_max_concurrent"`
-	BTTrackers         string  `json:"bt_trackers"`
+	// BTMaxUploading 是同时上传的做种任务数上限（含手动恢复做种的种子）。
+	BTMaxUploading int `json:"bt_max_uploading"`
+	// BTSeedRotateMin 是做种上传名额的轮换间隔（分钟，0=关闭轮换）。
+	BTSeedRotateMin int `json:"bt_seed_rotate_min"`
+	// BTSeedMinDwellMin 是最短驻留时间（分钟，0=不保护）。
+	BTSeedMinDwellMin int    `json:"bt_seed_min_dwell_min"`
+	BTMaxConcurrent   int    `json:"bt_max_concurrent"`
+	BTTrackers        string `json:"bt_trackers"`
 	// 以下三项是 BT 客户端内存相关参数:未校验数据上限(MiB)、
 	// 每连接请求缓冲上限(KiB)、每种子候选 peer 地址上限。
 	BTMaxUnverifiedMiB int `json:"bt_max_unverified_mib"`
