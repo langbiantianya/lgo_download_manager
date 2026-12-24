@@ -42,7 +42,7 @@ catalog 读取，Web 端由 `i18n.js` 向服务端请求 `/locales/<lang>.json`�
 复用现有 mygo key（如 `settingsLabel…`、`settingsProxyMode…`、`taskListLoading`），
 不要另建同义的 `web*` 标签。只有桌面端没有对应物的 Web 专属文案（登录页、主题切换、
 Web 独有的表单分区标题）才写进 `locales/<lang>.json` 并以 `web` 前缀命名
-（如 `webAppTitle`），不要使用带点号的 key（mygo 会把 key 转成 Go 访问器函数名）。
+（如 `webLoginTitle`），不要使用带点号的 key（mygo 会把 key 转成 Go 访问器函数名）。
 六种语言（`zh-Hans` / `zh-Hant` / `en` / `ja` / `de` / `ru`）的 key 集合必须保持一致
 （`mygo generate && mygo i18n check .`），缺一种语言的界面会静默回落到源语言，
 是很难在测试里发现的问题。

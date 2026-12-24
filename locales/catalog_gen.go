@@ -5347,16 +5347,6 @@ func (msgs Messages) SettingsRemoteTLSHint() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteTLSHint", nil)
 }
 
-// WebAppTitle says "LGDM 远程管理"
-// in the language the app shows.
-func WebAppTitle() string { return In(i18n.Locale()).WebAppTitle() }
-
-// WebAppTitle says "LGDM 远程管理"
-// in the language of msgs.
-func (msgs Messages) WebAppTitle() string {
-	return Catalog.Format(msgs.locale, "webAppTitle", nil)
-}
-
 // WebLoginTitle says "登录"
 // in the language the app shows.
 func WebLoginTitle() string { return In(i18n.Locale()).WebLoginTitle() }

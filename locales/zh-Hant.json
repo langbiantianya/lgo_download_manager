@@ -539,7 +539,6 @@
   "settingsRemoteTLSCertLabel": "TLS 憑證檔案（PEM）",
   "settingsRemoteTLSKeyLabel": "TLS 私鑰檔案（PEM）",
   "settingsRemoteTLSHint": "憑證與私鑰都填寫後啟用 HTTPS（TLS 1.2+）；兩者留空保持明文 HTTP。修改後儲存會自動熱重啟監聽。",
-  "webAppTitle": "LGDM 遠端管理",
   "webLoginTitle": "登入",
   "webLoginSubtitle": "使用遠端服務帳號登入",
   "webRememberMe": "記住我",

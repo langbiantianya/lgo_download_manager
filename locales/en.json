@@ -539,7 +539,6 @@
   "settingsRemoteTLSCertLabel": "TLS certificate file (PEM)",
   "settingsRemoteTLSKeyLabel": "TLS private key file (PEM)",
   "settingsRemoteTLSHint": "HTTPS (TLS 1.2+) is enabled when both certificate and key are set; leave both empty for plain HTTP. Saving hot-restarts the listener.",
-  "webAppTitle": "LGDM Remote",
   "webLoginTitle": "Sign in",
   "webLoginSubtitle": "Sign in with your remote service account",
   "webRememberMe": "Remember me",

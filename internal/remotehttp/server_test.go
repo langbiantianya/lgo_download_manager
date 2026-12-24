@@ -425,7 +425,7 @@ func TestStaticModeServesSharedLocales(t *testing.T) {
 		t.Fatalf("语言包 Cache-Control = %q，期望包含 no-cache", cc)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, `"@@locale": "en"`) || !strings.Contains(body, `"webAppTitle"`) {
+	if !strings.Contains(body, `"@@locale": "en"`) || !strings.Contains(body, `"webLoginTitle"`) {
 		t.Fatalf("en 语言包内容不完整: %s", body)
 	}
 

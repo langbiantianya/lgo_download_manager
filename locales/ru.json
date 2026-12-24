@@ -539,7 +539,6 @@
   "settingsRemoteTLSCertLabel": "Файл сертификата TLS (PEM)",
   "settingsRemoteTLSKeyLabel": "Файл закрытого ключа TLS (PEM)",
   "settingsRemoteTLSHint": "HTTPS (TLS 1.2+) включается, когда указаны и сертификат, и ключ; оставьте оба поля пустыми для HTTP. Сохранение перезапускает слушатель.",
-  "webAppTitle": "LGDM Удалённое управление",
   "webLoginTitle": "Вход",
   "webLoginSubtitle": "Войдите с учётной записью удалённой службы",
   "webRememberMe": "Запомнить меня",

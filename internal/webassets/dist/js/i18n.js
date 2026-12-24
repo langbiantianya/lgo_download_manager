@@ -3,7 +3,7 @@
    ---------------------------------------------------------------------
    语言包从 /locales/<lang>.json 加载，服务端直接返回共享的 locales/
    （桌面端与 Web 端共用同一份源文件，不另存 Web 副本）；Web 端独有的
-   文案以 "web" 前缀开头（如 webAppTitle）。
+   文案以 "web" 前缀开头（如 webLoginTitle）。
 
    翻译在 HTML 上有两种挂法：
      <span data-i18n="taskListHeaderName"></span>        —— 替换文本内容

@@ -539,7 +539,6 @@
   "settingsRemoteTLSCertLabel": "TLS-Zertifikatsdatei (PEM)",
   "settingsRemoteTLSKeyLabel": "TLS-Privatschlüsseldatei (PEM)",
   "settingsRemoteTLSHint": "HTTPS (TLS 1.2+) wird aktiviert, wenn Zertifikat und Schlüssel gesetzt sind; beide leer lassen für reines HTTP. Speichern startet den Listener neu.",
-  "webAppTitle": "LGDM Fernverwaltung",
   "webLoginTitle": "Anmelden",
   "webLoginSubtitle": "Mit dem Konto des Remote-Dienstes anmelden",
   "webRememberMe": "Angemeldet bleiben",
