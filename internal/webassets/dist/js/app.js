@@ -49,7 +49,6 @@ const App = (() => {
   let group = '';
   let search = '';
   let sort = 'created_desc';
-  let selection = new Set();
   let user = null;
   let connOk = false;   // 当前连接状态：换语言时要拿它重写状态栏的文案
   let streamController = null;
@@ -359,12 +358,6 @@ const App = (() => {
       sort = ev.target.value;
       renderTasks();
     });
-    UI.$('check-all').addEventListener('change', (ev) => {
-      const rows = visibleTasks();
-      selection = new Set();
-      if (ev.target.checked) rows.forEach((t) => selection.add(t.id));
-      renderTasks();
-    });
 
     paintStaticIcons();
     renderToolbar();
@@ -436,7 +429,6 @@ const App = (() => {
     stopDiskWatch();
     user = null;
     tasks = [];
-    selection = new Set();
     UI.$('user-menu').hidden = true;
     showLogin();
   }
@@ -599,37 +591,24 @@ const App = (() => {
     if (!rows.length) {
       empty.hidden = false;
       empty.textContent = tasks.length ? I18n.t('taskListEmptyFiltered') : I18n.t('taskListEmpty');
-      UI.$('check-all').checked = false;
     } else {
       empty.hidden = true;
     }
 
     rows.forEach((t) => body.appendChild(renderRow(t)));
 
-    // 统计与选择信息
+    // 统计信息
     const downloading = tasks.filter((x) => x.status === 'Downloading').length;
     const completed = tasks.filter((x) => x.status === 'Completed').length;
     UI.$('task-stats').textContent = I18n.t('mainStatusTaskStats', {
       total: String(tasks.length), downloading: String(downloading), completed: String(completed),
     });
-    UI.$('selection-info').textContent = selection.size
-      ? I18n.t('mainSelectionCount', { count: String(selection.size) })
-      : '';
-    UI.$('check-all').checked = rows.length > 0 && rows.every((t) => selection.has(t.id));
   }
 
   function renderRow(t) {
     const pct = UI.taskProgress(t);
     const isPreparing = preparing[t.id] === true;
     const statusLabel = isPreparing ? I18n.t('taskRowStatusPreparing') : UI.statusText(t.status);
-
-    const check = UI.el('input', { type: 'checkbox' });
-    check.checked = selection.has(t.id);
-    check.addEventListener('change', () => {
-      if (check.checked) selection.add(t.id);
-      else selection.delete(t.id);
-      renderTasks();
-    });
 
     const nameCell = UI.el('td', { class: 'col-name' }, [
       UI.el('div', { class: 'task-name' }, [
@@ -687,8 +666,7 @@ const App = (() => {
     actions.appendChild(iconButton('trash-2', I18n.t('taskRowActionDelete'),
       () => taskAction(t, 'delete'), 'danger'));
 
-    const tr = UI.el('tr', { class: selection.has(t.id) ? 'selected' : '' }, [
-      UI.el('td', { class: 'col-check' }, [check]),
+    const tr = UI.el('tr', null, [
       nameCell,
       UI.el('td', { class: 'col-size', text: sizeText(t) }),
       progressCell,
@@ -698,7 +676,7 @@ const App = (() => {
       UI.el('td', { class: 'col-actions' }, [actions]),
     ]);
     tr.addEventListener('click', (ev) => {
-      if (ev.target.closest('button') || ev.target.closest('input')) return;
+      if (ev.target.closest('button')) return;
       DetailDialog.open(t, speeds[t.id]);
     });
     return tr;

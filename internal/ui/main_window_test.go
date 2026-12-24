@@ -44,15 +44,7 @@ type bulkActionService struct {
 	started          []string
 	deleted          []string
 	deletedWithFiles []bool
-	priorities       []int
-	priorityIDs      []string
 	lastFilter       api.StatusFilter
-}
-
-func (s *bulkActionService) SetPriority(id string, priority int) error {
-	s.priorityIDs = append(s.priorityIDs, id)
-	s.priorities = append(s.priorities, priority)
-	return nil
 }
 
 func (s *bulkActionService) Delete(id string, deleteFiles bool) error {
@@ -487,5 +479,40 @@ func TestSearchDebounceCoalescesTyping(t *testing.T) {
 	}
 	if got := runs.Load(); got != 1 {
 		t.Errorf("去抖后执行了 %d 次查询, want 1（连续输入应合并）", got)
+	}
+}
+
+// TestHandleEscapeClosesSettingsAndClearsSearch 校验去掉多选后 Esc 仍负责
+// 退出设置页与清空搜索词。
+func TestHandleEscapeClosesSettingsAndClearsSearch(t *testing.T) {
+	svc := &bulkActionService{}
+	filter := ui.NewSignal("all")
+	tl := newTaskList(svc, filter)
+	m := &MainWindow{
+		svc:           svc,
+		filter:        filter,
+		taskList:      tl,
+		settingsPage:  ui.NewSignal(false),
+		searchDraft:   ui.NewSignal(""),
+		searchApplied: ui.NewSignal(""),
+	}
+
+	m.settingsPage.Set(true)
+	m.searchDraft.Set("abc")
+	m.searchApplied.Set("abc")
+	tl.setSearch("abc")
+
+	m.handleEscape()
+	if m.settingsPage.Peek() {
+		t.Fatal("设置页打开时 Esc 应先退出设置页")
+	}
+	if m.searchDraft.Peek() != "abc" {
+		t.Fatal("退出设置页的同一次 Esc 不应连带清空搜索")
+	}
+
+	m.handleEscape()
+	if m.searchDraft.Peek() != "" || m.searchApplied.Peek() != "" || tl.searchQ.Peek() != "" {
+		t.Fatalf("Esc 未清空搜索: draft=%q applied=%q list=%q",
+			m.searchDraft.Peek(), m.searchApplied.Peek(), tl.searchQ.Peek())
 	}
 }

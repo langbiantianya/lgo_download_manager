@@ -3639,48 +3639,6 @@ func (msgs Messages) ExitConfirmDontAsk() string {
 	return Catalog.Format(msgs.locale, "exitConfirmDontAsk", nil)
 }
 
-// MainSelectionCount says "已选择 {count} 项"
-// in the language the app shows.
-func MainSelectionCount(count string) string { return In(i18n.Locale()).MainSelectionCount(count) }
-
-// MainSelectionCount says "已选择 {count} 项"
-// in the language of msgs.
-func (msgs Messages) MainSelectionCount(count string) string {
-	return Catalog.Format(msgs.locale, "mainSelectionCount", map[string]any{"count": count})
-}
-
-// MainSelectionResume says "恢复"
-// in the language the app shows.
-func MainSelectionResume() string { return In(i18n.Locale()).MainSelectionResume() }
-
-// MainSelectionResume says "恢复"
-// in the language of msgs.
-func (msgs Messages) MainSelectionResume() string {
-	return Catalog.Format(msgs.locale, "mainSelectionResume", nil)
-}
-
-// MainSelectionClear says "取消选择"
-// in the language the app shows.
-func MainSelectionClear() string { return In(i18n.Locale()).MainSelectionClear() }
-
-// MainSelectionClear says "取消选择"
-// in the language of msgs.
-func (msgs Messages) MainSelectionClear() string {
-	return Catalog.Format(msgs.locale, "mainSelectionClear", nil)
-}
-
-// MainBatchDeleteConfirm says "确定删除选中的 {count} 个任务吗？请选择是否同时删除已下载的文件。"
-// in the language the app shows.
-func MainBatchDeleteConfirm(count string) string {
-	return In(i18n.Locale()).MainBatchDeleteConfirm(count)
-}
-
-// MainBatchDeleteConfirm says "确定删除选中的 {count} 个任务吗？请选择是否同时删除已下载的文件。"
-// in the language of msgs.
-func (msgs Messages) MainBatchDeleteConfirm(count string) string {
-	return Catalog.Format(msgs.locale, "mainBatchDeleteConfirm", map[string]any{"count": count})
-}
-
 // AddTaskDuplicateTitle says "任务已存在"
 // in the language the app shows.
 func AddTaskDuplicateTitle() string { return In(i18n.Locale()).AddTaskDuplicateTitle() }

@@ -597,9 +597,7 @@ label.field { display: block; }
 }
 
 .task-table tbody tr:hover { background: var(--surface-2); }
-.task-table tbody tr.selected { background: var(--selection); }
 
-.col-check { width: 34px; }
 .col-size { width: 170px; }
 .col-progress { width: 190px; }
 .col-speed { width: 110px; }
@@ -1150,8 +1148,7 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 12px; }
     padding: 0;
     border-bottom: 0;
   }
-  .task-table tbody .col-check { order: 1; flex: 0 0 auto; width: auto; }
-  .task-table tbody .col-name { order: 2; flex: 1 1 0; min-width: 0; width: auto; }
+  .task-table tbody .col-name { order: 1; flex: 1 1 0; min-width: 0; width: auto; }
   .task-table tbody .col-progress { order: 3; flex: 1 1 100%; width: auto; }
   .task-table tbody .col-status { order: 4; flex: 0 0 auto; width: auto; }
   .task-table tbody .col-size {
@@ -1169,8 +1166,7 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 12px; }
   .task-table tbody .col-actions .row-actions { flex-wrap: wrap; justify-content: flex-end; }
   /* 触摸设备上 hover 会「粘住」，卡片模式下不给 hover 反馈。 */
   .task-table tbody tr:hover { background: var(--bg); }
-  .task-table tbody tr.selected { background: var(--selection); }
-
+  
   /* ---- 对话框：贴合视口 ---- */
   .dlg {
     width: calc(100vw - 20px);
