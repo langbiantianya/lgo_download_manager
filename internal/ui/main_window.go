@@ -86,14 +86,16 @@ type MainWindow struct {
 	totalDownBytes int64
 	totalUpBytes   int64
 
-	// 队列与任务统计：taskStatuses 跟踪所有任务的最新状态（来自初始
-	// 全量列表与事件流），queueStats 显示在工具栏，taskStats 显示在状态栏。
+	// 任务统计：taskStatuses 跟踪所有任务的最新状态（来自初始
+	// 全量列表与事件流），taskStats 显示在状态栏。
 	taskStatuses  map[string]api.Status
 	taskGroups    map[string]string
 	groupList     *ui.Signal[[]string]
 	sidebarCounts map[string]*ui.Signal[string]
-	queueStats    *ui.Signal[string]
 	taskStats     *ui.Signal[string]
+
+	// sortLabelSig 是工具栏排序下拉框选中的显示标签，与 GlobalSettings.TaskSort 双向同步。
+	sortLabelSig *ui.Signal[string]
 
 	// suppressPersist 用于在重建设置页期间屏蔽其内控件的写回。
 	// 重建（切语言时）会重新写入一次信号，若不挡住就会把刚切完的语言
@@ -145,7 +147,6 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 		taskGroups:       make(map[string]string),
 		groupList:        ui.NewSignalFunc([]string(nil), slices.Equal),
 		sidebarCounts:    make(map[string]*ui.Signal[string], len(sidebarFilters)),
-		queueStats:       ui.NewSignal(""),
 		taskStats:        ui.NewSignal(""),
 		searchDebounce: &debouncer{
 			delay: searchDebounceDelay,
@@ -153,6 +154,9 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 	}
 	m.taskList = newTaskList(svc, m.filter)
 	m.taskList.onSortChange = func(sort api.TaskSort) {
+		if m.sortLabelSig != nil {
+			m.sortLabelSig.Set(sortLabel(sort))
+		}
 		snap := GlobalSettings
 		snap.TaskSort = sort
 		go func() {
@@ -364,10 +368,19 @@ func (m *MainWindow) viewMain() {
 	})
 }
 
-// viewToolbar 渲染顶部工具栏:新建 / 添加 Torrent / 暂停全部 / 恢复全部 / 搜索 / 设置。
+// viewToolbar 渲染顶部工具栏:新建 / 添加 Torrent / 暂停全部 / 恢复全部 / 搜索 / 排序 / 设置。
 //
 // 它只属于主视图:设置页有自己的标题栏(返回图标 + 标题),不叠工具栏。
 func (m *MainWindow) viewToolbar() {
+	if m.sortLabelSig == nil {
+		m.sortLabelSig = ui.NewSignal(sortLabel(GlobalSettings.TaskSort))
+	}
+	watchChange(m.sortLabelSig, func(lbl string) {
+		_, labelToSort := taskSortLabels()
+		if sort, ok := labelToSort[lbl]; ok {
+			m.applyTaskSort(sort)
+		}
+	})
 	ui.Toolbar(func() {
 		iconButton(iconPlus, locales.MainToolbarNew(), locales.MainToolbarNew(), func() {
 			showAddTaskDialog(m.win, m.svc)
@@ -402,10 +415,6 @@ func (m *MainWindow) viewToolbar() {
 				ui.Icon(iconTrash).Style(s.Width(16), s.Height(16))
 			})
 		ui.Spacer()
-		if m.queueStats != nil {
-			ui.Text(func() string { return m.queueStats.Get() }).
-				Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoWrap(true)))
-		}
 		ui.TextInput(m.searchDraft).
 			Placeholder(locales.MainToolbarSearchPlaceholder()).
 			OnChange(func() {
@@ -431,10 +440,45 @@ func (m *MainWindow) viewToolbar() {
 				m.clearSearch()
 			})
 		})
+		ui.Select(m.sortLabelSig, func() []string {
+			opts, _ := taskSortLabels()
+			return opts
+		}).
+			Label(locales.SettingsLabelSort()).
+			Tooltip(locales.SettingsLabelSort()).
+			Style(s.Width(160))
 		iconButton(iconSettings, locales.MainToolbarSettings(), locales.MainToolbarSettings(), func() {
 			m.openSettings()
 		})
 	}).Label(locales.MainWindowTitle()).Style(s.Width(s.Fill))
+}
+
+// taskSortLabels 返回当前语言下的排序下拉选项标签与「标签 → 排序值」映射。
+func taskSortLabels() ([]string, map[string]api.TaskSort) {
+	sorts := api.AllTaskSorts()
+	opts := make([]string, 0, len(sorts))
+	byLabel := make(map[string]api.TaskSort, len(sorts))
+	for _, sort := range sorts {
+		lbl := sortLabel(sort)
+		opts = append(opts, lbl)
+		byLabel[lbl] = sort
+	}
+	return opts, byLabel
+}
+
+// applyTaskSort 应用工具栏选择的排序：更新任务列表（走 toggleSort 持久化）
+// 并同步下拉框标签。
+func (m *MainWindow) applyTaskSort(sort api.TaskSort) {
+	if m.taskList != nil {
+		m.taskList.toggleSort(sort)
+	} else if GlobalSettings.TaskSort != sort {
+		GlobalSettings.TaskSort = sort
+	}
+	if m.sortLabelSig != nil {
+		if want := sortLabel(sort); m.sortLabelSig.Peek() != want {
+			m.sortLabelSig.Set(want)
+		}
+	}
 }
 
 // readClipboardText 是读剪贴板的入口，抽成变量便于测试替换。
@@ -663,6 +707,9 @@ func (m *MainWindow) applyLanguage() {
 	m.refreshSpeedLabels()
 	m.refreshTotalLabels()
 	m.refreshStatsLabels()
+	if m.sortLabelSig != nil {
+		m.sortLabelSig.Set(sortLabel(GlobalSettings.TaskSort))
+	}
 	if m.settingsPage.Peek() && m.settingsRevision != nil {
 		// 设置页的表单文案与未绑定控件的初值是在构建时读取的，重置默认
 		// 设置或切语言时递增版本号重建。不能用 settingsPage 的 false→true
@@ -1044,19 +1091,17 @@ func (m *MainWindow) sidebarCountSignal(filterVal string) *ui.Signal[string] {
 	return sig
 }
 
-// refreshStatsLabels 按当前语言、任务状态统计与并发上限重写统计文案，
+// refreshStatsLabels 按当前语言重写任务状态统计文案，
 // 并刷新侧边栏各筛选的数量徽标。
 func (m *MainWindow) refreshStatsLabels() {
-	running, pending, downloading, completed := 0, 0, 0, 0
+	downloading, completed := 0, 0
 	counts := map[string]int{}
 	for _, st := range m.taskStatuses {
 		switch st {
 		case api.StatusDownloading:
-			running++
 			downloading++
 			counts["downloading"]++
 		case api.StatusPending:
-			pending++
 			counts["pending"]++
 		case api.StatusSeeding:
 			counts["seeding"]++
@@ -1073,13 +1118,6 @@ func (m *MainWindow) refreshStatsLabels() {
 	}
 	total := len(m.taskStatuses)
 	counts["all"] = total
-	if m.queueStats != nil {
-		m.queueStats.Set(locales.MainToolbarQueueStats(
-			strconv.Itoa(running),
-			strconv.Itoa(pending),
-			strconv.Itoa(effectiveMaxConcurrent(GlobalSettings)),
-		))
-	}
 	if m.taskStats != nil {
 		m.taskStats.Set(locales.MainStatusTaskStats(
 			strconv.Itoa(total),

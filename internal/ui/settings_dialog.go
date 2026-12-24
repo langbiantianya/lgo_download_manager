@@ -514,22 +514,6 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	})
 
 	// ---- 通用 ----
-	// 任务列表排序方式（单选下拉框）
-	sortOpts := make([]string, 0, 4)
-	labelToSort := map[string]api.TaskSort{}
-	for _, sort := range api.AllTaskSorts() {
-		lbl := sortLabel(sort)
-		sortOpts = append(sortOpts, lbl)
-		labelToSort[lbl] = sort
-	}
-	sortSig := ui.NewSignal(sortLabel(GlobalSettings.TaskSort))
-	watchChange(sortSig, func(lbl string) {
-		if sort, ok := labelToSort[lbl]; ok {
-			GlobalSettings.TaskSort = sort
-			persist()
-		}
-	})
-
 	lightMode := ui.NewSignal(GlobalSettings.LightMode)
 	watchChange(lightMode, func(on bool) {
 		GlobalSettings.LightMode = on
@@ -905,9 +889,6 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 				ui.Field(locales.SettingsLabelPostDownloadScript(), func() {
 					ui.TextInput(postScript).Placeholder(locales.SettingsPostDownloadScriptPlaceholder())
 				})
-			})
-			ui.Field(locales.SettingsLabelSort(), func() {
-				ui.Select(sortSig, sortOpts)
 			})
 			ui.Field(locales.SettingsLabelTaskBackup(), func() {
 				ui.Row().Style(s.Gap(8)).Children(func() {
