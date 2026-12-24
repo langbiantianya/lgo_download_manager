@@ -75,7 +75,7 @@ go test -race \
 | `internal/protocol` | HTTP/HTTPS/WebDAV 使用 `httptest`；FTP 用内置纯 Go 服务器自动跑 live 用例；代理/PAC 解析 |
 | `internal/engine` | 分片规划、Range/单流回退、预取开关、摘要校验、多源换源、前缀保留、ETA、重试熔断 |
 | `internal/scheduler` | 异步启动、并发上限/FIFO、优先级/ETA 排序、AIMD、源画像、多源、带宽预算、BT 编排、定时计划与单任务限速 |
-| `internal/appservice` | 契约 Handler、设置归一与同步、BT 详情映射 |
+| `internal/appservice` | 契约 Handler、设置归一与同步、BT 详情映射、远程内置用户与 OAuth 绑定管理 |
 | `internal/rpc` | 契约/OpenAPI 一致性、gRPC 与 HTTP 传输、单协议恢复与重连 |
 | `internal/uimgr` / `internal/enginemgr` | UI 会话与引擎子进程生命周期、转发、空闲释放、EOF 退出与重启 |
 | `cmd/lgdm-engine` / `cmd/lgdm-ui` | 进程依赖边界（引擎/UI/托盘各自不链接不该链接的包） |
@@ -84,6 +84,9 @@ go test -race \
 | `internal/bittorrent` | 种子解析、元数据缓存、本机做种端到端下载、每任务限速器 |
 | `internal/store` / `internal/settings` | 字段迁移与往返、设置默认值/归一/夹取 |
 | `internal/postaction` | 下载完成后动作的参数展开与平台执行 |
+| `internal/remotehttp` | 内置用户进程内直连 appservice、鉴权与会话、OAuth 绑定、TLS、静态托管与目录逃逸防护 |
+| `internal/remoteauth` | 内置用户唯一性、argon2id 哈希、会话滑动续期、登录限速双维度、旧库遗留数据清理 |
+| `internal/secretbox` | AES-256-GCM 往返、密钥文件权限、篡改与换密钥拒绝 |
 
 值得优先关注的用例：
 
@@ -129,6 +132,36 @@ npm run check
 
 扩展的构建、测试与排障说明见
 [lgom-extension/README.md](../lgom-extension/README.md)。
+
+### 远程 Web 前端
+
+远程前端在 `internal/webassets/dist/` 下，是**纯手写**的 HTML + CSS + 原生 JS：
+不引框架、不引 CDN、不依赖构建步骤。资源在**构建期**通过 `go:embed` 打进二进制，
+运行期不读文件系统。
+
+改动前端后重新构建二进制即可生效（`go build ./...` 会重新嵌入资源）。语言包是
+**唯一一份**手写源 `locales/<lang>.json`：桌面端由 mygo catalog 读取，Web 端由
+`i18n.js` 请求 `/locales/<lang>.json`，服务端从同一份内嵌语言包返回。六种语言的
+key 集合必须保持一致——缺一种语言会静默回落到源语言，测试里很难发现。
+
+前端与桌面端是同一个应用的两种皮肤，配色与尺寸直接取 mygo 主题值，不另起一套。
+详见 [internal/webassets/README.md](../internal/webassets/README.md)。
+
+### 远程服务
+
+远程 HTTP 服务跑在引擎进程内，契约新增方法时零改动自动透传。改动契约后需要同步
+四处：`internal/api/methods.go`（方法表）、`proto/lgdm/v1/lgdm.proto`（gRPC 权威源，
+用 `scripts/gen_proto.sh` 重新生成）、`internal/rpc/grpcx` 的字段转换，以及
+`internal/rpc/httpx/openapi.yaml`。一致性由 `internal/rpc` 的契约测试保障。
+
+远程服务相关的测试基线：
+
+```sh
+go test -count=1 ./internal/remotehttp/ ./internal/remoteauth/ ./internal/secretbox/
+go test -race -count=1 ./internal/remotehttp/ ./internal/remoteauth/ ./internal/appservice/
+```
+
+详见 [internal/remotehttp](../internal/remotehttp/README.md)。
 
 ## 代码入口
 

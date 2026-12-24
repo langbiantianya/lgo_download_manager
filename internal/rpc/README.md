@@ -36,14 +36,15 @@ HTTP 传输适合 curl、Swagger UI 和协议调试。gRPC 契约权威源是
 
 同一通道承载三类内容：
 
-- **调用**：UI → 托盘（经 `enginemgr` 转发到引擎）。共有 19 个普通调用方法：
+- **调用**：UI → 托盘（经 `enginemgr` 转发到引擎）。共有 23 个普通调用方法：
   `list`、`add`、`start`、`pause`、`reset_task`、`delete`、`set_priority`、
   `edit_task`、`set_bt_files`、`export_torrent`、`resume_seeding`、
   `stop_seeding`、`is_preparing`、`probe`、`get_settings`、`save_settings`、
-  `reset_settings`、`bt_info`、`reset_source_profiles`；另有 1 个流式方法
-  `stream_messages`。请求/响应由 `api.Spec(method)` 固定，两种传输调用前都做类型
-  校验；完整清单以 `internal/api/methods.go` 和 `internal/rpc/httpx/openapi.yaml`
-  为准。
+  `reset_settings`、`bt_info`、`reset_source_profiles`、`remote_builtin_get`、
+  `remote_builtin_configure`、`oauth_binding_list`、`oauth_binding_delete`；
+  另有 1 个流式方法 `stream_messages`。请求/响应由 `api.Spec(method)` 固定，
+  两种传输调用前都做类型校验；完整清单以 `internal/api/methods.go` 和
+  `internal/rpc/httpx/openapi.yaml` 为准。
 - **事件流**：引擎 → 托盘 → UI。scheduler 事件（added、started、progress、paused、
   completed、failed、updated、deleted、seeding、speed）在 HTTP 下是 NDJSON 长连接，
   在 gRPC 下是 server-streaming。`speed` 是每秒一次的全局上下行速度事件，`task`

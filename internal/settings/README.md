@@ -5,6 +5,8 @@
 大多数字段立即生效；自适应策略只影响之后启动的任务，UI 连接协议在下次打开 UI
 会话时生效。
 
+设置页按页签组织：通用、下载、限速、网络、BitTorrent、自适应、远程服务、关于。
+
 ## 通用与界面
 
 | 字段 | 默认值 | 说明 |
@@ -106,3 +108,27 @@
 
 `bandwidth_bt_upload_weight` 仅作为契约兼容保留：全局上行预算独立后只有 BT 上传
 一类上行流量，不再参与权重分配。
+
+## 远程服务
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| Remote enabled | `false` | 远程 HTTP 服务开关 |
+| Remote mode | `api` | `api`（仅业务 API）/ `api_static`（另托管前端静态资源） |
+| Remote host | `127.0.0.1` | 监听地址；非回环绑定必须已配置内置用户 |
+| Remote port | `18710` | 监听端口；越界值被夹取 |
+| Remote static dir | `""` | 静态资源目录覆盖；留空托管内嵌资源；须为绝对路径且不在系统敏感目录下 |
+| Remote TLS cert / key | `""` | TLS 终止的 PEM 证书/私钥路径；两者都空 = 明文，只填其一报错 |
+| Remote OAuth config | `""` | OAuth 配置 JSON；非法 JSON 会被清空 |
+
+`Normalize` 统一做归一：非法 `RemoteMode` 回落 `api`、空 `RemoteHost` 回落回环、
+端口越界（≤0 或 >65535）回落默认端口、非法 `RemoteOAuthConfig` JSON 清空、
+静态目录与 TLS 路径首尾空白归一。
+
+OAuth 的 `client_secret` 落库前用 `internal/secretbox` 加密为 `enc:v1:...`；加载时
+透明解密，旧库明文自动加密回写，坏密文清空但不阻断启动。
+
+配置远程服务后保存会触发监听热重启：先绑新端口，成功后才停旧监听；失败保留旧
+监听并把错误返回到 UI。
+
+配置的完整说明见 [internal/remotehttp](../remotehttp/README.md)。

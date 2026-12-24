@@ -38,7 +38,8 @@ flatpak run --arch=aarch64 org.langbiantianya.LGDM  # 已安装 aarch64 版本�
 | `-no-gui` | `false` | 不启动 UI 窗口；URL/扩展请求经托盘直接转给引擎 Add+Start |
 | `-open-url` | `""` | 将一条 `lgom://...` URL、本地 `.torrent` 路径或 `file://` 种子地址加入队列 |
 | `-light` | `false` | 强制开启轻量模式，关闭主窗口时退出 UI 子进程 |
-| `-debug` | `false` | 输出 Debug 日志；Windows 下优先写回父终端，无法挂接时写文件 |
+| `-debug` | `false` | 输出 Debug 日志并开启 `127.0.0.1:6060` 的 pprof 端点；Windows 下优先写回父终端，无法挂接时写文件 |
+| `-remote-trust-proxy` | `false` | 远程 HTTP 服务采信 `X-Forwarded-For` / `X-Forwarded-Proto`；只在可信反向代理之后开启 |
 | `-autostart` | `false` | 兼容旧登录自启项的标记；初始可见性由「启动时最小化到托盘」设置控制 |
 | `-rpc-listen` | `""` | 托盘对 UI 暴露的通道监听地址，格式为 `unix:<path>` 或 `tcp:<host:port>` |
 
@@ -108,7 +109,7 @@ GUI 主工具栏的「添加 Torrent 任务」按钮可直接多选本地 `.torr
 
 ### 设置与系统集成
 
-设置页分为通用、下载、限速、网络、BitTorrent、自适应、关于页签：
+设置页分为通用、下载、限速、网络、BitTorrent、自适应、远程服务、关于页签：
 
 - 通用：语言、连接协议、开机自启、启动最小化、轻量模式、启动自动恢复、退出前确认、
   桌面通知、剪贴板监视、下载完成后动作、默认排序、任务/配置导入导出与恢复默认设置。
@@ -120,6 +121,8 @@ GUI 主工具栏的「添加 Torrent 任务」按钮可直接多选本地 `.torr
 - BitTorrent：监听端口、并发/做种/分享率/做种时长上限、DHT/PEX、额外 tracker 与
   内存/连接参数。
 - 自适应：总开关、AIMD 并发边界、智能重试/熔断、多源与重置源画像。
+- 远程服务：服务开关、模式（仅 API / API + 前端静态资源）、监听地址与端口、静态资源
+  目录、TLS 证书与私钥、内置用户配置、OAuth 配置与绑定列表、服务状态行。
 - 关于：版本信息与复制、检查更新、日志级别、日志目录/文件入口、最近日志查看、以及
   浏览器扩展本地通道状态。
 
@@ -127,6 +130,28 @@ GUI 主工具栏的「添加 Torrent 任务」按钮可直接多选本地 `.torr
 「剪贴板监视」后，复制到剪贴板的受支持链接会自动打开新建任务窗口。托盘菜单提供
 显示窗口、新建任务、暂停/恢复全部、限速开关、设置与退出；限速开关与设置页「启用限速」同步，
 托盘图标按状态切换、ToolTip 展示状态信息，并在完成/失败时发送桌面通知。关闭窗口或退出时若仍有活动任务，默认弹出确认框。
+
+## 远程 HTTP 服务
+
+设置页「远程服务」页签可以开启一个对外的 HTTP 服务，用浏览器或其它设备管理任务。
+服务跑在下载引擎进程内，与桌面端共用同一份任务数据。
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| 服务开关 | `false` | 关闭时不监听任何端口 |
+| 模式 | `api` | `api` 只暴露业务 API；`api_static` 额外托管前端静态资源 |
+| 监听地址 | `127.0.0.1` | 非回环绑定必须已配置内置用户，保存前会弹安全警告 |
+| 端口 | `18710` | 保存前用端口探测校验占用情况 |
+| 静态资源目录 | 空 | 留空托管内嵌前端；填写后须为绝对路径且不在系统敏感目录下 |
+| TLS 证书 / 私钥 | 空 | 两者都空 = 明文 HTTP；只填其一会在保存时报错 |
+
+服务只有一个内置用户，在设置页配置用户名与密码；鉴权通过后请求在引擎进程内直连
+业务接口，与本地桌面用户数据互通。可额外配置 OIDC OAuth（授权码 + PKCE）作为登录
+方式——OAuth **只绑定到已存在的内置用户，不会自动创建任何账号**。
+
+启用远程服务期间，引擎不会因为空闲而被托盘释放；引擎意外退出时托盘会自动重拉。
+
+完整说明见 [internal/remotehttp](../internal/remotehttp/README.md)。
 
 ## 运行时目录
 
@@ -137,14 +162,20 @@ GUI 主工具栏的「添加 Torrent 任务」按钮可直接多选本地 `.torr
 
 Windows 使用绝对路径，确保从任意工作目录启动的托盘实例和协议实例使用同一个
 数据库。SQLite 数据库固定为 `<config>/lgdm.sqlite`，日志与 `handoff.json` 也位于
-该目录。
+该目录。启用远程服务后，该目录还会有：
+
+| 文件 | 说明 |
+| --- | --- |
+| `auth.sqlite` | 远程认证库（内置用户、会话、OAuth 绑定），与任务库分离 |
+| `remote-secret.key` | OAuth `client_secret` 的主密钥（0600）；备份配置目录时需一并带走 |
 
 环境变量 `LDM_RPC_LISTEN` 可提供与 `-rpc-listen` 相同的 UI 通道设置，命令行参数
 优先。详细协议与调试方式见 [进程间 RPC](../internal/rpc/README.md)。
 
 托盘主进程在没有 UI 会话、没有进行中的 RPC 调用且没有 Pending/Downloading/Seeding
 任务时，会在一段空闲宽限期（默认 30 秒）后优雅关闭 `lgdm-engine` 子进程，仅保留托盘；
-之后打开 UI、接收 `lgom://` 或浏览器接力请求时会重新拉起引擎。
+之后打开 UI、接收 `lgom://` 或浏览器接力请求时会重新拉起引擎。远程服务启用期间
+引擎始终保持运行。
 
 ## 相关文档
 
@@ -152,6 +183,7 @@ Windows 使用绝对路径，确保从任意工作目录启动的托盘实例和
 - [浏览器扩展接力](../internal/handoff/README.md)
 - [HTTP/FTP/代理与设置](../internal/protocol/README.md)
 - [BitTorrent 下载](../internal/bittorrent/README.md)
+- [远程 HTTP 服务](../internal/remotehttp/README.md)
 - [日志](../internal/logging/README.md)
 - [设置项](../internal/settings/README.md)
 - [Flatpak 安装](../flatpak/README.md)
