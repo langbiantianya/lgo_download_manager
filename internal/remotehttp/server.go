@@ -67,6 +67,11 @@ type Config struct {
 	// 好让 Web 端的状态栏显示与桌面端一样的磁盘占用。nil 表示不提供，
 	// 此时 /disk 一律回「未设置」。
 	SaveDir func() string
+
+	// TorrentDir 是上传的 .torrent 文件存放目录。Web 端的工具栏「添加
+	// 种子」按钮需要把浏览器里的种子文件传到服务端，引擎才能按本地路径
+	// 读取它。空字符串表示不提供上传能力。
+	TorrentDir string
 }
 
 // Server 是远程 HTTP 服务的监督者。
@@ -220,6 +225,15 @@ func (s *Server) routes() http.Handler {
 
 	// 磁盘占用：只读端点，需要会话。桌面端状态栏有这一格，Web 端靠它对齐。
 	mux.HandleFunc("/disk", s.authed(s.handleDisk))
+
+	// 构建版本与最近日志：只读端点，需要会话。桌面端设置页的「关于」直接
+	// 读本进程变量与日志文件，Web 前端拿不到，这里补两个端点让两端对齐。
+	mux.HandleFunc("/version", s.authed(s.handleVersion))
+	mux.HandleFunc("/logs", s.authed(s.handleLogs))
+
+	// 种子文件上传：Web 端工具栏的「添加种子」按钮需要把浏览器里的
+	// .torrent 传到服务端，引擎才能像桌面端那样按本地路径读取它。
+	mux.HandleFunc("/torrent", s.authed(s.handleTorrentUpload))
 
 	// 业务端点：与 httpx 的路径完全一致，鉴权后交给进程内 appservice。
 	mux.HandleFunc(servicePrefix, s.authed(s.handleProxy))

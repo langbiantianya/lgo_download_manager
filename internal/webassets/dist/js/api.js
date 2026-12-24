@@ -137,6 +137,42 @@ const API = (() => {
     }
   }
 
+  // versionInfo 问服务端构建版本信息（版本号/提交号/构建时间）。
+  //
+  // 桌面端设置页的「关于」直接读链接期变量，Web 前端拿不到；服务端补了
+  // /version 只读端点。老服务端没有它时返回 null，调用方按「未知」显示。
+  async function versionInfo() {
+    try {
+      return await request('/version', { method: 'GET' });
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // logTail 取服务端最近日志（末尾若干行）。
+  //
+  // 服务端以 --debug 运行时日志只输出到标准错误，没有文件可读，此时服务端
+  // 回 unset，调用方按桌面端同样的「未配置日志目录」文案显示。
+  async function logTail() {
+    try {
+      return await request('/logs', { method: 'GET' });
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // uploadTorrent 把浏览器里的 .torrent 文件传到服务端，返回它在服务端
+  // 的本地路径。
+  //
+  // 桌面端工具栏的「添加种子」按钮直接挑本机上的 .torrent 文件；Web 端的
+  // 文件在客户端机器上，引擎读不到，因此必须先传上去。服务端存好后返回
+  // 绝对路径，引擎按本地路径读取它（与桌面端的行为一致）。
+  async function uploadTorrent(file) {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return request('/torrent', { method: 'POST', body: form });
+  }
+
   // oauthStart 换取授权地址。服务端返回 {"url": ...}，浏览器直接跳过去。
   function oauthStart(provider) {
     return request('/auth/oauth/' + encodeURIComponent(provider) + '/start', { method: 'POST' });
@@ -202,7 +238,8 @@ const API = (() => {
   }
 
   return {
-    call, login, logout, me, authMethods, diskInfo, oauthStart, oauthProbe, openStream,
+    call, login, logout, me, authMethods, diskInfo, versionInfo, logTail, uploadTorrent,
+    oauthStart, oauthProbe, openStream,
     loadToken, storeToken, getToken, onUnauthorized,
   };
 })();

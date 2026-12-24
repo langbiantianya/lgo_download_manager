@@ -6,7 +6,7 @@
    文案以 "web" 前缀开头（如 webAppTitle）。
 
    翻译在 HTML 上有两种挂法：
-     <span data-i18n="webClose"></span>                 —— 替换文本内容
+     <span data-i18n="taskListHeaderName"></span>        —— 替换文本内容
      <input data-i18n-attr="placeholder:addTaskUrlPlaceholder">
                                                        —— 替换属性（可写多条，
                                                           用分号分隔）
@@ -15,7 +15,18 @@
 const I18n = (() => {
   'use strict';
 
-  const LANGS = ['zh-Hans', 'zh-Hant', 'en', 'ja', 'de', 'ru'];
+  // LANG_OPTIONS 是唯一一份「语言代码 → 自译名 key」映射，顺序与桌面
+  // i18n.Languages() 一致；labelKey 指向语言包里的 lang* 自译名（如 langZhHans），
+  // 与桌面设置页「语言」下拉的显示方式一致。下拉框直接用 labelKey 取文案。
+  const LANG_OPTIONS = [
+    { value: 'zh-Hans', labelKey: 'langZhHans' },
+    { value: 'zh-Hant', labelKey: 'langZhHant' },
+    { value: 'en', labelKey: 'langEn' },
+    { value: 'ja', labelKey: 'langJa' },
+    { value: 'de', labelKey: 'langDe' },
+    { value: 'ru', labelKey: 'langRu' },
+  ];
+  const LANGS = LANG_OPTIONS.map((o) => o.value);
   const FALLBACK = 'zh-Hans';
   const STORAGE_KEY = 'lgdm.lang';
 
@@ -126,5 +137,5 @@ const I18n = (() => {
 
   function getLang() { return current; }
 
-  return { t, apply, setLang, detect, onChange, getLang, LANGS, FALLBACK };
+  return { t, apply, setLang, detect, onChange, getLang, LANGS, LANG_OPTIONS, FALLBACK };
 })();

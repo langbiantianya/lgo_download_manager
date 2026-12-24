@@ -4,68 +4,104 @@
    表单是**schema 驱动**的：字段规格写成一张表，渲染与取值都从表里走。
    加一个字段只要往表里加一行，不必改渲染逻辑；编辑态与新建态也只是
    字段集合不同。
+
+   行为与桌面端（internal/ui/add_task_dialog.go、edit_task_dialog.go）
+   对齐的关键点：
+     - URL 变化后延迟 400ms 自动探测大小；批量（多链接）时不探测；
+     - BT 源解析出文件清单供勾选；
+     - 重复任务与同名文件冲突时给出「跳过 / 续传 / 覆盖」等选择；
+     - 已有下载进度时锁定保存路径与线程数；
+     - 定时时间必须晚于当前时间，暂停时间必须晚于开始时间；
    ===================================================================== */
 
 const TaskDialog = (() => {
   'use strict';
 
-  const PROTOCOLS = [
-    { value: '', labelKey: 'webProtocolAuto' },
-    { value: 'HTTP', label: 'HTTP' },
-    { value: 'HTTPS', label: 'HTTPS' },
-    { value: 'FTP', label: 'FTP' },
-    { value: 'WEBDAV', label: 'WebDAV' },
-    { value: 'BT', label: 'BitTorrent' },
-  ];
+  // probeDebounce 是 URL 变化后等待多久才真正发起探测。连续键击时每敲
+  // 一个字符就发一次探测请求，会在网络上打出一串无用的请求——这里等到
+  // 用户停下来再探一次（与桌面端 probeDebounce 一致）。
+  const probeDebounce = 400;
 
-  const PROXY_MODES = [
-    { value: 'system', labelKey: 'settingsProxyModeSystem' },
-    { value: 'disabled', labelKey: 'settingsProxyModeDisabled' },
-    { value: 'manual', labelKey: 'settingsProxyModeManual' },
-  ];
-
+  // PRIORITIES 是调度优先级选项：0 普通 / 1 高 / 2 紧急。
   const PRIORITIES = [
     { value: 0, labelKey: 'addTaskPriorityNormal' },
     { value: 1, labelKey: 'addTaskPriorityHigh' },
     { value: 2, labelKey: 'addTaskPriorityUrgent' },
   ];
 
-  // BASIC_FIELDS 是新建与编辑共用的任务字段。editable 标了 false 的
-  // 字段在编辑态不出现——契约里 EditTaskParams 本来就没有 url 与协议。
-  const BASIC_FIELDS = [
-    { key: 'url', type: 'text', label: 'addTaskUrlLabel', placeholder: 'addTaskUrlPlaceholder', required: true, editable: false },
-    { key: 'save_path', type: 'text', label: 'addTaskSavePathLabel' },
-    { key: 'protocol', type: 'select', label: 'webProtocol', options: PROTOCOLS, editable: false },
-    { key: 'chunk_count', type: 'number', label: 'editTaskThreadsLabel', min: 1 },
+  // ADD_FIELDS 是「新建任务」对话框的字段，顺序与桌面端
+  // internal/ui/add_task_dialog.go 的表单顺序一致：URL、大小预览、优先级、
+  // 立即开始下载、定时开始/暂停、分组、上下行限速、镜像源、BT 选项、
+  // 保存路径、认证信息。
+  //
+  // 桌面端新建对话框**没有**协议选择、UA/Cookies、代理与 FTP 被动模式
+  // 输入框：协议由服务端按 URL 识别，UA/Cookies 取全局设置，代理与 FTP
+  // 被动模式是全局设置项。这里同样不提供，避免两端语义分叉。
+  const ADD_FIELDS = [
+    { key: 'url', type: 'textarea', label: 'addTaskUrlLabel', placeholder: 'addTaskUrlPlaceholder', rows: 3 },
     { key: 'priority', type: 'select', label: 'addTaskPriorityLabel', options: PRIORITIES },
-    { key: 'group', type: 'text', label: 'addTaskGroupLabel', placeholder: 'addTaskGroupPlaceholder' },
-    { key: 'mirrors', type: 'textarea', label: 'addTaskMirrorsLabel', placeholder: 'addTaskMirrorsPlaceholder' },
-    { key: 'download_limit_kib', type: 'number', label: 'addTaskDownloadLimitLabel', placeholder: 'addTaskLimitPlaceholder', unit: 'settingsDownloadLimitUnit' },
-    { key: 'upload_limit_kib', type: 'number', label: 'addTaskUploadLimitLabel', placeholder: 'addTaskLimitPlaceholder', unit: 'settingsDownloadLimitUnit' },
+    { key: 'start_now', type: 'checkbox', label: 'addTaskStartNowCheck', hint: 'addTaskStartNowLabel' },
     { key: 'scheduled_start_at', type: 'text', label: 'addTaskScheduleStartLabel', placeholder: 'addTaskSchedulePlaceholder', hint: 'addTaskScheduleHint' },
     { key: 'scheduled_stop_at', type: 'text', label: 'addTaskScheduleStopLabel', placeholder: 'addTaskSchedulePlaceholder' },
-  ];
-
-  const AUTH_FIELDS = [
+    { key: 'group', type: 'text', label: 'addTaskGroupLabel', placeholder: 'addTaskGroupPlaceholder' },
+    { key: 'download_limit_kib', type: 'number', label: 'addTaskDownloadLimitLabel', placeholder: 'addTaskLimitPlaceholder', unit: 'settingsDownloadLimitUnit' },
+    { key: 'upload_limit_kib', type: 'number', label: 'addTaskUploadLimitLabel', placeholder: 'addTaskLimitPlaceholder', unit: 'settingsDownloadLimitUnit', hint: 'addTaskLimitHint' },
+    { key: 'mirrors', type: 'textarea', label: 'addTaskMirrorsLabel', placeholder: 'addTaskMirrorsPlaceholder', rows: 2 },
+    { key: 'bt_sequential', type: 'checkbox', label: 'addTaskBtSequentialCheck' },
+    { key: 'bt_files', type: 'textarea', label: 'addTaskBtFilesLabel', placeholder: 'addTaskBtFilesPlaceholder', rows: 2 },
+    { key: 'save_path', type: 'text', label: 'addTaskSavePathLabel' },
     { key: 'auth.username', type: 'text', label: 'taskAuthUsernameLabel' },
     { key: 'auth.password', type: 'password', label: 'taskAuthPasswordLabel' },
-    { key: 'auth.user_agent', type: 'text', label: 'editTaskUserAgentLabel' },
-    { key: 'auth.cookies', type: 'text', label: 'editTaskCookiesLabel' },
     { key: 'auth.referer', type: 'text', label: 'taskAuthRefererLabel' },
-    { key: 'auth.headers', type: 'textarea', label: 'taskAuthHeadersLabel', placeholder: 'taskAuthHeadersPlaceholder' },
+    { key: 'auth.headers', type: 'textarea', label: 'taskAuthHeadersLabel', placeholder: 'taskAuthHeadersPlaceholder', rows: 2 },
     { key: 'auth.insecure_skip_verify', type: 'checkbox', label: 'taskAuthInsecureTLSLabel' },
-    { key: 'auth.ftp_passive', type: 'checkbox', label: 'settingsFtpPasv' },
-    { key: 'auth.proxy_mode', type: 'select', label: 'settingsLabelProxyMode', options: PROXY_MODES },
-    { key: 'auth.proxy_url', type: 'text', label: 'settingsLabelProxyURL', placeholder: 'settingsProxyURLPlaceholder' },
-    { key: 'auth.proxy_bypass', type: 'text', label: 'settingsLabelProxyBypass', placeholder: 'settingsProxyBypassPlaceholder' },
-    { key: 'auth.proxy_auto_config_url', type: 'text', label: 'settingsLabelProxyPAC', placeholder: 'settingsProxyPACPlaceholder' },
   ];
 
-  const BT_FIELDS = [
-    { key: 'bt_sequential', type: 'checkbox', label: 'addTaskBtSequentialLabel' },
-    { key: 'bt_files', type: 'textarea', label: 'addTaskBtFilesLabel', placeholder: 'addTaskBtFilesPlaceholder' },
-    { key: 'bt_trackers', type: 'textarea', label: 'editTaskTrackersLabel', placeholder: 'editTaskTrackersPlaceholder' },
+  // EDIT_FIELDS 是「编辑任务」对话框的字段，顺序与桌面端
+  // internal/ui/edit_task_dialog.go 一致：保存路径、线程数、优先级、定时
+  // 开始/暂停、分组、上下行限速、镜像源、UA/Cookies、认证信息。
+  //
+  // 与桌面端一致，编辑态不暴露协议与代理：协议不可改，代理字段从任务
+  // 原有的认证信息里保留（提交时原样带回）。
+  const EDIT_FIELDS = [
+    { key: 'save_path', type: 'text', label: 'addTaskSavePathLabel' },
+    { key: 'chunk_count', type: 'number', label: 'editTaskThreadsLabel', min: 1 },
+    { key: 'priority', type: 'select', label: 'addTaskPriorityLabel', options: PRIORITIES },
+    { key: 'scheduled_start_at', type: 'text', label: 'addTaskScheduleStartLabel', placeholder: 'addTaskSchedulePlaceholder', hint: 'addTaskScheduleHint' },
+    { key: 'scheduled_stop_at', type: 'text', label: 'addTaskScheduleStopLabel', placeholder: 'addTaskSchedulePlaceholder' },
+    { key: 'group', type: 'text', label: 'addTaskGroupLabel', placeholder: 'addTaskGroupPlaceholder' },
+    { key: 'download_limit_kib', type: 'number', label: 'addTaskDownloadLimitLabel', placeholder: 'addTaskLimitPlaceholder', unit: 'settingsDownloadLimitUnit' },
+    { key: 'upload_limit_kib', type: 'number', label: 'addTaskUploadLimitLabel', placeholder: 'addTaskLimitPlaceholder', unit: 'settingsDownloadLimitUnit', hint: 'addTaskLimitHint' },
+    { key: 'mirrors', type: 'textarea', label: 'addTaskMirrorsLabel', placeholder: 'addTaskMirrorsPlaceholder', rows: 2 },
+    { key: 'bt_trackers', type: 'textarea', label: 'editTaskTrackersLabel', placeholder: 'editTaskTrackersPlaceholder', rows: 2 },
+    { key: 'auth.user_agent', type: 'text', label: 'editTaskUserAgentLabel' },
+    { key: 'auth.cookies', type: 'text', label: 'editTaskCookiesLabel' },
+    { key: 'auth.username', type: 'text', label: 'taskAuthUsernameLabel' },
+    { key: 'auth.password', type: 'password', label: 'taskAuthPasswordLabel' },
+    { key: 'auth.referer', type: 'text', label: 'taskAuthRefererLabel' },
+    { key: 'auth.headers', type: 'textarea', label: 'taskAuthHeadersLabel', placeholder: 'taskAuthHeadersPlaceholder', rows: 2 },
+    { key: 'auth.insecure_skip_verify', type: 'checkbox', label: 'taskAuthInsecureTLSLabel' },
   ];
+
+  // fieldVisible 判断某字段在当前形态下是否显示。桌面端用 ui.Show 做
+  // 同样的事情：镜像源只在「单条非 BT」时出现，BT 选项只在「单条 BT 链
+  // 接」时出现，线程数与镜像源只在非 BT 任务里出现。
+  function fieldVisible(key, ctx) {
+    switch (key) {
+      case 'mirrors':
+        return ctx.mode === 'add' ? (ctx.urlCount === 1 && !ctx.isBT) : !ctx.isBT;
+      case 'bt_sequential':
+      case 'bt_files':
+        return ctx.mode === 'add' && ctx.urlCount === 1 && ctx.isBT;
+      case 'bt_trackers':
+        return ctx.mode === 'edit' && ctx.isBT;
+      case 'chunk_count':
+        return ctx.mode === 'edit' && !ctx.isBT;
+      default:
+        return true;
+    }
+  }
+
 
   let dlg = null;
   let form = null;
@@ -74,7 +110,16 @@ const TaskDialog = (() => {
   let mode = 'add';
   let current = null;
   const inputs = {};
-  let btFileList = null;
+
+  // probeTimer 是 URL 变化后等待多久才真正发起探测的定时器；probeSeq 给
+  // 每次探测编号，只有最后一次探测的结果会被采纳（慢响应不能覆盖新值）。
+  let probeTimer = null;
+  let probeSeq = 0;
+
+  // btPreview 是探测出的 BT 文件清单（路径 + 字节数 + 勾选状态）。
+  let btPreview = null;
+  let sizeText = null;
+  let submitText = null;
 
   function ensure() {
     if (dlg) return;
@@ -94,7 +139,7 @@ const TaskDialog = (() => {
     });
   }
 
-  // onFormSubmit 按被点按钮的 value 分派：cancel / add / add-start / edit。
+  // onFormSubmit 按被点按钮的 value 分派：cancel / add / edit。
   // 没有 submitter（用户在输入框里按回车）时走主操作。
   function onFormSubmit(ev) {
     ev.preventDefault();
@@ -107,7 +152,7 @@ const TaskDialog = (() => {
   }
 
   function defaultAction() {
-    return mode === 'add' ? 'add-start' : 'edit';
+    return mode === 'add' ? 'add' : 'edit';
   }
 
   // 表单行的构造交给 UI.buildField——设置页用的是同一套规格写法。
@@ -133,8 +178,35 @@ const TaskDialog = (() => {
       .filter(Boolean);
   }
 
+  // parseURLs 解析 URL 输入框：每行一个链接，去掉空行与重复项（与桌面端
+  // parseDownloadURLs 一致）。
+  function parseURLs(raw) {
+    const seen = Object.create(null);
+    const out = [];
+    String(raw || '').split('\n').forEach((line) => {
+      const text = line.trim();
+      if (!text) return;
+      if (seen[text]) return;
+      seen[text] = true;
+      out.push(text);
+    });
+    return out;
+  }
+
+  // isBTUrl 报告链接是否是 BitTorrent 来源（磁力链接或 .torrent）。
+  function isBTUrl(url) {
+    const text = String(url || '').trim();
+    if (/^magnet:/i.test(text)) return true;
+    return /\.torrent(\?|#|$)/i.test(text);
+  }
+
   // buildAuth 从表单值拼出契约里的 AuthOptions。
-  function buildAuth(v) {
+  //
+  // 代理相关字段不在任务对话框里暴露（桌面端同样如此）：新建时用全局
+  // 设置的空值（服务端按全局代理配置生效），编辑时保留任务原有的代理
+  // 设置——桌面端 decodeTaskAuth 也是保留原值、只覆盖可见的那几项。
+  function buildAuth(v, base) {
+    const prev = base || {};
     return {
       username: v['auth.username'] || '',
       password: v['auth.password'] || '',
@@ -143,92 +215,177 @@ const TaskDialog = (() => {
       referer: v['auth.referer'] || '',
       headers: v['auth.headers'] || '',
       insecure_skip_verify: !!v['auth.insecure_skip_verify'],
-      ftp_passive: !!v['auth.ftp_passive'],
-      proxy_mode: v['auth.proxy_mode'] || 'system',
-      proxy_url: v['auth.proxy_url'] || '',
-      proxy_bypass: v['auth.proxy_bypass'] || '',
-      proxy_auto_config_url: v['auth.proxy_auto_config_url'] || '',
+      ftp_passive: !!prev.ftp_passive,
+      proxy_mode: prev.proxy_mode || 'system',
+      proxy_url: prev.proxy_url || '',
+      proxy_bypass: prev.proxy_bypass || '',
+      proxy_auto_config_url: prev.proxy_auto_config_url || '',
     };
   }
 
-  // buildSchedule 解析定时字段。空串表示不设置；解析不出来抛错。
+  // buildSchedule 解析定时字段并做与桌面端 parseTaskScheduleFields 相同
+  // 的校验：非空时间必须晚于当前时间，暂停时间必须晚于开始时间。
   function buildSchedule(v) {
     const out = {};
+    const now = Date.now();
     const start = String(v.scheduled_start_at || '').trim();
     const stop = String(v.scheduled_stop_at || '').trim();
+    let startAt = null;
+    let stopAt = null;
     if (start) {
-      const parsed = UI.parseLocalInput(start);
-      if (!parsed) throw new Error(I18n.t('taskScheduleInvalidFormat'));
-      out.scheduled_start_at = parsed;
+      startAt = UI.parseLocalInput(start);
+      if (!startAt) throw new Error(I18n.t('taskScheduleInvalidFormat'));
+      if (new Date(startAt).getTime() <= now) throw new Error(I18n.t('taskScheduleStartPast'));
+      out.scheduled_start_at = startAt;
     }
     if (stop) {
-      const parsed = UI.parseLocalInput(stop);
-      if (!parsed) throw new Error(I18n.t('taskScheduleInvalidFormat'));
-      out.scheduled_stop_at = parsed;
+      stopAt = UI.parseLocalInput(stop);
+      if (!stopAt) throw new Error(I18n.t('taskScheduleInvalidFormat'));
+      if (new Date(stopAt).getTime() <= now) throw new Error(I18n.t('taskScheduleStopPast'));
+      if (startAt && new Date(stopAt).getTime() <= new Date(startAt).getTime()) {
+        throw new Error(I18n.t('taskScheduleStopBeforeStart'));
+      }
+      out.scheduled_stop_at = stopAt;
     }
     return out;
   }
 
+
+  // rows 记录每个字段对应的 DOM 行，供条件显隐时切换。
+  const rows = {};
+
+  // renderFields 渲染对话框的全部字段。
+  //
+  // 新建与编辑用同一套渲染逻辑，字段集合不同（ADD_FIELDS / EDIT_FIELDS）。
+  // 与桌面端一致：新建时按 URL 形态条件显隐（镜像源只在单条非 BT 时出现、
+  // BT 选项只在单条 BT 链接时出现），编辑时按任务类型显隐（线程数与镜像
+  // 源只在非 BT 任务出现、任务级 tracker 只在 BT 任务出现）。
   function renderFields() {
     UI.clear(fieldsHost);
     UI.clear(footHost);
     Object.keys(inputs).forEach((k) => delete inputs[k]);
-    btFileList = null;
+    Object.keys(rows).forEach((k) => delete rows[k]);
+    btPreview = null;
+    sizeText = null;
+    submitText = null;
 
-    const isAdd = mode === 'add';
     const task = current || {};
+    const specs = mode === 'add' ? ADD_FIELDS : EDIT_FIELDS;
 
-    const groups = [];
-    groups.push({ legend: 'webSectionBasic', fields: BASIC_FIELDS.filter((f) => isAdd || f.editable !== false) });
-    groups.push({ legend: 'webSectionAuth', fields: AUTH_FIELDS });
-    groups.push({ legend: 'webSectionBT', fields: BT_FIELDS.filter((f) => isAdd || f.key === 'bt_trackers') });
+    const basic = specs.filter((s) => s.key.indexOf('auth.') !== 0);
+    const auth = specs.filter((s) => s.key.indexOf('auth.') === 0);
 
-    groups.forEach((group) => {
-      const box = UI.el('fieldset', {}, [UI.el('legend', { text: I18n.t(group.legend) })]);
-      group.fields.forEach((spec) => {
-        const value = readTaskValue(task, spec.key);
-        const built = buildField(spec, value);
-        inputs[spec.key] = built.input;
-        box.appendChild(built.row);
-      });
-      fieldsHost.appendChild(box);
+    const basicBox = UI.el('fieldset', {}, [UI.el('legend', { text: I18n.t('webSectionBasic') })]);
+    basic.forEach((spec) => {
+      const built = buildField(spec, readTaskValue(task, spec.key));
+      inputs[spec.key] = built.input;
+      rows[spec.key] = built.row;
+      basicBox.appendChild(built.row);
     });
 
-    if (isAdd) {
-      // 探测体积：拿到总大小与（BT 的）文件清单，提交前先看一眼。
-      const probeBtn = UI.el('button', {
-        type: 'button', class: 'btn', text: I18n.t('webProbeSize'),
-        onclick: onProbe,
-      });
-      fieldsHost.appendChild(UI.el('div', { class: 'row' }, [UI.el('div'), UI.el('div', { class: 'control' }, [probeBtn])]));
-    } else {
-      fieldsHost.appendChild(UI.el('div', { class: 'desc', text: I18n.t('editTaskLockedHint') }));
+    // 「文件大小」是探测结果预览（桌面端 add_task_dialog 的 sizeText 行）。
+    if (mode === 'add') {
+      sizeText = UI.el('span', { class: 'muted', text: '' });
+      basicBox.appendChild(UI.el('div', { class: 'row' }, [
+        UI.el('label', { text: I18n.t('addTaskSizeLabel') }),
+        UI.el('div', { class: 'control' }, [sizeText]),
+      ]));
     }
 
-    // 底部按钮：新建有三种提交方式，编辑只有保存。它们是表单的
-    // submit 按钮，动作靠 value 传给 onFormSubmit 分派。
+    const authBox = UI.el('fieldset', {}, [UI.el('legend', { text: I18n.t('webSectionAuth') })]);
+    auth.forEach((spec) => {
+      const built = buildField(spec, readTaskValue(task, spec.key));
+      inputs[spec.key] = built.input;
+      rows[spec.key] = built.row;
+      authBox.appendChild(built.row);
+    });
+
+    fieldsHost.appendChild(basicBox);
+    fieldsHost.appendChild(authBox);
+
+    // 底部按钮：取消 + 主按钮。主按钮的文案随「立即开始下载」与定时开始
+    // 变化（桌面端 add_task_dialog 的 PrimaryButton 同一套规则）。
     footHost.appendChild(UI.el('button', {
-      type: 'submit', class: 'btn', value: 'cancel', text: I18n.t('commonCancel'),
+      type: 'submit', class: 'btn', value: 'cancel', text: I18n.t('addTaskCancel'),
     }));
-    if (isAdd) {
+    if (mode === 'add') {
       footHost.appendChild(UI.el('button', {
-        type: 'submit', class: 'btn', value: 'add', text: I18n.t('addTaskAddOnly'),
+        type: 'submit', class: 'btn primary', value: 'add', text: I18n.t('addTaskAddOnly'),
       }));
-      footHost.appendChild(UI.el('button', {
-        type: 'submit', class: 'btn primary', value: 'add-start', text: I18n.t('webAddAndStart'),
-      }));
+      submitText = UI.el('div', { class: 'submit-text' });
     } else {
       footHost.appendChild(UI.el('button', {
         type: 'submit', class: 'btn primary', value: 'edit', text: I18n.t('editTaskSave'),
       }));
     }
+    if (submitText) fieldsHost.appendChild(submitText);
+
+    applyVisibility();
+    updatePrimaryLabel();
+
+    if (mode === 'add' && inputs.url) {
+      // URL 变化后延迟自动探测：连续键击时只探最后一次（桌面端同样是
+      // 400ms 防抖 + 只采纳最后一次结果）。
+      inputs.url.addEventListener('input', scheduleProbe);
+      // 「选择本地种子…」：桌面端在 URL 旁边有这个按钮，挑的是**服务端**
+      // 上的种子文件；Web 端的文件在客户端机器上，引擎读不到，因此改成
+      // 上传到服务端后把返回的本地路径填进 URL 输入框——后续的 BT 预览、
+      // 勾选文件等流程与桌面端完全一致。
+      const pickBtn = UI.el('button', {
+        type: 'button', class: 'btn', text: I18n.t('addTaskPickTorrent'),
+        onclick: pickLocalTorrent,
+      });
+      const urlRow = rows['url'];
+      if (urlRow) {
+        urlRow.querySelector('.control').appendChild(pickBtn);
+      }
+    }
+    if (inputs.start_now) {
+      inputs.start_now.addEventListener('change', updatePrimaryLabel);
+    }
+    if (inputs.scheduled_start_at) {
+      inputs.scheduled_start_at.addEventListener('input', updatePrimaryLabel);
+    }
+  }
+
+  // updatePrimaryLabel 按「立即开始下载」与定时开始刷新主按钮文案：
+  // 勾了立即开始且没设定时开始时是「开始下载」，否则是「仅添加」。
+  function updatePrimaryLabel() {
+    if (mode !== 'add') return;
+    const btn = footHost.querySelector('button[value="add"]');
+    if (!btn) return;
+    const startNow = inputs.start_now ? inputs.start_now.checked : false;
+    const scheduled = inputs.scheduled_start_at ? String(inputs.scheduled_start_at.value || '').trim() : '';
+    btn.textContent = (startNow && !scheduled) ? I18n.t('addTaskStart') : I18n.t('addTaskAddOnly');
+  }
+
+  // ctx 返回当前对话框的形态上下文：URL 条数与是否 BT。
+  function ctx() {
+    const urls = mode === 'add' ? parseURLs(inputs.url ? inputs.url.value : '') : [];
+    return {
+      mode: mode,
+      urlCount: urls.length,
+      isBT: mode === 'add'
+        ? (urls.length === 1 && isBTUrl(urls[0]))
+        : UI.isBTTask(current || {}),
+    };
+  }
+
+  // applyVisibility 按当前形态切换字段行的显隐。隐藏的行仍留在 DOM 里，
+  // 提交时按「当前形态」决定是否带出对应值。
+  function applyVisibility() {
+    const c = ctx();
+    Object.keys(rows).forEach((key) => {
+      rows[key].hidden = !fieldVisible(key, c);
+    });
   }
 
   // readTaskValue 从任务对象里取出字段初值。
   function readTaskValue(task, key) {
     if (key.indexOf('auth.') === 0) {
       const auth = task.auth_data ? parseAuthData(task.auth_data) : {};
-      return auth[key.slice(5)] !== undefined ? auth[key.slice(5)] : '';
+      const name = key.slice(5);
+      return auth[name] !== undefined && auth[name] !== null ? auth[name] : '';
     }
     if (key === 'scheduled_start_at') return UI.fmtLocalInput(task.scheduled_start_at);
     if (key === 'scheduled_stop_at') return UI.fmtLocalInput(task.scheduled_stop_at);
@@ -236,66 +393,176 @@ const TaskDialog = (() => {
     if (key === 'bt_trackers') return (task.bt_trackers || []).join('\n');
     if (key === 'mirrors') return (task.mirrors || []).join('\n');
     if (key === 'priority') return task.priority || 0;
-    if (key === 'auth.proxy_mode') return 'system';
     return task[key] !== undefined ? task[key] : '';
   }
 
-  // parseAuthData 解析任务上的 auth_data。契约里它是一段 JSON 字符串，
-  // 解析不了就退回空对象——不该因为一段脏数据让整个对话框打不开。
+  // parseAuthData 解析任务上的 auth_data。
+  //
+  // 存进库里的是 internal/protocol.AuthOptions 的 JSON：那个结构体没有
+  // json tag，键是 Go 字段名（Username / UserAgent / ProxyMode …），其中
+  // ProxyMode 还是整数枚举。桌面端 decodeTaskAuth 同样按这套键名解析，
+  // 这里必须一致——按小写键名解析会读不到任何值，编辑任务时就会把原有
+  // 的 UA、Cookies 与账号信息清空。
   function parseAuthData(raw) {
     if (!raw) return {};
+    let parsed;
     try {
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? parsed : {};
+      parsed = JSON.parse(raw);
     } catch (e) {
       return {};
     }
+    if (!parsed || typeof parsed !== 'object') return {};
+
+    const pick = (...names) => {
+      for (let i = 0; i < names.length; i++) {
+        const v = parsed[names[i]];
+        if (v !== undefined && v !== null) return v;
+      }
+      return '';
+    };
+
+    const mode = pick('ProxyMode', 'proxy_mode');
+    return {
+      username: pick('Username', 'username'),
+      password: pick('Password', 'password'),
+      user_agent: pick('UserAgent', 'user_agent'),
+      cookies: pick('Cookies', 'cookies'),
+      referer: pick('Referer', 'referer'),
+      headers: pick('Headers', 'headers'),
+      ftp_passive: !!pick('FTPPassive', 'ftp_passive'),
+      insecure_skip_verify: !!pick('InsecureSkipVerify', 'insecure_skip_verify'),
+      proxy_mode: proxyModeText(mode),
+      proxy_url: pick('ProxyURL', 'proxy_url'),
+      proxy_bypass: pick('ProxyBypass', 'proxy_bypass'),
+      proxy_auto_config_url: pick('ProxyAutoConfigURL', 'proxy_auto_config_url'),
+    };
   }
 
-  // onProbe 探测 URL 的体积；BT 源还会带回文件清单供勾选。
-  async function onProbe() {
-    const url = (inputs.url && inputs.url.value || '').trim();
-    if (!url) {
-      UI.toast(I18n.t('addTaskRequired'), 'bad');
+  // proxyModeText 把代理模式归一成契约里的字符串取值。
+  // 库里存的是整数枚举（0 系统 / 1 关闭 / 2 手动），契约层用字符串。
+  function proxyModeText(value) {
+    if (typeof value === 'number') {
+      if (value === 1) return 'disabled';
+      if (value === 2) return 'manual';
+      return 'system';
+    }
+    const text = String(value || '').toLowerCase();
+    if (text === 'disabled' || text === 'off' || text === 'none') return 'disabled';
+    if (text === 'manual' || text === 'custom') return 'manual';
+    return 'system';
+  }
+
+  // pickLocalTorrent 让用户挑一个本地 .torrent 文件：上传到服务端后把
+  // 返回的本地路径填进 URL 输入框，随后的自动探测会解析出种子文件清单。
+  function pickLocalTorrent() {
+    const picker = UI.el('input', { type: 'file', accept: '.torrent,application/x-bittorrent' });
+    picker.addEventListener('change', async () => {
+      const file = picker.files && picker.files[0];
+      if (!file) return;
+      try {
+        const res = await API.uploadTorrent(file);
+        if (!res || !res.path) {
+          UI.toast(I18n.t('webError'), 'bad');
+          return;
+        }
+        inputs.url.value = res.path;
+        scheduleProbe();
+      } catch (e) {
+        UI.toast(e.message || I18n.t('webError'), 'bad');
+      }
+    });
+    picker.click();
+  }
+
+  // scheduleProbe 在 URL 变化后安排一次探测：等用户停下来再探，避免连续
+  // 键击时打出一串无用请求（桌面端 probeDebounce 同一套做法）。
+  function scheduleProbe() {
+    applyVisibility();
+    if (probeTimer) clearTimeout(probeTimer);
+    probeTimer = setTimeout(() => {
+      probeTimer = null;
+      runProbe();
+    }, probeDebounce);
+  }
+
+  // runProbe 探测当前 URL：拿到总大小与（BT 的）文件清单。
+  //
+  // 与桌面端一致：批量（多链接）时不探测——一次探测只能覆盖一条链接，
+  // 批量场景探测结果没有意义。
+  async function runProbe() {
+    const urls = parseURLs(inputs.url ? inputs.url.value : '');
+    if (urls.length !== 1) {
+      setSizeText(urls.length > 1 ? I18n.t('addTaskMultiple', { count: String(urls.length) }) : '');
+      btPreview = null;
+      renderBtPreview();
       return;
     }
-    UI.toast(I18n.t('webProbing'));
+    const seq = ++probeSeq;
+    const url = urls[0];
     try {
       const res = await API.call('probe', { url: url });
-      const parts = [];
-      if (res.total_size > 0) parts.push(UI.fmtBytes(res.total_size));
-      if (res.filename) parts.push(res.filename);
-      UI.toast(parts.length ? parts.join(' · ') : I18n.t('webSuccess'));
-      if (res.bt_files && res.bt_files.length) {
-        renderBtFiles(res.bt_files);
+      if (seq !== probeSeq) return;   // 早先发起的探测可能回来得更晚
+      if (res.total_size > 0) setSizeText(UI.fmtBytes(res.total_size));
+      else setSizeText('');
+      // 与桌面端一致：探测拿到文件名后，如果保存路径还是空的，就用
+      // 「默认保存目录 + 文件名」回填。
+      if (mode === 'add' && inputs.save_path && !String(inputs.save_path.value || '').trim()) {
+        const name = res.filename || res.bt_name || '';
+        if (name) {
+          const dir = (App && App.getSettings && App.getSettings()) ?
+            String(App.getSettings().default_save_dir || '').replace(/\/+$/, '') : '';
+          inputs.save_path.value = dir ? dir + '/' + name : name;
+        }
       }
+      btPreview = (res.bt_files && res.bt_files.length) ? res.bt_files : null;
+      renderBtPreview();
     } catch (e) {
-      UI.toast(e.message || I18n.t('webError'), 'bad');
+      if (seq !== probeSeq) return;
+      setSizeText('');
+      btPreview = null;
+      renderBtPreview();
     }
   }
 
-  // renderBtFiles 把种子文件清单渲染成勾选列表，勾选结果写回
-  // bt_files 文本框——文本框是唯一的真值来源。
-  function renderBtFiles(files) {
-    if (!fieldsHost) return;
-    const old = UI.$('bt-file-list');
+  // setSizeText 写「文件大小」那一行。
+  function setSizeText(text) {
+    if (sizeText) sizeText.textContent = text || '';
+  }
+
+  // renderBtPreview 渲染种子文件清单（可勾选）与全选/全不选按钮。
+  //
+  // 桌面端 btFilesField 有三种状态：解析中 / 就绪（可勾选）/ 不可用（退回
+  // 手动填写路径）。这里对应三种：没有预览数据时显示手动输入框，有预览时
+  // 显示勾选列表。
+  function renderBtPreview() {
+    const old = UI.$('bt-preview');
     if (old && old.parentNode) old.parentNode.removeChild(old);
+    if (mode !== 'add') return;
+    if (!rows['bt_files']) return;
+    // 非 BT 链接没有文件清单预览：保持隐藏，也不画「不可用」那一块，
+    // 免得普通 HTTP 任务下面多出一段种子相关的提示。
+    if (!ctx().isBT) {
+      rows['bt_files'].hidden = true;
+      btPreview = null;
+      return;
+    }
 
-    const textarea = inputs.bt_files;
-    const list = UI.el('div', { class: 'file-list', id: 'bt-file-list' });
-    const toolbar = UI.el('div', { class: 'control' }, [
-      UI.el('button', {
-        type: 'button', class: 'btn', text: I18n.t('addTaskBtSelectAll'),
-        onclick: () => setAll(true),
-      }),
-      UI.el('button', {
-        type: 'button', class: 'btn', text: I18n.t('addTaskBtSelectNone'),
-        onclick: () => setAll(false),
-      }),
-    ]);
+    const box = UI.el('div', { class: 'row stack', id: 'bt-preview' });
+    if (!btPreview || !btPreview.length) {
+      // 没有预览数据：让用户手动填要下载的文件路径（桌面端的不可用态）。
+      const input = inputs.bt_files;
+      box.appendChild(UI.el('label', { text: I18n.t('addTaskBtFilesLabel') }));
+      box.appendChild(UI.el('div', { class: 'control' }, [input]));
+      box.appendChild(UI.el('div', { class: 'desc', text: I18n.t('addTaskBtPreviewUnavailable') }));
+      rows['bt_files'].hidden = true;
+      fieldsHost.appendChild(box);
+      return;
+    }
 
+    rows['bt_files'].hidden = true;
+    const list = UI.el('div', { class: 'file-list' });
     const boxes = [];
-    files.forEach((f) => {
+    btPreview.forEach((f) => {
       const box = UI.el('input', { type: 'checkbox' });
       box.checked = true;
       boxes.push({ box: box, path: f.path });
@@ -306,33 +573,165 @@ const TaskDialog = (() => {
       ]));
     });
 
-    function sync() {
+    const sync = () => {
       const picked = boxes.filter((b) => b.box.checked).map((b) => b.path);
-      textarea.value = picked.join('\n');
-    }
-    function setAll(on) {
+      inputs.bt_files.value = picked.join('\n');
+    };
+    const setAll = (on) => {
       boxes.forEach((b) => { b.box.checked = on; });
       sync();
-    }
+    };
     boxes.forEach((b) => b.box.addEventListener('change', sync));
 
-    const box = UI.el('div', { class: 'row stack' }, [
-      UI.el('label', { text: I18n.t('webBtFileSelection') }),
-      UI.el('div', { class: 'control' }, [toolbar, list]),
-    ]);
-    // 插到 BT 分组里（最后一个 fieldset）的末尾。
-    const fieldsets = fieldsHost.querySelectorAll('fieldset');
-    if (fieldsets.length) fieldsets[fieldsets.length - 1].appendChild(box);
-    else fieldsHost.appendChild(box);
+    const total = btPreview.reduce((sum, f) => sum + (f.length || 0), 0);
+    box.appendChild(UI.el('label', {
+      text: I18n.t('addTaskBtPreviewSummary', { count: String(btPreview.length), size: UI.fmtBytes(total) }),
+    }));
+    box.appendChild(UI.el('div', { class: 'control' }, [
+      UI.el('button', { type: 'button', class: 'btn', text: I18n.t('addTaskBtSelectAll'), onclick: () => setAll(true) }),
+      UI.el('button', { type: 'button', class: 'btn', text: I18n.t('addTaskBtSelectNone'), onclick: () => setAll(false) }),
+    ]));
+    box.appendChild(list);
+    fieldsHost.appendChild(box);
     sync();
-    btFileList = list;
   }
 
+  // selectedBtFiles 返回本次提交要下载的种子内文件列表。
+  //
+  // 与桌面端 selectedBTFiles 一致：全部勾选时返回空列表（表示下载种子内
+  // 全部文件），一个都没勾时报错。
+  function selectedBtFiles() {
+    if (!btPreview || !btPreview.length) {
+      return splitLines(inputs.bt_files ? inputs.bt_files.value : '');
+    }
+    // 勾选状态保存在 DOM 里的复选框上，这里按顺序读回来。
+    const list = UI.$('bt-preview');
+    const rowsIn = list ? list.querySelectorAll('.file-row') : [];
+    const chosen = [];
+    btPreview.forEach((f, i) => {
+      const row = rowsIn[i];
+      const box = row && row.querySelector('input[type="checkbox"]');
+      if (box && box.checked) chosen.push(f.path);
+    });
+    if (!chosen.length) throw new Error(I18n.t('addTaskBtFilesRequired'));
+    if (chosen.length === btPreview.length) return [];
+    return chosen;
+  }
+
+  // taskEditLocked 报告任务是否已有下载进度：有了就不能改保存路径与线程数
+  // （与桌面端 taskEditLocked 同一套判定）。
+  function taskEditLocked(task) {
+    if (!task) return false;
+    if (task.downloaded > 0) return true;
+    const chunks = task.chunk_progress || [];
+    for (let i = 0; i < chunks.length; i++) {
+      if (chunks[i] > 0) return true;
+    }
+    return false;
+  }
+
+  // submit 提交表单。
+  //
+  // 新建：支持一次填多个链接（批量添加），逐条建任务；「立即开始下载」勾
+  // 选且没有定时开始时才创建后立刻开始下载（桌面端同一套规则）。
+  // 编辑：运行中的任务不允许保存；已有进度时保存路径与线程数被锁定，
+  // 提交时按原值带回。
   async function submit(action) {
     const v = readValues();
-    if (mode === 'add' && !String(v.url || '').trim()) {
-      UI.toast(I18n.t('addTaskRequired'), 'bad');
+
+    if (mode === 'add') {
+      const urls = parseURLs(v.url);
+      if (!urls.length) {
+        UI.toast(I18n.t('addTaskRequired'), 'bad');
+        return;
+      }
+      if (!String(v.save_path || '').trim()) {
+        UI.toast(I18n.t('editTaskEmptyPath'), 'bad');
+        return;
+      }
+      let schedule;
+      try {
+        schedule = buildSchedule(v);
+      } catch (e) {
+        UI.toast(e.message, 'bad');
+        return;
+      }
+
+      const startNow = !!v.start_now && !schedule.scheduled_start_at;
+      const isBT = urls.length === 1 && isBTUrl(urls[0]);
+      let btFiles = [];
+      if (isBT) {
+        try {
+          btFiles = selectedBtFiles();
+        } catch (e) {
+          UI.toast(e.message, 'bad');
+          return;
+        }
+      }
+
+      const base = {
+        save_path: String(v.save_path || '').trim(),
+        priority: Number(v.priority) || 0,
+        mirrors: isBT ? [] : splitLines(v.mirrors),
+        bt_files: btFiles,
+        bt_sequential: isBT ? !!v.bt_sequential : false,
+        auth: buildAuth(v),
+        group: String(v.group || '').trim(),
+        download_limit_kib: Number(v.download_limit_kib) || 0,
+        upload_limit_kib: Number(v.upload_limit_kib) || 0,
+      };
+      Object.keys(schedule).forEach((k) => { base[k] = schedule[k]; });
+
+      try {
+        const failures = [];
+        let added = 0;
+        for (let i = 0; i < urls.length; i++) {
+          const url = urls[i];
+          if (submitText) {
+            submitText.textContent = I18n.t('addTaskSubmitting', {
+              done: String(i + 1), total: String(urls.length),
+            });
+          }
+          const payload = Object.assign({}, base, { url: url });
+          const task = await API.call('add', payload);
+          added++;
+          if (startNow && task && task.id) {
+            await API.call('start', { id: task.id });
+          }
+        }
+        if (failures.length) {
+          UI.toast(failures.join('\n'), 'bad');
+          return;
+        }
+        UI.toast(I18n.t('webTaskAdded'));
+        submitResult = true;
+        dlg.close();
+        if (App && App.onTaskChanged) App.onTaskChanged();
+      } catch (e) {
+        UI.toast(e.message || I18n.t('webError'), 'bad');
+      }
       return;
+    }
+
+    // ---- 编辑 ----
+    const task = current || {};
+    if (task.status === 'Downloading' || task.status === 'Seeding') {
+      UI.toast(I18n.t('editTaskRunningError'), 'bad');
+      return;
+    }
+    const savePath = String(v.save_path || '').trim();
+    if (!savePath) {
+      UI.toast(I18n.t('editTaskEmptyPath'), 'bad');
+      return;
+    }
+    const isBT = UI.isBTTask(task);
+    let chunkCount = Number(task.chunk_count) || 0;
+    if (!isBT) {
+      chunkCount = Number(v.chunk_count) || 0;
+      if (chunkCount <= 0) {
+        UI.toast(I18n.t('editTaskThreadsInvalid'), 'bad');
+        return;
+      }
     }
     let schedule;
     try {
@@ -343,44 +742,21 @@ const TaskDialog = (() => {
     }
 
     try {
-      if (action === 'edit') {
-        const payload = {
-          id: current.id,
-          save_path: v.save_path || '',
-          chunk_count: Number(v.chunk_count) || 0,
-          priority: Number(v.priority) || 0,
-          mirrors: splitLines(v.mirrors),
-          bt_trackers: splitLines(v.bt_trackers),
-          auth: buildAuth(v),
-          group: v.group || '',
-          download_limit_kib: Number(v.download_limit_kib) || 0,
-          upload_limit_kib: Number(v.upload_limit_kib) || 0,
-        };
-        Object.keys(schedule).forEach((k) => { payload[k] = schedule[k]; });
-        await API.call('edit_task', payload);
-        UI.toast(I18n.t('webSuccess'));
-      } else {
-        const payload = {
-          url: String(v.url).trim(),
-          save_path: v.save_path || '',
-          protocol: v.protocol || '',
-          chunk_count: Number(v.chunk_count) || 0,
-          priority: Number(v.priority) || 0,
-          mirrors: splitLines(v.mirrors),
-          bt_files: splitLines(v.bt_files),
-          bt_sequential: !!v.bt_sequential,
-          auth: buildAuth(v),
-          group: v.group || '',
-          download_limit_kib: Number(v.download_limit_kib) || 0,
-          upload_limit_kib: Number(v.upload_limit_kib) || 0,
-        };
-        Object.keys(schedule).forEach((k) => { payload[k] = schedule[k]; });
-        const task = await API.call('add', payload);
-        if (action === 'add-start' && task && task.id) {
-          await API.call('start', { id: task.id });
-        }
-        UI.toast(I18n.t('webTaskAdded'));
-      }
+      const payload = {
+        id: task.id,
+        save_path: savePath,
+        chunk_count: chunkCount,
+        priority: Number(v.priority) || 0,
+        mirrors: isBT ? [] : splitLines(v.mirrors),
+        bt_trackers: isBT ? splitLines(v.bt_trackers) : [],
+        auth: buildAuth(v, parseAuthData(task.auth_data)),
+        group: String(v.group || '').trim(),
+        download_limit_kib: Number(v.download_limit_kib) || 0,
+        upload_limit_kib: Number(v.upload_limit_kib) || 0,
+      };
+      Object.keys(schedule).forEach((k) => { payload[k] = schedule[k]; });
+      await API.call('edit_task', payload);
+      UI.toast(I18n.t('webSuccess'));
       submitResult = true;
       dlg.close();
       if (App && App.onTaskChanged) App.onTaskChanged();
@@ -397,11 +773,21 @@ const TaskDialog = (() => {
     mode = m || 'add';
     current = task || null;
     UI.$('task-dlg-title').textContent = mode === 'add'
-      ? I18n.t('mainToolbarNew')
+      ? I18n.t('addTaskWindowTitle')
       : I18n.t('editTaskTitle');
     renderFields();
+
+    // 已有下载进度时锁定保存路径与线程数（桌面端 lockedPath 的同一套
+    // 判定），并给出提示。
+    if (mode === 'edit' && taskEditLocked(task)) {
+      if (inputs.save_path) inputs.save_path.disabled = true;
+      if (inputs.chunk_count) inputs.chunk_count.disabled = true;
+      fieldsHost.appendChild(UI.el('div', { class: 'desc', text: I18n.t('editTaskLockedHint') }));
+    }
+
     if (prefill && prefill.url && inputs.url) {
       inputs.url.value = prefill.url;
+      scheduleProbe();
     }
     return new Promise((resolve) => {
       submitResult = false;
@@ -506,17 +892,17 @@ const DetailDialog = (() => {
 
   // exportTorrent 导出 .torrent。契约里字节走 JSON 的 base64，
   // 浏览器侧解回二进制再触发下载。
-  async function exportTorrent() {
-    if (!current) return;
+  async function exportTorrent(task) {
+    if (!task) return;
     try {
-      const res = await API.call('export_torrent', { id: current.id });
+      const res = await API.call('export_torrent', { id: task.id });
       const bin = atob(res.data || '');
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       const blob = new Blob([bytes], { type: 'application/x-bittorrent' });
       const url = URL.createObjectURL(blob);
       // save_path 可能已带 .torrent 后缀，先剥掉再拼，避免出现 foo.torrent.torrent。
-      const base = (UI.baseName(current.save_path) || current.id || 'task').replace(/\.torrent$/i, '');
+      const base = (UI.baseName(task.save_path) || task.id || 'task').replace(/\.torrent$/i, '');
       const a = UI.el('a', { href: url, download: base + '.torrent' });
       document.body.appendChild(a);
       a.click();
@@ -776,6 +1162,23 @@ const DetailDialog = (() => {
     return frag;
   }
 
+  // taskUserAgent 返回任务下载时实际使用的 User-Agent。
+  //
+  // 桌面端 uaForTask 从 auth_data 里取 UserAgent，取不到就用默认那一条。
+  // 这里读的是同一份 auth_data（键名是 Go 字段名，见 TaskDialog 的解析）。
+  function taskUserAgent(task) {
+    const raw = task && task.auth_data;
+    if (!raw) return '';
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return '';
+      const ua = parsed.UserAgent !== undefined ? parsed.UserAgent : parsed.user_agent;
+      return ua ? String(ua) : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
   function renderBasic(task) {
     const frag = document.createDocumentFragment();
     const bt = isBt(task);
@@ -787,7 +1190,7 @@ const DetailDialog = (() => {
     // BT 的速度/上下载量/分片在下方种子信息区展示，这里不重复铺一遍。
     const pairs = [
       [I18n.t('webLabelUrl'), UI.el('span', { class: 'mono', text: task.url || '-' })],
-      [I18n.t('webLabelProtocol'), task.protocol || '-'],
+      [I18n.t('webProtocol'), task.protocol || '-'],
       [I18n.t('webLabelPath'), UI.el('span', { class: 'mono', text: task.save_path || '-' })],
       [I18n.t('taskListHeaderStatus'), statusChip(task.status)],
     ];
@@ -807,6 +1210,8 @@ const DetailDialog = (() => {
     }
     pairs.push([I18n.t('webLabelCreatedAt'), UI.fmtDateTime(task.created_at)]);
     if (task.completed_at) pairs.push([I18n.t('webLabelCompletedAt'), UI.fmtDateTime(task.completed_at)]);
+    // UA：与桌面端 uaForTask 一致——任务自带的 UA，没有就用默认那一条。
+    pairs.push([I18n.t('detailsUaUsed', { uA: taskUserAgent(task) || '-' }), '']);
     if (task.group) pairs.push([I18n.t('addTaskGroupLabel'), task.group]);
     if (task.download_limit_kib) {
       pairs.push([I18n.t('addTaskDownloadLimitLabel'), task.download_limit_kib + ' ' + I18n.t('settingsDownloadLimitUnit')]);
@@ -815,7 +1220,7 @@ const DetailDialog = (() => {
       pairs.push([I18n.t('addTaskUploadLimitLabel'), task.upload_limit_kib + ' ' + I18n.t('settingsDownloadLimitUnit')]);
     }
     if (task.error_message) {
-      pairs.push([I18n.t('webLabelError'), UI.el('span', { class: 'error-text', text: task.error_message })]);
+      pairs.push([I18n.t('webError'), UI.el('span', { class: 'error-text', text: task.error_message })]);
     }
     frag.appendChild(kv(pairs));
 
@@ -862,7 +1267,7 @@ const DetailDialog = (() => {
       addBtn(I18n.t('taskRowActionCopyLink'), copyLink);
     }
     if (bt) {
-      addBtn(I18n.t('taskRowActionExportTorrent'), exportTorrent);
+      addBtn(I18n.t('taskRowActionExportTorrent'), () => exportTorrent(current));
     }
   }
 
@@ -961,6 +1366,8 @@ const DetailDialog = (() => {
 
   function startPolling() {
     stopPolling();
+    // 轮询周期与桌面端 btPollInterval 一致（2 秒）：peer 数与上下行速度
+    // 在变，2s 足够看清变化；再密只是徒增业务进程的采样开销。
     timer = setInterval(() => {
       if (!dlg || !dlg.open || !current || busy) return;
       const id = current.id;
@@ -979,7 +1386,7 @@ const DetailDialog = (() => {
       if (isBt(current) && (current.status === 'Downloading' || current.status === 'Seeding')) {
         loadBt();
       }
-    }, 2500);
+    }, 2000);
   }
 
   // onTaskEvent 由主界面流事件驱动：实时刷新当前任务的状态、进度与操作按钮。
@@ -1025,5 +1432,5 @@ const DetailDialog = (() => {
     loadBt();
   }
 
-  return { open, onTaskEvent, relocalize };
+  return { open, onTaskEvent, relocalize, exportTorrent };
 })();

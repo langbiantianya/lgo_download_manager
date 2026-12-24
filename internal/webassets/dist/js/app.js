@@ -8,39 +8,26 @@
 const App = (() => {
   'use strict';
 
+  // FILTERS 是侧栏的状态筛选项，顺序与桌面端 internal/ui/main_window.go 的
+  // sidebarFilters 一致（全部 / 等待中 / 下载中 / 做种中 / 已暂停 / 已完成 /
+  // 失败 / 文件丢失）。
   const FILTERS = [
     { id: 'all', labelKey: 'mainFilterAll' },
+    { id: 'pending', labelKey: 'mainFilterPending' },
     { id: 'downloading', labelKey: 'mainFilterDownloading' },
     { id: 'seeding', labelKey: 'mainFilterSeeding' },
     { id: 'paused', labelKey: 'mainFilterPaused' },
     { id: 'completed', labelKey: 'mainFilterCompleted' },
     { id: 'failed', labelKey: 'mainFilterFailed' },
-    { id: 'pending', labelKey: 'mainFilterPending' },
     { id: 'filelost', labelKey: 'mainFilterFilelost' },
-  ];
-
-  const SORTS = [
-    { value: 'created_desc', labelKey: 'settingsSortCreatedDesc' },
-    { value: 'created_asc', labelKey: 'settingsSortCreatedAsc' },
-    { value: 'name_asc', labelKey: 'settingsSortNameAsc' },
-    { value: 'name_desc', labelKey: 'settingsSortNameDesc' },
-    { value: 'completed_desc', labelKey: 'settingsSortCompletedDesc' },
-    { value: 'completed_asc', labelKey: 'settingsSortCompletedAsc' },
   ];
 
   const THEME_KEY = 'lgdm.theme';
   const THEME_ORDER = ['auto', 'light', 'dark'];
 
-  // LANG_LABELS 把语言标识映射到语言包里的键名。不能用字符串拼接——
-  // 'zh-Hans'.replace('-','') 得到 'zhHans'，而语言包里的键是 'langZhHans'。
-  const LANG_LABELS = {
-    'zh-Hans': 'langZhHans',
-    'zh-Hant': 'langZhHant',
-    en: 'langEn',
-    ja: 'langJa',
-    de: 'langDe',
-    ru: 'langRu',
-  };
+  // searchDebounceDelay 是搜索框的输入合并窗口，与桌面端
+  // searchDebounceDelay 一致：每敲一个字符就过滤一次列表会明显卡顿。
+  const searchDebounceDelay = 200;
 
   let tasks = [];
   const speeds = Object.create(null);   // 任务 id -> 瞬时速度（字节/秒）
@@ -48,7 +35,9 @@ const App = (() => {
   let filter = 'all';
   let group = '';
   let search = '';
+  let searchTimer = null;
   let sort = 'created_desc';
+  let settings = null;      // 服务端设置快照：并发上限等要显示在状态栏
   let user = null;
   let connOk = false;   // 当前连接状态：换语言时要拿它重写状态栏的文案
   let streamController = null;
@@ -142,6 +131,7 @@ const App = (() => {
   async function syncLanguageFromServer() {
     try {
       const s = await API.call('get_settings', {});
+      settings = s || null;
       if (s && s.language && s.language !== I18n.getLang()) {
         await I18n.setLang(s.language);
       }
@@ -150,6 +140,7 @@ const App = (() => {
         const sel = UI.$('sort-select');
         if (sel) sel.value = sort;
       }
+      updateStats();
     } catch (e) { /* 设置读不到不影响主流程 */ }
   }
 
@@ -192,8 +183,8 @@ const App = (() => {
       if (!sel) return;
       const prev = sel.value;
       UI.clear(sel);
-      I18n.LANGS.forEach((lang) => {
-        sel.appendChild(UI.el('option', { value: lang, text: I18n.t(LANG_LABELS[lang] || 'langEn') }));
+      I18n.LANG_OPTIONS.forEach((opt) => {
+        sel.appendChild(UI.el('option', { value: opt.value, text: I18n.t(opt.labelKey) }));
       });
       sel.value = prev && I18n.LANGS.indexOf(prev) >= 0 ? prev : I18n.getLang();
     });
@@ -203,7 +194,7 @@ const App = (() => {
     const sel = UI.$('sort-select');
     if (!sel) return;
     UI.clear(sel);
-    SORTS.forEach((s) => {
+    UI.OPTIONS.sorts.forEach((s) => {
       sel.appendChild(UI.el('option', { value: s.value, text: I18n.t(s.labelKey) }));
     });
     sel.value = sort;
@@ -214,9 +205,12 @@ const App = (() => {
     await I18n.setLang(lang);
     try {
       const s = await API.call('get_settings', {});
-      if (s && s.language !== lang) {
-        s.language = lang;
-        await API.call('save_settings', s);
+      if (s) {
+        if (s.language !== lang) {
+          s.language = lang;
+          await API.call('save_settings', s);
+        }
+        settings = s;
       }
     } catch (e) { /* 同步失败只影响别的客户端，本地已经切了 */ }
   }
@@ -225,12 +219,57 @@ const App = (() => {
 
   // TOOLBAR_BUTTONS 是工具栏左侧的图标按钮。图标与桌面端同一套 lucide
   // 图形（js/icons.js），文案取同一套语言键，两端看起来是同一个应用。
+  //
+  // 顺序与桌面端 viewToolbar 一致：新建 / 添加种子 / 暂停全部 / 恢复全部 /
+  // 重试失败。
   const TOOLBAR_BUTTONS = [
     { icon: 'plus', labelKey: 'mainToolbarNew', action: () => TaskDialog.open('add') },
+    { icon: 'file', labelKey: 'mainToolbarAddTorrent', action: addTorrentFromFile },
     { icon: 'pause', labelKey: 'mainToolbarPauseAll', action: () => bulk('pause') },
     { icon: 'play', labelKey: 'mainToolbarResumeAll', action: () => bulk('resume') },
     { icon: 'rotate-ccw', labelKey: 'mainToolbarRetryFailed', action: () => bulk('retry') },
   ];
+
+  // addTorrentFromFile 让用户挑一个本地 .torrent 文件并直接建任务。
+  //
+  // 桌面端这个按钮挑的是**服务端**上的种子文件；Web 端浏览器里的文件在
+  // 客户端机器上，引擎读不到，所以先上传到服务端，再按本地路径建任务
+  // （引擎支持本地 .torrent 路径作为 BT 来源）。行为与桌面端一致：直接
+  // 创建并开始下载，不再走对话框。
+  function addTorrentFromFile() {
+    const picker = UI.el('input', { type: 'file', accept: '.torrent,application/x-bittorrent' });
+    picker.addEventListener('change', async () => {
+      const file = picker.files && picker.files[0];
+      if (!file) return;
+      try {
+        const res = await API.uploadTorrent(file);
+        const path = res && res.path;
+        if (!path) {
+          UI.toast(I18n.t('webError'), 'bad');
+          return;
+        }
+        // 保存目录沿用设置里的默认目录；种子任务的内容落在该目录下。
+        const dir = (settings && settings.default_save_dir) || '';
+        const name = UI.baseName(path).replace(/\.torrent$/i, '');
+        const savePath = dir ? dir + '/' + name : path;
+        const task = await API.call('add', {
+          url: path,
+          save_path: savePath,
+          protocol: 'BT',
+          chunk_count: (settings && settings.default_threads) || 0,
+          min_chunk_size: (settings && settings.min_chunk_size) || 0,
+        });
+        if (task && task.id) {
+          await API.call('start', { id: task.id });
+        }
+        UI.toast(I18n.t('webTaskAdded'));
+        await loadTasks();
+      } catch (e) {
+        UI.toast(e.message || I18n.t('webError'), 'bad');
+      }
+    });
+    picker.click();
+  }
 
   // iconButton 造一个纯图标按钮：桌面端的工具栏与任务行用的就是这种，
   // 文字靠 title 与 aria-label 给出。
@@ -343,20 +382,67 @@ const App = (() => {
     // 搜索框就完全不响应。
     const searchInput = UI.$('search-input');
     searchInput.addEventListener('input', () => {
-      search = searchInput.value.trim();
-      UI.$('btn-search-clear').hidden = !search;
-      renderTasks();
+      UI.$('btn-search-clear').hidden = !searchInput.value.trim();
+      // 与桌面端一致：输入合并 200ms 后再过滤，避免每敲一个字符就重排列表。
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        searchTimer = null;
+        search = searchInput.value.trim();
+        renderTasks();
+      }, searchDebounceDelay);
     });
     UI.$('btn-search-clear').addEventListener('click', () => {
+      if (searchTimer) {
+        clearTimeout(searchTimer);
+        searchTimer = null;
+      }
       search = '';
       UI.$('search-input').value = '';
       UI.$('btn-search-clear').hidden = true;
       renderTasks();
     });
 
-    UI.$('sort-select').addEventListener('change', (ev) => {
+    UI.$('sort-select').addEventListener('change', async (ev) => {
       sort = ev.target.value;
-      renderTasks();
+      // 排序是两端共享的设置：写回服务端，桌面端随后也会用同一套排序。
+      await persistSort(sort);
+      await loadTasks();
+    });
+
+    // 快捷键与桌面端一致：Cmd/Ctrl+N 新建任务、Cmd/Ctrl+F 聚焦搜索、
+    // Esc 清搜索或退出设置页；粘贴文本直接打开新建任务窗口（桌面端的
+    // Cmd+V 同样是「粘贴即新建」）。
+    document.addEventListener('keydown', (ev) => {
+      const mod = ev.ctrlKey || ev.metaKey;
+      if (mod && (ev.key === 'n' || ev.key === 'N')) {
+        ev.preventDefault();
+        TaskDialog.open('add');
+        return;
+      }
+      if (mod && (ev.key === 'f' || ev.key === 'F')) {
+        ev.preventDefault();
+        searchInput.focus();
+        searchInput.select();
+        return;
+      }
+      if (ev.key === 'Escape') {
+        if (!UI.$('view-settings').hidden) {
+          UI.$('btn-settings-back').click();
+          return;
+        }
+        if (searchInput.value) {
+          UI.$('btn-search-clear').click();
+        }
+      }
+    });
+    document.addEventListener('paste', (ev) => {
+      if (UI.$('view-app').hidden) return;
+      const target = ev.target;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      const text = ev.clipboardData && ev.clipboardData.getData('text');
+      if (!text || !text.trim()) return;
+      ev.preventDefault();
+      TaskDialog.open('add', null, { url: text.trim() });
     });
 
     paintStaticIcons();
@@ -495,6 +581,12 @@ const App = (() => {
 
   // ------------------------------------------------------------ 任务
 
+  // loadTasks 取一次任务列表。
+  //
+  // 取全量、由服务端排序（排序是 SQL 侧的 ORDER BY，与桌面端一致），
+  // 状态筛选、分组与搜索在本地做：侧栏的计数要按全量算，分组过滤不是
+  // 后端的状态筛选，搜索还要匹配 URL 之外的多个字段。本地过滤不改变
+  // 相对顺序，因此排序结果与服务端按同一套规则过滤后一致。
   async function loadTasks() {
     try {
       const res = await API.call('list', { filter: 'all', sort: sort });
@@ -505,6 +597,17 @@ const App = (() => {
     } catch (e) {
       UI.toast(I18n.t('taskListLoadError', { err: e.message }), 'bad');
     }
+  }
+
+  // persistSort 把排序写回服务端设置：排序是两端共享的设置项。
+  async function persistSort(value) {
+    try {
+      const s = await API.call('get_settings', {});
+      if (!s) return;
+      s.task_sort = value;
+      await API.call('save_settings', s);
+      settings = s;
+    } catch (e) { /* 写回失败不影响本地排序 */ }
   }
 
   // refreshPreparing 问一次「正在准备」的任务。准备中是一次阻塞调用，
@@ -528,20 +631,38 @@ const App = (() => {
     }, 150);
   }
 
+  // visibleTasks 返回当前筛选范围内的任务。
+  //
+  // 状态筛选、分组与搜索都在本地做：侧栏计数要按全量算（服务端只提供
+  // 一种筛选维度），分组过滤不是后端的状态筛选，搜索要匹配 URL 之外的
+  // 多个字段。匹配字段与桌面端 internal/ui/task_list.go 的 matchesSearch
+  // 一致：URL、保存路径、显示名、最终重定向地址、错误信息、校验摘要与
+  // 分组名。
   function visibleTasks() {
     const query = search.toLowerCase();
     return tasks.filter((t) => {
       if (filter !== 'all' && t.status.toLowerCase() !== filter) return false;
       if (group === '@none' && t.group) return false;
       if (group && group !== '@none' && t.group !== group) return false;
-      if (query) {
-        const hay = (t.url + ' ' + (t.save_path || '') + ' ' + UI.taskDisplayName(t)).toLowerCase();
-        if (hay.indexOf(query) < 0) return false;
-      }
+      if (query && !matchesSearch(t, query)) return false;
       return true;
     });
   }
 
+  // matchesSearch 报告任务是否匹配已小写的搜索关键字。
+  function matchesSearch(t, needle) {
+    const fields = [t.url, t.save_path, UI.taskDisplayName(t), t.final_url,
+      t.error_message, t.digest, t.group];
+    for (let i = 0; i < fields.length; i++) {
+      if (fields[i] && String(fields[i]).toLowerCase().indexOf(needle) >= 0) return true;
+    }
+    return false;
+  }
+
+  // taskSubtitle 组装任务行的副标题：分组、限速、定时与协议。
+  //
+  // 字段与桌面端 task_row.go 的 rowValues 一致（分组/限速/定时三段），
+  // 协议是 Web 端表格特有的列，单独并入同一行展示。
   function taskSubtitle(t) {
     const bits = [];
     if (t.group) bits.push(I18n.t('taskRowGroupPrefix') + t.group);
@@ -561,25 +682,35 @@ const App = (() => {
     return bits.join(' · ');
   }
 
+  // sizeText 返回任务大小的显示文本：已下载 / 总大小，BT 任务额外附
+  // 分享率（与桌面端 taskRowSizeText 一致）。
   function sizeText(t) {
     if (!(t.total_size > 0)) return I18n.t('taskRowSizeUnknown');
+    let text = UI.fmtBytes(t.total_size);
     if (t.downloaded > 0 && t.downloaded < t.total_size) {
-      return UI.fmtBytes(t.downloaded) + ' / ' + UI.fmtBytes(t.total_size);
+      text = UI.fmtBytes(t.downloaded) + ' / ' + text;
     }
-    return UI.fmtBytes(t.total_size);
+    if (UI.isBTTask(t) && t.downloaded > 0) {
+      text += ' · ' + I18n.t('detailsBtRatio') + ' ' + UI.btRatio(t.bt_uploaded, t.downloaded);
+    }
+    return text;
   }
 
+  // etaText 返回剩余时间文案。与桌面端 etaText 一致：拿不到总大小就说
+  // 「未知」，已下完显示「完成」，否则用事件里的 ETA（带区间时给区间）。
   function etaText(t) {
-    if (t.status === 'Completed') return I18n.t('taskRowEtaDone');
-    const sec = t.eta_seconds || 0;
-    if (sec <= 0) return I18n.t('taskRowEtaUnknown');
-    const time = UI.fmtDuration(sec);
-    if (t.eta_low > 0 && t.eta_high > t.eta_low) {
-      return I18n.t('taskRowEtaRangeFormat', {
-        time: time, low: UI.fmtDuration(t.eta_low), high: UI.fmtDuration(t.eta_high),
-      });
+    if (!(t.total_size > 0)) return I18n.t('taskRowEtaUnknown');
+    if (t.downloaded >= t.total_size) return I18n.t('taskRowEtaDone');
+    if (t.eta_seconds > 0) {
+      const time = UI.fmtDuration(t.eta_seconds);
+      if (t.eta_low > 0 && t.eta_high > t.eta_low) {
+        return I18n.t('taskRowEtaRangeFormat', {
+          time: time, low: UI.fmtDuration(t.eta_low), high: UI.fmtDuration(t.eta_high),
+        });
+      }
+      return I18n.t('taskRowEtaFormat', { time: time });
     }
-    return I18n.t('taskRowEtaFormat', { time: time });
+    return I18n.t('taskRowEtaUnknown');
   }
 
   function renderTasks() {
@@ -603,17 +734,34 @@ const App = (() => {
     UI.$('task-stats').textContent = I18n.t('mainStatusTaskStats', {
       total: String(tasks.length), downloading: String(downloading), completed: String(completed),
     });
+
+    // 搜索命中数：与桌面端一致，只有搜索词非空时才显示。
+    const countNode = UI.$('search-count');
+    if (countNode) {
+      countNode.hidden = !search;
+      if (search) countNode.textContent = I18n.t('mainToolbarSearchResults', { count: String(rows.length) });
+    }
   }
 
   function renderRow(t) {
     const pct = UI.taskProgress(t);
     const isPreparing = preparing[t.id] === true;
-    const statusLabel = isPreparing ? I18n.t('taskRowStatusPreparing') : UI.statusText(t.status);
+    const statusLabel = isPreparing ? I18n.t('taskRowStatusPreparing') : UI.taskStatusText(t);
 
+    // 名称列：标题 + 副标题。优先级与桌面端一致，只在高/紧急时显示。
+    const titleBits = [UI.el('span', { class: 'title', title: UI.taskDisplayName(t), text: UI.taskDisplayName(t) })];
+    if (t.priority > 0) {
+      titleBits.push(UI.el('span', {
+        class: 'pri',
+        text: UI.priorityText(t.priority),
+      }));
+    }
     const nameCell = UI.el('td', { class: 'col-name' }, [
-      UI.el('div', { class: 'task-name' }, [
-        UI.el('span', { class: 'title', title: UI.taskDisplayName(t), text: UI.taskDisplayName(t) }),
+      UI.el('div', { class: 'task-name' }, titleBits),
+      UI.el('div', { class: 'task-sub' }, [
         UI.el('span', { class: 'sub', title: t.url, text: taskSubtitle(t) }),
+        // 添加时间：桌面端任务行末尾固定显示这一项。
+        UI.el('span', { class: 'created', text: I18n.t('taskRowCreatedAtPrefix') + UI.fmtDateTime(t.created_at) }),
       ]),
     ]);
 
@@ -679,7 +827,110 @@ const App = (() => {
       if (ev.target.closest('button')) return;
       DetailDialog.open(t, speeds[t.id]);
     });
+    // 右键菜单：与桌面端 task_row.go 的 buildContextMenu 相对应。
+    // 桌面端还有「打开文件夹 / 打开文件」——它们唤起的是**服务器**上的
+    // 文件管理器，浏览器端无法代劳，因此不提供；其余条目都有对应实现。
+    tr.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+      openRowMenu(t, ev.clientX, ev.clientY);
+    });
     return tr;
+  }
+
+  // openRowMenu 在指定位置弹出任务行的右键菜单。
+  function openRowMenu(t, x, y) {
+    closeMenus(null);
+    const menu = UI.el('div', { class: 'menu row-menu' });
+    menu.hidden = false;
+
+    const item = (label, onClick, cls) => {
+      const btn = UI.el('button', {
+        type: 'button', class: 'menu-item' + (cls ? ' ' + cls : ''), text: label,
+        onclick: () => { closeMenus(null); onClick(); },
+      });
+      menu.appendChild(btn);
+      return btn;
+    };
+
+    item(I18n.t('taskRowActionCopyLink'), async () => {
+      const ok = await UI.copyText(t.url || '');
+      UI.toast(ok ? I18n.t('webCopied') : I18n.t('webCopyFailed'), ok ? 'ok' : 'bad');
+    });
+    const infohash = UI.magnetInfoHash(t.url);
+    if (infohash) {
+      item(I18n.t('taskRowActionCopyInfoHash'), async () => {
+        const ok = await UI.copyText(infohash);
+        UI.toast(ok ? I18n.t('webCopied') : I18n.t('webCopyFailed'), ok ? 'ok' : 'bad');
+      });
+    }
+    if (UI.isBTTask(t)) {
+      item(I18n.t('taskRowActionExportTorrent'), () => DetailDialog.exportTorrent(t));
+    }
+
+    menu.appendChild(UI.el('div', { class: 'menu-sep' }));
+
+    // 状态操作：与桌面端上下文菜单的状态分支一致。
+    const statusAction = (label, action) => item(label, () => taskAction(t, action));
+    switch (t.status) {
+      case 'Downloading':
+      case 'Pending':
+        statusAction(I18n.t('taskRowActionPause'), 'pause');
+        break;
+      case 'Paused':
+      case 'Failed':
+      case 'FileLost':
+        statusAction(I18n.t('taskRowActionStart'), 'start');
+        break;
+      case 'Seeding':
+        statusAction(I18n.t('taskRowActionStopSeeding'), 'stop-seeding');
+        break;
+      case 'Completed':
+        statusAction(I18n.t('taskRowActionRedownload'), 'redownload');
+        if (UI.isBTTask(t)) {
+          statusAction(I18n.t('taskRowActionResumeSeeding'), 'resume-seeding');
+        }
+        break;
+      default:
+        break;
+    }
+
+    menu.appendChild(UI.el('div', { class: 'menu-sep' }));
+
+    // 优先级子菜单：桌面端是子菜单，这里用同一组选项平铺（行为等价）。
+    const prioLabel = UI.el('div', { class: 'menu-head', text: I18n.t('taskRowActionSetPriority') });
+    menu.appendChild(prioLabel);
+    [0, 1, 2].forEach((value) => {
+      const label = UI.priorityText(value);
+      const btn = item(label, () => setPriority(t, value));
+      if (t.priority === value) btn.classList.add('checked');
+    });
+
+    menu.appendChild(UI.el('div', { class: 'menu-sep' }));
+    item(I18n.t('taskRowActionEdit'), () => TaskDialog.open('edit', t));
+    item(I18n.t('taskRowActionDetails'), () => DetailDialog.open(t, speeds[t.id]));
+    item(I18n.t('taskRowActionDelete'), () => taskAction(t, 'delete'), 'danger');
+
+    document.body.appendChild(menu);
+    positionMenu(menu, x, y);
+  }
+
+  // positionMenu 把菜单放到点击处，并保证不超出视口。
+  function positionMenu(menu, x, y) {
+    const rect = menu.getBoundingClientRect();
+    const left = Math.max(6, Math.min(x, window.innerWidth - rect.width - 6));
+    const top = Math.max(6, Math.min(y, window.innerHeight - rect.height - 6));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+  }
+
+  // setPriority 设置任务调度优先级（0 普通 / 1 高 / 2 紧急）。
+  async function setPriority(t, value) {
+    try {
+      await API.call('set_priority', { id: t.id, priority: value });
+      await loadTasks();
+    } catch (e) {
+      UI.toast(e.message || I18n.t('commonError'), 'bad');
+    }
   }
 
   async function taskAction(t, action) {
@@ -700,21 +951,12 @@ const App = (() => {
         case 'resume-seeding':
           await API.call('resume_seeding', { id: t.id });
           break;
-        case 'redownload': {
-          // 重新下载 = 清零进度 + 重新开始，会抹掉已落盘进度，先确认。
-          const choice = await UI.confirmDialog({
-            title: I18n.t('taskRowActionRedownload'),
-            message: I18n.t('webTaskRedownloadConfirm'),
-            buttons: [
-              { value: 'cancel', label: I18n.t('commonCancel') },
-              { value: 'ok', label: I18n.t('taskRowActionRedownload'), cls: 'danger' },
-            ],
-          });
-          if (choice !== 'ok') return;
+        case 'redownload':
+          // 与桌面端 taskRowSignals.redownload 一致：直接清零进度并重新开始，
+          // 不额外弹确认。
           await API.call('reset_task', { id: t.id });
           await API.call('start', { id: t.id });
           break;
-        }
         case 'delete':
           await deleteTask(t);
           break;
@@ -743,6 +985,13 @@ const App = (() => {
     await loadTasks();
   }
 
+  // reportBulkFailures 把批量操作中单条任务的失败汇总提示，不再静默丢弃
+  // （与桌面端 reportBulkFailures 同一套：每条失败带任务名）。
+  function reportBulkFailures(failures) {
+    if (!failures.length) return;
+    UI.toast(failures.join('\n'), 'bad');
+  }
+
   // bulk 对当前可见范围做批量操作——与桌面端一致：批量动作只作用于
   // 当前筛选与搜索命中的任务。
   async function bulk(action) {
@@ -763,37 +1012,53 @@ const App = (() => {
         ],
       });
       if (ok !== 'ok') return;
-      const victims = rows.filter((t) => t.status === want);
-      for (const t of victims) {
+      const failures = [];
+      for (const t of rows.filter((x) => x.status === want)) {
         try {
           await API.call('delete', { id: t.id, delete_files: false });
-        } catch (e) { /* 单个失败不打断整批 */ }
+        } catch (e) {
+          failures.push(UI.taskDisplayName(t) + ': ' + (e.message || e));
+        }
       }
+      reportBulkFailures(failures);
       await loadTasks();
       return;
     }
 
+    const failures = [];
+    const run = async (t, call, payload) => {
+      try {
+        await API.call(call, payload);
+      } catch (e) {
+        failures.push(UI.taskDisplayName(t) + ': ' + (e.message || e));
+      }
+    };
     if (action === 'pause') {
-      const victims = rows.filter((t) => t.status === 'Downloading' || t.status === 'Pending');
-      for (const t of victims) {
-        try { await API.call('pause', { id: t.id }); } catch (e) { /* 忽略单个失败 */ }
+      for (const t of rows) {
+        if (t.status !== 'Downloading' && t.status !== 'Pending') continue;
+        await run(t, 'pause', { id: t.id });
       }
     } else if (action === 'resume') {
-      const victims = rows.filter((t) => t.status === 'Paused');
-      for (const t of victims) {
-        try { await API.call('start', { id: t.id }); } catch (e) { /* 忽略单个失败 */ }
+      for (const t of rows) {
+        if (t.status !== 'Paused') continue;
+        await run(t, 'start', { id: t.id });
       }
     } else if (action === 'retry') {
-      const victims = rows.filter((t) => t.status === 'Failed');
-      for (const t of victims) {
-        try { await API.call('start', { id: t.id }); } catch (e) { /* 忽略单个失败 */ }
+      for (const t of rows) {
+        if (t.status !== 'Failed') continue;
+        await run(t, 'start', { id: t.id });
       }
     }
+    reportBulkFailures(failures);
     await loadTasks();
   }
 
   // ------------------------------------------------------------ 侧边栏
 
+  // renderSidebar 画侧边栏：状态筛选 + 分组。
+  //
+  // 与桌面端一致：分组区固定先列「未分组」，再按名称排序列各分组；计数
+  // 为 0 时不显示徽标（桌面端此时把计数信号置空，Badge 随之隐藏）。
   function renderSidebar() {
     const host = UI.$('filter-list');
     UI.clear(host);
@@ -805,11 +1070,11 @@ const App = (() => {
       const li = UI.el('li');
       li.appendChild(UI.el('button', {
         type: 'button',
-        class: 'side-item' + (filter === f.id ? ' active' : ''),
+        class: 'side-item' + (filter === f.id && !group ? ' active' : ''),
         onclick: () => { filter = f.id; group = ''; renderSidebar(); renderTasks(); closeDrawerIfNarrow(); },
       }, [
         UI.el('span', { text: I18n.t(f.labelKey) }),
-        UI.el('span', { class: 'count', text: String(count) }),
+        count > 0 ? UI.el('span', { class: 'count', text: String(count) }) : null,
       ]));
       host.appendChild(li);
     });
@@ -817,24 +1082,37 @@ const App = (() => {
     const groups = UI.$('group-list');
     UI.clear(groups);
     const byGroup = Object.create(null);
+    let ungrouped = 0;
     tasks.forEach((t) => {
-      const key = t.group || '';
-      byGroup[key] = (byGroup[key] || 0) + 1;
+      const name = (t.group || '').trim();
+      if (!name) {
+        ungrouped++;
+        return;
+      }
+      byGroup[name] = (byGroup[name] || 0) + 1;
     });
     const names = Object.keys(byGroup).sort();
-    if (!names.length) {
-      groups.appendChild(UI.el('li', {}, [UI.el('span', { class: 'hint', text: '-' })]));
-      return;
-    }
+
+    // 「未分组」是固定条目：桌面端即使没有未分组任务也列出它。
+    groups.appendChild(UI.el('li', {}, [
+      UI.el('button', {
+        type: 'button',
+        class: 'side-item' + (group === '@none' ? ' active' : ''),
+        onclick: () => { group = '@none'; filter = 'all'; renderSidebar(); renderTasks(); closeDrawerIfNarrow(); },
+      }, [
+        UI.el('span', { text: I18n.t('mainFilterUngrouped') }),
+        ungrouped > 0 ? UI.el('span', { class: 'count', text: String(ungrouped) }) : null,
+      ]),
+    ]));
+
     names.forEach((name) => {
-      const key = name || '@none';
       groups.appendChild(UI.el('li', {}, [
         UI.el('button', {
           type: 'button',
-          class: 'side-item' + (group === key ? ' active' : ''),
-          onclick: () => { group = key; filter = 'all'; renderSidebar(); renderTasks(); closeDrawerIfNarrow(); },
+          class: 'side-item' + (group === name ? ' active' : ''),
+          onclick: () => { group = name; filter = 'all'; renderSidebar(); renderTasks(); closeDrawerIfNarrow(); },
         }, [
-          UI.el('span', { text: name || I18n.t('mainFilterUngrouped') }),
+          UI.el('span', { text: name }),
           UI.el('span', { class: 'count', text: String(byGroup[name]) }),
         ]),
       ]));
@@ -1013,7 +1291,16 @@ const App = (() => {
     return null;
   }
 
-  return { boot, setLanguage, onTaskChanged, loadTasks, getTask };
+  // onSettingsChanged 供设置页在保存成功后回调：缓存最新的设置快照，
+  // 工具栏与新建任务对话框都从这份快照里读默认保存目录等字段。
+  function onSettingsChanged(next) {
+    if (next && typeof next === 'object') settings = next;
+  }
+
+  // getSettings 返回当前缓存的设置快照，供任务对话框读默认保存目录等项。
+  function getSettings() { return settings; }
+
+  return { boot, setLanguage, onTaskChanged, onSettingsChanged, getSettings, loadTasks, getTask };
 })();
 
 document.addEventListener('DOMContentLoaded', () => {

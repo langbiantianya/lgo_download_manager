@@ -5377,26 +5377,6 @@ func (msgs Messages) WebLoginSubtitle() string {
 	return Catalog.Format(msgs.locale, "webLoginSubtitle", nil)
 }
 
-// WebUsername says "用户名"
-// in the language the app shows.
-func WebUsername() string { return In(i18n.Locale()).WebUsername() }
-
-// WebUsername says "用户名"
-// in the language of msgs.
-func (msgs Messages) WebUsername() string {
-	return Catalog.Format(msgs.locale, "webUsername", nil)
-}
-
-// WebPassword says "密码"
-// in the language the app shows.
-func WebPassword() string { return In(i18n.Locale()).WebPassword() }
-
-// WebPassword says "密码"
-// in the language of msgs.
-func (msgs Messages) WebPassword() string {
-	return Catalog.Format(msgs.locale, "webPassword", nil)
-}
-
 // WebRememberMe says "记住我"
 // in the language the app shows.
 func WebRememberMe() string { return In(i18n.Locale()).WebRememberMe() }
@@ -5527,36 +5507,6 @@ func (msgs Messages) WebConnectionOk() string {
 	return Catalog.Format(msgs.locale, "webConnectionOk", nil)
 }
 
-// WebProbeSize says "探测体积"
-// in the language the app shows.
-func WebProbeSize() string { return In(i18n.Locale()).WebProbeSize() }
-
-// WebProbeSize says "探测体积"
-// in the language of msgs.
-func (msgs Messages) WebProbeSize() string {
-	return Catalog.Format(msgs.locale, "webProbeSize", nil)
-}
-
-// WebProbing says "探测中…"
-// in the language the app shows.
-func WebProbing() string { return In(i18n.Locale()).WebProbing() }
-
-// WebProbing says "探测中…"
-// in the language of msgs.
-func (msgs Messages) WebProbing() string {
-	return Catalog.Format(msgs.locale, "webProbing", nil)
-}
-
-// WebAddAndStart says "添加并开始"
-// in the language the app shows.
-func WebAddAndStart() string { return In(i18n.Locale()).WebAddAndStart() }
-
-// WebAddAndStart says "添加并开始"
-// in the language of msgs.
-func (msgs Messages) WebAddAndStart() string {
-	return Catalog.Format(msgs.locale, "webAddAndStart", nil)
-}
-
 // WebProtocol says "协议"
 // in the language the app shows.
 func WebProtocol() string { return In(i18n.Locale()).WebProtocol() }
@@ -5565,16 +5515,6 @@ func WebProtocol() string { return In(i18n.Locale()).WebProtocol() }
 // in the language of msgs.
 func (msgs Messages) WebProtocol() string {
 	return Catalog.Format(msgs.locale, "webProtocol", nil)
-}
-
-// WebProtocolAuto says "自动识别"
-// in the language the app shows.
-func WebProtocolAuto() string { return In(i18n.Locale()).WebProtocolAuto() }
-
-// WebProtocolAuto says "自动识别"
-// in the language of msgs.
-func (msgs Messages) WebProtocolAuto() string {
-	return Catalog.Format(msgs.locale, "webProtocolAuto", nil)
 }
 
 // WebClose says "关闭"
@@ -5587,26 +5527,6 @@ func (msgs Messages) WebClose() string {
 	return Catalog.Format(msgs.locale, "webClose", nil)
 }
 
-// WebSave says "保存"
-// in the language the app shows.
-func WebSave() string { return In(i18n.Locale()).WebSave() }
-
-// WebSave says "保存"
-// in the language of msgs.
-func (msgs Messages) WebSave() string {
-	return Catalog.Format(msgs.locale, "webSave", nil)
-}
-
-// WebSaving says "保存中…"
-// in the language the app shows.
-func WebSaving() string { return In(i18n.Locale()).WebSaving() }
-
-// WebSaving says "保存中…"
-// in the language of msgs.
-func (msgs Messages) WebSaving() string {
-	return Catalog.Format(msgs.locale, "webSaving", nil)
-}
-
 // WebSettingsSaved says "设置已保存"
 // in the language the app shows.
 func WebSettingsSaved() string { return In(i18n.Locale()).WebSettingsSaved() }
@@ -5615,46 +5535,6 @@ func WebSettingsSaved() string { return In(i18n.Locale()).WebSettingsSaved() }
 // in the language of msgs.
 func (msgs Messages) WebSettingsSaved() string {
 	return Catalog.Format(msgs.locale, "webSettingsSaved", nil)
-}
-
-// WebSaveSettings says "保存设置"
-// in the language the app shows.
-func WebSaveSettings() string { return In(i18n.Locale()).WebSaveSettings() }
-
-// WebSaveSettings says "保存设置"
-// in the language of msgs.
-func (msgs Messages) WebSaveSettings() string {
-	return Catalog.Format(msgs.locale, "webSaveSettings", nil)
-}
-
-// WebRemoteStatusUnknown says "状态未知"
-// in the language the app shows.
-func WebRemoteStatusUnknown() string { return In(i18n.Locale()).WebRemoteStatusUnknown() }
-
-// WebRemoteStatusUnknown says "状态未知"
-// in the language of msgs.
-func (msgs Messages) WebRemoteStatusUnknown() string {
-	return Catalog.Format(msgs.locale, "webRemoteStatusUnknown", nil)
-}
-
-// WebConnectionFailed says "连接失败"
-// in the language the app shows.
-func WebConnectionFailed() string { return In(i18n.Locale()).WebConnectionFailed() }
-
-// WebConnectionFailed says "连接失败"
-// in the language of msgs.
-func (msgs Messages) WebConnectionFailed() string {
-	return Catalog.Format(msgs.locale, "webConnectionFailed", nil)
-}
-
-// WebHttpError says "HTTP {code}"
-// in the language the app shows.
-func WebHttpError(code string) string { return In(i18n.Locale()).WebHttpError(code) }
-
-// WebHttpError says "HTTP {code}"
-// in the language of msgs.
-func (msgs Messages) WebHttpError(code string) string {
-	return Catalog.Format(msgs.locale, "webHttpError", map[string]any{"code": code})
 }
 
 // WebCopied says "已复制"
@@ -5677,16 +5557,6 @@ func (msgs Messages) WebCopyFailed() string {
 	return Catalog.Format(msgs.locale, "webCopyFailed", nil)
 }
 
-// WebBtFileSelection says "选择要下载的文件"
-// in the language the app shows.
-func WebBtFileSelection() string { return In(i18n.Locale()).WebBtFileSelection() }
-
-// WebBtFileSelection says "选择要下载的文件"
-// in the language of msgs.
-func (msgs Messages) WebBtFileSelection() string {
-	return Catalog.Format(msgs.locale, "webBtFileSelection", nil)
-}
-
 // WebChunkMap says "分块进度"
 // in the language the app shows.
 func WebChunkMap() string { return In(i18n.Locale()).WebChunkMap() }
@@ -5695,36 +5565,6 @@ func WebChunkMap() string { return In(i18n.Locale()).WebChunkMap() }
 // in the language of msgs.
 func (msgs Messages) WebChunkMap() string {
 	return Catalog.Format(msgs.locale, "webChunkMap", nil)
-}
-
-// WebDetailRefresh says "刷新"
-// in the language the app shows.
-func WebDetailRefresh() string { return In(i18n.Locale()).WebDetailRefresh() }
-
-// WebDetailRefresh says "刷新"
-// in the language of msgs.
-func (msgs Messages) WebDetailRefresh() string {
-	return Catalog.Format(msgs.locale, "webDetailRefresh", nil)
-}
-
-// WebNoSelection says "未选择任务"
-// in the language the app shows.
-func WebNoSelection() string { return In(i18n.Locale()).WebNoSelection() }
-
-// WebNoSelection says "未选择任务"
-// in the language of msgs.
-func (msgs Messages) WebNoSelection() string {
-	return Catalog.Format(msgs.locale, "webNoSelection", nil)
-}
-
-// WebLoading says "加载中…"
-// in the language the app shows.
-func WebLoading() string { return In(i18n.Locale()).WebLoading() }
-
-// WebLoading says "加载中…"
-// in the language of msgs.
-func (msgs Messages) WebLoading() string {
-	return Catalog.Format(msgs.locale, "webLoading", nil)
 }
 
 // WebError says "错误"
@@ -5745,16 +5585,6 @@ func WebSuccess() string { return In(i18n.Locale()).WebSuccess() }
 // in the language of msgs.
 func (msgs Messages) WebSuccess() string {
 	return Catalog.Format(msgs.locale, "webSuccess", nil)
-}
-
-// WebTaskName says "名称"
-// in the language the app shows.
-func WebTaskName() string { return In(i18n.Locale()).WebTaskName() }
-
-// WebTaskName says "名称"
-// in the language of msgs.
-func (msgs Messages) WebTaskName() string {
-	return Catalog.Format(msgs.locale, "webTaskName", nil)
 }
 
 // WebTaskSpeed says "速度"
@@ -5787,26 +5617,6 @@ func (msgs Messages) WebTaskProgress() string {
 	return Catalog.Format(msgs.locale, "webTaskProgress", nil)
 }
 
-// WebRemoveSelected says "删除所选任务"
-// in the language the app shows.
-func WebRemoveSelected() string { return In(i18n.Locale()).WebRemoveSelected() }
-
-// WebRemoveSelected says "删除所选任务"
-// in the language of msgs.
-func (msgs Messages) WebRemoveSelected() string {
-	return Catalog.Format(msgs.locale, "webRemoveSelected", nil)
-}
-
-// WebBulkDeleteConfirm says "确定删除所选的 {count} 个任务吗？"
-// in the language the app shows.
-func WebBulkDeleteConfirm(count string) string { return In(i18n.Locale()).WebBulkDeleteConfirm(count) }
-
-// WebBulkDeleteConfirm says "确定删除所选的 {count} 个任务吗？"
-// in the language of msgs.
-func (msgs Messages) WebBulkDeleteConfirm(count string) string {
-	return Catalog.Format(msgs.locale, "webBulkDeleteConfirm", map[string]any{"count": count})
-}
-
 // WebTaskAdded says "任务已添加"
 // in the language the app shows.
 func WebTaskAdded() string { return In(i18n.Locale()).WebTaskAdded() }
@@ -5815,16 +5625,6 @@ func WebTaskAdded() string { return In(i18n.Locale()).WebTaskAdded() }
 // in the language of msgs.
 func (msgs Messages) WebTaskAdded() string {
 	return Catalog.Format(msgs.locale, "webTaskAdded", nil)
-}
-
-// WebAddTaskFailed says "添加任务失败"
-// in the language the app shows.
-func WebAddTaskFailed() string { return In(i18n.Locale()).WebAddTaskFailed() }
-
-// WebAddTaskFailed says "添加任务失败"
-// in the language of msgs.
-func (msgs Messages) WebAddTaskFailed() string {
-	return Catalog.Format(msgs.locale, "webAddTaskFailed", nil)
 }
 
 // WebTaskDeleted says "任务已删除"
@@ -5857,56 +5657,6 @@ func (msgs Messages) WebSectionAuth() string {
 	return Catalog.Format(msgs.locale, "webSectionAuth", nil)
 }
 
-// WebSectionBT says "BitTorrent 选项"
-// in the language the app shows.
-func WebSectionBT() string { return In(i18n.Locale()).WebSectionBT() }
-
-// WebSectionBT says "BitTorrent 选项"
-// in the language of msgs.
-func (msgs Messages) WebSectionBT() string {
-	return Catalog.Format(msgs.locale, "webSectionBT", nil)
-}
-
-// WebSectionRemote says "远程服务"
-// in the language the app shows.
-func WebSectionRemote() string { return In(i18n.Locale()).WebSectionRemote() }
-
-// WebSectionRemote says "远程服务"
-// in the language of msgs.
-func (msgs Messages) WebSectionRemote() string {
-	return Catalog.Format(msgs.locale, "webSectionRemote", nil)
-}
-
-// WebSectionAccount says "内置用户"
-// in the language the app shows.
-func WebSectionAccount() string { return In(i18n.Locale()).WebSectionAccount() }
-
-// WebSectionAccount says "内置用户"
-// in the language of msgs.
-func (msgs Messages) WebSectionAccount() string {
-	return Catalog.Format(msgs.locale, "webSectionAccount", nil)
-}
-
-// WebSectionOAuth says "OAuth 绑定"
-// in the language the app shows.
-func WebSectionOAuth() string { return In(i18n.Locale()).WebSectionOAuth() }
-
-// WebSectionOAuth says "OAuth 绑定"
-// in the language of msgs.
-func (msgs Messages) WebSectionOAuth() string {
-	return Catalog.Format(msgs.locale, "webSectionOAuth", nil)
-}
-
-// WebSectionDisplay says "界面与行为"
-// in the language the app shows.
-func WebSectionDisplay() string { return In(i18n.Locale()).WebSectionDisplay() }
-
-// WebSectionDisplay says "界面与行为"
-// in the language of msgs.
-func (msgs Messages) WebSectionDisplay() string {
-	return Catalog.Format(msgs.locale, "webSectionDisplay", nil)
-}
-
 // WebLabelUrl says "URL"
 // in the language the app shows.
 func WebLabelUrl() string { return In(i18n.Locale()).WebLabelUrl() }
@@ -5915,16 +5665,6 @@ func WebLabelUrl() string { return In(i18n.Locale()).WebLabelUrl() }
 // in the language of msgs.
 func (msgs Messages) WebLabelUrl() string {
 	return Catalog.Format(msgs.locale, "webLabelUrl", nil)
-}
-
-// WebLabelProtocol says "协议"
-// in the language the app shows.
-func WebLabelProtocol() string { return In(i18n.Locale()).WebLabelProtocol() }
-
-// WebLabelProtocol says "协议"
-// in the language of msgs.
-func (msgs Messages) WebLabelProtocol() string {
-	return Catalog.Format(msgs.locale, "webLabelProtocol", nil)
 }
 
 // WebLabelPath says "路径"
@@ -6015,16 +5755,6 @@ func WebLabelLastModified() string { return In(i18n.Locale()).WebLabelLastModifi
 // in the language of msgs.
 func (msgs Messages) WebLabelLastModified() string {
 	return Catalog.Format(msgs.locale, "webLabelLastModified", nil)
-}
-
-// WebLabelError says "错误"
-// in the language the app shows.
-func WebLabelError() string { return In(i18n.Locale()).WebLabelError() }
-
-// WebLabelError says "错误"
-// in the language of msgs.
-func (msgs Messages) WebLabelError() string {
-	return Catalog.Format(msgs.locale, "webLabelError", nil)
 }
 
 // WebBtNotActive says "任务未在运行，暂无种子详情"

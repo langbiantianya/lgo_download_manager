@@ -175,6 +175,9 @@ func main() {
 		// /disk 用它定位默认保存目录所在卷，好让 Web 端状态栏
 		// 显示与桌面端一样的磁盘占用。设置改了这里立刻跟着变。
 		SaveDir: func() string { return svc.Settings().DefaultSaveDir },
+		// Web 端工具栏的「添加种子」按钮把浏览器里的 .torrent 传到这里，
+		// 引擎再按本地路径读取——与桌面端挑本机种子文件的行为一致。
+		TorrentDir: filepath.Join(*configPath, "torrents"),
 	})
 	settings.SetRemoteApplier(func(st store.Settings) error { return remoteMgr.Apply(st) })
 	defer settings.SetRemoteApplier(nil)

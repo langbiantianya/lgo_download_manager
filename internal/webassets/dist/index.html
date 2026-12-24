@@ -22,11 +22,11 @@
     <p class="login-sub" data-i18n="webLoginSubtitle"></p>
 
     <label class="field">
-      <span class="field-label" data-i18n="webUsername"></span>
+      <span class="field-label" data-i18n="taskAuthUsernameLabel"></span>
       <input id="login-username" name="username" type="text" autocomplete="username" required>
     </label>
     <label class="field">
-      <span class="field-label" data-i18n="webPassword"></span>
+      <span class="field-label" data-i18n="taskAuthPasswordLabel"></span>
       <input id="login-password" name="password" type="password" autocomplete="current-password" required>
     </label>
 
@@ -62,12 +62,13 @@
       <input id="search-input" type="search" data-i18n-attr="placeholder:mainToolbarSearchPlaceholder" aria-label="search">
       <button class="icon-btn" id="btn-search-clear" type="button" hidden aria-label="clear"></button>
     </div>
+    <span id="search-count" class="search-count" hidden></span>
 
     <div class="topbar-right">
       <select id="sort-select" class="lang-mini" aria-label="sort"></select>
       <select id="lang-select" class="lang-mini" aria-label="language"></select>
       <button class="icon-btn" id="btn-theme" type="button" title="theme"></button>
-      <button class="icon-btn" id="btn-settings" type="button" title="settings"></button>
+      <button class="icon-btn" id="btn-settings" type="button" data-i18n-attr="title:settingsHeaderTitle"></button>
       <div class="user-menu">
         <button class="icon-btn" id="btn-user" type="button" aria-haspopup="true" aria-expanded="false"></button>
         <div class="menu" id="user-menu" hidden>
@@ -134,10 +135,6 @@
     <button class="icon-btn" id="btn-settings-back" type="button" aria-label="back"></button>
     <div class="brand"><span class="brand-text" data-i18n="settingsHeaderTitle"></span></div>
     <div class="tb-spacer"></div>
-    <div class="topbar-right">
-      <button class="btn" id="btn-settings-reset" type="button" data-i18n="settingsResetDefaultsBtn"></button>
-      <button class="btn primary" id="btn-settings-save" type="button" data-i18n="webSaveSettings"></button>
-    </div>
   </header>
   <div class="settings-body">
     <nav class="settings-tabs" id="settings-tabs"></nav>
@@ -163,7 +160,7 @@
     <h2 class="dlg-title" id="detail-title"></h2>
     <div class="dlg-body" id="detail-body"></div>
     <footer class="dlg-foot">
-      <button class="btn" id="btn-detail-refresh" type="button" data-i18n="webDetailRefresh"></button>
+      <button class="btn" id="btn-detail-refresh" type="button" data-i18n="settingsLogViewerRefreshBtn"></button>
       <button class="btn primary" id="btn-detail-close" type="button" data-i18n="webClose"></button>
     </footer>
   </div>

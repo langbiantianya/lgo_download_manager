@@ -12,48 +12,9 @@
 const SettingsPage = (() => {
   'use strict';
 
-  const LANGS = [
-    { value: 'zh-Hans', labelKey: 'langZhHans' },
-    { value: 'zh-Hant', labelKey: 'langZhHant' },
-    { value: 'en', labelKey: 'langEn' },
-    { value: 'ja', labelKey: 'langJa' },
-    { value: 'de', labelKey: 'langDe' },
-    { value: 'ru', labelKey: 'langRu' },
-  ];
+  const OPT = UI.OPTIONS;
 
-  const PROXY_MODES = [
-    { value: 'system', labelKey: 'settingsProxyModeSystem' },
-    { value: 'disabled', labelKey: 'settingsProxyModeDisabled' },
-    { value: 'manual', labelKey: 'settingsProxyModeManual' },
-  ];
-
-  const LOG_LEVELS = [
-    { value: 'debug', labelKey: 'settingsLogLevelDebug' },
-    { value: 'info', labelKey: 'settingsLogLevelInfo' },
-    { value: 'warn', labelKey: 'settingsLogLevelWarn' },
-    { value: 'error', labelKey: 'settingsLogLevelError' },
-  ];
-
-  const POST_ACTIONS = [
-    { value: '', labelKey: 'settingsPostDownloadActionNone' },
-    { value: 'open_file', labelKey: 'settingsPostDownloadActionOpenFile' },
-    { value: 'open_folder', labelKey: 'settingsPostDownloadActionOpenFolder' },
-    { value: 'run_script', labelKey: 'settingsPostDownloadActionRunScript' },
-    { value: 'play_sound', labelKey: 'settingsPostDownloadActionPlaySound' },
-    { value: 'exit_app', labelKey: 'settingsPostDownloadActionExit' },
-    { value: 'shutdown', labelKey: 'settingsPostDownloadActionShutdown' },
-  ];
-
-  const REMOTE_MODES = [
-    { value: 'api', labelKey: 'settingsRemoteModeAPI' },
-    { value: 'api_static', labelKey: 'settingsRemoteModeStatic' },
-  ];
-
-  const RPC_TRANSPORTS = [
-    { value: 'grpc', labelKey: 'settingsRpcGrpc' },
-    { value: 'http', labelKey: 'settingsRpcHttp' },
-  ];
-
+  // TABS 与桌面端设置页的页签集合、顺序、标题完全一致（settings_dialog.go）。
   const TABS = [
     { id: 'general', labelKey: 'settingsTabGeneral' },
     { id: 'download', labelKey: 'settingsTabDownload' },
@@ -62,116 +23,129 @@ const SettingsPage = (() => {
     { id: 'bittorrent', labelKey: 'settingsTabBittorrent' },
     { id: 'adaptive', labelKey: 'settingsTabAdaptive' },
     { id: 'remote', labelKey: 'settingsTabRemote' },
+    { id: 'about', labelKey: 'settingsTabAbout' },
   ];
 
-  // FIELDS 是设置项清单。group 决定落在哪个分组盒子里。
+  // FIELDS 是设置项清单，页签归属、字段顺序、label/placeholder/hint/unit、
+  // min/max/step 与桌面端 settings_dialog.go 对齐；所有文案都取共享语言包
+  // 里桌面端同款 key，不另造 Web 同义标签。
+  // when(values) 对应桌面端 ui.Show(...) 的条件显隐：隐藏的字段不销毁，
+  // collect() 仍会带上原值，保存时不会把未展示字段清零。
   const FIELDS = [
     // 通用
-    { key: 'default_save_dir', type: 'text', tab: 'general', group: 'paths', label: 'settingsLabelSaveDir' },
-    { key: 'default_threads', type: 'number', tab: 'general', group: 'paths', label: 'settingsLabelThreads', min: 1 },
-    { key: 'max_concurrent', type: 'number', tab: 'general', group: 'paths', label: 'settingsLabelMaxConcurrent', min: 1 },
-    { key: 'min_chunk_size', type: 'number', tab: 'general', group: 'paths', label: 'settingsLabelMinChunk', unit: 'settingsLabelMinChunkUnit' },
-    { key: 'user_agent', type: 'text', tab: 'general', group: 'net', label: 'settingsLabelUa', placeholder: 'settingsUaPlaceholder' },
-    { key: 'cookies', type: 'text', tab: 'general', group: 'net', label: 'settingsLabelCookies', placeholder: 'settingsCookiesPlaceholder' },
-    { key: 'light_mode', type: 'checkbox', tab: 'general', group: 'ui', label: 'settingsLabelLightMode', hint: 'settingsLightModeDesc' },
-    { key: 'auto_start', type: 'checkbox', tab: 'general', group: 'ui', label: 'settingsLabelAutoStart', hint: 'settingsAutoStartDesc' },
-    { key: 'start_minimized', type: 'checkbox', tab: 'general', group: 'ui', label: 'settingsLabelStartMinimized' },
-    { key: 'resume_on_startup', type: 'checkbox', tab: 'general', group: 'ui', label: 'settingsLabelResumeOnStartup' },
-    { key: 'confirm_before_exit', type: 'checkbox', tab: 'general', group: 'ui', label: 'settingsLabelConfirmBeforeExit' },
-    { key: 'desktop_notifications', type: 'checkbox', tab: 'general', group: 'ui', label: 'settingsLabelDesktopNotifications' },
-    { key: 'clipboard_watch', type: 'checkbox', tab: 'general', group: 'ui', label: 'settingsLabelClipboardWatch', hint: 'settingsClipboardWatchDesc' },
-    { key: 'post_download_action', type: 'select', tab: 'general', group: 'ui', label: 'settingsLabelPostDownloadAction', options: POST_ACTIONS },
-    { key: 'post_download_script', type: 'text', tab: 'general', group: 'ui', label: 'settingsLabelPostDownloadScript', placeholder: 'settingsPostDownloadScriptPlaceholder' },
-    { key: 'log_level', type: 'select', tab: 'general', group: 'ui', label: 'settingsLogLevelLabel', options: LOG_LEVELS },
-    { key: 'language', type: 'select', tab: 'general', group: 'ui', label: 'settingsLabelLanguage', options: LANGS, live: true },
-    { key: 'rpc_transport', type: 'select', tab: 'general', group: 'ui', label: 'settingsLabelRpcTransport', options: RPC_TRANSPORTS },
+    { key: 'language', type: 'select', tab: 'general', label: 'settingsLabelLanguage', options: I18n.LANG_OPTIONS, live: true },
+    { key: 'rpc_transport', type: 'select', tab: 'general', label: 'settingsLabelRpcTransport', options: OPT.rpcTransports },
+    { key: 'auto_start', type: 'checkbox', tab: 'general', label: 'settingsLabelAutoStart' },
+    { key: 'start_minimized', type: 'checkbox', tab: 'general', label: 'settingsLabelStartMinimized' },
+    { key: 'light_mode', type: 'checkbox', tab: 'general', label: 'settingsLabelLightMode' },
+    { key: 'resume_on_startup', type: 'checkbox', tab: 'general', label: 'settingsLabelResumeOnStartup' },
+    { key: 'confirm_before_exit', type: 'checkbox', tab: 'general', label: 'settingsLabelConfirmBeforeExit' },
+    { key: 'desktop_notifications', type: 'checkbox', tab: 'general', label: 'settingsLabelDesktopNotifications' },
+    { key: 'clipboard_watch', type: 'checkbox', tab: 'general', label: 'settingsLabelClipboardWatch', hint: 'settingsClipboardWatchDesc' },
+    { key: 'post_download_action', type: 'select', tab: 'general', label: 'settingsLabelPostDownloadAction', options: OPT.postActions },
+    {
+      key: 'post_download_script', type: 'text', tab: 'general', label: 'settingsLabelPostDownloadScript',
+      placeholder: 'settingsPostDownloadScriptPlaceholder',
+      when: (v) => v.post_download_action === 'run_script',
+    },
+    { key: 'task_sort', type: 'select', tab: 'general', label: 'settingsLabelSort', options: OPT.sorts },
 
     // 下载
-    { key: 'max_retries', type: 'number', tab: 'download', group: 'core', label: 'settingsLabelMaxRetries', hint: 'settingsMaxRetriesDesc', min: 1 },
-    { key: 'stall_timeout_sec', type: 'number', tab: 'download', group: 'core', label: 'settingsLabelStallTimeout', hint: 'settingsStallTimeoutDesc', min: 0 },
+    { key: 'default_save_dir', type: 'text', tab: 'download', label: 'settingsLabelSaveDir' },
+    { key: 'default_threads', type: 'number', tab: 'download', label: 'settingsLabelThreads', min: 1, max: 64 },
+    { key: 'max_concurrent', type: 'number', tab: 'download', label: 'settingsLabelMaxConcurrent', min: 1, max: 64 },
+    { key: 'min_chunk_size', type: 'number', tab: 'download', label: 'settingsLabelMinChunk', unit: 'settingsLabelMinChunkUnit', min: 1, max: 1024, scale: 1048576 },
+    { key: 'max_retries', type: 'number', tab: 'download', label: 'settingsLabelMaxRetries', hint: 'settingsMaxRetriesDesc', min: 1, max: 32 },
+    { key: 'stall_timeout_sec', type: 'number', tab: 'download', label: 'settingsLabelStallTimeout', hint: 'settingsStallTimeoutDesc', min: 5, max: 3600 },
+    { key: 'ftp_passive', type: 'checkbox', tab: 'download', label: 'settingsLabelFtp' },
+    { key: 'prealloc', type: 'checkbox', tab: 'download', label: 'settingsLabelPrealloc' },
 
     // 限速
-    { key: 'download_limit_kib', type: 'number', tab: 'limit', group: 'core', label: 'settingsLabelDownloadLimit', placeholder: 'settingsDownloadLimitPlaceholder', unit: 'settingsDownloadLimitUnit' },
-    { key: 'upload_limit_kib', type: 'number', tab: 'limit', group: 'core', label: 'settingsLabelUploadLimit', placeholder: 'settingsDownloadLimitPlaceholder', unit: 'settingsDownloadLimitUnit' },
+    { key: 'limit_enabled', type: 'checkbox', tab: 'limit', label: 'trayMenuLimit', hint: 'trayMenuLimitTooltip' },
+    { key: 'download_limit_kib', type: 'number', tab: 'limit', label: 'settingsLabelDownloadLimit', placeholder: 'settingsDownloadLimitPlaceholder', unit: 'settingsDownloadLimitUnit', min: 0, max: 10485760 },
+    { key: 'upload_limit_kib', type: 'number', tab: 'limit', label: 'settingsLabelUploadLimit', placeholder: 'settingsDownloadLimitPlaceholder', unit: 'settingsDownloadLimitUnit', min: 0, max: 10485760 },
+    { key: 'bandwidth_broker', type: 'checkbox', tab: 'limit', label: 'settingsLabelBandwidthBroker', when: (v) => !!v.adaptive_enabled },
+    {
+      key: 'bandwidth_bt_download_weight', type: 'number', tab: 'limit', label: 'settingsLabelBandwidthBTDownloadWeight', min: 1, max: 16,
+      when: (v) => !!(v.adaptive_enabled && v.bandwidth_broker),
+    },
 
     // 网络
-    { key: 'proxy_mode', type: 'select', tab: 'network', group: 'proxy', label: 'settingsLabelProxyMode', options: PROXY_MODES },
-    { key: 'proxy_url', type: 'text', tab: 'network', group: 'proxy', label: 'settingsLabelProxyURL', placeholder: 'settingsProxyURLPlaceholder' },
-    { key: 'proxy_bypass', type: 'text', tab: 'network', group: 'proxy', label: 'settingsLabelProxyBypass', placeholder: 'settingsProxyBypassPlaceholder' },
-    { key: 'proxy_auto_config_url', type: 'text', tab: 'network', group: 'proxy', label: 'settingsLabelProxyPAC', placeholder: 'settingsProxyPACPlaceholder' },
-    { key: 'ftp_passive', type: 'checkbox', tab: 'network', group: 'proxy', label: 'settingsFtpPasv' },
+    { key: 'user_agent', type: 'text', tab: 'network', label: 'settingsLabelUa', placeholder: 'settingsUaPlaceholder' },
+    { key: 'cookies', type: 'text', tab: 'network', label: 'settingsLabelCookies', placeholder: 'settingsCookiesPlaceholder' },
+    { key: 'proxy_mode', type: 'select', tab: 'network', label: 'settingsLabelProxyMode', options: OPT.proxyModes },
+    {
+      key: 'proxy_auto_config_url', type: 'text', tab: 'network', label: 'settingsLabelProxyPAC', placeholder: 'settingsProxyPACPlaceholder',
+      when: (v) => v.proxy_mode === 'system',
+    },
+    {
+      key: 'proxy_url', type: 'text', tab: 'network', label: 'settingsLabelProxyURL', placeholder: 'settingsProxyURLPlaceholder',
+      when: (v) => v.proxy_mode === 'manual',
+    },
+    {
+      key: 'proxy_bypass', type: 'text', tab: 'network', label: 'settingsLabelProxyBypass', placeholder: 'settingsProxyBypassPlaceholder',
+      when: (v) => v.proxy_mode === 'manual',
+    },
 
-    // BitTorrent
-    { key: 'bt_port', type: 'number', tab: 'bittorrent', group: 'core', label: 'settingsLabelBtPort', placeholder: 'settingsBtPortPlaceholder' },
-    { key: 'bt_max_concurrent', type: 'number', tab: 'bittorrent', group: 'core', label: 'settingsLabelBtMaxConcurrent', placeholder: 'settingsBtMaxConcurrentPlaceholder' },
-    { key: 'bt_max_peers', type: 'number', tab: 'bittorrent', group: 'core', label: 'settingsLabelBtPeers', placeholder: 'settingsBtPeersPlaceholder' },
-    { key: 'bt_dht', type: 'checkbox', tab: 'bittorrent', group: 'core', label: 'settingsLabelBtDHT' },
-    { key: 'bt_pex', type: 'checkbox', tab: 'bittorrent', group: 'core', label: 'settingsLabelBtPEX' },
-    { key: 'bt_seed_ratio', type: 'number', tab: 'bittorrent', group: 'seed', label: 'settingsLabelBtSeeding', placeholder: 'settingsBtSeedingPlaceholder', step: '0.01' },
-    { key: 'bt_seed_time_limit_min', type: 'number', tab: 'bittorrent', group: 'seed', label: 'settingsLabelBtSeedTimeLimit', placeholder: 'settingsBtSeedTimeLimitPlaceholder' },
-    { key: 'bt_max_seeding', type: 'number', tab: 'bittorrent', group: 'seed', label: 'settingsLabelBtMaxSeeding', placeholder: 'settingsBtMaxSeedingPlaceholder' },
-    { key: 'bt_max_uploading', type: 'number', tab: 'bittorrent', group: 'seed', label: 'settingsLabelBtMaxUploading', placeholder: 'settingsBtMaxUploadingPlaceholder' },
-    { key: 'bt_seed_rotate_min', type: 'number', tab: 'bittorrent', group: 'seed', label: 'settingsLabelBtSeedRotate', placeholder: 'settingsBtSeedRotatePlaceholder' },
-    { key: 'bt_seed_min_dwell_min', type: 'number', tab: 'bittorrent', group: 'seed', label: 'settingsLabelBtSeedMinDwell', placeholder: 'settingsBtSeedMinDwellPlaceholder' },
-    { key: 'bt_trackers', type: 'textarea', tab: 'bittorrent', group: 'seed', label: 'settingsLabelBtTrackers', placeholder: 'settingsBtTrackersPlaceholder' },
-    { key: 'bt_max_unverified_mib', type: 'number', tab: 'bittorrent', group: 'mem', label: 'settingsLabelBtMaxUnverified', placeholder: 'settingsBtMaxUnverifiedPlaceholder' },
-    { key: 'bt_max_peer_req_kib', type: 'number', tab: 'bittorrent', group: 'mem', label: 'settingsLabelBtMaxPeerReq', placeholder: 'settingsBtMaxPeerReqPlaceholder' },
-    { key: 'bt_peers_high_water', type: 'number', tab: 'bittorrent', group: 'mem', label: 'settingsLabelBtPeersHighWater', placeholder: 'settingsBtPeersHighWaterPlaceholder' },
+    // BitTorrent（顺序与桌面 bittorrentPane 一致）
+    { key: 'bt_port', type: 'number', tab: 'bittorrent', label: 'settingsLabelBtPort', placeholder: 'settingsBtPortPlaceholder', min: 0, max: 65535 },
+    { key: 'bt_max_concurrent', type: 'number', tab: 'bittorrent', label: 'settingsLabelBtMaxConcurrent', placeholder: 'settingsBtMaxConcurrentPlaceholder', min: 1, max: 64 },
+    { key: 'bt_max_seeding', type: 'number', tab: 'bittorrent', label: 'settingsLabelBtMaxSeeding', placeholder: 'settingsBtMaxSeedingPlaceholder', min: 1, max: 64 },
+    { key: 'bt_max_uploading', type: 'number', tab: 'bittorrent', label: 'settingsLabelBtMaxUploading', placeholder: 'settingsBtMaxUploadingPlaceholder', min: 1, max: 64 },
+    { key: 'bt_seed_rotate_min', type: 'number', tab: 'bittorrent', label: 'settingsLabelBtSeedRotate', placeholder: 'settingsBtSeedRotatePlaceholder', min: 0, max: 1440 },
+    { key: 'bt_seed_min_dwell_min', type: 'number', tab: 'bittorrent', label: 'settingsLabelBtSeedMinDwell', placeholder: 'settingsBtSeedMinDwellPlaceholder', min: 0, max: 60 },
+    { key: 'bt_max_peers', type: 'number', tab: 'bittorrent', label: 'settingsLabelBtPeers', placeholder: 'settingsBtPeersPlaceholder', min: 1, max: 1000 },
+    { key: 'bt_max_unverified_mib', type: 'number', tab: 'bittorrent', label: 'settingsLabelBtMaxUnverified', placeholder: 'settingsBtMaxUnverifiedPlaceholder', min: 16, max: 4096 },
+    { key: 'bt_max_peer_req_kib', type: 'number', tab: 'bittorrent', label: 'settingsLabelBtMaxPeerReq', placeholder: 'settingsBtMaxPeerReqPlaceholder', min: 256, max: 65536 },
+    { key: 'bt_peers_high_water', type: 'number', tab: 'bittorrent', label: 'settingsLabelBtPeersHighWater', placeholder: 'settingsBtPeersHighWaterPlaceholder', min: 100, max: 10000 },
+    { key: 'bt_dht', type: 'checkbox', tab: 'bittorrent', label: 'settingsLabelBtDHT' },
+    { key: 'bt_pex', type: 'checkbox', tab: 'bittorrent', label: 'settingsLabelBtPEX' },
+    { key: 'bt_seed_ratio', type: 'number', tab: 'bittorrent', label: 'settingsLabelBtSeeding', placeholder: 'settingsBtSeedingPlaceholder', min: 0, step: '0.01' },
+    { key: 'bt_seed_time_limit_min', type: 'number', tab: 'bittorrent', label: 'settingsLabelBtSeedTimeLimit', placeholder: 'settingsBtSeedTimeLimitPlaceholder', min: 0, max: 525600 },
+    { key: 'bt_trackers', type: 'textarea', tab: 'bittorrent', label: 'settingsLabelBtTrackers', placeholder: 'settingsBtTrackersPlaceholder' },
 
     // 自适应
-    { key: 'adaptive_enabled', type: 'checkbox', tab: 'adaptive', group: 'core', label: 'settingsLabelAdaptiveEnabled' },
-    { key: 'adaptive_concurrency', type: 'checkbox', tab: 'adaptive', group: 'core', label: 'settingsLabelAdaptiveConcurrency' },
-    { key: 'adaptive_retry', type: 'checkbox', tab: 'adaptive', group: 'core', label: 'settingsLabelAdaptiveRetry' },
-    { key: 'multi_source', type: 'checkbox', tab: 'adaptive', group: 'core', label: 'settingsLabelMultiSource' },
-    { key: 'bandwidth_broker', type: 'checkbox', tab: 'adaptive', group: 'core', label: 'settingsLabelBandwidthBroker' },
-    { key: 'adaptive_min_concurrency', type: 'number', tab: 'adaptive', group: 'core', label: 'settingsLabelAdaptiveMinConcurrency', placeholder: 'settingsAdaptiveMinPlaceholder' },
-    { key: 'adaptive_max_concurrency', type: 'number', tab: 'adaptive', group: 'core', label: 'settingsLabelAdaptiveMaxConcurrency', placeholder: 'settingsAdaptiveMaxPlaceholder' },
-    { key: 'bandwidth_bt_download_weight', type: 'number', tab: 'adaptive', group: 'core', label: 'settingsLabelBandwidthBTDownloadWeight' },
-    { key: 'bandwidth_bt_upload_weight', type: 'number', tab: 'adaptive', group: 'core', label: 'settingsLabelBandwidthBTUploadWeight' },
-    { key: 'bandwidth_schedule', type: 'textarea', tab: 'adaptive', group: 'core', label: 'settingsLabelBandwidthSchedule', placeholder: 'settingsBandwidthSchedulePlaceholder', hint: 'settingsBandwidthScheduleHint' },
+    { key: 'adaptive_enabled', type: 'checkbox', tab: 'adaptive', label: 'settingsLabelAdaptiveEnabled' },
+    { key: 'adaptive_concurrency', type: 'checkbox', tab: 'adaptive', label: 'settingsLabelAdaptiveConcurrency', when: (v) => !!v.adaptive_enabled },
+    {
+      key: 'adaptive_min_concurrency', type: 'number', tab: 'adaptive', label: 'settingsLabelAdaptiveMinConcurrency',
+      placeholder: 'settingsAdaptiveMinPlaceholder', min: 1, max: 64,
+      when: (v) => !!(v.adaptive_enabled && v.adaptive_concurrency),
+    },
+    {
+      key: 'adaptive_max_concurrency', type: 'number', tab: 'adaptive', label: 'settingsLabelAdaptiveMaxConcurrency',
+      placeholder: 'settingsAdaptiveMaxPlaceholder', min: 1, max: 64,
+      when: (v) => !!(v.adaptive_enabled && v.adaptive_concurrency),
+    },
+    { key: 'adaptive_retry', type: 'checkbox', tab: 'adaptive', label: 'settingsLabelAdaptiveRetry', when: (v) => !!v.adaptive_enabled },
+    { key: 'multi_source', type: 'checkbox', tab: 'adaptive', label: 'settingsLabelMultiSource', when: (v) => !!v.adaptive_enabled },
 
     // 远程服务
-    { key: 'remote_enabled', type: 'checkbox', tab: 'remote', group: 'service', label: 'settingsRemoteEnableLabel' },
-    { key: 'remote_mode', type: 'select', tab: 'remote', group: 'service', label: 'settingsRemoteModeLabel', options: REMOTE_MODES },
-    { key: 'remote_host', type: 'text', tab: 'remote', group: 'service', label: 'settingsRemoteHostLabel' },
-    { key: 'remote_port', type: 'number', tab: 'remote', group: 'service', label: 'settingsRemotePortLabel', min: 1, max: 65535 },
-    { key: 'remote_static_dir', type: 'text', tab: 'remote', group: 'service', label: 'settingsRemoteStaticDirLabel', hint: 'settingsRemoteStaticDirHint' },
-    { key: 'remote_tls_cert', type: 'text', tab: 'remote', group: 'service', label: 'settingsRemoteTLSCertLabel', hint: 'settingsRemoteTLSHint' },
-    { key: 'remote_tls_key', type: 'text', tab: 'remote', group: 'service', label: 'settingsRemoteTLSKeyLabel' },
-  ];
+    { key: 'remote_enabled', type: 'checkbox', tab: 'remote', label: 'settingsRemoteEnableLabel' },
+    { key: 'remote_mode', type: 'select', tab: 'remote', label: 'settingsRemoteModeLabel', options: OPT.remoteModes },
+    { key: 'remote_host', type: 'text', tab: 'remote', label: 'settingsRemoteHostLabel' },
+    { key: 'remote_port', type: 'number', tab: 'remote', label: 'settingsRemotePortLabel', min: 1, max: 65535 },
+    {
+      key: 'remote_static_dir', type: 'text', tab: 'remote', label: 'settingsRemoteStaticDirLabel', hint: 'settingsRemoteStaticDirHint',
+      when: (v) => v.remote_mode === 'api_static',
+    },
+    { key: 'remote_tls_cert', type: 'text', tab: 'remote', label: 'settingsRemoteTLSCertLabel', hint: 'settingsRemoteTLSHint' },
+    { key: 'remote_tls_key', type: 'text', tab: 'remote', label: 'settingsRemoteTLSKeyLabel' },
 
-  // GROUP_LEGENDS 给每个分组一个标题。键不存在时回落到分组 id。
-  const GROUP_LEGENDS = {
-    paths: 'webSectionBasic',
-    net: 'webSectionAuth',
-    ui: 'webSectionDisplay',
-    core: 'webSectionBasic',
-    proxy: 'webSectionAuth',
-    seed: 'webSectionBT',
-    mem: 'webSectionBasic',
-    service: 'webSectionRemote',
-  };
+    // 关于（桌面 aboutPane 里的设置项）
+    { key: 'log_level', type: 'select', tab: 'about', label: 'settingsLogLevelLabel', options: OPT.logLevels },
+  ];
 
   let settings = null;
   let activeTab = 'general';
   const inputs = {};
+  const specsByKey = {};
+  let fieldRows = []; // { spec, row }，用于按条件显隐切换隐藏状态
 
-  // buildLimitSwitchRow 构造「启用限速」开关：只切换 settings.limit_enabled
-  // （是否应用限速配置），上下行限速数值始终保留并可照常编辑保存。
-  function buildLimitSwitchRow() {
-    const input = UI.el('input', { type: 'checkbox' });
-    input.checked = !!(settings && settings.limit_enabled);
-    input.dataset.key = 'limit_enabled';
-    inputs.limit_enabled = input;
-    const line = UI.el('label', { class: 'checkline' }, [input, UI.el('span', { text: I18n.t('trayMenuLimit') })]);
-    const row = UI.el('div', { class: 'row' }, [UI.el('div'), line]);
-    row.appendChild(UI.el('div', { class: 'desc', text: I18n.t('trayMenuLimitTooltip') }));
-    return row;
-  }
-
-  function legendKey(group) {
-    return GROUP_LEGENDS[group] || group;
-  }
+  // lastPersistErr 记录上一次已经提示过的保存错误：同一条错误只提示一次，
+  // 避免连续输入时被同一个对话框反复打断（与桌面端 settingsPersist 的
+  // lastPersistErr 同一套做法）。
+  let lastPersistErr = '';
 
   function renderTabs() {
     const host = UI.$('settings-tabs');
@@ -191,28 +165,39 @@ const SettingsPage = (() => {
     const host = UI.$('settings-panes');
     UI.clear(host);
     Object.keys(inputs).forEach((k) => delete inputs[k]);
+    fieldRows = [];
 
     TABS.forEach((tab) => {
       const pane = UI.el('div', { class: 'pane' + (tab.id === activeTab ? ' active' : '') });
-      const groups = {};
-      FIELDS.forEach((f) => {
-        if (f.tab !== tab.id) return;
-        (groups[f.group] = groups[f.group] || []).push(f);
+      const box = UI.el('div', { class: 'group' });
+      FIELDS.forEach((spec) => {
+        if (spec.tab !== tab.id) return;
+        // 带 scale 的字段（分块大小）在表单里以 MiB 显示，存库是字节：
+        // 桌面端 settings_dialog.go 同样在界面值上乘除 1<<20。
+        let initial = settings ? settings[spec.key] : undefined;
+        if (spec.scale && initial !== undefined && initial !== null) {
+          initial = Math.round(Number(initial) / spec.scale);
+        }
+        const built = UI.buildField(spec, initial);
+        inputs[spec.key] = built.input;
+        fieldRows.push({ spec: spec, row: built.row });
+        if (spec.live) built.input.addEventListener('change', onLiveChange);
+        else built.input.addEventListener('change', onFieldChange);
+        built.input.addEventListener('change', applyVisibility);
+        built.input.addEventListener('input', applyVisibility);
+        // 与桌面端一致：设置项改完立即落盘，没有「保存」按钮。
+        specsByKey[spec.key] = spec;
+        box.appendChild(built.row);
       });
+      pane.appendChild(box);
 
-      Object.keys(groups).forEach((groupId) => {
-        const box = UI.el('div', { class: 'group' }, [UI.el('h4', { text: I18n.t(legendKey(groupId)) })]);
-        if (tab.id === 'limit' && groupId === 'core') box.appendChild(buildLimitSwitchRow());
-        groups[groupId].forEach((spec) => {
-          const built = UI.buildField(spec, settings ? settings[spec.key] : undefined);
-          inputs[spec.key] = built.input;
-          if (spec.live) built.input.addEventListener('change', onLiveChange);
-          box.appendChild(built.row);
-        });
-        pane.appendChild(box);
-      });
-
+      if (tab.id === 'general') {
+        pane.appendChild(backupBox());
+        pane.appendChild(resetBox());
+      }
+      if (tab.id === 'limit') pane.appendChild(bandwidthScheduleBox());
       if (tab.id === 'adaptive') pane.appendChild(adaptiveExtras());
+      if (tab.id === 'about') pane.appendChild(aboutBox());
       if (tab.id === 'remote') {
         pane.appendChild(remoteAccountBox());
         pane.appendChild(oauthBox());
@@ -220,13 +205,81 @@ const SettingsPage = (() => {
 
       host.appendChild(pane);
     });
+    applyVisibility();
+  }
+
+  // onFieldChange 在某个设置项改动后立即把整份设置写回服务端。
+  //
+  // 桌面端是「每次修改立即 persist()」——这里同样不设保存按钮。写回的是
+  // 合并后的完整设置对象：契约里的 save_settings 收的是整个 Settings，
+  // 只提交部分字段会把没提交的那些清零。
+  //
+  // 数字项越界或非法时与桌面端 bindIntSetting 一样不采纳：保留上一个
+  // 有效值（把控件弹回去），不发请求。
+  async function onFieldChange(ev) {
+    const key = ev.target.dataset.key;
+    if (!key || !settings) return;
+    const spec = specsByKey[key];
+    const value = readValue(ev.target);
+    if (value === undefined) return;
+    if (spec && spec.type === 'number') {
+      const n = Number(value);
+      const min = spec.min !== undefined ? Number(spec.min) : -Infinity;
+      const max = spec.max !== undefined ? Number(spec.max) : Infinity;
+      if (!Number.isFinite(n) || n < min || n > max) {
+        ev.target.value = settings[key] !== undefined ? settings[key] : '';
+        return;
+      }
+    }
+    if (settings[key] === value) return;
+    const stored = spec && spec.scale ? Number(value) * spec.scale : value;
+    if (settings[key] === stored) return;
+    const payload = Object.assign({}, settings, { [key]: stored });
+    try {
+      await API.call('save_settings', payload);
+      settings = payload;
+      lastPersistErr = '';
+      if (App && App.onSettingsChanged) App.onSettingsChanged(payload);
+    } catch (e) {
+      const msg = e.message || I18n.t('commonError');
+      if (msg !== lastPersistErr) {
+        lastPersistErr = msg;
+        UI.toast(msg, 'bad');
+      }
+    }
+  }
+
+  // readValue 按控件类型读出值（与 collect 同一套规则）。
+  function readValue(input) {
+    if (!input) return undefined;
+    if (input.type === 'checkbox') return input.checked;
+    if (input.type === 'number') return input.value === '' ? 0 : Number(input.value);
+    return input.value;
+  }
+
+
+  // applyVisibility 按桌面端条件显隐规则切换行显示；隐藏行的值仍保留在
+  // inputs 里，collect() 照常读取，保存不会把未展示字段清零。
+  function applyVisibility() {
+    if (!fieldRows.length) return;
+    const values = collect();
+    fieldRows.forEach((entry) => {
+      entry.row.hidden = entry.spec.when ? !entry.spec.when(values) : false;
+    });
+    // 时段限速编辑器与带宽权重同条件（自适应 + 带宽代理都开才显示）。
+    const sched = UI.$('bw-schedule-box');
+    if (sched) sched.hidden = !(values.adaptive_enabled && values.bandwidth_broker);
   }
 
   // onLiveChange 处理「改了立刻生效」的字段（目前只有语言）。
   async function onLiveChange(ev) {
     const key = ev.target.dataset.key;
     if (key !== 'language') return;
-    await App.setLanguage(ev.target.value);
+    const value = ev.target.value;
+    await App.setLanguage(value);
+    // 语言不在 onFieldChange 里走，这里同步页面本地快照，免得下次
+    // 保存别的字段时把语言改回旧值。
+    if (settings) settings.language = value;
   }
 
   function adaptiveExtras() {
@@ -261,7 +314,7 @@ const SettingsPage = (() => {
     const box = UI.el('div', { class: 'group' }, [UI.el('h4', { text: I18n.t('settingsRemoteUserGroup') })]);
     const nameInput = UI.el('input', { type: 'text' });
     const passInput = UI.el('input', { type: 'password', placeholder: I18n.t('settingsRemotePasswordLabel') });
-    const status = UI.el('div', { class: 'status-line', text: I18n.t('webLoading') });
+    const status = UI.el('div', { class: 'status-line', text: I18n.t('taskListLoading') });
     // 面板没有禁用开关，保存时必须回传当前禁用状态：否则「改用户名/密码」
     // 这种无关保存会把被禁用的账号悄悄恢复启用。
     let builtinDisabled = false;
@@ -499,6 +552,7 @@ const SettingsPage = (() => {
       if (input.type === 'checkbox') input.checked = !!v;
       else input.value = v;
     });
+    applyVisibility();
   }
 
   // relocalize 语言切换后重画设置页。
@@ -518,7 +572,7 @@ const SettingsPage = (() => {
   async function load() {
     const host = UI.$('settings-panes');
     UI.clear(host);
-    host.appendChild(UI.el('div', { class: 'hint', text: I18n.t('webLoading') }));
+    host.appendChild(UI.el('div', { class: 'hint', text: I18n.t('taskListLoading') }));
     try {
       settings = await API.call('get_settings', {});
     } catch (e) {
@@ -530,22 +584,435 @@ const SettingsPage = (() => {
     renderPanes();
   }
 
-  async function save() {
-    const btn = UI.$('btn-settings-save');
-    btn.disabled = true;
+  // backupBox 是「任务列表导入/导出」与「配置导入/导出」两组按钮。
+  //
+  // 桌面端把备份写成本地文件（internal/ui/backup.go）；Web 端没有桌面
+  // 文件系统可用，但浏览器能下载与上传文件，因此这里用同样的备份格式
+  // （任务备份是 {version, exported_at, tasks}，配置备份是
+  // {version, exported_at, settings}）在浏览器侧完成导入导出：导出的
+  // 文件与桌面端互相兼容。
+  function backupBox() {
+    const box = UI.el('div', { class: 'group' });
+
+    const tasksBox = UI.el('div', {}, [UI.el('h4', { text: I18n.t('settingsLabelTaskBackup') })]);
+    tasksBox.appendChild(UI.el('div', { class: 'control' }, [
+      UI.el('button', {
+        type: 'button', class: 'btn', text: I18n.t('settingsExportTasksBtn'),
+        onclick: exportTasks,
+      }),
+      UI.el('button', {
+        type: 'button', class: 'btn', text: I18n.t('settingsImportTasksBtn'),
+        onclick: importTasks,
+      }),
+    ]));
+    box.appendChild(tasksBox);
+
+    const configBox = UI.el('div', {}, [UI.el('h4', { text: I18n.t('settingsLabelConfigBackup') })]);
+    configBox.appendChild(UI.el('div', { class: 'control' }, [
+      UI.el('button', {
+        type: 'button', class: 'btn', text: I18n.t('settingsExportConfigBtn'),
+        onclick: exportConfig,
+      }),
+      UI.el('button', {
+        type: 'button', class: 'btn', text: I18n.t('settingsImportConfigBtn'),
+        onclick: importConfig,
+      }),
+    ]));
+    box.appendChild(configBox);
+
+    return box;
+  }
+
+  // resetBox 是「恢复默认设置」按钮（桌面端通用页的同名按钮）。
+  function resetBox() {
+    const box = UI.el('div', { class: 'group' }, [UI.el('h4', { text: I18n.t('settingsLabelResetDefaults') })]);
+    box.appendChild(UI.el('div', { class: 'control' }, [
+      UI.el('button', {
+        type: 'button', class: 'btn danger', text: I18n.t('settingsResetDefaultsBtn'),
+        onclick: reset,
+      }),
+    ]));
+    return box;
+  }
+
+  // bandwidthScheduleBox 是时段限速的逐行编辑器（桌面端
+  // internal/ui/bandwidth_schedule.go 的同一套交互）：每行是开始小时、
+  // 结束小时与限速，下方可添加、每行可移除。
+  function bandwidthScheduleBox() {
+    const box = UI.el('div', { class: 'group', id: 'bw-schedule-box' }, [UI.el('h4', { text: I18n.t('settingsLabelBandwidthSchedule') })]);
+    const list = UI.el('div', { class: 'sched-list' });
+    const rows = [];
+
+    const readRows = () => rows.map((r) => ({
+      start_hour: Number(r.start.value),
+      end_hour: Number(r.end.value),
+      limit_kib: Number(r.limit.value),
+    }));
+
+    const persist = () => {
+      const entries = readRows();
+      const valid = entries.every((e) => Number.isInteger(e.start_hour) && e.start_hour >= 0 &&
+        e.start_hour <= 23 && Number.isInteger(e.end_hour) && e.end_hour >= 0 && e.end_hour <= 24 &&
+        Number.isInteger(e.limit_kib) && e.limit_kib >= 0);
+      if (!valid || !settings) return;
+      const raw = entries.length ? JSON.stringify(entries) : '';
+      if (settings.bandwidth_schedule === raw) return;
+      const payload = Object.assign({}, settings, { bandwidth_schedule: raw });
+      API.call('save_settings', payload).then(() => {
+        settings = payload;
+        if (App && App.onSettingsChanged) App.onSettingsChanged(payload);
+      }).catch((e) => {
+        UI.toast(e.message || I18n.t('commonError'), 'bad');
+      });
+    };
+
+    const render = () => {
+      UI.clear(list);
+      if (!rows.length) {
+        list.appendChild(UI.el('div', { class: 'hint', text: I18n.t('settingsBandwidthScheduleEmpty') }));
+      }
+      rows.forEach((r, idx) => {
+        const remove = UI.el('button', {
+          type: 'button', class: 'btn', text: I18n.t('settingsBandwidthScheduleRemove'),
+          onclick: () => { rows.splice(idx, 1); persist(); render(); },
+        });
+        const bind = (slot, max) => (ev) => {
+          slot.value = ev.target.value;
+          persist();
+        };
+        list.appendChild(UI.el('div', { class: 'sched-row' }, [
+          UI.el('input', {
+            type: 'number', min: 0, max: 23, value: String(r.start.value),
+            placeholder: I18n.t('settingsBandwidthScheduleStart'),
+            onchange: bind(r.start, 23),
+          }),
+          UI.el('input', {
+            type: 'number', min: 0, max: 24, value: String(r.end.value),
+            placeholder: I18n.t('settingsBandwidthScheduleEnd'),
+            onchange: bind(r.end, 24),
+          }),
+          UI.el('input', {
+            type: 'number', min: 0, value: String(r.limit.value),
+            placeholder: I18n.t('settingsBandwidthScheduleLimit'),
+            onchange: bind(r.limit, null),
+          }),
+          remove,
+        ]));
+      });
+    };
+
+    // 从设置里读回已有的时段（JSON 数组），坏数据当作没有时段。
+    let entries = [];
     try {
-      const patch = collect();
-      // 合并回完整设置对象：save_settings 收的是整个 Settings，
-      // 只发补丁会把没出现在表单里的字段清零。
-      const payload = Object.assign({}, settings, patch);
-      await API.call('save_settings', payload);
-      settings = payload;
-      UI.toast(I18n.t('webSettingsSaved'));
+      const raw = settings ? String(settings.bandwidth_schedule || '') : '';
+      if (raw.trim()) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) entries = parsed;
+      }
     } catch (e) {
-      UI.toast(e.message || I18n.t('webError'), 'bad');
-    } finally {
-      btn.disabled = false;
+      entries = [];
     }
+    entries.forEach((e) => {
+      rows.push({
+        start: { value: e.start_hour === undefined ? 0 : e.start_hour },
+        end: { value: e.end_hour === undefined ? 0 : e.end_hour },
+        limit: { value: e.limit_kib === undefined ? 0 : e.limit_kib },
+      });
+    });
+
+    box.appendChild(list);
+    box.appendChild(UI.el('div', { class: 'control' }, [
+      UI.el('button', {
+        type: 'button', class: 'btn', text: I18n.t('settingsBandwidthScheduleAdd'),
+        onclick: () => {
+          rows.push({ start: { value: 0 }, end: { value: 7 }, limit: { value: 0 } });
+          persist();
+          render();
+        },
+      }),
+    ]));
+    box.appendChild(UI.el('div', { class: 'desc', text: I18n.t('settingsBandwidthScheduleHint') }));
+    render();
+    return box;
+  }
+
+  // aboutBox 是「关于」页：版本、提交、构建时间与最近日志。
+  //
+  // 与桌面端一致：版本信息与日志都来自运行中的程序本身，桌面端直接读
+  // 链接期变量与本地日志文件，Web 端通过服务端的 /version 与 /logs
+  // 只读端点拿同样的内容。
+  function aboutBox() {
+    const box = UI.el('div', { class: 'group' });
+    const versionRow = UI.el('div', { class: 'row' }, [
+      UI.el('label', { text: I18n.t('settingsAboutVersionLabel') }),
+      UI.el('div', { class: 'control' }, [UI.el('span', { class: 'mono', text: '-' })]),
+    ]);
+    const commitRow = UI.el('div', { class: 'row' }, [
+      UI.el('label', { text: I18n.t('settingsAboutCommitLabel') }),
+      UI.el('div', { class: 'control' }, [UI.el('span', { class: 'mono', text: '-' })]),
+    ]);
+    const dateRow = UI.el('div', { class: 'row' }, [
+      UI.el('label', { text: I18n.t('settingsAboutBuildDateLabel') }),
+      UI.el('div', { class: 'control' }, [UI.el('span', { class: 'mono', text: '-' })]),
+    ]);
+    box.appendChild(versionRow);
+    box.appendChild(commitRow);
+    box.appendChild(dateRow);
+
+    API.versionInfo().then((info) => {
+      if (!info) return;
+      versionRow.querySelector('.mono').textContent = info.version || '-';
+      commitRow.querySelector('.mono').textContent = info.commit || '-';
+      dateRow.querySelector('.mono').textContent = info.date || '-';
+    });
+
+    const logText = UI.el('textarea', { class: 'log-view', readonly: true, rows: 10 });
+    const refreshLog = () => {
+      API.logTail().then((res) => {
+        if (!res || res.unset) {
+          logText.value = I18n.t('settingsAboutLogUnavailable');
+          return;
+        }
+        logText.value = res.lines || I18n.t('settingsLogViewerEmpty');
+      });
+    };
+    refreshLog();
+    box.appendChild(UI.el('div', { class: 'row stack' }, [
+      UI.el('label', { text: I18n.t('settingsLogViewerLabel') }),
+      UI.el('div', { class: 'control' }, [logText]),
+    ]));
+    box.appendChild(UI.el('div', { class: 'row' }, [
+      UI.el('div'),
+      UI.el('div', { class: 'control' }, [
+        UI.el('button', {
+          type: 'button', class: 'btn', text: I18n.t('settingsLogViewerRefreshBtn'),
+          onclick: refreshLog,
+        }),
+      ]),
+    ]));
+    return box;
+  }
+
+  // exportTasks 导出任务列表备份（与桌面端 lgom-tasks.json 同格式）。
+  async function exportTasks() {
+    try {
+      const res = await API.call('list', { filter: 'all', sort: 'created_asc' });
+      const all = (res && res.tasks) || [];
+      const doc = {
+        version: 1,
+        exported_at: new Date().toISOString(),
+        tasks: all.map((t) => ({
+          url: t.url,
+          save_path: t.save_path,
+          protocol: t.protocol,
+          chunk_count: t.chunk_count,
+          min_chunk_size: t.min_chunk_size,
+          priority: t.priority,
+          mirrors: t.mirrors || [],
+          bt_sequential: !!t.bt_sequential,
+          bt_files: t.bt_files || [],
+          bt_trackers: t.bt_trackers || [],
+          auth: authOptionsOf(t),
+          scheduled_start_at: t.scheduled_start_at || '',
+          scheduled_stop_at: t.scheduled_stop_at || '',
+          group: t.group || '',
+          download_limit_kib: t.download_limit_kib || 0,
+          upload_limit_kib: t.upload_limit_kib || 0,
+        })),
+      };
+      downloadJSON('lgom-tasks.json', doc);
+    } catch (e) {
+      UI.toast(e.message || I18n.t('commonError'), 'bad');
+    }
+  }
+
+  // authOptionsOf 把任务上的 auth_data 还原成契约层的 AuthOptions。
+  function authOptionsOf(t) {
+    let parsed = {};
+    try {
+      parsed = t.auth_data ? JSON.parse(t.auth_data) : {};
+    } catch (e) {
+      parsed = {};
+    }
+    const pick = (a, b) => (parsed[a] !== undefined ? parsed[a] : parsed[b]);
+    return {
+      username: pick('Username', 'username') || '',
+      password: pick('Password', 'password') || '',
+      user_agent: pick('UserAgent', 'user_agent') || '',
+      cookies: pick('Cookies', 'cookies') || '',
+      referer: pick('Referer', 'referer') || '',
+      headers: pick('Headers', 'headers') || '',
+      insecure_skip_verify: !!pick('InsecureSkipVerify', 'insecure_skip_verify'),
+      ftp_passive: !!pick('FTPPassive', 'ftp_passive'),
+      proxy_mode: 'system',
+      proxy_url: pick('ProxyURL', 'proxy_url') || '',
+      proxy_bypass: pick('ProxyBypass', 'proxy_bypass') || '',
+      proxy_auto_config_url: pick('ProxyAutoConfigURL', 'proxy_auto_config_url') || '',
+    };
+  }
+
+  // importTasks 导入任务列表备份：重复任务自动跳过，新任务以待下载状态加入
+  // （与桌面端 importTaskBackups 同一套语义）。
+  function importTasks() {
+    pickJSONFile((doc) => {
+      const entries = doc && Array.isArray(doc.tasks) ? doc.tasks : null;
+      if (!entries) {
+        UI.toast(I18n.t('commonError'), 'bad');
+        return;
+      }
+      const ok = UI.confirmDialog({
+        title: I18n.t('settingsImportTasksConfirmTitle'),
+        message: I18n.t('settingsImportTasksConfirmMessage', { count: String(entries.length) }),
+        buttons: [
+          { value: 'cancel', label: I18n.t('commonCancel') },
+          { value: 'ok', label: I18n.t('settingsImportTasksConfirmBtn'), cls: 'primary' },
+        ],
+      });
+      ok.then((choice) => {
+        if (choice !== 'ok') return;
+        doImportTasks(entries);
+      });
+    });
+  }
+
+  // doImportTasks 逐条重建任务，跳过 URL 重复的已有任务。
+  async function doImportTasks(entries) {
+    let imported = 0;
+    let skipped = 0;
+    const failures = [];
+    try {
+      const res = await API.call('list', { filter: 'all', sort: 'created_asc' });
+      const existing = (res && res.tasks) || [];
+      const seen = Object.create(null);
+      existing.forEach((t) => { seen[String(t.url || '').trim()] = true; });
+
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i] || {};
+        const url = String(e.url || '').trim();
+        if (!url) continue;
+        if (seen[url]) {
+          skipped++;
+          continue;
+        }
+        try {
+          const task = await API.call('add', {
+            url: url,
+            save_path: e.save_path || '',
+            protocol: e.protocol || '',
+            chunk_count: Number(e.chunk_count) || 0,
+            priority: Number(e.priority) || 0,
+            mirrors: e.mirrors || [],
+            bt_sequential: !!e.bt_sequential,
+            bt_files: e.bt_files || [],
+            auth: e.auth || {},
+            group: e.group || '',
+            download_limit_kib: Number(e.download_limit_kib) || 0,
+            upload_limit_kib: Number(e.upload_limit_kib) || 0,
+          });
+          if (task && task.id) {
+            imported++;
+            seen[url] = true;
+            // 任务级 tracker 不在 add 的入参里，导入后再补一次。
+            if (Array.isArray(e.bt_trackers) && e.bt_trackers.length) {
+              await API.call('edit_task', {
+                id: task.id,
+                save_path: task.save_path || '',
+                chunk_count: Number(e.chunk_count) || 0,
+                priority: Number(e.priority) || 0,
+                mirrors: e.mirrors || [],
+                bt_trackers: e.bt_trackers,
+                auth: e.auth || {},
+                group: e.group || '',
+                download_limit_kib: Number(e.download_limit_kib) || 0,
+                upload_limit_kib: Number(e.upload_limit_kib) || 0,
+              });
+            }
+          }
+        } catch (err) {
+          failures.push(url + ': ' + (err.message || err));
+        }
+      }
+      UI.toast(I18n.t('settingsImportTasksSummary', {
+        imported: String(imported), skipped: String(skipped), failed: String(failures.length),
+      }), failures.length ? 'bad' : 'ok');
+      if (failures.length) console.warn(failures.join('\n'));
+    } catch (e) {
+      UI.toast(e.message || I18n.t('commonError'), 'bad');
+    }
+  }
+
+  // exportConfig 导出配置备份（与桌面端 lgom-config.json 同格式）。
+  async function exportConfig() {
+    try {
+      const s = await API.call('get_settings', {});
+      downloadJSON('lgom-config.json', {
+        version: 1,
+        exported_at: new Date().toISOString(),
+        settings: s || {},
+      });
+    } catch (e) {
+      UI.toast(e.message || I18n.t('commonError'), 'bad');
+    }
+  }
+
+  // importConfig 导入配置备份：覆盖当前全部设置。
+  function importConfig() {
+    pickJSONFile((doc) => {
+      const s = doc && doc.settings;
+      if (!s || typeof s !== 'object') {
+        UI.toast(I18n.t('commonError'), 'bad');
+        return;
+      }
+      const ok = UI.confirmDialog({
+        title: I18n.t('settingsImportConfigConfirmTitle'),
+        message: I18n.t('settingsImportConfigConfirmMessage'),
+        buttons: [
+          { value: 'cancel', label: I18n.t('commonCancel') },
+          { value: 'ok', label: I18n.t('settingsImportConfigConfirmBtn'), cls: 'primary' },
+        ],
+      });
+      ok.then((choice) => {
+        if (choice !== 'ok') return;
+        API.call('save_settings', s).then(() => {
+          settings = s;
+          renderTabs();
+          renderPanes();
+          UI.toast(I18n.t('settingsImportConfigDoneMessage'), 'ok');
+        }).catch((e) => {
+          UI.toast(e.message || I18n.t('commonError'), 'bad');
+        });
+      });
+    });
+  }
+
+  // downloadJSON 触发浏览器下载一个 JSON 文件。
+  function downloadJSON(filename, doc) {
+    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = UI.el('a', { href: url, download: filename });
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  // pickJSONFile 让用户挑一个 JSON 文件并解析它。
+  function pickJSONFile(onLoaded) {
+    const picker = UI.el('input', { type: 'file', accept: '.json,application/json' });
+    picker.addEventListener('change', () => {
+      const file = picker.files && picker.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          onLoaded(JSON.parse(String(reader.result || '')));
+        } catch (e) {
+          UI.toast(I18n.t('commonError'), 'bad');
+        }
+      };
+      reader.readAsText(file);
+    });
+    picker.click();
   }
 
   async function reset() {
@@ -571,8 +1038,6 @@ const SettingsPage = (() => {
   function open() {
     UI.$('view-app').hidden = true;
     UI.$('view-settings').hidden = false;
-    UI.$('btn-settings-save').onclick = save;
-    UI.$('btn-settings-reset').onclick = reset;
     load();
   }
 

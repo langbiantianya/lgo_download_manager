@@ -97,6 +97,9 @@ const (
 | `GET /auth/oauth/{provider}/start` | 公开 | 发起 OAuth 授权，返回授权 URL |
 | `GET /auth/oauth/{provider}/callback` | 公开 | OAuth 回调，换 token 并签发会话 |
 | `GET /disk` | 需会话 | 默认保存目录所在卷的可用/总容量（不报路径） |
+| `GET /version` | 需会话 | 构建版本号 / 提交号 / 构建时间（设置页「关于」用） |
+| `GET /logs` | 需会话 | 最近日志末尾若干行（只读；无日志文件时回 `{"unset":true}`） |
+| `POST /torrent` | 需会话 | 上传 `.torrent` 文件到服务端 `TorrentDir`，返回本地路径（Web 端「添加种子」用） |
 | `POST /lgdm.v1.DownloadService/<方法>` | 需会话 | 业务 API |
 
 `/auth/methods` 只暴露 provider 名，不给 issuer / client_id / client_secret。

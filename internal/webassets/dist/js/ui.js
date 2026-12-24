@@ -49,6 +49,47 @@ const UI = (() => {
 
   function $(id) { return document.getElementById(id); }
 
+  // OPTIONS 是设置页、任务对话框与顶栏下拉共用的选项表。labelKey 全部指向
+  // locales/ 共享语言包，value 与顺序对齐桌面端 internal/ui/settings_dialog.go。
+  const OPTIONS = {
+    proxyModes: [
+      { value: 'system', labelKey: 'settingsProxyModeSystem' },
+      { value: 'disabled', labelKey: 'settingsProxyModeDisabled' },
+      { value: 'manual', labelKey: 'settingsProxyModeManual' },
+    ],
+    postActions: [
+      { value: '', labelKey: 'settingsPostDownloadActionNone' },
+      { value: 'open_file', labelKey: 'settingsPostDownloadActionOpenFile' },
+      { value: 'open_folder', labelKey: 'settingsPostDownloadActionOpenFolder' },
+      { value: 'run_script', labelKey: 'settingsPostDownloadActionRunScript' },
+      { value: 'play_sound', labelKey: 'settingsPostDownloadActionPlaySound' },
+      { value: 'exit_app', labelKey: 'settingsPostDownloadActionExit' },
+      { value: 'shutdown', labelKey: 'settingsPostDownloadActionShutdown' },
+    ],
+    logLevels: [
+      { value: 'debug', labelKey: 'settingsLogLevelDebug' },
+      { value: 'info', labelKey: 'settingsLogLevelInfo' },
+      { value: 'warn', labelKey: 'settingsLogLevelWarn' },
+      { value: 'error', labelKey: 'settingsLogLevelError' },
+    ],
+    remoteModes: [
+      { value: 'api', labelKey: 'settingsRemoteModeAPI' },
+      { value: 'api_static', labelKey: 'settingsRemoteModeStatic' },
+    ],
+    rpcTransports: [
+      { value: 'grpc', labelKey: 'settingsRpcGrpc' },
+      { value: 'http', labelKey: 'settingsRpcHttp' },
+    ],
+    sorts: [
+      { value: 'created_desc', labelKey: 'settingsSortCreatedDesc' },
+      { value: 'created_asc', labelKey: 'settingsSortCreatedAsc' },
+      { value: 'name_asc', labelKey: 'settingsSortNameAsc' },
+      { value: 'name_desc', labelKey: 'settingsSortNameDesc' },
+      { value: 'completed_desc', labelKey: 'settingsSortCompletedDesc' },
+      { value: 'completed_asc', labelKey: 'settingsSortCompletedAsc' },
+    ],
+  };
+
   // buildField 按规格造一行表单控件：标签 + 控件（+ 单位 + 说明）。
   // 任务对话框与设置页共用它，两边的字段写法因此完全一致。
   //
@@ -59,8 +100,11 @@ const UI = (() => {
     if (spec.type === 'checkbox') {
       input = el('input', { type: 'checkbox' });
       input.checked = !!value;
+      input.dataset.key = spec.key;
       const line = el('label', { class: 'checkline' }, [input, el('span', { text: I18n.t(spec.label) })]);
-      return { row: el('div', { class: 'row' }, [el('div'), line]), input: input };
+      const row = el('div', { class: 'row' }, [el('div'), line]);
+      if (spec.hint) row.appendChild(el('div', { class: 'desc', text: I18n.t(spec.hint) }));
+      return { row: row, input: input };
     }
 
     if (spec.type === 'select') {
@@ -72,6 +116,7 @@ const UI = (() => {
     } else if (spec.type === 'textarea') {
       input = el('textarea');
       if (spec.placeholder) input.placeholder = I18n.t(spec.placeholder);
+      if (spec.rows) input.rows = Number(spec.rows);
       input.value = value === undefined || value === null ? '' : String(value);
     } else {
       const type = spec.type === 'password' ? 'password' : (spec.type === 'number' ? 'number' : 'text');
@@ -212,6 +257,67 @@ const UI = (() => {
     return key ? I18n.t(key) : String(status || '');
   }
 
+  // ERROR_KIND_KEYS 把契约里的 error_kind 代码映射到语言包 key。
+  //
+  // 与桌面端 internal/ui/task_row.go 的 errorKindText 一一对应：失败状态
+  // 要显示「失败：磁盘空间不足」这类具体原因，而不是笼统的「失败」。
+  const ERROR_KIND_KEYS = {
+    disk_full: 'taskRowErrorDiskFull',
+    checksum_mismatch: 'taskRowErrorChecksumMismatch',
+    chunk_checksum_mismatch: 'taskRowErrorChecksumMismatch',
+    source_stalled: 'taskRowErrorSourceStalled',
+    timeout: 'taskRowErrorTimeout',
+    permission: 'taskRowErrorPermission',
+    resume_unsupported: 'taskRowErrorResumeUnsupported',
+    tls_certificate: 'taskRowErrorTlsCertificate',
+    tls_handshake: 'taskRowErrorTlsHandshake',
+    dns: 'taskRowErrorDns',
+    authentication: 'taskRowErrorAuthentication',
+    forbidden: 'taskRowErrorForbidden',
+    not_found: 'taskRowErrorNotFound',
+    rate_limited: 'taskRowErrorRateLimited',
+    server_error: 'taskRowErrorServerError',
+    connection_interrupted: 'taskRowErrorConnectionInterrupted',
+    network: 'taskRowErrorNetwork',
+    source_changed: 'taskRowErrorSourceChanged',
+  };
+
+  // errorKindText 把失败原因代码翻成当前语言的文案；没有对应文案时返回
+  // 空串（未知代码不显示，宁可只写「失败」也不给用户看一串内部代码）。
+  function errorKindText(kind) {
+    if (!kind || kind === 'unknown') return '';
+    const key = ERROR_KIND_KEYS[kind];
+    return key ? I18n.t(key) : '';
+  }
+
+  // taskStatusText 返回任务的状态文案。失败时带上具体原因，与桌面端
+  // taskStatusText 的行为一致。
+  function taskStatusText(task) {
+    if (!task) return '';
+    if (task.status === 'Failed') {
+      const reason = errorKindText(task.error_kind);
+      if (reason) return I18n.t('taskRowStatusFailedWith', { reason: reason });
+    }
+    return statusText(task.status);
+  }
+
+  // magnetInfoHash 从磁力链接里取出 infohash（小写十六进制）。桌面端
+  // urlkind.MagnetInfoHash 的前端等价物：右键菜单的「复制 infohash」要用。
+  function magnetInfoHash(url) {
+    const text = String(url || '').trim();
+    if (!/^magnet:/i.test(text)) return '';
+    const match = text.match(/xt=urn:bt(?:ih|mh):([0-9a-f]+)/i);
+    return match ? match[1].toLowerCase() : '';
+  }
+
+  // btRatio 返回 BT 任务的分享率（上传量 / 下载量）。与桌面端
+  // btFormatRatio 一致：下载量为 0 时返回 "-"。
+  function btRatio(uploaded, downloaded) {
+    const down = Number(downloaded) || 0;
+    if (down <= 0) return '-';
+    return ((Number(uploaded) || 0) / down).toFixed(2);
+  }
+
   function statusClass(status) {
     switch (status) {
       case 'Downloading': return 'downloading';
@@ -312,8 +418,8 @@ const UI = (() => {
   }
 
   return {
-    el, append, clear, $, buildField, fmtBytes, fmtSpeed, fmtDuration, fmtDateTime, fmtLocalInput,
+    el, append, clear, $, OPTIONS, buildField, fmtBytes, fmtSpeed, fmtDuration, fmtDateTime, fmtLocalInput,
     parseLocalInput, baseName, taskDisplayName, taskProgress, isBTTask, statusText, statusClass,
-    priorityText, toast, confirmDialog, copyText,
+    taskStatusText, errorKindText, magnetInfoHash, btRatio, priorityText, toast, confirmDialog, copyText,
   };
 })();
