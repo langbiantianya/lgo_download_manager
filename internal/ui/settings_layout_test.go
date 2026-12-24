@@ -96,13 +96,19 @@ func TestSettingsTabs_ClassifyLimitsAndAdaptive(t *testing.T) {
 		}
 	}
 	for _, label := range []func() string{
-		locales.SettingsLabelMaxConcurrent,
 		locales.SettingsLabelBtDownloadLimit,
 		locales.SettingsLabelBtUploadLimit,
 	} {
 		if bt.HasExactText(label()) {
 			t.Errorf("BT pane still shows merged/moved setting %q", label())
 		}
+	}
+	// BT 并发上限去掉「BT」前缀后与全局并发上限文案相同；每个字段的
+	// 文案在渲染树中出现次数相同，用出现次数确认 BT 页只有 BT 字段、
+	// 没有混入全局字段。
+	want := exactTextCount(bt, locales.SettingsLabelBtPeers())
+	if got := exactTextCount(bt, locales.SettingsLabelMaxConcurrent()); got != want {
+		t.Errorf("BT pane shows %q %d times, want %d (single field)", locales.SettingsLabelMaxConcurrent(), got, want)
 	}
 
 	adaptive := renderSettingsTab(t, s, locales.SettingsTabAdaptive)

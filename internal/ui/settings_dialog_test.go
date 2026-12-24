@@ -57,6 +57,18 @@ func settingsTestSettings(t *testing.T, s api.Settings) {
 	t.Cleanup(func() { GlobalSettings = prev })
 }
 
+// exactTextCount 统计当前画面中完全匹配的文案节点数量：部分设置项在
+// 移除「BT」前缀后与其它页签的文案相同，只能靠出现次数区分是否重复。
+func exactTextCount(tt *ui.Tester, s string) int {
+	n := 0
+	for _, text := range tt.Texts() {
+		if text == s {
+			n++
+		}
+	}
+	return n
+}
+
 // TestSettingsPersist_SuppressBlocks 回归测试。
 //
 // 切语言后 applyLanguage 重建设置页期间,persist 收到 suppressPersist()==true
@@ -175,13 +187,19 @@ func TestBuildSettingsContent_BTConcurrencyTogether(t *testing.T) {
 		}
 	}
 	for _, label := range []func() string{
-		locales.SettingsLabelMaxConcurrent,
 		locales.SettingsLabelBtDownloadLimit,
 		locales.SettingsLabelBtUploadLimit,
 	} {
 		if tt.HasExactText(label()) {
 			t.Errorf("BT pane still shows moved/merged setting %q", label())
 		}
+	}
+	// BT 并发上限去掉了「BT」前缀，与全局并发上限文案相同；每个字段的
+	// 文案在渲染树中出现次数相同，因此与其它 BT 独占字段比较次数，
+	// 确认 BT 页只有 BT 字段、没有混入全局字段。
+	want := exactTextCount(tt, locales.SettingsLabelBtPeers())
+	if got := exactTextCount(tt, locales.SettingsLabelMaxConcurrent()); got != want {
+		t.Errorf("BT pane shows %q %d times, want %d (single field)", locales.SettingsLabelMaxConcurrent(), got, want)
 	}
 }
 
