@@ -423,33 +423,28 @@ const DetailDialog = (() => {
 
   let dlg = null;
   let body = null;
+  let basicHost = null;
+  let btHost = null;
+  let footActions = null;
   let current = null;
   let currentSpeed = 0;
+  let lastBtDetail = null;
   let timer = null;
+  let busy = false;
+  let loadSeq = 0; // 防止慢响应晚到覆盖新状态或串到另一个任务上
+  let renderThrottle = null;
 
   function ensure() {
     if (dlg) return;
     dlg = UI.$('dlg-detail');
     body = UI.$('detail-body');
     UI.$('btn-detail-close').addEventListener('click', () => dlg.close());
-    UI.$('btn-detail-refresh').addEventListener('click', () => refresh());
+    UI.$('btn-detail-refresh').addEventListener('click', () => manualRefresh());
     dlg.addEventListener('close', stopPolling);
-    // 底部左侧放任务级操作，右侧放刷新与关闭。
+    // 底部左侧放任务操作（状态操作互斥 + 复制/导出工具），右侧放刷新与关闭。
     const foot = dlg.querySelector('.dlg-foot');
-    const actions = UI.el('div', { class: 'foot-actions' });
-    actions.appendChild(UI.el('button', {
-      type: 'button', class: 'btn', text: I18n.t('taskRowActionCopyLink'),
-      onclick: copyLink,
-    }));
-    actions.appendChild(UI.el('button', {
-      type: 'button', class: 'btn', text: I18n.t('web.taskReset'),
-      onclick: resetTask,
-    }));
-    actions.appendChild(UI.el('button', {
-      type: 'button', class: 'btn', id: 'btn-export-torrent', text: I18n.t('taskRowActionExportTorrent'),
-      onclick: exportTorrent,
-    }));
-    foot.insertBefore(actions, foot.firstChild);
+    footActions = UI.el('div', { class: 'foot-actions' });
+    foot.insertBefore(footActions, foot.firstChild);
   }
 
   async function copyLink() {
@@ -458,25 +453,54 @@ const DetailDialog = (() => {
     UI.toast(ok ? I18n.t('web.copied') : I18n.t('web.copyFailed'), ok ? 'ok' : 'bad');
   }
 
-  // resetTask 清零进度后重新开始——与桌面端的「重新下载」语义一致。
-  async function resetTask() {
-    if (!current) return;
-    const ok = await UI.confirmDialog({
-      title: I18n.t('web.taskReset'),
-      message: I18n.t('web.taskResetConfirm'),
-      buttons: [
-        { value: 'cancel', label: I18n.t('commonCancel') },
-        { value: 'ok', label: I18n.t('commonOk'), cls: 'primary' },
-      ],
-    });
-    if (ok !== 'ok') return;
+  async function runAction(action) {
+    if (!current || busy) return;
+    const id = current.id;
+    if (action === 'redownload') {
+      const choice = await UI.confirmDialog({
+        title: I18n.t('taskRowActionRedownload'),
+        message: I18n.t('web.taskRedownloadConfirm'),
+        buttons: [
+          { value: 'cancel', label: I18n.t('commonCancel') },
+          { value: 'ok', label: I18n.t('taskRowActionRedownload'), cls: 'danger' },
+        ],
+      });
+      if (choice !== 'ok') return;
+    }
+
+    busy = true;
+    renderActions();
     try {
-      await API.call('reset_task', { id: current.id });
-      await API.call('start', { id: current.id });
-      UI.toast(I18n.t('web.success'));
-      refresh();
+      switch (action) {
+        case 'start':
+          await API.call('start', { id: id });
+          break;
+        case 'pause':
+          await API.call('pause', { id: id });
+          break;
+        case 'resume-seeding':
+          await API.call('resume_seeding', { id: id });
+          break;
+        case 'stop-seeding':
+          await API.call('stop_seeding', { id: id });
+          break;
+        case 'redownload':
+          // 重新下载 = 清零进度 + 重新开始，与恢复做种互不替代。
+          await API.call('reset_task', { id: id });
+          await API.call('start', { id: id });
+          break;
+        default:
+          return;
+      }
     } catch (e) {
-      UI.toast(e.message, 'bad');
+      UI.toast(e.message || I18n.t('commonError'), 'bad');
+    } finally {
+      // 同步主列表（其他端/行内按钮也看同一份状态），再重绘详情与种子信息。
+      await App.onTaskChanged();
+      syncFromCache(id);
+      busy = false;
+      renderContent();
+      if (isBt(current)) loadBt();
     }
   }
 
@@ -491,7 +515,9 @@ const DetailDialog = (() => {
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       const blob = new Blob([bytes], { type: 'application/x-bittorrent' });
       const url = URL.createObjectURL(blob);
-      const a = UI.el('a', { href: url, download: (UI.baseName(current.save_path) || current.id) + '.torrent' });
+      // save_path 可能已带 .torrent 后缀，先剥掉再拼，避免出现 foo.torrent.torrent。
+      const base = (UI.baseName(current.save_path) || current.id || 'task').replace(/\.torrent$/i, '');
+      const a = UI.el('a', { href: url, download: base + '.torrent' });
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -506,7 +532,7 @@ const DetailDialog = (() => {
     pairs.forEach((p) => {
       if (!p) return;
       dl.appendChild(UI.el('dt', { text: p[0] }));
-      dl.appendChild(UI.el('dd', p[2] ? { class: p[2] } : null, p[1]));
+      dl.appendChild(UI.el('dd', null, [p[1]]));
     });
     return dl;
   }
@@ -515,34 +541,45 @@ const DetailDialog = (() => {
     return UI.el('h4', { class: 'section-title', text: text });
   }
 
-  // chunkMap 画分块进度。chunk_ranges 是 [start,end) 的成对数组，
-  // 没有区间信息就按总大小均分。
+  function isBt(task) {
+    return UI.isBTTask(task);
+  }
+
+  function statusChip(status) {
+    return UI.el('span', { class: 'chip ' + UI.statusClass(status), text: UI.statusText(status) });
+  }
+
+  // chunkMap 画 HTTP 分块进度：一格 = 一个引擎实际分块（与桌面端一致）。
+  // chunk_ranges 是闭区间 [start, end] 的成对数组，且必须从 0 连续覆盖。
   function chunkMap(task) {
     const progress = task.chunk_progress || [];
     if (!progress.length) return null;
     const ranges = task.chunk_ranges || [];
-    const wrap = UI.el('div', { class: 'chunks' });
+    const useRanges = ranges.length === progress.length * 2 && ranges[0] === 0 &&
+      progress.every((_, i) => i === 0 || ranges[i * 2] === ranges[i * 2 - 1] + 1);
     const total = task.total_size || 0;
+    const wrap = UI.el('div', { class: 'chunks' });
     progress.forEach((done, i) => {
       let span = 0;
-      if (ranges.length === progress.length * 2) span = Math.max(0, ranges[i * 2 + 1] - ranges[i * 2]);
+      if (useRanges) span = ranges[i * 2 + 1] - ranges[i * 2] + 1;
       else if (total > 0) span = total / progress.length;
       const ratio = span > 0 ? Math.min(1, Math.max(0, done / span)) : 0;
-      const cell = UI.el('i', { class: 'chunk' + (ratio >= 1 ? ' done' : '') });
+      const cell = UI.el('i', {
+        class: 'chunk' + (ratio >= 1 ? ' done' : ''),
+        title: '#' + (i + 1) + ' · ' + (ratio * 100).toFixed(1) + '%',
+      });
       cell.style.opacity = ratio >= 1 ? '1' : String(0.25 + 0.75 * ratio);
       wrap.appendChild(cell);
     });
     return wrap;
   }
 
-  // pieceMosaic 画 BT 分片热力图。桶值 0-255：0 未开始，255 完整，
-  // 中间值是桶内已下载的占比。
-  function pieceMosaic(detail) {
-    const buckets = detail.piece_buckets || [];
-    if (!buckets.length) return null;
-    const verified = detail.complete_piece_buckets || [];
-    const wrap = UI.el('div', { class: 'pieces' });
-    buckets.forEach((v, i) => {
+  // heatMap 画 BT 分片桶热力图（值 0-255）。verified 模式画已校验完整分片，
+  // 配色用 --ok 与进度热力图区分（对应桌面端的两张热力图）。
+  function heatMap(buckets, verified) {
+    if (!buckets || !buckets.length) return null;
+    const wrap = UI.el('div', { class: 'pieces' + (verified ? ' verified' : '') });
+    buckets.forEach((v) => {
       const value = Number(v) || 0;
       const cell = UI.el('i', { class: 'piece' });
       if (value >= 255) cell.classList.add('full');
@@ -550,17 +587,13 @@ const DetailDialog = (() => {
         cell.classList.add('half');
         cell.style.opacity = String(0.3 + 0.7 * (value / 255));
       }
-      if (verified.length && (Number(verified[i]) || 0) >= 255) {
-        cell.style.background = 'var(--ok)';
-      }
       wrap.appendChild(cell);
     });
     return wrap;
   }
 
   // BT_STATE_KEYS 把契约里的状态取值映射到语言包里的文案。
-  // 不能拼 key 名——语言包里的键是 detailsBtState* 前缀，拼出来的键取不到，
-  // 界面上会直接显示 "btState_metadata"。
+  // 不能拼 key 名——语言包里的键是 detailsBtState* 前缀，拼出来的键取不到。
   const BT_STATE_KEYS = {
     metadata: 'detailsBtStateMetadata',
     searching: 'detailsBtStateSearching',
@@ -571,206 +604,348 @@ const DetailDialog = (() => {
     inactive: 'detailsBtStateInactive',
   };
 
-  function btSection(detail) {
+  function btStateKey(d) {
+    if (d.state && BT_STATE_KEYS[d.state]) return BT_STATE_KEYS[d.state];
+    // 旧后端或离线快照没有 state 字段时按布尔位兜底（与桌面端一致）。
+    if (d.complete && d.seeding) return 'detailsBtStateSeeding';
+    if (d.complete) return 'detailsBtStateComplete';
+    return 'detailsBtStateWaiting';
+  }
+
+  function trackerRows(detail) {
+    let statuses = detail.tracker_statuses || [];
+    // 旧服务端只给 URL 列表时按「等待 announce」展示（与桌面端一致）。
+    if (!statuses.length && (detail.trackers || []).length) {
+      statuses = detail.trackers.map((u) => ({ url: u, status: 'idle' }));
+    }
+    if (!statuses.length) {
+      return UI.el('div', { class: 'hint', text: I18n.t('detailsBtTrackersEmpty') });
+    }
+    const list = UI.el('div', { class: 'file-list' });
+    statuses.forEach((t) => {
+      let state = I18n.t('detailsBtTrackerIdle');
+      if (t.status === 'working' || t.status === 'ok') {
+        state = I18n.t('detailsBtTrackerWorking', { successes: t.successes || 0, failures: t.failures || 0 });
+      } else if (t.status === 'error') {
+        state = I18n.t('detailsBtTrackerError', {
+          message: t.message || '-', successes: t.successes || 0, failures: t.failures || 0,
+        });
+      }
+      list.appendChild(UI.el('div', { class: 'file-row' }, [
+        UI.el('span', { class: 'p', title: t.url, text: t.url }),
+        UI.el('span', { class: 's', text: state }),
+      ]));
+    });
+    return list;
+  }
+
+  function peerRows(detail) {
+    const peers = detail.peer_list || [];
+    if (!peers.length) {
+      return UI.el('div', { class: 'hint', text: I18n.t('detailsBtPeersEmpty') });
+    }
+    const box = UI.el('div', { class: 'file-list peer-list' });
+    peers.forEach((p) => {
+      const row = UI.el('div', { class: 'peer-row' }, [
+        UI.el('span', { class: 'addr', title: p.addr, text: p.addr || '-' }),
+        UI.el('span', { class: 'info', text: I18n.t('detailsBtPeerInfo', {
+          down: UI.fmtSpeed(p.down_bps),
+          up: UI.fmtSpeed(p.up_bps),
+          pieces: String(p.pieces || 0),
+          total: String(detail.pieces || 0), // 分母是种子总分片数，不是该 peer 已有分片数
+          source: p.source || '-',
+        }) }),
+      ]);
+      box.appendChild(row);
+    });
+    return box;
+  }
+
+  function fileRows(detail, taskStatus) {
+    const files = detail.files || [];
+    if (!files.length) {
+      return UI.el('div', { class: 'hint', text: '-' });
+    }
+    const canSelect = taskStatus === 'Downloading';
+    const list = UI.el('div', { class: 'file-list' });
+    files.forEach((f) => {
+      const frac = f.length > 0 ? Math.min(1, Math.max(0, f.completed / f.length)) : 0;
+      const check = UI.el('input', {
+        type: 'checkbox',
+        title: canSelect ? '' : I18n.t('detailsBtFileProgress', {
+          done: UI.fmtBytes(f.completed), total: UI.fmtBytes(f.length), pct: (frac * 100).toFixed(1),
+        }),
+      });
+      // 用 DOM 属性赋值：setAttribute('checked', '0') 在 HTML 里同样是勾选。
+      check.checked = f.selected !== false;
+      check.disabled = !canSelect || busy;
+      check.addEventListener('change', () => toggleBTFile(f.path, check.checked));
+
+      const bar = UI.el('div', { class: 'file-bar' }, [UI.el('i')]);
+      bar.firstChild.style.width = (frac * 100).toFixed(1) + '%';
+      const main = UI.el('div', { class: 'file-main' }, [
+        UI.el('span', { class: 'p', title: f.path, text: f.path }),
+        bar,
+      ]);
+      if (f.selected === false) main.classList.add('unselected');
+
+      list.appendChild(UI.el('div', { class: 'file-row' }, [
+        check,
+        main,
+        UI.el('span', { class: 's', text: I18n.t('detailsBtFileProgress', {
+          done: UI.fmtBytes(f.completed), total: UI.fmtBytes(f.length), pct: (frac * 100).toFixed(1),
+        }) }),
+      ]));
+    });
+    return list;
+  }
+
+  // toggleBTFile 与桌面端一致：至少保留一个选中文件；全选时提交空列表表示全部。
+  async function toggleBTFile(path, checked) {
+    if (!current || !lastBtDetail || busy) return;
+    const chosen = [];
+    let allSelected = true;
+    (lastBtDetail.files || []).forEach((f) => {
+      const sel = f.path === path ? checked : (f.selected !== false);
+      if (sel) chosen.push(f.path);
+      else allSelected = false;
+    });
+    if (!chosen.length) {
+      UI.toast(I18n.t('addTaskBtFilesRequired'), 'bad');
+      loadBt();
+      return;
+    }
+    const payload = allSelected ? [] : chosen;
+    try {
+      await API.call('set_bt_files', { task_id: current.id, files: payload });
+      await loadBt();
+    } catch (e) {
+      UI.toast(e.message || I18n.t('commonError'), 'bad');
+      loadBt();
+    }
+  }
+
+  function btSection(detail, taskStatus) {
     const frag = document.createDocumentFragment();
     frag.appendChild(sectionTitle(I18n.t('detailsBtSection')));
 
-    const ratio = detail.downloaded > 0 ? (detail.uploaded / detail.downloaded) : 0;
-    const stateKey = BT_STATE_KEYS[detail.state] || 'detailsBtStateInactive';
     frag.appendChild(kv([
-      [I18n.t('detailsBtState'), I18n.t(stateKey)],
+      [I18n.t('detailsBtState'), UI.el('span', { text: I18n.t(btStateKey(detail)) })],
       [I18n.t('detailsBtInfoHash'), UI.el('span', { class: 'mono', text: detail.info_hash || '-' })],
-      [I18n.t('detailsBtTotal'), UI.fmtBytes(detail.total)],
-      [I18n.t('detailsBtDownloaded'), UI.fmtBytes(detail.downloaded)],
-      [I18n.t('detailsBtUploaded'), UI.fmtBytes(detail.uploaded)],
-      [I18n.t('detailsBtRatio'), ratio.toFixed(2)],
       [I18n.t('detailsBtDownloadSpeed'), UI.fmtSpeed(detail.speed_bps)],
       [I18n.t('detailsBtUploadSpeed'), UI.fmtSpeed(detail.upload_bps)],
+      [I18n.t('detailsBtTotal'), detail.total > 0 ? UI.fmtBytes(detail.total) : '-'],
+      [I18n.t('detailsBtDownloaded'), UI.fmtBytes(detail.downloaded)],
+      [I18n.t('detailsBtUploaded'), UI.fmtBytes(detail.uploaded)],
+      [I18n.t('detailsBtRatio'), detail.downloaded > 0 ? (detail.uploaded / detail.downloaded).toFixed(2) : '-'],
       [I18n.t('detailsBtPeers'), String(detail.peers || 0)],
       [I18n.t('detailsBtTotalPeers'), String(detail.total_peers || 0)],
       [I18n.t('detailsBtSeeders'), String(detail.seeders || 0)],
       [I18n.t('detailsBtLeechers'), String(detail.leechers || 0)],
-      [I18n.t('detailsBtPieceLength'), UI.fmtBytes(detail.piece_length)],
-      [I18n.t('detailsBtPieces'), String(detail.pieces || 0)],
-      [I18n.t('detailsBtPiecesDone'), String(detail.pieces_done || 0)],
+      [I18n.t('detailsBtPieceLength'), detail.piece_length > 0 ? UI.fmtBytes(detail.piece_length) : '-'],
+      [I18n.t('detailsBtPiecesDone'), String(detail.pieces_done || 0) + ' / ' + String(detail.pieces || 0)],
     ]));
 
-    const mosaic = pieceMosaic(detail);
-    if (mosaic) {
-      frag.appendChild(sectionTitle(I18n.t('detailsBtSectionPieces')));
-      frag.appendChild(mosaic);
-    }
-
-    frag.appendChild(sectionTitle(I18n.t('detailsBtSectionTrackers')));
-    const trackers = detail.tracker_statuses || [];
-    if (!trackers.length) {
-      frag.appendChild(UI.el('div', { class: 'hint', text: I18n.t('detailsBtTrackersEmpty') }));
-    } else {
-      const list = UI.el('div', { class: 'file-list' });
-      trackers.forEach((t) => {
-        let state = I18n.t('detailsBtTrackerIdle');
-        if (t.status === 'working' || t.status === 'ok') {
-          state = I18n.t('detailsBtTrackerWorking', { successes: t.successes || 0, failures: t.failures || 0 });
-        } else if (t.status === 'error') {
-          state = I18n.t('detailsBtTrackerError', {
-            message: t.message || '', successes: t.successes || 0, failures: t.failures || 0,
-          });
-        }
-        list.appendChild(UI.el('div', { class: 'file-row' }, [
-          UI.el('span', { class: 'p', title: t.url, text: t.url }),
-          UI.el('span', { class: 's', text: state }),
+    // 进度分片与已校验完整分片并排两张热力图，窄屏自动堆叠。
+    const progressMap = heatMap(detail.piece_buckets, false);
+    const completeMap = heatMap(detail.complete_piece_buckets, true);
+    if (progressMap || completeMap) {
+      const grid = UI.el('div', { class: 'mosaic-grid' });
+      if (progressMap) {
+        grid.appendChild(UI.el('div', {}, [
+          sectionTitle(I18n.t('detailsBtSectionPieces')), progressMap,
         ]));
-      });
-      frag.appendChild(list);
+      }
+      if (completeMap) {
+        grid.appendChild(UI.el('div', {}, [
+          sectionTitle(I18n.t('detailsBtSectionPiecesComplete')), completeMap,
+        ]));
+      }
+      frag.appendChild(grid);
     }
 
     frag.appendChild(sectionTitle(I18n.t('detailsBtSectionPeers')));
-    const peers = detail.peer_list || [];
-    if (!peers.length) {
-      frag.appendChild(UI.el('div', { class: 'hint', text: I18n.t('detailsBtPeersEmpty') }));
-    } else {
-      peers.forEach((p) => {
-        frag.appendChild(UI.el('div', { class: 'peer-row' }, [
-          UI.el('span', { class: 'addr', title: p.addr, text: p.addr }),
-          UI.el('span', { text: I18n.t('detailsBtPeerInfo', {
-            down: UI.fmtSpeed(p.down_bps),
-            up: UI.fmtSpeed(p.up_bps),
-            pieces: String(p.pieces || 0),
-            total: String(p.pieces || 0),
-            source: p.source || '',
-          }) }),
-        ]));
-      });
-    }
+    frag.appendChild(peerRows(detail));
+
+    frag.appendChild(sectionTitle(I18n.t('detailsBtSectionTrackers')));
+    frag.appendChild(trackerRows(detail));
 
     frag.appendChild(sectionTitle(I18n.t('detailsBtSectionFiles')));
-    const files = detail.files || [];
-    const fileList = UI.el('div', { class: 'file-list' });
-    files.forEach((f) => {
-      const pct = f.length > 0 ? Math.floor((f.completed / f.length) * 100) : 0;
-      fileList.appendChild(UI.el('div', { class: 'file-row' }, [
-        UI.el('span', { class: 'p', title: f.path, text: f.path }),
-        UI.el('span', { class: 's', text: I18n.t('detailsBtFileProgress', {
-          done: UI.fmtBytes(f.completed), total: UI.fmtBytes(f.length), pct: pct,
-        }) }),
-      ]));
-    });
-    frag.appendChild(fileList);
+    frag.appendChild(fileRows(detail, taskStatus));
 
     return frag;
   }
 
   function renderBasic(task) {
     const frag = document.createDocumentFragment();
+    const bt = isBt(task);
     const pct = UI.taskProgress(task);
-    const eta = task.eta_seconds > 0
-      ? UI.fmtDuration(task.eta_seconds)
-      : I18n.t('taskRowEtaUnknown');
-    // 详情面板是「标签 + 值」两列，所以这里必须用**不含占位符**的纯标签；
-    // "状态: {status}" 这类整句式文案只能整句用，不能拆成标签和值。
-    frag.appendChild(kv([
+    const progressText = pct === null ? '-' : (pct * 100).toFixed(1) + '% (' +
+      UI.fmtBytes(task.downloaded) + ' / ' + UI.fmtBytes(task.total_size) + ')';
+
+    // 纯标签 + 值的两列布局：标签列不放 "状态: xxx" 这类整句文案；
+    // BT 的速度/上下载量/分片在下方种子信息区展示，这里不重复铺一遍。
+    const pairs = [
       [I18n.t('web.labelUrl'), UI.el('span', { class: 'mono', text: task.url || '-' })],
       [I18n.t('web.labelProtocol'), task.protocol || '-'],
       [I18n.t('web.labelPath'), UI.el('span', { class: 'mono', text: task.save_path || '-' })],
-      [I18n.t('web.labelTotal'), task.total_size > 0 ? UI.fmtBytes(task.total_size) : I18n.t('taskRowSizeUnknown')],
-      [I18n.t('taskListHeaderStatus'), UI.statusText(task.status)],
-      [I18n.t('web.taskProgress'), pct === null ? '-' : I18n.t('detailsProgress', {
-        progress: (pct * 100).toFixed(1) + '%',
-        downloaded: UI.fmtBytes(task.downloaded),
-        total: UI.fmtBytes(task.total_size),
-      })],
-      [I18n.t('web.taskSpeed'), UI.fmtSpeed(currentSpeed)],
-      [I18n.t('web.taskEta'), eta],
-      [I18n.t('web.labelChunks'), String(task.chunk_count || 0)],
-      [I18n.t('web.labelMinChunk'), UI.fmtBytes(task.min_chunk_size || 0)],
-      [I18n.t('web.labelResume'), task.support_range ? I18n.t('detailsYes') : I18n.t('detailsNo')],
-      [I18n.t('web.labelCreatedAt'), UI.fmtDateTime(task.created_at)],
-      [I18n.t('web.labelCompletedAt'), UI.fmtDateTime(task.completed_at)],
-      task.digest ? [I18n.t('web.labelDigest'), task.digest_algorithm + ':' + task.digest] : null,
-      task.last_modified ? [I18n.t('web.labelLastModified'), task.last_modified] : null,
-      task.etag ? [I18n.t('detailsETag'), task.etag] : null,
-      task.error_message ? [I18n.t('web.labelError'), UI.el('span', { text: task.error_message })] : null,
-      task.group ? [I18n.t('addTaskGroupLabel'), task.group] : null,
-      task.download_limit_kib ? [I18n.t('addTaskDownloadLimitLabel'), task.download_limit_kib + ' ' + I18n.t('settingsDownloadLimitUnit')] : null,
-      task.upload_limit_kib ? [I18n.t('addTaskUploadLimitLabel'), task.upload_limit_kib + ' ' + I18n.t('settingsDownloadLimitUnit')] : null,
-    ]));
+      [I18n.t('taskListHeaderStatus'), statusChip(task.status)],
+    ];
+    if (!bt) {
+      pairs.push([I18n.t('web.labelTotal'), task.total_size > 0 ? UI.fmtBytes(task.total_size) : I18n.t('taskRowSizeUnknown')]);
+      pairs.push([I18n.t('web.taskProgress'), progressText]);
+      if (task.status === 'Downloading') {
+        pairs.push([I18n.t('web.taskSpeed'), UI.fmtSpeed(currentSpeed)]);
+        pairs.push([I18n.t('web.taskEta'), task.eta_seconds > 0 ? UI.fmtDuration(task.eta_seconds) : I18n.t('taskRowEtaUnknown')]);
+      }
+      pairs.push([I18n.t('web.labelChunks'), String(task.chunk_count || (task.chunk_progress || []).length || 0)]);
+      pairs.push([I18n.t('web.labelMinChunk'), task.min_chunk_size > 0 ? UI.fmtBytes(task.min_chunk_size) : '-']);
+      pairs.push([I18n.t('web.labelResume'), task.support_range ? I18n.t('detailsYes') : I18n.t('detailsNo')]);
+      if (task.digest) pairs.push([I18n.t('web.labelDigest'), task.digest_algorithm + ':' + task.digest]);
+      if (task.last_modified) pairs.push([I18n.t('web.labelLastModified'), task.last_modified]);
+      if (task.etag) pairs.push([I18n.t('web.labelETag'), task.etag]);
+    }
+    pairs.push([I18n.t('web.labelCreatedAt'), UI.fmtDateTime(task.created_at)]);
+    if (task.completed_at) pairs.push([I18n.t('web.labelCompletedAt'), UI.fmtDateTime(task.completed_at)]);
+    if (task.group) pairs.push([I18n.t('addTaskGroupLabel'), task.group]);
+    if (task.download_limit_kib) {
+      pairs.push([I18n.t('addTaskDownloadLimitLabel'), task.download_limit_kib + ' ' + I18n.t('settingsDownloadLimitUnit')]);
+    }
+    if (task.upload_limit_kib) {
+      pairs.push([I18n.t('addTaskUploadLimitLabel'), task.upload_limit_kib + ' ' + I18n.t('settingsDownloadLimitUnit')]);
+    }
+    if (task.error_message) {
+      pairs.push([I18n.t('web.labelError'), UI.el('span', { class: 'error-text', text: task.error_message })]);
+    }
+    frag.appendChild(kv(pairs));
 
-    const map = chunkMap(task);
-    if (map) {
-      frag.appendChild(sectionTitle(I18n.t('web.chunkMap')));
-      frag.appendChild(map);
+    if (!bt) {
+      const map = chunkMap(task);
+      if (map) {
+        frag.appendChild(sectionTitle(I18n.t('web.chunkMap')));
+        frag.appendChild(map);
+      }
     }
     return frag;
   }
 
-  async function refresh() {
+  // renderActions 按状态与协议互斥渲染主操作按钮，杜绝做种与重下并存冲突。
+  function renderActions() {
+    if (!footActions) return;
+    UI.clear(footActions);
     if (!current) return;
-    UI.clear(body);
-    body.appendChild(UI.el('div', { class: 'hint', text: I18n.t('web.loading') }));
-    try {
-      const fresh = await API.call('list', { filter: 'all', sort: 'created_desc' });
-      const found = (fresh.tasks || []).filter((t) => t.id === current.id)[0];
-      if (found) current = found;
-      render();
-      loadBtIfPossible();
-    } catch (e) {
+
+    const addBtn = (label, onClick, cls) => {
+      const btn = UI.el('button', { type: 'button', class: 'btn' + (cls ? ' ' + cls : ''), text: label, onclick: onClick });
+      btn.disabled = busy;
+      footActions.appendChild(btn);
+    };
+
+    const status = current.status;
+    const bt = isBt(current);
+    if (status === 'Downloading') {
+      addBtn(I18n.t('taskRowActionPause'), () => runAction('pause'), 'primary');
+    } else if (status === 'Seeding') {
+      // 做种中只给「停止做种」，绝不在旁边放一个会清零进度的重置/重下按钮。
+      addBtn(I18n.t('taskRowActionStopSeeding'), () => runAction('stop-seeding'), 'primary');
+    } else if (status === 'Completed') {
+      // 已完成：BT 主按钮是「恢复做种」，重下是显式次按钮；非 BT 只有「重新下载」。
+      if (bt) addBtn(I18n.t('taskRowActionResumeSeeding'), () => runAction('resume-seeding'), 'primary');
+      addBtn(I18n.t('taskRowActionRedownload'), () => runAction('redownload'), bt ? '' : 'primary');
+    } else if (status === 'Pending' || status === 'Paused' || status === 'Failed' || status === 'FileLost') {
+      addBtn(I18n.t('taskRowActionStart'), () => runAction('start'), 'primary');
+    }
+
+    // 状态操作与工具操作之间加分隔线，视觉上分组。
+    footActions.appendChild(UI.el('span', { class: 'foot-sep' }));
+    if (current.url) {
+      addBtn(I18n.t('taskRowActionCopyLink'), copyLink);
+    }
+    if (bt) {
+      addBtn(I18n.t('taskRowActionExportTorrent'), exportTorrent);
+    }
+  }
+
+  function syncFromCache(id) {
+    if (typeof App.getTask !== 'function') return;
+    const fresh = App.getTask(id);
+    if (fresh) current = fresh;
+  }
+
+  function renderContent() {
+    if (!current || !body) return;
+    UI.$('detail-title').textContent = I18n.t('detailsTitle', { name: UI.taskDisplayName(current) });
+    renderActions();
+
+    // 只替换两个内容容器，不清空整个 body，滚动位置保持不变。
+    if (!basicHost || !basicHost.isConnected) {
       UI.clear(body);
-      body.appendChild(UI.el('div', { class: 'hint', text: e.message }));
+      basicHost = UI.el('div', { class: 'detail-basic' });
+      body.appendChild(basicHost);
+    }
+    UI.clear(basicHost);
+    basicHost.appendChild(renderBasic(current));
+
+    if (isBt(current)) {
+      if (!btHost || !btHost.isConnected) {
+        btHost = UI.el('div', { id: 'detail-bt' });
+        body.appendChild(btHost);
+      }
+    } else {
+      btHost = null;
+      lastBtDetail = null;
     }
   }
 
-  function isBt(task) {
-    return !!task && (task.protocol === 'BT' || !!task.bt_file);
-  }
-
-  // btInfoAvailable 判断这个 BT 任务是不是在运行。调度器只为活动任务提供
-  // 种子详情：不活动时调 bt_info 会拿到 500，界面上只剩一句英文报错。
-  function btInfoAvailable(task) {
-    if (!task) return false;
-    return task.status === 'Downloading' || task.status === 'Seeding';
-  }
-
-  // loadBtIfPossible 按任务状态决定给不给种子详情：活动就真去查，不活动
-  // 就写一句说明——查不到是正常状态，不该当成错误报给用户。
-  function loadBtIfPossible() {
-    const host = UI.$('detail-bt');
-    if (!host) return;
-    if (!isBt(current)) {
-      UI.clear(host);
-      return;
-    }
-    if (!btInfoAvailable(current)) {
-      UI.clear(host);
-      host.appendChild(UI.el('div', { class: 'hint', text: I18n.t('web.btNotActive') }));
-      return;
-    }
-    loadBt();
+  function renderBtMessage(lines) {
+    if (!btHost) return;
+    UI.clear(btHost);
+    lastBtDetail = null;
+    lines.forEach((text) => btHost.appendChild(UI.el('div', { class: 'hint', text: text })));
   }
 
   async function loadBt() {
-    if (!current) return;
+    if (!current || !isBt(current) || !btHost) return;
+    const seq = ++loadSeq;
+    const taskId = current.id;
     try {
-      const detail = await API.call('bt_info', { task_id: current.id });
-      const host = UI.$('detail-bt');
-      if (!host) return;
-      UI.clear(host);
-      host.appendChild(btSection(detail));
+      // BTTaskDetail 对 Completed/Seeding 有离线快照回退，所以非活动完成态也能
+      // 展示种子信息、tracker 与文件清单，而不是只留一句「暂无详情」。
+      const detail = await API.call('bt_info', { task_id: taskId });
+      if (seq !== loadSeq || !current || current.id !== taskId || !btHost) return;
+      // 保留文件/peer 列表自身的滚动位置，避免每 2 秒轮询把用户正在看的位置跳回顶部。
+      const prevLists = btHost.querySelectorAll('.file-list');
+      const scrolls = Array.from(prevLists).map((n) => n.scrollTop);
+      lastBtDetail = detail;
+      UI.clear(btHost);
+      btHost.appendChild(btSection(detail, current.status));
+      btHost.querySelectorAll('.file-list').forEach((n, i) => {
+        if (i < scrolls.length) n.scrollTop = scrolls[i];
+      });
     } catch (e) {
-      const host = UI.$('detail-bt');
-      if (host) {
-        UI.clear(host);
-        host.appendChild(UI.el('div', { class: 'hint', text: I18n.t('commonError') + ': ' + e.message }));
+      if (seq !== loadSeq || !current || current.id !== taskId || !btHost) return;
+      if (current.status === 'Downloading' || current.status === 'Seeding') {
+        renderBtMessage([I18n.t('commonError') + ': ' + e.message]);
+      } else {
+        renderBtMessage([I18n.t('detailsBtStateInactive'), I18n.t('web.btNotActive')]);
       }
     }
   }
 
-  function render() {
-    if (!current) return;
-    UI.$('detail-title').textContent = I18n.t('detailsTitle', { name: UI.taskDisplayName(current) });
-    UI.clear(body);
-    body.appendChild(renderBasic(current));
-    const host = UI.el('div', { id: 'detail-bt' });
-    body.appendChild(host);
+  async function manualRefresh() {
+    if (!current || busy) return;
+    const id = current.id;
+    busy = true;
+    renderActions();
+    try {
+      await App.onTaskChanged();
+      syncFromCache(id);
+      renderContent();
+      if (isBt(current)) await loadBt();
+    } finally {
+      busy = false;
+      renderActions();
+    }
   }
 
   function stopPolling() {
@@ -778,25 +953,77 @@ const DetailDialog = (() => {
       clearInterval(timer);
       timer = null;
     }
+    if (renderThrottle) {
+      clearTimeout(renderThrottle);
+      renderThrottle = null;
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    timer = setInterval(() => {
+      if (!dlg || !dlg.open || !current || busy) return;
+      const id = current.id;
+      // 流断开或外部修改时兜底同步一次状态；任务被删除则直接关掉详情。
+      if (typeof App.getTask === 'function') {
+        const fresh = App.getTask(id);
+        if (!fresh) {
+          dlg.close();
+          return;
+        }
+        if (fresh !== current) {
+          current = fresh;
+          renderContent();
+        }
+      }
+      if (isBt(current) && (current.status === 'Downloading' || current.status === 'Seeding')) {
+        loadBt();
+      }
+    }, 2500);
+  }
+
+  // onTaskEvent 由主界面流事件驱动：实时刷新当前任务的状态、进度与操作按钮。
+  function onTaskEvent(task, speed) {
+    if (!dlg || !dlg.open || !current || !task || task.id !== current.id) return;
+    current = task;
+    if (typeof speed === 'number') currentSpeed = speed;
+    if (busy || renderThrottle) return;
+    // 流进度事件较密：节流到 400ms 一次，避免用户选中文本时界面抖动。
+    renderThrottle = setTimeout(() => {
+      renderThrottle = null;
+      if (dlg && dlg.open && !busy) renderContent();
+    }, 400);
+  }
+
+  function relocalize() {
+    if (!dlg || !dlg.open || !current) return;
+    renderContent();
+    if (btHost && lastBtDetail) {
+      UI.clear(btHost);
+      btHost.appendChild(btSection(lastBtDetail, current.status));
+    }
   }
 
   function open(task, speed) {
     ensure();
     current = task;
-    // 速度不在任务快照里（契约的 Task 没有速度字段），由调用方一并带进来。
     currentSpeed = speed || 0;
-    render();
-    // 非 BT 任务没有种子详情；没在运行的 BT 任务调度器也不给详情。
-    loadBtIfPossible();
-    const exportBtn = UI.$('btn-export-torrent');
-    if (exportBtn) exportBtn.hidden = !isBt(current);
-    stopPolling();
-    // BT 详情是会变的：开着面板时定期刷新一次。
-    timer = setInterval(() => {
-      if (dlg.open && isBt(current) && btInfoAvailable(current)) loadBt();
-    }, 3000);
+    lastBtDetail = null;
+    busy = false;
+    loadSeq++;
+    UI.clear(body);
+    basicHost = null;
+    btHost = null;
+    renderContent();
+    loadBtIfNeededInitial();
+    startPolling();
     if (!dlg.open) dlg.showModal();
   }
 
-  return { open };
+  function loadBtIfNeededInitial() {
+    if (!isBt(current)) return;
+    loadBt();
+  }
+
+  return { open, onTaskEvent, relocalize };
 })();

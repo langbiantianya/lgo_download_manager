@@ -196,6 +196,17 @@ const UI = (() => {
     FileLost: 'taskRowStatusFilelost',
   };
 
+  // isBTTask 与桌面端 isBittorrentTask 一致：协议显式为 BT 成立，协议
+  // 非空且非 BT 直接否定，协议为空时按磁力链接 / .torrent 或 bt_file 兜底。
+  function isBTTask(task) {
+    if (!task) return false;
+    if (task.protocol === 'BT') return true;
+    if (task.protocol) return false;
+    if (task.bt_file) return true;
+    const url = String(task.url || '');
+    return /^magnet:/i.test(url) || /\.torrent(\?|#|$)/i.test(url);
+  }
+
   function statusText(status) {
     const key = STATUS_KEYS[status];
     return key ? I18n.t(key) : String(status || '');
@@ -302,7 +313,7 @@ const UI = (() => {
 
   return {
     el, append, clear, $, buildField, fmtBytes, fmtSpeed, fmtDuration, fmtDateTime, fmtLocalInput,
-    parseLocalInput, baseName, taskDisplayName, taskProgress, statusText, statusClass,
+    parseLocalInput, baseName, taskDisplayName, taskProgress, isBTTask, statusText, statusClass,
     priorityText, toast, confirmDialog, copyText,
   };
 })();

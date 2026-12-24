@@ -17,8 +17,6 @@
   "web.themeDark": "Dunkel",
   "web.connectionLost": "Verbindung verloren, es wird neu verbunden…",
   "web.connectionOk": "Verbunden",
-  "web.taskReset": "Aufgabe zurücksetzen",
-  "web.taskResetConfirm": "Beim Zurücksetzen werden die heruntergeladenen Daten gelöscht und die Aufgabe neu gestartet. Fortfahren?",
   "web.probeSize": "Größe ermitteln",
   "web.probing": "Wird ermittelt…",
   "web.addAndStart": "Hinzufügen und starten",
@@ -69,5 +67,7 @@
   "web.labelDigest": "Prüfsumme",
   "web.labelLastModified": "Zuletzt geändert",
   "web.labelError": "Fehler",
-  "web.btNotActive": "Aufgabe läuft nicht – keine Torrent-Details verfügbar"
+  "web.btNotActive": "Aufgabe läuft nicht – keine Torrent-Details verfügbar",
+  "web.taskRedownloadConfirm": "Erneutes Herunterladen löscht den bisherigen Fortschritt und startet von vorn. Fortfahren?",
+  "web.labelETag": "ETag"
 }

@@ -17,8 +17,6 @@
   "web.themeDark": "深色",
   "web.connectionLost": "连接已断开，正在重连…",
   "web.connectionOk": "已连接",
-  "web.taskReset": "重置任务",
-  "web.taskResetConfirm": "重置任务会清除已下载进度并从头开始，确定继续？",
   "web.probeSize": "探测体积",
   "web.probing": "探测中…",
   "web.addAndStart": "添加并开始",
@@ -69,5 +67,7 @@
   "web.labelDigest": "校验值",
   "web.labelLastModified": "最后修改",
   "web.labelError": "错误",
-  "web.btNotActive": "任务未在运行，暂无种子详情"
+  "web.btNotActive": "任务未在运行，暂无种子详情",
+  "web.taskRedownloadConfirm": "重新下载会清除已下载进度并从头开始，确定继续？",
+  "web.labelETag": "ETag"
 }

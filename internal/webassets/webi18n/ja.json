@@ -17,8 +17,6 @@
   "web.themeDark": "ダーク",
   "web.connectionLost": "接続が切断されました。再接続しています…",
   "web.connectionOk": "接続済み",
-  "web.taskReset": "タスクをリセット",
-  "web.taskResetConfirm": "リセットするとダウンロード済みの進捗が消えて最初からやり直します。続けますか？",
   "web.probeSize": "サイズを調べる",
   "web.probing": "調査中…",
   "web.addAndStart": "追加して開始",
@@ -69,5 +67,7 @@
   "web.labelDigest": "チェックサム",
   "web.labelLastModified": "最終更新",
   "web.labelError": "エラー",
-  "web.btNotActive": "タスクが実行されていないため、トレント情報は表示できません"
+  "web.btNotActive": "タスクが実行されていないため、トレント情報は表示できません",
+  "web.taskRedownloadConfirm": "再ダウンロードするとダウンロード済みの進捗が消去され、最初からやり直します。続行しますか？",
+  "web.labelETag": "ETag"
 }

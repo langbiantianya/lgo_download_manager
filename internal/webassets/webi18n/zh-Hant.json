@@ -17,8 +17,6 @@
   "web.themeDark": "深色",
   "web.connectionLost": "連線已中斷，正在重新連線…",
   "web.connectionOk": "已連線",
-  "web.taskReset": "重設工作",
-  "web.taskResetConfirm": "重設工作會清除已下載進度並從頭開始，確定繼續？",
   "web.probeSize": "探測大小",
   "web.probing": "探測中…",
   "web.addAndStart": "新增並開始",
@@ -69,5 +67,7 @@
   "web.labelDigest": "校驗值",
   "web.labelLastModified": "最後修改",
   "web.labelError": "錯誤",
-  "web.btNotActive": "任務未在執行，暫無種子詳情"
+  "web.btNotActive": "任務未在執行，暫無種子詳情",
+  "web.taskRedownloadConfirm": "重新下載會清除已下載進度並從頭開始，確定繼續？",
+  "web.labelETag": "ETag"
 }

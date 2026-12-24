@@ -17,8 +17,6 @@
   "web.themeDark": "Dark",
   "web.connectionLost": "Connection lost, reconnecting…",
   "web.connectionOk": "Connected",
-  "web.taskReset": "Reset task",
-  "web.taskResetConfirm": "Resetting clears the downloaded data and starts the task over. Continue?",
   "web.probeSize": "Probe size",
   "web.probing": "Probing…",
   "web.addAndStart": "Add and start",
@@ -69,5 +67,7 @@
   "web.labelDigest": "Checksum",
   "web.labelLastModified": "Last modified",
   "web.labelError": "Error",
-  "web.btNotActive": "Task is not running — no torrent details available"
+  "web.btNotActive": "Task is not running — no torrent details available",
+  "web.taskRedownloadConfirm": "Re-downloading will erase downloaded progress and start over. Continue?",
+  "web.labelETag": "ETag"
 }

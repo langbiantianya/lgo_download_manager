@@ -82,6 +82,7 @@ const App = (() => {
       // 得到带 data-i18n 的静态文案，管不到它们——不重画的话设置页会一半
       // 新语言一半旧语言。
       SettingsPage.relocalize();
+      DetailDialog.relocalize();
     });
     applyTheme();
     fillLangSelects();
@@ -657,23 +658,28 @@ const App = (() => {
     // 行内操作与桌面端一样是纯图标按钮：图形来自同一套 lucide 矢量，
     // 文字靠 title 给出，鼠标悬停能看到。
     const actions = UI.el('div', { class: 'row-actions' });
-    // 已完成的任务没有「开始」可言：按钮是「重新下载」——清零进度再下，
-    // 与桌面端一致（reset_task + start）。
-    const redownload = t.status === 'Completed';
-    const running = t.status === 'Downloading' || t.status === 'Pending';
-    const seeding = t.status === 'Seeding';
-    const toggleLabel = redownload
-      ? I18n.t('taskRowActionRedownload')
-      : (running ? I18n.t('taskRowActionPause')
-        : (seeding ? I18n.t('taskRowActionStopSeeding') : I18n.t('taskRowActionStart')));
-    // 图标与桌面端一致：重新下载=回转箭头，暂停/停止做种=暂停，开始=播放。
-    const toggleIcon = redownload ? 'rotate-ccw' : (running || seeding ? 'pause' : 'play');
-    actions.appendChild(iconButton(toggleIcon, toggleLabel, () => {
-      if (redownload) taskAction(t, 'redownload');
-      else if (running) taskAction(t, 'pause');
-      else if (seeding) taskAction(t, 'stop-seeding');
-      else taskAction(t, 'start');
-    }));
+    // 与桌面端 task_row.go 的状态映射一致：「恢复做种」与「重新下载」是
+    // 两个独立动作（图标与 API 都不同），不能把已完成的 BT 任务只给一个
+    // 「重新下载」按钮——否则想做种的用户一点就会把进度清零重下。
+    const bt = UI.isBTTask(t);
+    if (t.status === 'Downloading' || (t.status === 'Pending' && isPreparing)) {
+      actions.appendChild(iconButton('pause', I18n.t('taskRowActionPause'),
+        () => taskAction(t, 'pause')));
+    } else if (t.status === 'Seeding') {
+      actions.appendChild(iconButton('pause', I18n.t('taskRowActionStopSeeding'),
+        () => taskAction(t, 'stop-seeding')));
+    } else if (t.status === 'Completed') {
+      if (bt) {
+        actions.appendChild(iconButton('play', I18n.t('taskRowActionResumeSeeding'),
+          () => taskAction(t, 'resume-seeding')));
+      }
+      actions.appendChild(iconButton('rotate-ccw', I18n.t('taskRowActionRedownload'),
+        () => taskAction(t, 'redownload')));
+    } else {
+      const startIcon = t.status === 'FileLost' ? 'download' : (t.status === 'Failed' ? 'rotate-ccw' : 'play');
+      actions.appendChild(iconButton(startIcon, I18n.t('taskRowActionStart'),
+        () => taskAction(t, 'start')));
+    }
     actions.appendChild(iconButton('info', I18n.t('taskRowActionDetails'),
       () => DetailDialog.open(t, speeds[t.id])));
     actions.appendChild(iconButton('pencil', I18n.t('taskRowActionEdit'),
@@ -716,11 +722,21 @@ const App = (() => {
         case 'resume-seeding':
           await API.call('resume_seeding', { id: t.id });
           break;
-        case 'redownload':
-          // 重新下载 = 清零进度 + 重新开始。
+        case 'redownload': {
+          // 重新下载 = 清零进度 + 重新开始，会抹掉已落盘进度，先确认。
+          const choice = await UI.confirmDialog({
+            title: I18n.t('taskRowActionRedownload'),
+            message: I18n.t('web.taskRedownloadConfirm'),
+            buttons: [
+              { value: 'cancel', label: I18n.t('commonCancel') },
+              { value: 'ok', label: I18n.t('taskRowActionRedownload'), cls: 'danger' },
+            ],
+          });
+          if (choice !== 'ok') return;
           await API.call('reset_task', { id: t.id });
           await API.call('start', { id: t.id });
           break;
+        }
         case 'delete':
           await deleteTask(t);
           break;
@@ -947,6 +963,9 @@ const App = (() => {
           speeds[ev.task.id] = ev.speed_bps;
         }
         if (ev.task.status && ev.task.status !== 'Pending') preparing[ev.task.id] = false;
+        // 详情面板开着时直接把流事件喂给它：状态/进度/速度实时更新，
+        // 不必在面板里再定时全量拉 list。
+        DetailDialog.onTaskEvent(ev.task, typeof ev.speed_bps === 'number' ? ev.speed_bps : undefined);
         scheduleRender();
         renderSidebar();
       }
@@ -1007,7 +1026,16 @@ const App = (() => {
     renderSidebar();
   }
 
-  return { boot, setLanguage, onTaskChanged, loadTasks };
+  // getTask 返回本地缓存里该任务的最新快照（由 list 与事件流共同维护），
+  // 供详情面板在轮询 BT 详情时顺带同步任务状态，避免再发一次 list。
+  function getTask(id) {
+    for (let i = 0; i < tasks.length; i++) {
+      if (tasks[i].id === id) return tasks[i];
+    }
+    return null;
+  }
+
+  return { boot, setLanguage, onTaskChanged, loadTasks, getTask };
 })();
 
 document.addEventListener('DOMContentLoaded', () => {

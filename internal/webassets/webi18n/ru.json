@@ -17,8 +17,6 @@
   "web.themeDark": "Тёмная",
   "web.connectionLost": "Соединение потеряно, переподключение…",
   "web.connectionOk": "Подключено",
-  "web.taskReset": "Сбросить задачу",
-  "web.taskResetConfirm": "Сброс удалит загруженные данные и начнёт задачу заново. Продолжить?",
   "web.probeSize": "Определить размер",
   "web.probing": "Определение…",
   "web.addAndStart": "Добавить и запустить",
@@ -69,5 +67,7 @@
   "web.labelDigest": "Контрольная сумма",
   "web.labelLastModified": "Изменено",
   "web.labelError": "Ошибка",
-  "web.btNotActive": "Задача не выполняется — сведений о торренте нет"
+  "web.btNotActive": "Задача не выполняется — сведений о торренте нет",
+  "web.taskRedownloadConfirm": "Повторная загрузка сбросит прогресс и начнёт сначала. Продолжить?",
+  "web.labelETag": "ETag"
 }
