@@ -963,6 +963,15 @@ const DetailDialog = (() => {
   // heatMap 画 BT 分片桶热力图（值 0-255）。verified 模式画已校验完整分片，
   // 配色用 --ok 与进度热力图区分（对应桌面端的两张热力图）。
   function heatMap(buckets, verified) {
+    // []uint8 经 Go encoding/json 序列化为 base64 字符串，先解码回字节数组。
+    if (typeof buckets === 'string') {
+      if (!buckets) return null;
+      try {
+        buckets = Array.from(atob(buckets), (ch) => ch.charCodeAt(0));
+      } catch (_) {
+        return null;
+      }
+    }
     if (!buckets || !buckets.length) return null;
     const wrap = UI.el('div', { class: 'pieces' + (verified ? ' verified' : '') });
     buckets.forEach((v) => {

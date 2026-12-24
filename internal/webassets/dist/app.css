@@ -598,7 +598,7 @@ label.field { display: block; }
 
 .task-table tbody tr:hover { background: var(--surface-2); }
 
-.col-size { width: 170px; }
+.col-size { width: 170px; white-space: nowrap; }
 .col-progress { width: 190px; }
 .col-speed { width: 110px; }
 .col-eta { width: 130px; }
