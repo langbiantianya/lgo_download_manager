@@ -127,8 +127,8 @@ func showAddTaskDialog(parent *mygo.Window, svc rpc.Client) {
 //   - lgom:// URL 转发:从业务进程收到的 ShowAddTaskParams 转过来;
 //   - 未来:拖拽、剪贴板粘贴等本地快捷入口。
 //
-// UA / Cookies 非空时,在「开始下载」时覆盖 GlobalSettings 的对应字段
-// (URL 自带的凭据比全局默认更具体)。其它字段保持原行为不变。
+// UA / Cookies / Headers 非空时优先预填到表单对应输入框（可被用户编辑）；
+// 未提供时 UA / Cookies 回退到 GlobalSettings 的默认值。
 type addTaskPreset struct {
 	URL     string
 	Name    string
@@ -167,7 +167,6 @@ const probeDebounce = 400 * time.Millisecond
 type addTaskForm struct {
 	parent *mygo.Window
 	svc    rpc.Client
-	preset addTaskPreset
 
 	// win 在 NewWindow 之后写入;提交成功时用它关窗。
 	win *mygo.Window
@@ -233,6 +232,8 @@ type addTaskForm struct {
 	showMirrors *ui.Signal[bool]
 
 	// 任务级认证与 TLS 选项（HTTP/HTTPS/WebDAV/FTP）。
+	userAgent    *ui.Signal[string]
+	cookies      *ui.Signal[string]
 	username     *ui.Signal[string]
 	password     *ui.Signal[string]
 	referer      *ui.Signal[string]
@@ -294,10 +295,23 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 	}
 	initialSavePath := filepath.Join(GlobalSettings.DefaultSaveDir, defaultName)
 
+	restHeaders, hdrUA, hdrCookies, hdrReferer := splitPresetHeaders(preset.Headers)
+	ua := GlobalSettings.UserAgent
+	if preset.UA != "" {
+		ua = preset.UA
+	} else if hdrUA != "" {
+		ua = hdrUA
+	}
+	cookies := GlobalSettings.Cookies
+	if preset.Cookies != "" {
+		cookies = preset.Cookies
+	} else if hdrCookies != "" {
+		cookies = hdrCookies
+	}
+
 	f := &addTaskForm{
 		parent:        parent,
 		svc:           svc,
-		preset:        preset,
 		url:           ui.NewSignal(preset.URL),
 		savePath:      ui.NewSignal(initialSavePath),
 		autoPath:      ui.NewSignal(initialSavePath),
@@ -318,10 +332,12 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 		uploadLimit:   ui.NewSignal(""),
 		mirrors:       ui.NewSignal(""),
 		showMirrors:   ui.NewSignal(true),
+		userAgent:     ui.NewSignal(ua),
+		cookies:       ui.NewSignal(cookies),
 		username:      ui.NewSignal(""),
 		password:      ui.NewSignal(""),
-		referer:       ui.NewSignal(""),
-		headers:       ui.NewSignal(preset.Headers),
+		referer:       ui.NewSignal(hdrReferer),
+		headers:       ui.NewSignal(restHeaders),
 		insecureSkip:  ui.NewSignal(false),
 		btSequential:  ui.NewSignal(false),
 		btFiles:       ui.NewSignal(""),
@@ -336,6 +352,47 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 		f.updateFromURL(preset.URL)
 	}
 	return f
+}
+
+// splitPresetHeaders 把扩展透传的 "Name: value" 请求头拆成独立的 UA、Cookie、
+// Referer 与其余请求头。拆出的三项放进专属输入框，避免与请求头文本域里的同名行
+// 同时存在而在编辑后互相覆盖；其余请求头规范化为每行 "Name: value"。
+func splitPresetHeaders(raw string) (rest, ua, cookies, referer string) {
+	var kept []string
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		name, value, ok := strings.Cut(line, ":")
+		if !ok {
+			kept = append(kept, line)
+			continue
+		}
+		name = strings.TrimSpace(name)
+		value = strings.TrimSpace(value)
+		if name == "" {
+			kept = append(kept, line)
+			continue
+		}
+		switch strings.ToLower(name) {
+		case "user-agent":
+			if ua == "" {
+				ua = value
+			}
+		case "cookie":
+			if cookies == "" {
+				cookies = value
+			}
+		case "referer":
+			if referer == "" {
+				referer = value
+			}
+		default:
+			kept = append(kept, name+": "+value)
+		}
+	}
+	return strings.Join(kept, "\n"), ua, cookies, referer
 }
 
 // view 是该窗口的 mygo 视图函数:只在窗口显示时运行一次。
@@ -474,6 +531,14 @@ func (f *addTaskForm) view() {
 						})
 					})
 
+					ui.Field(locales.EditTaskUserAgentLabel(), func() {
+						ui.TextInput(f.userAgent).Style(s.Grow(1))
+					})
+					ui.Field(locales.EditTaskCookiesLabel(), func() {
+						ui.TextArea(f.cookies).
+							Placeholder(locales.SettingsCookiesPlaceholder()).
+							Lines(2, 4)
+					})
 					ui.Field(locales.TaskAuthUsernameLabel(), func() {
 						ui.TextInput(f.username)
 					})
@@ -486,7 +551,7 @@ func (f *addTaskForm) view() {
 					ui.Field(locales.TaskAuthHeadersLabel(), func() {
 						ui.TextArea(f.headers).
 							Placeholder(locales.TaskAuthHeadersPlaceholder()).
-							Lines(2, 4)
+							Lines(4, 12)
 					})
 					ui.Field(locales.TaskAuthInsecureTLSLabel(), func() {
 						ui.Switch(f.insecureSkip, "")
@@ -974,28 +1039,12 @@ func (f *addTaskForm) startDownload() {
 	}
 	directory := len(urls) > 1 || savePath == GlobalSettings.DefaultSaveDir
 
-	// 用 GlobalSettings 预填默认 UA/Cookie:用户改设置后再开对话框,
-	// 立即生效;留空也照样透传(业务进程据此把 UA 字段保留为空)。
-	// 仅设置中已存在的字段才会真正下发,避免给 URL/FTP 驱动传
-	// 与协议无关的代理/凭据导致副作用。
-	//
-	// preset 中的 UA / Cookies 是 lgom:// URL 自带的凭据,优先级高于
-	// GlobalSettings——非空时直接覆盖。覆盖仅作用在本次 AddTask 上,
-	// 关闭/取消后即丢弃。
-	//
-	// 这些值在 UI 线程上取快照后传给后台协程:后台读 GlobalSettings
-	// 会与设置保存路径产生数据竞争。
-	ua := GlobalSettings.UserAgent
-	if f.preset.UA != "" {
-		ua = f.preset.UA
-	}
-	cookies := GlobalSettings.Cookies
-	if f.preset.Cookies != "" {
-		cookies = f.preset.Cookies
-	}
+	// UA / Cookies 已在构造表单时预填好（预填凭据优先，否则用 GlobalSettings），
+	// 提交时以用户在输入框里编辑后的值为准。信号必须在 UI 线程上取快照后再传给
+	// 后台协程，避免与主线程重绘产生数据竞争。
 	taskAuth := api.AuthOptions{
-		UserAgent:          ua,
-		Cookies:            cookies,
+		UserAgent:          strings.TrimSpace(f.userAgent.Peek()),
+		Cookies:            strings.TrimSpace(f.cookies.Peek()),
 		Username:           strings.TrimSpace(f.username.Peek()),
 		Password:           f.password.Peek(),
 		Referer:            strings.TrimSpace(f.referer.Peek()),
