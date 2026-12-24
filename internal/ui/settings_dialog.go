@@ -25,6 +25,7 @@ import (
 
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/diskstat"
+	"lgo_download_manager/internal/limitswitch"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/rpc"
 	"lgo_download_manager/internal/version"
@@ -366,8 +367,19 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 	// ---- 限速与带宽预算 ----
 	// 全局下行限速与全局上行限速(KiB/s,0 = 不限速):两个方向彼此独立，
 	// 分别约束下行（HTTP/FTP/WebDAV + BT 下载）与上行（BT 上传）。
+	// 「启用限速」开关与托盘菜单同义：只切换是否应用这些持久化配置，
+	// 不改动上下行限速数值。
 	downLimit := newDownloadLimitSignal(persist)
 	upLimit := newUploadLimitSignal(persist)
+	limitSwitch := ui.NewSignal(limitswitch.Enabled(GlobalSettings))
+	watchChange(limitSwitch, func(on bool) {
+		if GlobalSettings.LimitEnabled == on {
+			return
+		}
+		next := limitswitch.SetEnabled(GlobalSettings, on)
+		GlobalSettings.LimitEnabled = next.LimitEnabled
+		persist()
+	})
 
 	// ---- BitTorrent ----
 	//
@@ -970,6 +982,11 @@ func buildSettingsContent(svc rpc.Client, onChange func(), suppressPersist func(
 
 	limitPane := func() {
 		ui.Form(func() {
+			ui.Field(locales.TrayMenuLimit(), func() {
+				ui.Switch(limitSwitch, "")
+			}).Description(func() string {
+				return locales.TrayMenuLimitTooltip()
+			})
 			ui.Field(locales.SettingsLabelDownloadLimit(), func() {
 				unitRow(downLimit, locales.SettingsDownloadLimitUnit())
 			})

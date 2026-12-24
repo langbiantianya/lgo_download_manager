@@ -56,6 +56,7 @@ import (
 	"lgo_download_manager/internal/downloaddir"
 	"lgo_download_manager/internal/enginemgr"
 	"lgo_download_manager/internal/handoff"
+	"lgo_download_manager/internal/limitswitch"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/postaction"
 	"lgo_download_manager/internal/rpc"
@@ -251,7 +252,6 @@ func main() {
 		logging.Println("started by OS login autostart")
 	}
 	trayTracker := tray.NewTracker()
-	limitState := &trayLimitState{}
 
 	ensureEngine := func() error {
 		ensureCtx, ensureCancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -293,6 +293,7 @@ func main() {
 		uim.SetSettings(s)
 		uim.SetLanguage(s.Language)
 		syncOpenAtLogin(s.AutoStart)
+		tray.SyncLimitEnabled(limitswitch.Enabled(s))
 	})
 	// 语言切到 mygo 官方 i18n:权威 Language 交给 mygo.App.SetLocale,本进程
 	// 所有 locales.* 文案与原生控件都跟着 App.Locale() 走。UI 在「设置」里
@@ -451,11 +452,11 @@ func main() {
 				go resumeAllFromTray(eng)
 			},
 			LimitEnabled: func() bool {
-				return trayLimitsEnabled(eng.Settings())
+				return limitswitch.Enabled(eng.Settings())
 			},
 			ToggleLimit: func() {
 				go func() {
-					if err := toggleLimitFromTray(eng, limitState); err != nil {
+					if err := toggleLimitFromTray(eng); err != nil {
 						logging.Printf("tray: toggle speed limit: %v", err)
 					}
 					tray.Reload()
@@ -780,56 +781,18 @@ func addAndStartFromURL(ctx context.Context, eng *enginemgr.Manager, cur api.Set
 	}
 }
 
-// trayDefaultLimitKiB 是托盘限速开关启用时使用的默认上下行限速（KiB/s）。
-const trayDefaultLimitKiB = 1024
-
-// trayLimitState 记住托盘限速开关关闭前的自定义限速，便于同进程内再次
-// 打开时恢复；首次启用或重启后回退到默认值。
-type trayLimitState struct {
-	mu       sync.Mutex
-	down, up int
-}
-
-func trayLimitsEnabled(s api.Settings) bool {
-	return s.DownloadLimitKiB > 0 || s.UploadLimitKiB > 0
-}
-
-// toggle 在「启用限速」与「不限速」之间切换设置快照。
-func (t *trayLimitState) toggle(s api.Settings) api.Settings {
-	if trayLimitsEnabled(s) {
-		t.mu.Lock()
-		if s.DownloadLimitKiB > 0 {
-			t.down = s.DownloadLimitKiB
-		}
-		if s.UploadLimitKiB > 0 {
-			t.up = s.UploadLimitKiB
-		}
-		t.mu.Unlock()
-		s.DownloadLimitKiB = 0
-		s.UploadLimitKiB = 0
-	} else {
-		t.mu.Lock()
-		d, u := t.down, t.up
-		t.mu.Unlock()
-		if d <= 0 {
-			d = trayDefaultLimitKiB
-		}
-		if u <= 0 {
-			u = trayDefaultLimitKiB
-		}
-		s.DownloadLimitKiB = d
-		s.UploadLimitKiB = u
-	}
-	s.BTDownloadLimitKiB = 0
-	s.BTUploadLimitKiB = 0
-	return s
-}
-
 // toggleLimitFromTray 切换全局限速并通过引擎 RPC 持久化。
-func toggleLimitFromTray(eng *enginemgr.Manager, state *trayLimitState) error {
-	s := state.toggle(eng.Settings())
+//
+// 切换前先向引擎拉取最新设置：远程 Web 端可能刚改过限速，托盘缓存
+// 未必是最新，直接基于旧快照切换会把对方的修改覆盖掉。
+func toggleLimitFromTray(eng *enginemgr.Manager) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	var cur api.Settings
+	if err := eng.Call(ctx, api.MethodGetSettings, &api.Empty{}, &cur); err != nil {
+		return err
+	}
+	s := limitswitch.Toggle(cur)
 	return eng.Call(ctx, api.MethodSaveSettings, &s, &api.Empty{})
 }
 

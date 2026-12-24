@@ -7,15 +7,14 @@
 远程 HTTP 服务在 `api_static` 模式下托管这里的资源（见
 `internal/remotehttp/static.go`）：只接受 GET/HEAD，不列目录，隐藏文件（`.` 开头）
 一律 404，未命中且**无扩展名**的路径回退 `index.html`（支持 SPA 路由），带扩展名
-但未命中返回 404。
+但未命中返回 404。`/locales/<lang>.json` 不在 `dist/` 里放副本，由服务端直接回退到
+共享的内嵌语言包 `locales/`（静态目录里若有同名文件则以静态目录为准）。
 
 ## 目录结构
 
 ```text
 internal/webassets/
 ├── webassets.go        go:embed 入口
-├── webi18n/            仅 Web 端独有的文案（手写源文件，六语言）
-│   └── <lang>.json
 └── dist/               前端产物：构建期内嵌进二进制
     ├── index.html      单页外壳：登录页 + 主界面 + 设置页 + 对话框
     ├── app.css         全部样式（CSS 自定义属性做深浅色主题）
@@ -27,8 +26,6 @@ internal/webassets/
     │   ├── dialogs.js  新建/编辑任务对话框、任务详情面板
     │   ├── settings.js 设置页（字段表驱动）
     │   └── app.js      主界面装配
-    └── locales/        生成的完整语言包（六语言）
-        └── <lang>.json
 ```
 
 前端是**纯手写**的 HTML + CSS + 原生 JS：不引框架、不引 CDN、不依赖构建工具。
@@ -36,23 +33,19 @@ internal/webassets/
 
 ## 语言包
 
-界面语言与桌面端共用同一套 key 命名空间，术语完全一致；只有 Web 端独有的文案以
-`web.` 前缀开头。`dist/locales/<lang>.json` 由下面的脚本**生成**，不要手改：
+全应用只有**一份**手写语言文件：根目录 `locales/<lang>.json`。桌面端由 mygo
+catalog 读取，Web 端由 `i18n.js` 向服务端请求 `/locales/<lang>.json`，服务端从
+同一份内嵌的 `locales` 文件返回，不再另存 Web 专用语言文件或生成副本。
 
-```bash
-python3 scripts/gen_web_locales.py          # 生成
-python3 scripts/gen_web_locales.py --check  # 只校验是否与输入同步（CI 用）
-```
+界面语言与桌面端共用同一套 key 命名空间，术语完全一致；Web 端独有的文案也写在
+`locales/<lang>.json` 里，以 `web` 前缀命名（如 `webAppTitle`），不要使用带点号
+的 key（mygo 会把 key 转成 Go 访问器函数名）。六种语言（`zh-Hans` / `zh-Hant` /
+`en` / `ja` / `de` / `ru`）的 key 集合必须保持一致，缺一种语言的界面会静默回落
+到源语言，是很难在测试里发现的问题。
 
-输入是两处：
-
-- `locales/<lang>.json` —— 桌面端的 mygo 语言包，只取字符串取值（`@` 前缀的
-  是占位符元数据，不带过去）；
-- `internal/webassets/webi18n/<lang>.json` —— Web 端独有文案，手写。
-
-六种语言（`zh-Hans` / `zh-Hant` / `en` / `ja` / `de` / `ru`）的 key 集合
-必须完全相同，脚本会在生成时校验并直接报错——少一种语言的界面会静默回落到源
-语言，是很难在测试里发现的问题。
+`locales/*.json` 里 `@` 前缀的是 mygo 占位符元数据（对象值），Web 端只读取其中
+字符串取值，不认识的键不会被引用。自建静态目录的前端仍可在自己的
+`locales/<lang>.json` 提供替代文案（优先于内嵌共享语言包）。
 
 ## 主题
 

@@ -139,19 +139,32 @@ const SettingsPage = (() => {
 
   // GROUP_LEGENDS 给每个分组一个标题。键不存在时回落到分组 id。
   const GROUP_LEGENDS = {
-    paths: 'web.sectionBasic',
-    net: 'web.sectionAuth',
-    ui: 'web.sectionDisplay',
-    core: 'web.sectionBasic',
-    proxy: 'web.sectionAuth',
-    seed: 'web.sectionBT',
-    mem: 'web.sectionBasic',
-    service: 'web.sectionRemote',
+    paths: 'webSectionBasic',
+    net: 'webSectionAuth',
+    ui: 'webSectionDisplay',
+    core: 'webSectionBasic',
+    proxy: 'webSectionAuth',
+    seed: 'webSectionBT',
+    mem: 'webSectionBasic',
+    service: 'webSectionRemote',
   };
 
   let settings = null;
   let activeTab = 'general';
   const inputs = {};
+
+  // buildLimitSwitchRow 构造「启用限速」开关：只切换 settings.limit_enabled
+  // （是否应用限速配置），上下行限速数值始终保留并可照常编辑保存。
+  function buildLimitSwitchRow() {
+    const input = UI.el('input', { type: 'checkbox' });
+    input.checked = !!(settings && settings.limit_enabled);
+    input.dataset.key = 'limit_enabled';
+    inputs.limit_enabled = input;
+    const line = UI.el('label', { class: 'checkline' }, [input, UI.el('span', { text: I18n.t('trayMenuLimit') })]);
+    const row = UI.el('div', { class: 'row' }, [UI.el('div'), line]);
+    row.appendChild(UI.el('div', { class: 'desc', text: I18n.t('trayMenuLimitTooltip') }));
+    return row;
+  }
 
   function legendKey(group) {
     return GROUP_LEGENDS[group] || group;
@@ -186,6 +199,7 @@ const SettingsPage = (() => {
 
       Object.keys(groups).forEach((groupId) => {
         const box = UI.el('div', { class: 'group' }, [UI.el('h4', { text: I18n.t(legendKey(groupId)) })]);
+        if (tab.id === 'limit' && groupId === 'core') box.appendChild(buildLimitSwitchRow());
         groups[groupId].forEach((spec) => {
           const built = UI.buildField(spec, settings ? settings[spec.key] : undefined);
           inputs[spec.key] = built.input;
@@ -228,7 +242,7 @@ const SettingsPage = (() => {
         if (ok !== 'ok') return;
         try {
           await API.call('reset_source_profiles', {});
-          UI.toast(I18n.t('web.success'));
+          UI.toast(I18n.t('webSuccess'));
         } catch (e) {
           UI.toast(e.message, 'bad');
         }
@@ -244,7 +258,7 @@ const SettingsPage = (() => {
     const box = UI.el('div', { class: 'group' }, [UI.el('h4', { text: I18n.t('settingsRemoteUserGroup') })]);
     const nameInput = UI.el('input', { type: 'text' });
     const passInput = UI.el('input', { type: 'password', placeholder: I18n.t('settingsRemotePasswordLabel') });
-    const status = UI.el('div', { class: 'status-line', text: I18n.t('web.loading') });
+    const status = UI.el('div', { class: 'status-line', text: I18n.t('webLoading') });
     // 面板没有禁用开关，保存时必须回传当前禁用状态：否则「改用户名/密码」
     // 这种无关保存会把被禁用的账号悄悄恢复启用。
     let builtinDisabled = false;
@@ -410,7 +424,7 @@ const SettingsPage = (() => {
           } catch (e) { /* 忽略 */ }
           UI.toast(I18n.t('settingsRemoteOAuthSaved'));
         } catch (e) {
-          UI.toast(e.message || I18n.t('web.error'), 'bad');
+          UI.toast(e.message || I18n.t('webError'), 'bad');
         }
       },
     });
@@ -446,7 +460,7 @@ const SettingsPage = (() => {
             onclick: async () => {
               try {
                 await API.call('oauth_binding_delete', { provider: b.provider, subject: b.subject });
-                UI.toast(I18n.t('web.success'));
+                UI.toast(I18n.t('webSuccess'));
                 loadBindings(host);
               } catch (e) {
                 UI.toast(e.message, 'bad');
@@ -501,7 +515,7 @@ const SettingsPage = (() => {
   async function load() {
     const host = UI.$('settings-panes');
     UI.clear(host);
-    host.appendChild(UI.el('div', { class: 'hint', text: I18n.t('web.loading') }));
+    host.appendChild(UI.el('div', { class: 'hint', text: I18n.t('webLoading') }));
     try {
       settings = await API.call('get_settings', {});
     } catch (e) {
@@ -523,9 +537,9 @@ const SettingsPage = (() => {
       const payload = Object.assign({}, settings, patch);
       await API.call('save_settings', payload);
       settings = payload;
-      UI.toast(I18n.t('web.settingsSaved'));
+      UI.toast(I18n.t('webSettingsSaved'));
     } catch (e) {
-      UI.toast(e.message || I18n.t('web.error'), 'bad');
+      UI.toast(e.message || I18n.t('webError'), 'bad');
     } finally {
       btn.disabled = false;
     }
@@ -545,7 +559,7 @@ const SettingsPage = (() => {
       settings = await API.call('reset_settings', {});
       renderTabs();
       renderPanes();
-      UI.toast(I18n.t('web.settingsSaved'));
+      UI.toast(I18n.t('webSettingsSaved'));
     } catch (e) {
       UI.toast(e.message, 'bad');
     }

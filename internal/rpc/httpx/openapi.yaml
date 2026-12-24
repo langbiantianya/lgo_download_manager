@@ -662,6 +662,7 @@ components:
         proxy_url: { type: string }
         proxy_bypass: { type: string }
         proxy_auto_config_url: { type: string }
+        limit_enabled: { type: boolean }
         download_limit_kib: { type: integer }
         upload_limit_kib: { type: integer }
         light_mode: { type: boolean }

@@ -85,7 +85,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 		UserAgent: "UA", Cookies: "C", FTPPassive: true, Prealloc: true,
 		TaskSort: store.SortNameAsc, ProxyMode: protocol.ProxyModeManual,
 		ProxyURL: "http://p", ProxyBypass: "b", ProxyAutoConfigURL: "u",
-		DownloadLimitKiB: 512, LightMode: true, MaxConcurrent: 3, MaxRetries: 6, StallTimeoutSec: 90,
+		LimitEnabled: true, DownloadLimitKiB: 512, LightMode: true, MaxConcurrent: 3, MaxRetries: 6, StallTimeoutSec: 90,
 		AutoStart: true, StartMinimized: true, DesktopNotifications: true, ClipboardWatch: true, PostDownloadAction: "run_script", PostDownloadScript: "/tmp/hook.sh", LogLevel: "warn", Language: "en", BTPort: 6881, BTMaxPeers: 50,
 		BTDownloadLimitKiB: 100, BTUploadLimitKiB: 50, BTDHT: true, BTPEX: true,
 		BTSeedRatio: 1.5, BTSeedTimeLimitMin: 90, BTMaxSeeding: 10, BTMaxConcurrent: 2,
@@ -94,6 +94,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 	got := toAPISettings(src)
 	if got.DefaultSaveDir != "/tmp" || got.TaskSort != api.SortNameAsc ||
+		!got.LimitEnabled ||
 		got.ProxyMode != api.ProxyModeManual || got.BTSeedRatio != 1.5 ||
 		got.BTTrackers != src.BTTrackers ||
 		got.BTMaxUnverifiedMiB != src.BTMaxUnverifiedMiB ||
@@ -106,6 +107,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 	back := toStoreSettings(got)
 	if back.DefaultSaveDir != src.DefaultSaveDir || back.ProxyMode != src.ProxyMode ||
+		!back.LimitEnabled ||
 		back.TaskSort != src.TaskSort || back.BTMaxPeers != src.BTMaxPeers ||
 		back.BTTrackers != src.BTTrackers ||
 		back.BTMaxUnverifiedMiB != src.BTMaxUnverifiedMiB ||

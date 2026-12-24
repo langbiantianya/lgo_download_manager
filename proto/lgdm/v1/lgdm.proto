@@ -376,6 +376,8 @@ message Settings {
   string remote_oauth_config = 58;
   string remote_tls_cert = 59;
   string remote_tls_key = 60;
+  // 是否应用全局限速配置（配置数值本身持久化保存，关闭仅不应用）。
+  bool limit_enabled = 61;
 }
 
 // RemoteBuiltinConfig 是唯一内置用户的配置快照。

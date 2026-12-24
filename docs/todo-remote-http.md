@@ -98,7 +98,7 @@
 ## 六、设置 UI（新页签「远程服务」）
 
 `settings_dialog.go` 在「自适应」与「关于」之间插一页；locales 六语言 + `mygo generate` 重生成，
-Web 端 `internal/webassets/dist/js/settings.js` 使用同一套文案（`scripts/gen_web_locales.py` 生成）。
+Web 端 `internal/webassets/dist/js/settings.js` 使用同一套文案（服务端从共享 `locales/` 返回 `/locales/<lang>.json`）。
 
 1. 服务开关；模式单选（API / API + 静态资源）；选 `api_static` 时显示静态资源目录输入框（留空 = 内嵌资源）；
 2. 监听地址 + 端口（`portcheck` 实时探测）；非回环绑定保存弹确认；TLS 证书/私钥路径输入与说明；

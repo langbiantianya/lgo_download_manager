@@ -74,6 +74,9 @@ type Settings struct {
 	ProxyURL           string    `json:"proxy_url"`
 	ProxyBypass        string    `json:"proxy_bypass"`
 	ProxyAutoConfigURL string    `json:"proxy_auto_config_url"`
+	// LimitEnabled 控制是否应用全局上下行限速配置。限速数值本身始终
+	// 持久化保存，关闭开关只表示不应用这些配置（运行期限速按不限速处理）。
+	LimitEnabled bool `json:"limit_enabled"`
 	// DownloadLimitKiB 是全局下行限速（KiB/s，0=不限速），HTTP/FTP/WebDAV
 	// 与 BT 下载共享同一份下行预算。
 	DownloadLimitKiB int `json:"download_limit_kib"`

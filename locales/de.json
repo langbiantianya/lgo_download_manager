@@ -201,7 +201,7 @@
   "trayMenuResumeAll": "Alle fortsetzen",
   "trayMenuResumeAllTooltip": "Alle pausierten Aufgaben fortsetzen",
   "trayMenuLimit": "Geschwindigkeitslimit aktivieren",
-  "trayMenuLimitTooltip": "Zwischen Standardlimit (1 MiB/s) und unbegrenzt wechseln",
+  "trayMenuLimitTooltip": "Konfiguriertes globales Download-/Upload-Limit anwenden oder deaktivieren (Werte bleiben gespeichert)",
   "trayMenuSettings": "Einstellungen",
   "trayMenuSettingsTooltip": "Einstellungen öffnen",
   "trayMenuQuit": "Beenden",
@@ -494,7 +494,13 @@
   "settingsRemoteOAuthCallbackHint": "Tragen Sie in der OAuth-Provider-Konsole als Redirect-URI ein: {url}",
   "settingsRemoteOAuthIssuerRequired": "Für OAuth wird eine Issuer-URL oder alle drei benutzerdefinierten Endpunkte benötigt",
   "settingsRemoteOAuthClientIDRequired": "Für OAuth wird eine Client ID benötigt",
-  "@settingsRemoteOAuthCallbackHint": {"placeholders": {"url": {"type": "String"}}},
+  "@settingsRemoteOAuthCallbackHint": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
   "settingsRemoteBindingsLabel": "OAuth-Bindungen",
   "settingsRemoteBindingNone": "Keine Bindungen",
   "settingsRemoteUnbindBtn": "Lösen",
@@ -502,11 +508,100 @@
   "settingsRemoteTrustProxyDisabled": "Reverse-Proxy-Vertrauen deaktiviert (benötigt --remote-trust-proxy)",
   "settingsRemoteNonLoopbackConfirmTitle": "An eine Nicht-Loopback-Adresse binden?",
   "settingsRemoteNonLoopbackConfirmMessage": "Damit wird der Remote-Dienst im Netzwerk freigegeben. Konfigurieren Sie zuerst den integrierten Benutzer und stellen Sie einen vertrauenswürdigen Reverse-Proxy oder TLS davor.",
-  "@settingsRemotePortBusy": {"placeholders": {"port": {"type": "String"}}},
-  "@settingsRemoteUserConfigured": {"placeholders": {"user": {"type": "String"}}},
-  "@settingsRemoteStatusRunning": {"placeholders": {"addr": {"type": "String"}}},
+  "@settingsRemotePortBusy": {
+    "placeholders": {
+      "port": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsRemoteUserConfigured": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsRemoteStatusRunning": {
+    "placeholders": {
+      "addr": {
+        "type": "String"
+      }
+    }
+  },
   "settingsRemoteStaticDirHint": "Leer lassen, um die eingebetteten Web-Ressourcen auszuliefern; andernfalls muss das Verzeichnis ein absoluter, vorhandener Pfad und kein Systemverzeichnis sein. Pfade ohne Dateiendung, die keiner Datei entsprechen, fallen auf index.html zurück (für SPA-Routing).",
   "settingsRemoteTLSCertLabel": "TLS-Zertifikatsdatei (PEM)",
   "settingsRemoteTLSKeyLabel": "TLS-Privatschlüsseldatei (PEM)",
-  "settingsRemoteTLSHint": "HTTPS (TLS 1.2+) wird aktiviert, wenn Zertifikat und Schlüssel gesetzt sind; beide leer lassen für reines HTTP. Speichern startet den Listener neu."
+  "settingsRemoteTLSHint": "HTTPS (TLS 1.2+) wird aktiviert, wenn Zertifikat und Schlüssel gesetzt sind; beide leer lassen für reines HTTP. Speichern startet den Listener neu.",
+  "webAppTitle": "LGDM Fernverwaltung",
+  "webLoginTitle": "Anmelden",
+  "webLoginSubtitle": "Mit dem Konto des Remote-Dienstes anmelden",
+  "webUsername": "Benutzername",
+  "webPassword": "Passwort",
+  "webRememberMe": "Angemeldet bleiben",
+  "webLoginBtn": "Anmelden",
+  "webLoggingIn": "Anmeldung läuft…",
+  "webOauthLogin": "Mit {provider} anmelden",
+  "webSessionExpired": "Die Sitzung ist abgelaufen, bitte erneut anmelden",
+  "webLogout": "Abmelden",
+  "webLoggedInAs": "Angemeldet als {user}",
+  "webTheme": "Design",
+  "webThemeAuto": "System",
+  "webThemeLight": "Hell",
+  "webThemeDark": "Dunkel",
+  "webConnectionLost": "Verbindung verloren, es wird neu verbunden…",
+  "webConnectionOk": "Verbunden",
+  "webProbeSize": "Größe ermitteln",
+  "webProbing": "Wird ermittelt…",
+  "webAddAndStart": "Hinzufügen und starten",
+  "webProtocol": "Protokoll",
+  "webProtocolAuto": "Automatisch erkennen",
+  "webClose": "Schließen",
+  "webSave": "Speichern",
+  "webSaving": "Wird gespeichert…",
+  "webSettingsSaved": "Einstellungen gespeichert",
+  "webSaveSettings": "Einstellungen speichern",
+  "webRemoteStatusUnknown": "Status unbekannt",
+  "webConnectionFailed": "Verbindung fehlgeschlagen",
+  "webHttpError": "HTTP {code}",
+  "webCopied": "Kopiert",
+  "webCopyFailed": "Kopieren fehlgeschlagen",
+  "webBtFileSelection": "Dateien zum Herunterladen auswählen",
+  "webChunkMap": "Chunk-Fortschritt",
+  "webDetailRefresh": "Aktualisieren",
+  "webNoSelection": "Keine Aufgabe ausgewählt",
+  "webLoading": "Wird geladen…",
+  "webError": "Fehler",
+  "webSuccess": "Erfolg",
+  "webTaskName": "Name",
+  "webTaskSpeed": "Geschwindigkeit",
+  "webTaskEta": "Restzeit",
+  "webTaskProgress": "Fortschritt",
+  "webRemoveSelected": "Ausgewählte Aufgaben löschen",
+  "webBulkDeleteConfirm": "{count} ausgewählte Aufgabe(n) löschen?",
+  "webTaskAdded": "Aufgabe hinzugefügt",
+  "webAddTaskFailed": "Aufgabe konnte nicht hinzugefügt werden",
+  "webTaskDeleted": "Aufgabe gelöscht",
+  "webSectionBasic": "Grundlagen",
+  "webSectionAuth": "Authentifizierung & Netzwerk",
+  "webSectionBT": "BitTorrent-Optionen",
+  "webSectionRemote": "Remote-Dienst",
+  "webSectionAccount": "Integrierter Benutzer",
+  "webSectionOAuth": "OAuth-Bindings",
+  "webSectionDisplay": "Oberfläche & Verhalten",
+  "webLabelUrl": "URL",
+  "webLabelProtocol": "Protokoll",
+  "webLabelPath": "Pfad",
+  "webLabelTotal": "Gesamt",
+  "webLabelChunks": "Chunks",
+  "webLabelMinChunk": "Min. Chunk",
+  "webLabelResume": "Fortsetzen",
+  "webLabelCreatedAt": "Hinzugefügt",
+  "webLabelCompletedAt": "Abgeschlossen",
+  "webLabelDigest": "Prüfsumme",
+  "webLabelLastModified": "Zuletzt geändert",
+  "webLabelError": "Fehler",
+  "webBtNotActive": "Aufgabe läuft nicht – keine Torrent-Details verfügbar",
+  "webTaskRedownloadConfirm": "Erneutes Herunterladen löscht den bisherigen Fortschritt und startet von vorn. Fortfahren?",
+  "webLabelETag": "ETag"
 }

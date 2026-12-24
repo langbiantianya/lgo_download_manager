@@ -7,6 +7,7 @@
 package remotehttp
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,8 +16,10 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"lgo_download_manager/internal/webassets"
+	"lgo_download_manager/locales"
 )
 
 // sensitiveStaticRoots 是禁止作为静态资源根目录的系统目录（含其子目录）。
@@ -100,6 +103,8 @@ func isHiddenName(name string) bool {
 //     调用业务 API（业务前缀由更具体的路由单独鉴权，不会被这里接管）；
 //   - 只允许 GET/HEAD；
 //   - 命中真实文件直接返回，不列目录（避免暴露目录结构）；
+//   - /locales/<lang>.json 在静态目录未提供时回退到共享的 locales/ 内嵌语言包，
+//     Web 与桌面端共用同一份语言源文件；
 //   - 未命中且路径没有扩展名时回退到 index.html，支持 SPA 前端路由；
 //   - 带扩展名但未命中返回 404，避免把缺失的脚本/样式伪装成 HTML；
 //   - 隐藏文件（. 开头）一律 404。
@@ -135,12 +140,37 @@ func staticHandler(fsys fs.FS) http.Handler {
 				return
 			}
 			http.NotFound(w, r)
-		case path.Ext(name) == "":
-			serveStaticIndex(w, r, fsys)
 		default:
+			if serveSharedLocale(w, r, name) {
+				return
+			}
+			if path.Ext(name) == "" {
+				serveStaticIndex(w, r, fsys)
+				return
+			}
 			http.NotFound(w, r)
 		}
 	})
+}
+
+// serveSharedLocale 在静态目录没有对应文件时，从内嵌的共享语言包返回
+// /locales/<lang>.json。只接受 locales/ 下一层的 .json 文件名。
+func serveSharedLocale(w http.ResponseWriter, r *http.Request, name string) bool {
+	const prefix = "locales/"
+	if !strings.HasPrefix(name, prefix) {
+		return false
+	}
+	rest := strings.TrimPrefix(name, prefix)
+	if rest == "" || strings.Contains(rest, "/") || path.Ext(rest) != ".json" {
+		return false
+	}
+	data, err := fs.ReadFile(locales.Files(), rest)
+	if err != nil {
+		return false
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeContent(w, r, rest, time.Time{}, bytes.NewReader(data))
+	return true
 }
 
 // serveStaticFile 吐出一个静态资源，并要求浏览器每次都回源校验。

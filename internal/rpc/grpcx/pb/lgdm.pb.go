@@ -1922,8 +1922,10 @@ type Settings struct {
 	RemoteOauthConfig string `protobuf:"bytes,58,opt,name=remote_oauth_config,json=remoteOauthConfig,proto3" json:"remote_oauth_config,omitempty"`
 	RemoteTlsCert     string `protobuf:"bytes,59,opt,name=remote_tls_cert,json=remoteTlsCert,proto3" json:"remote_tls_cert,omitempty"`
 	RemoteTlsKey      string `protobuf:"bytes,60,opt,name=remote_tls_key,json=remoteTlsKey,proto3" json:"remote_tls_key,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// 是否应用全局限速配置（配置数值本身持久化保存，关闭仅不应用）。
+	LimitEnabled  bool `protobuf:"varint,61,opt,name=limit_enabled,json=limitEnabled,proto3" json:"limit_enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -2374,6 +2376,13 @@ func (x *Settings) GetRemoteTlsKey() string {
 		return x.RemoteTlsKey
 	}
 	return ""
+}
+
+func (x *Settings) GetLimitEnabled() bool {
+	if x != nil {
+		return x.LimitEnabled
+	}
+	return false
 }
 
 // RemoteBuiltinConfig 是唯一内置用户的配置快照。
@@ -3749,7 +3758,7 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x11scheduled_stop_at\x18' \x01(\tR\x0fscheduledStopAt\x12\x14\n" +
 	"\x05group\x18( \x01(\tR\x05group\x12,\n" +
 	"\x12download_limit_kib\x18) \x01(\x05R\x10downloadLimitKib\x12(\n" +
-	"\x10upload_limit_kib\x18* \x01(\x05R\x0euploadLimitKib\"\xa7\x13\n" +
+	"\x10upload_limit_kib\x18* \x01(\x05R\x0euploadLimitKib\"\xcc\x13\n" +
 	"\bSettings\x12(\n" +
 	"\x10default_save_dir\x18\x01 \x01(\tR\x0edefaultSaveDir\x12'\n" +
 	"\x0fdefault_threads\x18\x02 \x01(\x05R\x0edefaultThreads\x12$\n" +
@@ -3822,7 +3831,8 @@ const file_lgdm_v1_lgdm_proto_rawDesc = "" +
 	"\x11remote_static_dir\x189 \x01(\tR\x0fremoteStaticDir\x12.\n" +
 	"\x13remote_oauth_config\x18: \x01(\tR\x11remoteOauthConfig\x12&\n" +
 	"\x0fremote_tls_cert\x18; \x01(\tR\rremoteTlsCert\x12$\n" +
-	"\x0eremote_tls_key\x18< \x01(\tR\fremoteTlsKey\"i\n" +
+	"\x0eremote_tls_key\x18< \x01(\tR\fremoteTlsKey\x12#\n" +
+	"\rlimit_enabled\x18= \x01(\bR\flimitEnabled\"i\n" +
 	"\x13RemoteBuiltinConfig\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\x12\x1a\n" +

@@ -399,6 +399,56 @@ func TestStaticModeServesEmbeddedAssets(t *testing.T) {
 	}
 }
 
+// TestStaticModeServesSharedLocales 验证 Web 语言包不再复制进 dist，而是由
+// 服务端从共享 locales 内嵌文件返回；静态目录自己的 locales 优先。
+func TestStaticModeServesSharedLocales(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>home</html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := newStaticServer(t, dir).routes()
+	do := func(target string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := do("/locales/en.json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /locales/en.json = %d: %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Fatalf("语言包 Content-Type = %q", ct)
+	}
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-cache") {
+		t.Fatalf("语言包 Cache-Control = %q，期望包含 no-cache", cc)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"@@locale": "en"`) || !strings.Contains(body, `"webAppTitle"`) {
+		t.Fatalf("en 语言包内容不完整: %s", body)
+	}
+
+	if rec := do("/locales/missing.json"); rec.Code != http.StatusNotFound {
+		t.Fatalf("缺失语言包应 404，实际 %d", rec.Code)
+	}
+	if rec := do("/locales/../index.html"); strings.Contains(rec.Body.String(), "@@locale") {
+		t.Fatalf("语言包路径穿越泄露: %d %q", rec.Code, rec.Body.String())
+	}
+
+	// 静态目录自带的语言文件优先于内嵌共享语言包。
+	if err := os.MkdirAll(filepath.Join(dir, "locales"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "locales", "en.json"), []byte(`{"@@locale":"en","custom":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec = do("/locales/en.json")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"custom":true`) {
+		t.Fatalf("静态目录语言包应优先: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
 // TestStaticModeRejectsSensitiveDir 验证系统目录不能被当作静态资源根目录。
 func TestStaticModeRejectsSensitiveDir(t *testing.T) {
 	db, err := remoteauth.Open(filepath.Join(t.TempDir(), "auth.sqlite"))

@@ -34,12 +34,15 @@ import (
 	"lgo_download_manager/internal/store"
 )
 
-// EffectiveGlobalDownloadLimitKiB 返回设置里的全局下行限速（KiB/s，
-// 0 表示不限速）：优先使用 DownloadLimitKiB；旧版本数据若没有设置它，
-// 则回退到 BTDownloadLimitKiB / BTUploadLimitKiB 中的最大值，避免升级
-// 后丢失原有下载限速。BTDownloadLimitKiB / BTUploadLimitKiB 不再作为
-// 独立限速生效。
+// EffectiveGlobalDownloadLimitKiB 返回当前生效的全局下行限速（KiB/s，
+// 0 表示不限速）：限速开关关闭时返回 0（配置数值仍保留在设置里，不应用）；
+// 开启时优先使用 DownloadLimitKiB，旧版本数据若没有设置它，则回退到
+// BTDownloadLimitKiB / BTUploadLimitKiB 中的最大值，避免升级后丢失原有
+// 下载限速。BTDownloadLimitKiB / BTUploadLimitKiB 不再作为独立限速生效。
 func EffectiveGlobalDownloadLimitKiB(s store.Settings) int {
+	if !s.LimitEnabled {
+		return 0
+	}
 	if s.DownloadLimitKiB > 0 {
 		return s.DownloadLimitKiB
 	}
@@ -49,10 +52,13 @@ func EffectiveGlobalDownloadLimitKiB(s store.Settings) int {
 	return s.BTUploadLimitKiB
 }
 
-// EffectiveGlobalUploadLimitKiB 返回设置里的全局上行限速（KiB/s，
-// 0 表示不限速）：优先使用 UploadLimitKiB；旧版本数据若没有设置它，
-// 则回退到旧的 BTUploadLimitKiB，避免升级后丢失原有的上传限速。
+// EffectiveGlobalUploadLimitKiB 返回当前生效的全局上行限速（KiB/s，
+// 0 表示不限速）：限速开关关闭时返回 0；开启时优先使用 UploadLimitKiB，
+// 旧版本数据若没有设置它，则回退到旧的 BTUploadLimitKiB。
 func EffectiveGlobalUploadLimitKiB(s store.Settings) int {
+	if !s.LimitEnabled {
+		return 0
+	}
 	if s.UploadLimitKiB > 0 {
 		return s.UploadLimitKiB
 	}
@@ -62,8 +68,12 @@ func EffectiveGlobalUploadLimitKiB(s store.Settings) int {
 // BandwidthConfigFrom 把持久化设置映射为带宽预算配置。
 func BandwidthConfigFrom(s store.Settings) adaptive.BandwidthConfig {
 	var schedule []adaptive.BandwidthScheduleEntry
-	if entries, err := adaptive.ParseBandwidthSchedule(s.BandwidthSchedule); err == nil {
-		schedule = entries
+	// 关闭全局限速时不应用任何限速配置，时段表也一并不下发（否则命中
+	// 时段表仍会覆盖出非零预算）。
+	if s.LimitEnabled {
+		if entries, err := adaptive.ParseBandwidthSchedule(s.BandwidthSchedule); err == nil {
+			schedule = entries
+		}
 	}
 	return adaptive.BandwidthConfig{
 		Enabled:          s.AdaptiveEnabled && s.BandwidthBroker,

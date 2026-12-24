@@ -92,6 +92,9 @@ func TestLoad_FirstRunDefaults(t *testing.T) {
 	if got.StartMinimized {
 		t.Error("StartMinimized default = true, want false")
 	}
+	if got.LimitEnabled {
+		t.Error("LimitEnabled default = true, want false")
+	}
 	if got.ClipboardWatch {
 		t.Error("ClipboardWatch default = true, want false")
 	}

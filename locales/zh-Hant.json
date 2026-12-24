@@ -201,7 +201,7 @@
   "trayMenuResumeAll": "恢復全部",
   "trayMenuResumeAllTooltip": "恢復所有已暫停的任務",
   "trayMenuLimit": "啟用限速",
-  "trayMenuLimitTooltip": "在預設限速（1 MiB/s）與不限速之間切換",
+  "trayMenuLimitTooltip": "啟用或停用已設定的全域上下行限速（限速數值會持久化保留）",
   "trayMenuSettings": "設定",
   "trayMenuSettingsTooltip": "開啟設定",
   "trayMenuQuit": "退出",
@@ -494,7 +494,13 @@
   "settingsRemoteOAuthCallbackHint": "OAuth 平台後台的回呼地址（Redirect URI）請填寫：{url}",
   "settingsRemoteOAuthIssuerRequired": "啟用 OAuth 需填寫 Issuer 位址，或完整填寫三個自訂端點",
   "settingsRemoteOAuthClientIDRequired": "啟用 OAuth 需填寫 Client ID",
-  "@settingsRemoteOAuthCallbackHint": {"placeholders": {"url": {"type": "String"}}},
+  "@settingsRemoteOAuthCallbackHint": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
   "settingsRemoteBindingsLabel": "OAuth 綁定",
   "settingsRemoteBindingNone": "暫無綁定",
   "settingsRemoteUnbindBtn": "解除綁定",
@@ -502,11 +508,100 @@
   "settingsRemoteTrustProxyDisabled": "反代信任未啟用（需要 --remote-trust-proxy）",
   "settingsRemoteNonLoopbackConfirmTitle": "綁定到非回環地址？",
   "settingsRemoteNonLoopbackConfirmMessage": "該地址會把遠端服務暴露到區域網路或公網。請先設定內建使用者，並確保前面有可信的反向代理或 TLS。",
-  "@settingsRemotePortBusy": {"placeholders": {"port": {"type": "String"}}},
-  "@settingsRemoteUserConfigured": {"placeholders": {"user": {"type": "String"}}},
-  "@settingsRemoteStatusRunning": {"placeholders": {"addr": {"type": "String"}}},
+  "@settingsRemotePortBusy": {
+    "placeholders": {
+      "port": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsRemoteUserConfigured": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsRemoteStatusRunning": {
+    "placeholders": {
+      "addr": {
+        "type": "String"
+      }
+    }
+  },
   "settingsRemoteStaticDirHint": "留空則託管內嵌的前端資源；填寫後改用該目錄（須為絕對路徑且存在，不能指向系統目錄）。找不到靜態文件的無擴展名路徑會回退到其中的 index.html（用於 SPA 前端路由）。",
   "settingsRemoteTLSCertLabel": "TLS 憑證檔案（PEM）",
   "settingsRemoteTLSKeyLabel": "TLS 私鑰檔案（PEM）",
-  "settingsRemoteTLSHint": "憑證與私鑰都填寫後啟用 HTTPS（TLS 1.2+）；兩者留空保持明文 HTTP。修改後儲存會自動熱重啟監聽。"
+  "settingsRemoteTLSHint": "憑證與私鑰都填寫後啟用 HTTPS（TLS 1.2+）；兩者留空保持明文 HTTP。修改後儲存會自動熱重啟監聽。",
+  "webAppTitle": "LGDM 遠端管理",
+  "webLoginTitle": "登入",
+  "webLoginSubtitle": "使用遠端服務帳號登入",
+  "webUsername": "使用者名稱",
+  "webPassword": "密碼",
+  "webRememberMe": "記住我",
+  "webLoginBtn": "登入",
+  "webLoggingIn": "正在登入…",
+  "webOauthLogin": "使用 {provider} 登入",
+  "webSessionExpired": "工作階段已過期，請重新登入",
+  "webLogout": "登出",
+  "webLoggedInAs": "已登入：{user}",
+  "webTheme": "主題",
+  "webThemeAuto": "跟隨系統",
+  "webThemeLight": "淺色",
+  "webThemeDark": "深色",
+  "webConnectionLost": "連線已中斷，正在重新連線…",
+  "webConnectionOk": "已連線",
+  "webProbeSize": "探測大小",
+  "webProbing": "探測中…",
+  "webAddAndStart": "新增並開始",
+  "webProtocol": "協定",
+  "webProtocolAuto": "自動辨識",
+  "webClose": "關閉",
+  "webSave": "儲存",
+  "webSaving": "儲存中…",
+  "webSettingsSaved": "設定已儲存",
+  "webSaveSettings": "儲存設定",
+  "webRemoteStatusUnknown": "狀態未知",
+  "webConnectionFailed": "連線失敗",
+  "webHttpError": "HTTP {code}",
+  "webCopied": "已複製",
+  "webCopyFailed": "複製失敗",
+  "webBtFileSelection": "選擇要下載的檔案",
+  "webChunkMap": "區塊進度",
+  "webDetailRefresh": "重新整理",
+  "webNoSelection": "未選取工作",
+  "webLoading": "載入中…",
+  "webError": "錯誤",
+  "webSuccess": "成功",
+  "webTaskName": "名稱",
+  "webTaskSpeed": "速度",
+  "webTaskEta": "剩餘時間",
+  "webTaskProgress": "進度",
+  "webRemoveSelected": "刪除所選工作",
+  "webBulkDeleteConfirm": "確定刪除所選的 {count} 個工作嗎？",
+  "webTaskAdded": "工作已新增",
+  "webAddTaskFailed": "新增工作失敗",
+  "webTaskDeleted": "工作已刪除",
+  "webSectionBasic": "基本資訊",
+  "webSectionAuth": "認證與網路",
+  "webSectionBT": "BitTorrent 選項",
+  "webSectionRemote": "遠端服務",
+  "webSectionAccount": "內建使用者",
+  "webSectionOAuth": "OAuth 綁定",
+  "webSectionDisplay": "介面與行為",
+  "webLabelUrl": "URL",
+  "webLabelProtocol": "協定",
+  "webLabelPath": "路徑",
+  "webLabelTotal": "總計",
+  "webLabelChunks": "分塊數",
+  "webLabelMinChunk": "最小分塊",
+  "webLabelResume": "斷點續傳",
+  "webLabelCreatedAt": "加入時間",
+  "webLabelCompletedAt": "完成時間",
+  "webLabelDigest": "校驗值",
+  "webLabelLastModified": "最後修改",
+  "webLabelError": "錯誤",
+  "webBtNotActive": "任務未在執行，暫無種子詳情",
+  "webTaskRedownloadConfirm": "重新下載會清除已下載進度並從頭開始，確定繼續？",
+  "webLabelETag": "ETag"
 }

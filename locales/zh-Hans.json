@@ -249,7 +249,7 @@
   "trayMenuResumeAll": "恢复全部",
   "trayMenuResumeAllTooltip": "恢复所有已暂停的任务",
   "trayMenuLimit": "启用限速",
-  "trayMenuLimitTooltip": "在默认限速（1 MiB/s）与不限速之间切换",
+  "trayMenuLimitTooltip": "启用或停用已配置的全局上下行限速（限速数值会持久化保留）",
   "trayMenuSettings": "设置",
   "trayMenuSettingsTooltip": "打开设置",
   "trayMenuQuit": "退出",
@@ -990,7 +990,13 @@
   "settingsRemoteOAuthCallbackHint": "OAuth 平台后台的回调地址（Redirect URI）请填写：{url}",
   "settingsRemoteOAuthIssuerRequired": "启用 OAuth 需填写 Issuer 地址，或完整填写三个自定义端点",
   "settingsRemoteOAuthClientIDRequired": "启用 OAuth 需填写 Client ID",
-  "@settingsRemoteOAuthCallbackHint": {"placeholders": {"url": {"type": "String"}}},
+  "@settingsRemoteOAuthCallbackHint": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
   "settingsRemoteBindingsLabel": "OAuth 绑定",
   "settingsRemoteBindingNone": "暂无绑定",
   "settingsRemoteUnbindBtn": "解绑",
@@ -998,11 +1004,100 @@
   "settingsRemoteTrustProxyDisabled": "反代信任未启用（需要 --remote-trust-proxy）",
   "settingsRemoteNonLoopbackConfirmTitle": "绑定到非回环地址？",
   "settingsRemoteNonLoopbackConfirmMessage": "该地址会把远程服务暴露到局域网或公网。请先配置内置用户，并确保前面有可信的反向代理或 TLS。",
-  "@settingsRemotePortBusy": {"placeholders": {"port": {"type": "String"}}},
-  "@settingsRemoteUserConfigured": {"placeholders": {"user": {"type": "String"}}},
-  "@settingsRemoteStatusRunning": {"placeholders": {"addr": {"type": "String"}}},
+  "@settingsRemotePortBusy": {
+    "placeholders": {
+      "port": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsRemoteUserConfigured": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsRemoteStatusRunning": {
+    "placeholders": {
+      "addr": {
+        "type": "String"
+      }
+    }
+  },
   "settingsRemoteStaticDirHint": "留空则托管内嵌的前端资源；填写后改用该目录（须为绝对路径且存在，不能指向系统目录）。找不到静态文件的无扩展名路径会回退到其中的 index.html（用于 SPA 前端路由）。",
   "settingsRemoteTLSCertLabel": "TLS 证书文件（PEM）",
   "settingsRemoteTLSKeyLabel": "TLS 私钥文件（PEM）",
-  "settingsRemoteTLSHint": "证书与私钥都填写后启用 HTTPS（TLS 1.2+）；两者留空保持明文 HTTP。修改后保存会自动热重启监听。"
+  "settingsRemoteTLSHint": "证书与私钥都填写后启用 HTTPS（TLS 1.2+）；两者留空保持明文 HTTP。修改后保存会自动热重启监听。",
+  "webAppTitle": "LGDM 远程管理",
+  "webLoginTitle": "登录",
+  "webLoginSubtitle": "使用远程服务账号登录",
+  "webUsername": "用户名",
+  "webPassword": "密码",
+  "webRememberMe": "记住我",
+  "webLoginBtn": "登录",
+  "webLoggingIn": "正在登录…",
+  "webOauthLogin": "使用 {provider} 登录",
+  "webSessionExpired": "会话已过期，请重新登录",
+  "webLogout": "退出登录",
+  "webLoggedInAs": "已登录：{user}",
+  "webTheme": "主题",
+  "webThemeAuto": "跟随系统",
+  "webThemeLight": "浅色",
+  "webThemeDark": "深色",
+  "webConnectionLost": "连接已断开，正在重连…",
+  "webConnectionOk": "已连接",
+  "webProbeSize": "探测体积",
+  "webProbing": "探测中…",
+  "webAddAndStart": "添加并开始",
+  "webProtocol": "协议",
+  "webProtocolAuto": "自动识别",
+  "webClose": "关闭",
+  "webSave": "保存",
+  "webSaving": "保存中…",
+  "webSettingsSaved": "设置已保存",
+  "webSaveSettings": "保存设置",
+  "webRemoteStatusUnknown": "状态未知",
+  "webConnectionFailed": "连接失败",
+  "webHttpError": "HTTP {code}",
+  "webCopied": "已复制",
+  "webCopyFailed": "复制失败",
+  "webBtFileSelection": "选择要下载的文件",
+  "webChunkMap": "分块进度",
+  "webDetailRefresh": "刷新",
+  "webNoSelection": "未选择任务",
+  "webLoading": "加载中…",
+  "webError": "错误",
+  "webSuccess": "成功",
+  "webTaskName": "名称",
+  "webTaskSpeed": "速度",
+  "webTaskEta": "剩余时间",
+  "webTaskProgress": "进度",
+  "webRemoveSelected": "删除所选任务",
+  "webBulkDeleteConfirm": "确定删除所选的 {count} 个任务吗？",
+  "webTaskAdded": "任务已添加",
+  "webAddTaskFailed": "添加任务失败",
+  "webTaskDeleted": "任务已删除",
+  "webSectionBasic": "基本信息",
+  "webSectionAuth": "认证与网络",
+  "webSectionBT": "BitTorrent 选项",
+  "webSectionRemote": "远程服务",
+  "webSectionAccount": "内置用户",
+  "webSectionOAuth": "OAuth 绑定",
+  "webSectionDisplay": "界面与行为",
+  "webLabelUrl": "URL",
+  "webLabelProtocol": "协议",
+  "webLabelPath": "路径",
+  "webLabelTotal": "总计",
+  "webLabelChunks": "分块数",
+  "webLabelMinChunk": "最小分块",
+  "webLabelResume": "断点续传",
+  "webLabelCreatedAt": "添加时间",
+  "webLabelCompletedAt": "完成时间",
+  "webLabelDigest": "校验值",
+  "webLabelLastModified": "最后修改",
+  "webLabelError": "错误",
+  "webBtNotActive": "任务未在运行，暂无种子详情",
+  "webTaskRedownloadConfirm": "重新下载会清除已下载进度并从头开始，确定继续？",
+  "webLabelETag": "ETag"
 }

@@ -10,7 +10,7 @@ const TaskDialog = (() => {
   'use strict';
 
   const PROTOCOLS = [
-    { value: '', labelKey: 'web.protocolAuto' },
+    { value: '', labelKey: 'webProtocolAuto' },
     { value: 'HTTP', label: 'HTTP' },
     { value: 'HTTPS', label: 'HTTPS' },
     { value: 'FTP', label: 'FTP' },
@@ -35,7 +35,7 @@ const TaskDialog = (() => {
   const BASIC_FIELDS = [
     { key: 'url', type: 'text', label: 'addTaskUrlLabel', placeholder: 'addTaskUrlPlaceholder', required: true, editable: false },
     { key: 'save_path', type: 'text', label: 'addTaskSavePathLabel' },
-    { key: 'protocol', type: 'select', label: 'web.protocol', options: PROTOCOLS, editable: false },
+    { key: 'protocol', type: 'select', label: 'webProtocol', options: PROTOCOLS, editable: false },
     { key: 'chunk_count', type: 'number', label: 'editTaskThreadsLabel', min: 1 },
     { key: 'priority', type: 'select', label: 'addTaskPriorityLabel', options: PRIORITIES },
     { key: 'group', type: 'text', label: 'addTaskGroupLabel', placeholder: 'addTaskGroupPlaceholder' },
@@ -179,9 +179,9 @@ const TaskDialog = (() => {
     const task = current || {};
 
     const groups = [];
-    groups.push({ legend: 'web.sectionBasic', fields: BASIC_FIELDS.filter((f) => isAdd || f.editable !== false) });
-    groups.push({ legend: 'web.sectionAuth', fields: AUTH_FIELDS });
-    groups.push({ legend: 'web.sectionBT', fields: BT_FIELDS.filter((f) => isAdd || f.key === 'bt_trackers') });
+    groups.push({ legend: 'webSectionBasic', fields: BASIC_FIELDS.filter((f) => isAdd || f.editable !== false) });
+    groups.push({ legend: 'webSectionAuth', fields: AUTH_FIELDS });
+    groups.push({ legend: 'webSectionBT', fields: BT_FIELDS.filter((f) => isAdd || f.key === 'bt_trackers') });
 
     groups.forEach((group) => {
       const box = UI.el('fieldset', {}, [UI.el('legend', { text: I18n.t(group.legend) })]);
@@ -197,7 +197,7 @@ const TaskDialog = (() => {
     if (isAdd) {
       // 探测体积：拿到总大小与（BT 的）文件清单，提交前先看一眼。
       const probeBtn = UI.el('button', {
-        type: 'button', class: 'btn', text: I18n.t('web.probeSize'),
+        type: 'button', class: 'btn', text: I18n.t('webProbeSize'),
         onclick: onProbe,
       });
       fieldsHost.appendChild(UI.el('div', { class: 'row' }, [UI.el('div'), UI.el('div', { class: 'control' }, [probeBtn])]));
@@ -215,7 +215,7 @@ const TaskDialog = (() => {
         type: 'submit', class: 'btn', value: 'add', text: I18n.t('addTaskAddOnly'),
       }));
       footHost.appendChild(UI.el('button', {
-        type: 'submit', class: 'btn primary', value: 'add-start', text: I18n.t('web.addAndStart'),
+        type: 'submit', class: 'btn primary', value: 'add-start', text: I18n.t('webAddAndStart'),
       }));
     } else {
       footHost.appendChild(UI.el('button', {
@@ -259,18 +259,18 @@ const TaskDialog = (() => {
       UI.toast(I18n.t('addTaskRequired'), 'bad');
       return;
     }
-    UI.toast(I18n.t('web.probing'));
+    UI.toast(I18n.t('webProbing'));
     try {
       const res = await API.call('probe', { url: url });
       const parts = [];
       if (res.total_size > 0) parts.push(UI.fmtBytes(res.total_size));
       if (res.filename) parts.push(res.filename);
-      UI.toast(parts.length ? parts.join(' · ') : I18n.t('web.success'));
+      UI.toast(parts.length ? parts.join(' · ') : I18n.t('webSuccess'));
       if (res.bt_files && res.bt_files.length) {
         renderBtFiles(res.bt_files);
       }
     } catch (e) {
-      UI.toast(e.message || I18n.t('web.error'), 'bad');
+      UI.toast(e.message || I18n.t('webError'), 'bad');
     }
   }
 
@@ -317,7 +317,7 @@ const TaskDialog = (() => {
     boxes.forEach((b) => b.box.addEventListener('change', sync));
 
     const box = UI.el('div', { class: 'row stack' }, [
-      UI.el('label', { text: I18n.t('web.btFileSelection') }),
+      UI.el('label', { text: I18n.t('webBtFileSelection') }),
       UI.el('div', { class: 'control' }, [toolbar, list]),
     ]);
     // 插到 BT 分组里（最后一个 fieldset）的末尾。
@@ -358,7 +358,7 @@ const TaskDialog = (() => {
         };
         Object.keys(schedule).forEach((k) => { payload[k] = schedule[k]; });
         await API.call('edit_task', payload);
-        UI.toast(I18n.t('web.success'));
+        UI.toast(I18n.t('webSuccess'));
       } else {
         const payload = {
           url: String(v.url).trim(),
@@ -379,13 +379,13 @@ const TaskDialog = (() => {
         if (action === 'add-start' && task && task.id) {
           await API.call('start', { id: task.id });
         }
-        UI.toast(I18n.t('web.taskAdded'));
+        UI.toast(I18n.t('webTaskAdded'));
       }
       submitResult = true;
       dlg.close();
       if (App && App.onTaskChanged) App.onTaskChanged();
     } catch (e) {
-      UI.toast(e.message || I18n.t('web.error'), 'bad');
+      UI.toast(e.message || I18n.t('webError'), 'bad');
     }
   }
 
@@ -450,7 +450,7 @@ const DetailDialog = (() => {
   async function copyLink() {
     if (!current) return;
     const ok = await UI.copyText(current.url || '');
-    UI.toast(ok ? I18n.t('web.copied') : I18n.t('web.copyFailed'), ok ? 'ok' : 'bad');
+    UI.toast(ok ? I18n.t('webCopied') : I18n.t('webCopyFailed'), ok ? 'ok' : 'bad');
   }
 
   async function runAction(action) {
@@ -459,7 +459,7 @@ const DetailDialog = (() => {
     if (action === 'redownload') {
       const choice = await UI.confirmDialog({
         title: I18n.t('taskRowActionRedownload'),
-        message: I18n.t('web.taskRedownloadConfirm'),
+        message: I18n.t('webTaskRedownloadConfirm'),
         buttons: [
           { value: 'cancel', label: I18n.t('commonCancel') },
           { value: 'ok', label: I18n.t('taskRowActionRedownload'), cls: 'danger' },
@@ -786,27 +786,27 @@ const DetailDialog = (() => {
     // 纯标签 + 值的两列布局：标签列不放 "状态: xxx" 这类整句文案；
     // BT 的速度/上下载量/分片在下方种子信息区展示，这里不重复铺一遍。
     const pairs = [
-      [I18n.t('web.labelUrl'), UI.el('span', { class: 'mono', text: task.url || '-' })],
-      [I18n.t('web.labelProtocol'), task.protocol || '-'],
-      [I18n.t('web.labelPath'), UI.el('span', { class: 'mono', text: task.save_path || '-' })],
+      [I18n.t('webLabelUrl'), UI.el('span', { class: 'mono', text: task.url || '-' })],
+      [I18n.t('webLabelProtocol'), task.protocol || '-'],
+      [I18n.t('webLabelPath'), UI.el('span', { class: 'mono', text: task.save_path || '-' })],
       [I18n.t('taskListHeaderStatus'), statusChip(task.status)],
     ];
     if (!bt) {
-      pairs.push([I18n.t('web.labelTotal'), task.total_size > 0 ? UI.fmtBytes(task.total_size) : I18n.t('taskRowSizeUnknown')]);
-      pairs.push([I18n.t('web.taskProgress'), progressText]);
+      pairs.push([I18n.t('webLabelTotal'), task.total_size > 0 ? UI.fmtBytes(task.total_size) : I18n.t('taskRowSizeUnknown')]);
+      pairs.push([I18n.t('webTaskProgress'), progressText]);
       if (task.status === 'Downloading') {
-        pairs.push([I18n.t('web.taskSpeed'), UI.fmtSpeed(currentSpeed)]);
-        pairs.push([I18n.t('web.taskEta'), task.eta_seconds > 0 ? UI.fmtDuration(task.eta_seconds) : I18n.t('taskRowEtaUnknown')]);
+        pairs.push([I18n.t('webTaskSpeed'), UI.fmtSpeed(currentSpeed)]);
+        pairs.push([I18n.t('webTaskEta'), task.eta_seconds > 0 ? UI.fmtDuration(task.eta_seconds) : I18n.t('taskRowEtaUnknown')]);
       }
-      pairs.push([I18n.t('web.labelChunks'), String(task.chunk_count || (task.chunk_progress || []).length || 0)]);
-      pairs.push([I18n.t('web.labelMinChunk'), task.min_chunk_size > 0 ? UI.fmtBytes(task.min_chunk_size) : '-']);
-      pairs.push([I18n.t('web.labelResume'), task.support_range ? I18n.t('detailsYes') : I18n.t('detailsNo')]);
-      if (task.digest) pairs.push([I18n.t('web.labelDigest'), task.digest_algorithm + ':' + task.digest]);
-      if (task.last_modified) pairs.push([I18n.t('web.labelLastModified'), task.last_modified]);
-      if (task.etag) pairs.push([I18n.t('web.labelETag'), task.etag]);
+      pairs.push([I18n.t('webLabelChunks'), String(task.chunk_count || (task.chunk_progress || []).length || 0)]);
+      pairs.push([I18n.t('webLabelMinChunk'), task.min_chunk_size > 0 ? UI.fmtBytes(task.min_chunk_size) : '-']);
+      pairs.push([I18n.t('webLabelResume'), task.support_range ? I18n.t('detailsYes') : I18n.t('detailsNo')]);
+      if (task.digest) pairs.push([I18n.t('webLabelDigest'), task.digest_algorithm + ':' + task.digest]);
+      if (task.last_modified) pairs.push([I18n.t('webLabelLastModified'), task.last_modified]);
+      if (task.etag) pairs.push([I18n.t('webLabelETag'), task.etag]);
     }
-    pairs.push([I18n.t('web.labelCreatedAt'), UI.fmtDateTime(task.created_at)]);
-    if (task.completed_at) pairs.push([I18n.t('web.labelCompletedAt'), UI.fmtDateTime(task.completed_at)]);
+    pairs.push([I18n.t('webLabelCreatedAt'), UI.fmtDateTime(task.created_at)]);
+    if (task.completed_at) pairs.push([I18n.t('webLabelCompletedAt'), UI.fmtDateTime(task.completed_at)]);
     if (task.group) pairs.push([I18n.t('addTaskGroupLabel'), task.group]);
     if (task.download_limit_kib) {
       pairs.push([I18n.t('addTaskDownloadLimitLabel'), task.download_limit_kib + ' ' + I18n.t('settingsDownloadLimitUnit')]);
@@ -815,14 +815,14 @@ const DetailDialog = (() => {
       pairs.push([I18n.t('addTaskUploadLimitLabel'), task.upload_limit_kib + ' ' + I18n.t('settingsDownloadLimitUnit')]);
     }
     if (task.error_message) {
-      pairs.push([I18n.t('web.labelError'), UI.el('span', { class: 'error-text', text: task.error_message })]);
+      pairs.push([I18n.t('webLabelError'), UI.el('span', { class: 'error-text', text: task.error_message })]);
     }
     frag.appendChild(kv(pairs));
 
     if (!bt) {
       const map = chunkMap(task);
       if (map) {
-        frag.appendChild(sectionTitle(I18n.t('web.chunkMap')));
+        frag.appendChild(sectionTitle(I18n.t('webChunkMap')));
         frag.appendChild(map);
       }
     }
@@ -927,7 +927,7 @@ const DetailDialog = (() => {
       if (current.status === 'Downloading' || current.status === 'Seeding') {
         renderBtMessage([I18n.t('commonError') + ': ' + e.message]);
       } else {
-        renderBtMessage([I18n.t('detailsBtStateInactive'), I18n.t('web.btNotActive')]);
+        renderBtMessage([I18n.t('detailsBtStateInactive'), I18n.t('webBtNotActive')]);
       }
     }
   }

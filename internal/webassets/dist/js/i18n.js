@@ -1,12 +1,12 @@
 /* =====================================================================
    i18n.js —— 语言包运行时
    ---------------------------------------------------------------------
-   语言包由 scripts/gen_web_locales.py 生成到 /locales/<lang>.json，
-   与桌面端共用同一套 key 命名空间，术语完全一致；仅 Web 端独有的文案
-   以 "web." 前缀开头。
+   语言包从 /locales/<lang>.json 加载，服务端直接返回共享的 locales/
+   （桌面端与 Web 端共用同一份源文件，不另存 Web 副本）；Web 端独有的
+   文案以 "web" 前缀开头（如 webAppTitle）。
 
    翻译在 HTML 上有两种挂法：
-     <span data-i18n="web.close"></span>                 —— 替换文本内容
+     <span data-i18n="webClose"></span>                 —— 替换文本内容
      <input data-i18n-attr="placeholder:addTaskUrlPlaceholder">
                                                        —— 替换属性（可写多条，
                                                           用分号分隔）

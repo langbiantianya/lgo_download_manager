@@ -651,6 +651,24 @@ CREATE INDEX IF NOT EXISTS idx_tasks_save_path    ON tasks(save_path ASC, id ASC
 	if err := s.addColumnIfMissing("settings", "remote_tls_key", `TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
+	// limit_enabled 控制是否应用全局限速配置。老库首次补列时按当前
+	// 已配置的限速（含历史 BT 独立限速）回填：旧版本没有开关，只要配置
+	// 了限速就是生效状态；没有配置则保持关闭。之后的启停只改这一列，
+	// 不动限速数值。
+	hadLimitEnabled, err := s.columnExists("settings", "limit_enabled")
+	if err != nil {
+		return fmt.Errorf("inspect settings.limit_enabled: %w", err)
+	}
+	if !hadLimitEnabled {
+		if err := s.addColumnIfMissing("settings", "limit_enabled", `INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+		if _, err := s.db.Exec(`UPDATE settings SET limit_enabled=1
+			WHERE id=1 AND (COALESCE(download_limit,0)>0 OR COALESCE(upload_limit,0)>0
+				OR COALESCE(bt_download_limit,0)>0 OR COALESCE(bt_upload_limit,0)>0)`); err != nil {
+			return err
+		}
+	}
 	// initialized 标记「这份设置已经被保存过一次」。
 	//
 	// settings 表要求恰好一行(id=1),LoadSettings 在库里没有行时会插入
@@ -1556,6 +1574,10 @@ type Settings struct {
 	ProxyBypass        string
 	ProxyAutoConfigURL string
 
+	// LimitEnabled 控制是否应用全局上下行限速配置；关闭时下面两个限速
+	// 数值仍原样保存，只是运行期不应用。
+	LimitEnabled bool
+
 	// DownloadLimitKiB 是全局下行限速（KiB/s）；0 表示不限速。所有下行
 	// 流量（HTTP/HTTPS/WebDAV/FTP 任务下载与 BT 下载）共享这一份预算，
 	// 合计不超过该值。BTDownloadLimitKiB / BTUploadLimitKiB 仅为旧版本
@@ -1966,6 +1988,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		proxyURL            string
 		proxyBypass         string
 		proxyPACURL         string
+		limitEnabled        int
 		downloadLimit       int
 		uploadLimit         int
 		lightMode           int
@@ -2020,8 +2043,8 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 	err := s.db.QueryRow(fmt.Sprintf(`SELECT default_save_dir, default_threads, min_chunk_size,
 		user_agent, cookies, ftp_passive, prealloc, task_sort,
 		COALESCE(proxy_mode, ''), COALESCE(proxy_url, ''), COALESCE(proxy_bypass, ''),
-		COALESCE(proxy_pac_url, ''), COALESCE(download_limit, 0),
-		COALESCE(upload_limit, 0),
+		COALESCE(proxy_pac_url, ''), COALESCE(limit_enabled, 0),
+		COALESCE(download_limit, 0), COALESCE(upload_limit, 0),
 		COALESCE(light_mode, 1),
 		COALESCE(max_concurrent, 0),
 		COALESCE(max_retries, 0),
@@ -2072,7 +2095,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		COALESCE(initialized, 0)
 		FROM settings WHERE id=1`, DefaultRemoteHost, DefaultRemotePort),
 	).Scan(&saveDir, &threads, &minChunk, &ua, &cookies, &passive, &prealloc, &taskSort,
-		&proxyMode, &proxyURL, &proxyBypass, &proxyPACURL, &downloadLimit, &uploadLimit,
+		&proxyMode, &proxyURL, &proxyBypass, &proxyPACURL, &limitEnabled, &downloadLimit, &uploadLimit,
 		&lightMode, &maxConc, &maxRetries, &stallTimeoutSec, &autoStart, &startMinimized, &resumeOnStartup, &confirmBeforeExit, &desktopNotify, &clipboardWatch, &postDownloadAction, &postDownloadScript, &logLevel, &language, &rpcTransport,
 		&btPort, &btMaxPeers, &btDlLimit, &btUlLimit, &btDHT, &btPEX, &btSeedRatio, &btSeedTimeLimit, &btMaxSeeding, &btMaxConcurrent, &btTrackers,
 		&btMaxUnverified, &btMaxPeerReq, &btPeersHigh,
@@ -2138,6 +2161,7 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		TaskSort:           TaskSort(taskSort),
 		ProxyMode:          mode,
 		ProxyAutoConfigURL: proxyPACURL,
+		LimitEnabled:       limitEnabled != 0,
 		DownloadLimitKiB:   downloadLimit,
 		UploadLimitKiB:     uploadLimit,
 		// light_mode 列缺省值为 1（轻量模式为新用户的默认）；
@@ -2213,7 +2237,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`INSERT INTO settings (id, default_save_dir, default_threads,
 		min_chunk_size, user_agent, cookies, ftp_passive, prealloc, task_sort,
-		proxy_mode, proxy_url, proxy_bypass, proxy_pac_url, download_limit, upload_limit,
+		proxy_mode, proxy_url, proxy_bypass, proxy_pac_url, limit_enabled, download_limit, upload_limit,
 		light_mode, max_concurrent, max_retries, stall_timeout_sec, auto_start, start_minimized,
 		language, rpc_transport, bt_port, bt_max_peers, bt_download_limit, bt_upload_limit,
 		bt_dht, bt_pex, bt_seeding, bt_seed_ratio, bt_seed_time_limit_min, bt_max_seeding, bt_max_concurrent, bt_trackers,
@@ -2226,7 +2250,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		remote_enabled, remote_mode, remote_host, remote_port, remote_static_dir,
 		remote_tls_cert, remote_tls_key, remote_oauth_config,
 		initialized)
-	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+	VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT(id) DO UPDATE SET
 			default_save_dir=excluded.default_save_dir,
 			default_threads=excluded.default_threads,
@@ -2240,6 +2264,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 			proxy_url=excluded.proxy_url,
 			proxy_bypass=excluded.proxy_bypass,
 			proxy_pac_url=excluded.proxy_pac_url,
+			limit_enabled=excluded.limit_enabled,
 			download_limit=excluded.download_limit,
 			upload_limit=excluded.upload_limit,
 			light_mode=excluded.light_mode,
@@ -2295,7 +2320,7 @@ func (s *Store) SaveSettings(s2 Settings) error {
 		s2.UserAgent, s2.Cookies, boolToInt(s2.FTPPassive), boolToInt(s2.Prealloc),
 		string(s2.TaskSort),
 		string(protocol.ProxyMode(s2.ProxyMode).String()), s2.ProxyURL, s2.ProxyBypass,
-		s2.ProxyAutoConfigURL, s2.DownloadLimitKiB, s2.UploadLimitKiB,
+		s2.ProxyAutoConfigURL, boolToInt(s2.LimitEnabled), s2.DownloadLimitKiB, s2.UploadLimitKiB,
 		boolToInt(s2.LightMode),
 		s2.MaxConcurrent,
 		s2.MaxRetries,

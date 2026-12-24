@@ -201,7 +201,7 @@
   "trayMenuResumeAll": "Resume All",
   "trayMenuResumeAllTooltip": "Resume all paused tasks",
   "trayMenuLimit": "Enable speed limit",
-  "trayMenuLimitTooltip": "Toggle between the default limit (1 MiB/s) and unlimited",
+  "trayMenuLimitTooltip": "Apply or pause the configured global download and upload limits (values are kept)",
   "trayMenuSettings": "Settings",
   "trayMenuSettingsTooltip": "Open settings",
   "trayMenuQuit": "Quit",
@@ -494,7 +494,13 @@
   "settingsRemoteOAuthCallbackHint": "Set the redirect URI in your OAuth provider console to: {url}",
   "settingsRemoteOAuthIssuerRequired": "Enabling OAuth requires an Issuer URL or all three custom endpoints",
   "settingsRemoteOAuthClientIDRequired": "Enabling OAuth requires a Client ID",
-  "@settingsRemoteOAuthCallbackHint": {"placeholders": {"url": {"type": "String"}}},
+  "@settingsRemoteOAuthCallbackHint": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
   "settingsRemoteBindingsLabel": "OAuth bindings",
   "settingsRemoteBindingNone": "No bindings",
   "settingsRemoteUnbindBtn": "Unbind",
@@ -502,11 +508,100 @@
   "settingsRemoteTrustProxyDisabled": "Reverse proxy trust disabled (needs --remote-trust-proxy)",
   "settingsRemoteNonLoopbackConfirmTitle": "Bind to a non-loopback address?",
   "settingsRemoteNonLoopbackConfirmMessage": "This exposes the remote service to the network. Configure the built-in user first, and make sure a trusted reverse proxy or TLS is in front.",
-  "@settingsRemotePortBusy": {"placeholders": {"port": {"type": "String"}}},
-  "@settingsRemoteUserConfigured": {"placeholders": {"user": {"type": "String"}}},
-  "@settingsRemoteStatusRunning": {"placeholders": {"addr": {"type": "String"}}},
+  "@settingsRemotePortBusy": {
+    "placeholders": {
+      "port": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsRemoteUserConfigured": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsRemoteStatusRunning": {
+    "placeholders": {
+      "addr": {
+        "type": "String"
+      }
+    }
+  },
   "settingsRemoteStaticDirHint": "Leave empty to serve the bundled web assets; otherwise the directory must be an absolute path that exists and is not a system directory. Extension-less paths that match no file fall back to index.html (for SPA routing).",
   "settingsRemoteTLSCertLabel": "TLS certificate file (PEM)",
   "settingsRemoteTLSKeyLabel": "TLS private key file (PEM)",
-  "settingsRemoteTLSHint": "HTTPS (TLS 1.2+) is enabled when both certificate and key are set; leave both empty for plain HTTP. Saving hot-restarts the listener."
+  "settingsRemoteTLSHint": "HTTPS (TLS 1.2+) is enabled when both certificate and key are set; leave both empty for plain HTTP. Saving hot-restarts the listener.",
+  "webAppTitle": "LGDM Remote",
+  "webLoginTitle": "Sign in",
+  "webLoginSubtitle": "Sign in with your remote service account",
+  "webUsername": "Username",
+  "webPassword": "Password",
+  "webRememberMe": "Remember me",
+  "webLoginBtn": "Sign in",
+  "webLoggingIn": "Signing in…",
+  "webOauthLogin": "Sign in with {provider}",
+  "webSessionExpired": "Your session has expired, please sign in again",
+  "webLogout": "Sign out",
+  "webLoggedInAs": "Signed in as {user}",
+  "webTheme": "Theme",
+  "webThemeAuto": "System",
+  "webThemeLight": "Light",
+  "webThemeDark": "Dark",
+  "webConnectionLost": "Connection lost, reconnecting…",
+  "webConnectionOk": "Connected",
+  "webProbeSize": "Probe size",
+  "webProbing": "Probing…",
+  "webAddAndStart": "Add and start",
+  "webProtocol": "Protocol",
+  "webProtocolAuto": "Auto detect",
+  "webClose": "Close",
+  "webSave": "Save",
+  "webSaving": "Saving…",
+  "webSettingsSaved": "Settings saved",
+  "webSaveSettings": "Save settings",
+  "webRemoteStatusUnknown": "Status unknown",
+  "webConnectionFailed": "Connection failed",
+  "webHttpError": "HTTP {code}",
+  "webCopied": "Copied",
+  "webCopyFailed": "Copy failed",
+  "webBtFileSelection": "Select files to download",
+  "webChunkMap": "Chunk progress",
+  "webDetailRefresh": "Refresh",
+  "webNoSelection": "No task selected",
+  "webLoading": "Loading…",
+  "webError": "Error",
+  "webSuccess": "Success",
+  "webTaskName": "Name",
+  "webTaskSpeed": "Speed",
+  "webTaskEta": "Remaining",
+  "webTaskProgress": "Progress",
+  "webRemoveSelected": "Delete selected tasks",
+  "webBulkDeleteConfirm": "Delete {count} selected task(s)?",
+  "webTaskAdded": "Task added",
+  "webAddTaskFailed": "Failed to add task",
+  "webTaskDeleted": "Task deleted",
+  "webSectionBasic": "Basics",
+  "webSectionAuth": "Authentication & Network",
+  "webSectionBT": "BitTorrent Options",
+  "webSectionRemote": "Remote Service",
+  "webSectionAccount": "Built-in User",
+  "webSectionOAuth": "OAuth Bindings",
+  "webSectionDisplay": "Interface & Behavior",
+  "webLabelUrl": "URL",
+  "webLabelProtocol": "Protocol",
+  "webLabelPath": "Path",
+  "webLabelTotal": "Total",
+  "webLabelChunks": "Chunks",
+  "webLabelMinChunk": "Min chunk",
+  "webLabelResume": "Resume",
+  "webLabelCreatedAt": "Added",
+  "webLabelCompletedAt": "Completed",
+  "webLabelDigest": "Checksum",
+  "webLabelLastModified": "Last modified",
+  "webLabelError": "Error",
+  "webBtNotActive": "Task is not running — no torrent details available",
+  "webTaskRedownloadConfirm": "Re-downloading will erase downloaded progress and start over. Continue?",
+  "webLabelETag": "ETag"
 }

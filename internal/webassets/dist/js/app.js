@@ -91,7 +91,7 @@ const App = (() => {
     API.onUnauthorized(() => {
       stopStream();
       showLogin();
-      UI.toast(I18n.t('web.sessionExpired'), 'bad');
+      UI.toast(I18n.t('webSessionExpired'), 'bad');
     });
 
     if (API.loadToken()) {
@@ -134,7 +134,7 @@ const App = (() => {
   // 写过一次，不跟着语言变化更新。
   function updateUserMenuName() {
     const node = UI.$('user-menu-name');
-    if (node) node.textContent = I18n.t('web.loggedInAs', { user: (user && user.username) || '' });
+    if (node) node.textContent = I18n.t('webLoggedInAs', { user: (user && user.username) || '' });
   }
 
   // syncLanguageFromServer 让界面语言跟着服务端设置走——语言是整个
@@ -169,12 +169,12 @@ const App = (() => {
     document.documentElement.dataset.theme = theme;
     const btn = UI.$('btn-theme');
     if (btn) {
-      const label = theme === 'auto' ? I18n.t('web.themeAuto')
-        : (theme === 'light' ? I18n.t('web.themeLight') : I18n.t('web.themeDark'));
+      const label = theme === 'auto' ? I18n.t('webThemeAuto')
+        : (theme === 'light' ? I18n.t('webThemeLight') : I18n.t('webThemeDark'));
       UI.clear(btn);
       const svg = ICONS.svg(theme === 'auto' ? 'monitor' : (theme === 'light' ? 'sun' : 'moon'));
       if (svg) btn.appendChild(svg);
-      btn.title = I18n.t('web.theme') + ': ' + label;
+      btn.title = I18n.t('webTheme') + ': ' + label;
     }
   }
 
@@ -403,7 +403,7 @@ const App = (() => {
     }
 
     btn.disabled = true;
-    btn.textContent = I18n.t('web.loggingIn');
+    btn.textContent = I18n.t('webLoggingIn');
     errBox.hidden = true;
     try {
       const res = await API.login(username, password);
@@ -416,7 +416,7 @@ const App = (() => {
       errBox.hidden = false;
     } finally {
       btn.disabled = false;
-      btn.textContent = I18n.t('web.loginBtn');
+      btn.textContent = I18n.t('webLoginBtn');
     }
   }
 
@@ -443,7 +443,7 @@ const App = (() => {
         btn.hidden = true;
         return;
       }
-      btn.textContent = I18n.t('web.oauthLogin', { provider: provider });
+      btn.textContent = I18n.t('webOauthLogin', { provider: provider });
       btn.hidden = false;
       btn.onclick = async () => {
         try {
@@ -704,7 +704,7 @@ const App = (() => {
           // 重新下载 = 清零进度 + 重新开始，会抹掉已落盘进度，先确认。
           const choice = await UI.confirmDialog({
             title: I18n.t('taskRowActionRedownload'),
-            message: I18n.t('web.taskRedownloadConfirm'),
+            message: I18n.t('webTaskRedownloadConfirm'),
             buttons: [
               { value: 'cancel', label: I18n.t('commonCancel') },
               { value: 'ok', label: I18n.t('taskRowActionRedownload'), cls: 'danger' },
@@ -739,7 +739,7 @@ const App = (() => {
     });
     if (choice === 'cancel' || choice === null) return;
     await API.call('delete', { id: t.id, delete_files: choice === 'files' });
-    UI.toast(I18n.t('web.taskDeleted'));
+    UI.toast(I18n.t('webTaskDeleted'));
     await loadTasks();
   }
 
@@ -856,7 +856,7 @@ const App = (() => {
     connOk = !!ok;
     const node = UI.$('conn-state');
     node.classList.toggle('off', !ok);
-    node.textContent = ok ? I18n.t('web.connectionOk') : I18n.t('web.connectionLost');
+    node.textContent = ok ? I18n.t('webConnectionOk') : I18n.t('webConnectionLost');
   }
 
   // ------------------------------------------------------------ 磁盘占用

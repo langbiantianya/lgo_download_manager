@@ -129,6 +129,33 @@ func TestSettingsPageVisualDump(t *testing.T) {
 	dump("settings")
 }
 
+type freshSettingsSvc struct {
+	nopClient
+	settings api.Settings
+}
+
+func (f freshSettingsSvc) GetSettings() (api.Settings, error) { return f.settings, nil }
+
+// TestOpenSettingsRefreshesFromService 验证打开设置页前会重新拉取业务侧
+// 设置：托盘菜单等外部入口改过的限速状态不能在设置页里显示旧值。
+func TestOpenSettingsRefreshesFromService(t *testing.T) {
+	settingsTestSettings(t, api.Settings{DefaultSaveDir: "/tmp"})
+	m := newShellOnlyMainWindow(t)
+	m.svc = freshSettingsSvc{settings: api.Settings{
+		DefaultSaveDir:   "/tmp",
+		DownloadLimitKiB: 1024,
+		UploadLimitKiB:   1024,
+	}}
+	m.openSettings()
+	if !m.settingsPage.Peek() {
+		t.Fatal("openSettings 应切到设置页")
+	}
+	if GlobalSettings.DownloadLimitKiB != 1024 || GlobalSettings.UploadLimitKiB != 1024 {
+		t.Fatalf("GlobalSettings = %d/%d, want 1024/1024",
+			GlobalSettings.DownloadLimitKiB, GlobalSettings.UploadLimitKiB)
+	}
+}
+
 // TestShowSettingsFromTray 验证托盘「设置」入口会切到设置页。
 func TestShowSettingsFromTray(t *testing.T) {
 	m := newShellOnlyMainWindow(t)

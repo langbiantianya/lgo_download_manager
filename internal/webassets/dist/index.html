@@ -18,27 +18,27 @@
 <section id="view-login" class="login-view" hidden>
   <form class="login-card" id="login-form" autocomplete="on">
     <div class="login-mark" aria-hidden="true">&#8595;</div>
-    <h1 class="login-title" data-i18n="web.loginTitle">登录</h1>
-    <p class="login-sub" data-i18n="web.loginSubtitle"></p>
+    <h1 class="login-title" data-i18n="webLoginTitle">登录</h1>
+    <p class="login-sub" data-i18n="webLoginSubtitle"></p>
 
     <label class="field">
-      <span class="field-label" data-i18n="web.username"></span>
+      <span class="field-label" data-i18n="webUsername"></span>
       <input id="login-username" name="username" type="text" autocomplete="username" required>
     </label>
     <label class="field">
-      <span class="field-label" data-i18n="web.password"></span>
+      <span class="field-label" data-i18n="webPassword"></span>
       <input id="login-password" name="password" type="password" autocomplete="current-password" required>
     </label>
 
     <p id="login-error" class="login-error" role="alert" hidden></p>
 
-    <button class="btn primary block" id="login-submit" type="submit" data-i18n="web.loginBtn"></button>
+    <button class="btn primary block" id="login-submit" type="submit" data-i18n="webLoginBtn"></button>
     <button class="btn block oauth" id="login-oauth" type="button" hidden></button>
 
     <div class="login-foot">
       <label class="checkline">
         <input type="checkbox" id="login-remember" checked>
-        <span data-i18n="web.rememberMe"></span>
+        <span data-i18n="webRememberMe"></span>
       </label>
       <select id="login-lang" class="lang-mini" aria-label="language"></select>
     </div>
@@ -52,7 +52,7 @@
   <header class="topbar">
     <button class="icon-btn only-narrow" id="btn-sidebar" type="button" aria-label="menu"></button>
     <div class="brand">
-      <span class="brand-text" data-i18n="web.appTitle"></span>
+      <span class="brand-text" data-i18n="webAppTitle"></span>
     </div>
 
     <div class="tb-actions" id="tb-actions"></div>
@@ -72,7 +72,7 @@
         <button class="icon-btn" id="btn-user" type="button" aria-haspopup="true" aria-expanded="false"></button>
         <div class="menu" id="user-menu" hidden>
           <div class="menu-head" id="user-menu-name"></div>
-          <button class="menu-item" id="btn-logout" type="button" data-i18n="web.logout"></button>
+          <button class="menu-item" id="btn-logout" type="button" data-i18n="webLogout"></button>
         </div>
       </div>
     </div>
@@ -98,9 +98,9 @@
             <tr>
               <th class="col-name" data-i18n="taskListHeaderName"></th>
               <th class="col-size" data-i18n="taskListHeaderSize"></th>
-              <th class="col-progress" data-i18n="web.taskProgress"></th>
-              <th class="col-speed" data-i18n="web.taskSpeed"></th>
-              <th class="col-eta" data-i18n="web.taskEta"></th>
+              <th class="col-progress" data-i18n="webTaskProgress"></th>
+              <th class="col-speed" data-i18n="webTaskSpeed"></th>
+              <th class="col-eta" data-i18n="webTaskEta"></th>
               <th class="col-status" data-i18n="taskListHeaderStatus"></th>
               <th class="col-actions"></th>
             </tr>
@@ -136,7 +136,7 @@
     <div class="tb-spacer"></div>
     <div class="topbar-right">
       <button class="btn" id="btn-settings-reset" type="button" data-i18n="settingsResetDefaultsBtn"></button>
-      <button class="btn primary" id="btn-settings-save" type="button" data-i18n="web.saveSettings"></button>
+      <button class="btn primary" id="btn-settings-save" type="button" data-i18n="webSaveSettings"></button>
     </div>
   </header>
   <div class="settings-body">
@@ -163,8 +163,8 @@
     <h2 class="dlg-title" id="detail-title"></h2>
     <div class="dlg-body" id="detail-body"></div>
     <footer class="dlg-foot">
-      <button class="btn" id="btn-detail-refresh" type="button" data-i18n="web.detailRefresh"></button>
-      <button class="btn primary" id="btn-detail-close" type="button" data-i18n="web.close"></button>
+      <button class="btn" id="btn-detail-refresh" type="button" data-i18n="webDetailRefresh"></button>
+      <button class="btn primary" id="btn-detail-close" type="button" data-i18n="webClose"></button>
     </footer>
   </div>
 </dialog>

@@ -42,6 +42,7 @@
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
+| Enable speed limit | `false` | 与托盘菜单「启用限速」同义的开关：只决定是否应用已配置的全局上下行限速（关闭时配置数值仍持久化保留，运行期按不限速处理） |
 | Download limit | 0（不限） | 全局下行限速，KiB/s；HTTP/HTTPS/WebDAV/FTP 与 BT 下载共享 |
 | Upload limit | 0（不限） | 全局上行限速，KiB/s；BT 上传/做种共享，与下行彼此独立 |
 | Bandwidth broker | `true` | 启用自适应加权分配、优先级/SRTF 偏置与时段表 |

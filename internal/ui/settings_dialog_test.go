@@ -185,6 +185,79 @@ func TestBuildSettingsContent_BTConcurrencyTogether(t *testing.T) {
 	}
 }
 
+// limitSwitchChecked 从无障碍树读取设置页「启用限速」开关的勾选状态。
+// Field 的标签是独立文本节点，tester.Checked 会先命中文本而不是开关。
+func limitSwitchChecked(t *testing.T, tt *ui.Tester) bool {
+	t.Helper()
+	info, ok := tt.AccessByRole(ui.RoleSwitch, locales.TrayMenuLimit())
+	if !ok {
+		t.Fatalf("找不到启用限速开关，现有无障碍节点: %+v", tt.AccessAll())
+	}
+	return info.Checked
+}
+
+// TestSettingsLimitSwitchMatchesTray 验证设置页的「启用限速」开关只切换
+// 是否应用限速配置：开启/关闭都不改动上下行限速数值，且每次只落盘一次。
+func TestSettingsLimitSwitchMatchesTray(t *testing.T) {
+	settingsTestLocale(t, "en")
+	settingsTestSettings(t, api.Settings{
+		DefaultSaveDir:   "/tmp",
+		LimitEnabled:     false,
+		DownloadLimitKiB: 500,
+		UploadLimitKiB:   200,
+	})
+	svc := &recordingSvc{}
+	tt := ui.NewTester(func() { buildSettingsContent(svc, nil, nil, nil) }, 1000, 1200)
+	tt.Frame()
+	if err := tt.Click(locales.SettingsTabLimit()); err != nil {
+		t.Fatalf("click limit tab: %v", err)
+	}
+	tt.Frame()
+	if limitSwitchChecked(t, tt) {
+		t.Fatal("LimitEnabled=false 时开关应为未勾选")
+	}
+
+	// 开启限速：保留已配置的数值不变，只打开开关。
+	if err := tt.Click(locales.TrayMenuLimit()); err != nil {
+		t.Fatalf("click limit switch on: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !GlobalSettings.LimitEnabled {
+		t.Fatal("开启限速后 LimitEnabled 应为 true")
+	}
+	if GlobalSettings.DownloadLimitKiB != 500 || GlobalSettings.UploadLimitKiB != 200 {
+		t.Fatalf("开关不应改动限速配置: %d/%d, want 500/200",
+			GlobalSettings.DownloadLimitKiB, GlobalSettings.UploadLimitKiB)
+	}
+	if got := svc.saved.Load(); got != 1 {
+		t.Fatalf("SaveSettings calls = %d, want 1", got)
+	}
+	if !limitSwitchChecked(t, tt) {
+		t.Fatal("开启后开关应勾选")
+	}
+
+	// 关闭限速：数值仍保留，只关闭开关。
+	if err := tt.Click(locales.TrayMenuLimit()); err != nil {
+		t.Fatalf("click limit switch off: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if GlobalSettings.LimitEnabled {
+		t.Fatal("关闭限速后 LimitEnabled 应为 false")
+	}
+	if GlobalSettings.DownloadLimitKiB != 500 || GlobalSettings.UploadLimitKiB != 200 {
+		t.Fatalf("关闭开关不应清零限速配置: %d/%d, want 500/200",
+			GlobalSettings.DownloadLimitKiB, GlobalSettings.UploadLimitKiB)
+	}
+	if got := svc.saved.Load(); got != 2 {
+		t.Fatalf("SaveSettings calls = %d, want 2", got)
+	}
+	if limitSwitchChecked(t, tt) {
+		t.Fatal("关闭后开关应取消勾选")
+	}
+}
+
 // TestSaveDirEntryRejectsEmpty 回归测试:下载目录输入框不接受空值。
 //
 // 空目录会让业务进程拿不到有效保存位置,所以清空输入时必须弹回上一个

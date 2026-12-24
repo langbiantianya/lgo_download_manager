@@ -112,6 +112,24 @@ func TestNewMenu_NilCallbacksDoNotPanic(t *testing.T) {
 	}
 }
 
+// TestSyncLimitEnabledUpdatesCheckbox 验证设置保存后能就地同步托盘
+// 复选框状态，不必重建菜单。
+func TestSyncLimitEnabledUpdatesCheckbox(t *testing.T) {
+	saved := limitItem
+	it := &mygo.MenuItem{ID: "toggle-limit", Type: mygo.MenuItemCheckbox}
+	limitItem = it
+	defer func() { limitItem = saved }()
+
+	SyncLimitEnabled(true)
+	if !it.IsChecked() {
+		t.Fatal("SyncLimitEnabled(true) 后复选框应勾选")
+	}
+	SyncLimitEnabled(false)
+	if it.IsChecked() {
+		t.Fatal("SyncLimitEnabled(false) 后复选框应取消勾选")
+	}
+}
+
 // TestReload_BeforeStartIsNoop 托盘就绪前 Reload 必须静默返回：
 // 首启早期语言可能先于托盘设置好，此时没有可改的对象。
 func TestReload_BeforeStartIsNoop(t *testing.T) {

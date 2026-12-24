@@ -22,6 +22,7 @@ func TestBandwidthConfigFromMapsSettings(t *testing.T) {
 	s := store.Settings{
 		AdaptiveEnabled:           true,
 		BandwidthBroker:           true,
+		LimitEnabled:              true,
 		DownloadLimitKiB:          512,
 		UploadLimitKiB:            256,
 		BTDownloadLimitKiB:        100,
@@ -55,6 +56,24 @@ func TestBandwidthConfigFromMapsSettings(t *testing.T) {
 	}
 	if len(cfg.Schedule) != 1 || cfg.Schedule[0].StartHour != 22 || cfg.Schedule[0].LimitKiB != 256 {
 		t.Errorf("时段表未解析: %+v", cfg.Schedule)
+	}
+
+	// 限速开关关闭时，即使配置了上下行限速与时段表也不应用：有效限速为 0，
+	// 时段表同样不下发（否则命中时段仍会覆盖出限速）。
+	disabled := s
+	disabled.LimitEnabled = false
+	if got := EffectiveGlobalDownloadLimitKiB(disabled); got != 0 {
+		t.Errorf("关闭限速后下行生效值 = %d, want 0", got)
+	}
+	if got := EffectiveGlobalUploadLimitKiB(disabled); got != 0 {
+		t.Errorf("关闭限速后上行生效值 = %d, want 0", got)
+	}
+	disabledCfg := BandwidthConfigFrom(disabled)
+	if disabledCfg.DownloadLimitKiB != 0 || disabledCfg.UploadLimitKiB != 0 || len(disabledCfg.Schedule) != 0 {
+		t.Errorf("关闭限速后带宽配置仍应用了限速: %+v", disabledCfg)
+	}
+	if disabled.DownloadLimitKiB != 512 || disabled.UploadLimitKiB != 256 || disabled.BandwidthSchedule == "" {
+		t.Fatal("关闭限速不应改动已持久化配置")
 	}
 
 	// 任一总开关关闭，预算器都关闭。

@@ -155,6 +155,7 @@ func TestSettingsRoundtripPACAndDownloadLimit(t *testing.T) {
 	want := Settings{
 		DefaultSaveDir:     "/tmp/downloads",
 		ProxyAutoConfigURL: "http://config.example/proxy.pac",
+		LimitEnabled:       true,
 		DownloadLimitKiB:   4096,
 		UploadLimitKiB:     1024,
 	}
@@ -166,6 +167,7 @@ func TestSettingsRoundtripPACAndDownloadLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.ProxyAutoConfigURL != want.ProxyAutoConfigURL ||
+		got.LimitEnabled != want.LimitEnabled ||
 		got.DownloadLimitKiB != want.DownloadLimitKiB ||
 		got.UploadLimitKiB != want.UploadLimitKiB {
 		t.Fatalf("advanced settings = %q / %d / %d",
@@ -389,15 +391,15 @@ func TestSettingsRoundtrip(t *testing.T) {
 
 	// 保存完整 settings 后重新打开 DB。
 	want := Settings{
-		DefaultSaveDir:  "/tmp/dl",
-		DefaultThreads:  8,
-		MinChunkSize:    4 * (1 << 20),
-		UserAgent:       "curl/8.0",
-		Cookies:         "k=v",
-		FTPPassive:      false,
-		Prealloc:        true,
-		TaskSort:        SortNameAsc,
-		MaxConcurrent:   5,
+		DefaultSaveDir:     "/tmp/dl",
+		DefaultThreads:     8,
+		MinChunkSize:       4 * (1 << 20),
+		UserAgent:          "curl/8.0",
+		Cookies:            "k=v",
+		FTPPassive:         false,
+		Prealloc:           true,
+		TaskSort:           SortNameAsc,
+		MaxConcurrent:      5,
 		MaxRetries:         5,
 		StallTimeoutSec:    120,
 		PostDownloadAction: "run_script",
@@ -537,6 +539,73 @@ func TestSettingsBittorrentRoundtrip(t *testing.T) {
 		t.Errorf("bt memory params = %d/%d/%d, want %d/%d/%d",
 			got.BTMaxUnverifiedMiB, got.BTMaxPeerReqKiB, got.BTPeersHighWater,
 			want.BTMaxUnverifiedMiB, want.BTMaxPeerReqKiB, want.BTPeersHighWater)
+	}
+}
+
+// TestSettingsLimitEnabledMigration 验证旧库补 limit_enabled 列时的回填：
+// 旧版本没有开关，已配置限速（含历史 BT 独立限速）即为生效状态；未配置
+// 则保持关闭。限速数值本身不被迁移改动。
+func TestSettingsLimitEnabledMigration(t *testing.T) {
+	cases := []struct {
+		name         string
+		down, up     int
+		btDown, btUp int
+		want         bool
+	}{
+		{"download limit active", 500, 0, 0, 0, true},
+		{"upload limit active", 0, 200, 0, 0, true},
+		{"legacy bt limit active", 0, 0, 300, 50, true},
+		{"no limits", 0, 0, 0, 0, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "legacy.db")
+			raw, err := sql.Open("sqlite", "file:"+path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := raw.Exec(`CREATE TABLE settings (
+				id INTEGER PRIMARY KEY CHECK (id=1),
+				default_save_dir TEXT NOT NULL DEFAULT '',
+				default_threads INTEGER NOT NULL DEFAULT 4,
+				min_chunk_size INTEGER NOT NULL DEFAULT 1048576,
+				user_agent TEXT NOT NULL DEFAULT '',
+				cookies TEXT NOT NULL DEFAULT '',
+				ftp_passive INTEGER NOT NULL DEFAULT 1,
+				prealloc INTEGER NOT NULL DEFAULT 1,
+				max_concurrent INTEGER NOT NULL DEFAULT 0,
+				log_level TEXT NOT NULL DEFAULT 'info',
+				download_limit INTEGER NOT NULL DEFAULT 0,
+				upload_limit INTEGER NOT NULL DEFAULT 0,
+				bt_download_limit INTEGER NOT NULL DEFAULT 0,
+				bt_upload_limit INTEGER NOT NULL DEFAULT 0
+			);
+			INSERT INTO settings (id, download_limit, upload_limit, bt_download_limit, bt_upload_limit)
+			VALUES (1, ?, ?, ?, ?);`, tc.down, tc.up, tc.btDown, tc.btUp); err != nil {
+				raw.Close()
+				t.Fatal(err)
+			}
+			if err := raw.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			s, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			got, err := s.LoadSettings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.LimitEnabled != tc.want {
+				t.Errorf("LimitEnabled = %v, want %v", got.LimitEnabled, tc.want)
+			}
+			if got.DownloadLimitKiB != tc.down || got.UploadLimitKiB != tc.up ||
+				got.BTDownloadLimitKiB != tc.btDown || got.BTUploadLimitKiB != tc.btUp {
+				t.Errorf("migration changed limit values: %+v", got)
+			}
+		})
 	}
 }
 

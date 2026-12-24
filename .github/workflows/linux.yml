@@ -156,31 +156,6 @@ jobs:
             exit 1
           fi
 
-  web-locale-sync:
-    name: web frontend locale packs are up to date
-    runs-on: ubuntu-24.04
-    steps:
-      - name: checkout
-        uses: actions/checkout@v4
-
-      - name: setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      # internal/webassets/dist/locales/ 是**生成物**（入库），源文件有两处：
-      # locales/（桌面端 mygo 语言包）与 internal/webassets/webi18n/（仅 Web
-      # 端独有的文案）。改了源文件却忘了重新生成，界面就会少一种语言——
-      # 少语言时前端静默回落到源语言，测试很难发现，这里把它变成红灯。
-      - name: regenerate and diff
-        run: |
-          set -euo pipefail
-          python3 scripts/gen_web_locales.py
-          if ! git diff --exit-code --stat internal/webassets/dist/locales; then
-            echo "::error::Web 语言包与源文件不同步，请运行 python3 scripts/gen_web_locales.py 后提交生成物"
-            exit 1
-          fi
-
   flatpak-x86_64:
     name: flatpak x86_64
     runs-on: ubuntu-24.04

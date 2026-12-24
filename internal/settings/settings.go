@@ -165,6 +165,9 @@ func applyDefaults(s *store.Settings) {
 	// 之后每次启动沿用;不限速、DHT/PEX 开启(磁力链接没有 tracker
 	// 时几乎只能靠它们找 peer)、分享率 2、同时做种 2 条、BT 同时下载 2 个。
 	s.BTPort = pickBTPort()
+	// 首次运行不启用限速（上下行配置默认均为 0）；用户设置限速数值并
+	// 打开开关后才应用。
+	s.LimitEnabled = false
 	s.BTMaxPeers = store.DefaultBTMaxPeers
 	s.BTDownloadLimitKiB = 0
 	s.BTUploadLimitKiB = 0

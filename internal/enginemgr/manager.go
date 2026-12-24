@@ -396,7 +396,23 @@ func (m *Manager) Call(ctx context.Context, method string, in, out any) error {
 		if !ok {
 			return fmt.Errorf("enginemgr: get_settings 结果类型不对")
 		}
-		*res = m.Settings()
+		// 直接向引擎要最新快照，而不是只回托盘缓存：远程 Web 端保存在
+		// 引擎进程里的设置变更不会经过托盘，托盘缓存在那之后可能是旧的。
+		var cur api.Settings
+		if err := m.doCall(ctx, func(c rpc.Client) error {
+			s, err := c.GetSettings()
+			if err != nil {
+				return err
+			}
+			cur = s
+			return nil
+		}); err != nil {
+			return err
+		}
+		if cur != m.Settings() {
+			m.updateSettings(cur)
+		}
+		*res = cur
 		return nil
 
 	case api.MethodSaveSettings:

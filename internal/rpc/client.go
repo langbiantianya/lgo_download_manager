@@ -38,6 +38,9 @@ type Client interface {
 	Probe(url string) (*api.ProbeResult, error)
 	BTTaskDetail(taskID string) (*api.BTDetail, error)
 	Settings() api.Settings
+	// GetSettings 从业务侧重新拉取权威设置并刷新本地缓存，用于在外部
+	// 修改设置（例如托盘限速开关）后打开设置页时拿到最新值。
+	GetSettings() (api.Settings, error)
 	SaveSettings(s api.Settings) error
 	ResetSettings() (api.Settings, error)
 	ResetSourceProfiles() error
@@ -455,6 +458,18 @@ func (c *client) Settings() api.Settings {
 	c.settingsMu.Lock()
 	defer c.settingsMu.Unlock()
 	return c.settings
+}
+
+// GetSettings 从业务侧重新拉取权威设置并更新本地缓存。
+func (c *client) GetSettings() (api.Settings, error) {
+	var out api.Settings
+	if err := c.call(c.session(), api.MethodGetSettings, &api.Empty{}, &out); err != nil {
+		return api.Settings{}, err
+	}
+	c.settingsMu.Lock()
+	c.settings = out
+	c.settingsMu.Unlock()
+	return out, nil
 }
 
 // SaveSettings 持久化设置。

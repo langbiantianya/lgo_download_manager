@@ -19,10 +19,11 @@ import (
 
 // fakeTransport 是用于测试共享客户端行为的假传输。
 type fakeTransport struct {
-	calls   []string
-	events  chan api.Message
-	failErr error
-	closed  bool
+	calls    []string
+	events   chan api.Message
+	failErr  error
+	closed   bool
+	settings api.Settings
 }
 
 func (f *fakeTransport) Close() error {
@@ -38,7 +39,11 @@ func (f *fakeTransport) Call(ctx context.Context, method string, in, out any) er
 	switch method {
 	case api.MethodGetSettings:
 		s := out.(*api.Settings)
-		s.Language = "en"
+		if f.settings.Language != "" {
+			*s = f.settings
+		} else {
+			s.Language = "en"
+		}
 	case api.MethodList:
 		r := out.(*api.ListResult)
 		r.Tasks = []*api.Task{{ID: "t1"}}
@@ -72,6 +77,31 @@ func TestClientList(t *testing.T) {
 	// 握手恰好发一次 get_settings，随后才是 list。
 	if len(tr.calls) != 2 || tr.calls[0] != api.MethodGetSettings || tr.calls[1] != api.MethodList {
 		t.Fatalf("调用序列不对: %v", tr.calls)
+	}
+}
+
+// TestClientGetSettingsRefreshesCache 验证 GetSettings 重新向业务侧拉取
+// 并刷新本地缓存，供设置页在外部改过设置后拿到最新值。
+func TestClientGetSettingsRefreshesCache(t *testing.T) {
+	tr := &fakeTransport{events: make(chan api.Message, 4)}
+	c, err := newClient(context.Background(), tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if got := c.Settings().Language; got != "en" {
+		t.Fatalf("握手设置 = %q, want en", got)
+	}
+	tr.settings = api.Settings{Language: "ja", DownloadLimitKiB: 1024, UploadLimitKiB: 1024}
+	got, err := c.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings: %v", err)
+	}
+	if got.Language != "ja" || got.DownloadLimitKiB != 1024 || got.UploadLimitKiB != 1024 {
+		t.Fatalf("GetSettings = %+v", got)
+	}
+	if cur := c.Settings(); cur != got {
+		t.Fatalf("本地缓存未刷新: %+v, want %+v", cur, got)
 	}
 }
 

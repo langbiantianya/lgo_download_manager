@@ -565,6 +565,14 @@ func (s *ResilientClient) Settings() api.Settings {
 	return c.Settings()
 }
 
+func (s *ResilientClient) GetSettings() (api.Settings, error) {
+	c := s.current()
+	if c == nil {
+		return api.Settings{}, errResilientClosed
+	}
+	return c.GetSettings()
+}
+
 func (s *ResilientClient) SaveSettings(v api.Settings) error {
 	c := s.current()
 	if c == nil {

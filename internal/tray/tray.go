@@ -78,6 +78,7 @@ type Callbacks struct {
 var (
 	trayMu           sync.Mutex
 	current          *mygo.Tray
+	limitItem        *mygo.MenuItem
 	cbRef            Callbacks
 	currentStatus    Status
 	appliedTooltip   string
@@ -90,6 +91,7 @@ var (
 // NewTray 在应用未就绪时会 panic。
 func Start(cb Callbacks) {
 	menu := newMenu(cb)
+	limit := menu.ItemByID("toggle-limit")
 
 	trayMu.Lock()
 	st := currentStatus
@@ -111,7 +113,7 @@ func Start(cb Callbacks) {
 	}
 
 	trayMu.Lock()
-	current, cbRef = t, cb
+	current, limitItem, cbRef = t, limit, cb
 	appliedTooltip = tooltip
 	appliedIconState = st.state()
 	trayMu.Unlock()
@@ -224,8 +226,22 @@ func Reload() {
 	tooltip := statusTooltip(currentStatus)
 	t.SetToolTip(tooltip)
 	appliedTooltip = tooltip
-	t.SetMenu(newMenu(cb))
+	menu := newMenu(cb)
+	limitItem = menu.ItemByID("toggle-limit")
+	t.SetMenu(menu)
 	trayMu.Unlock()
+}
+
+// SyncLimitEnabled 就地更新「启用限速」复选框，不重建整个菜单。
+// 设置页或 Web 端改动限速后由业务侧调用，保证与托盘菜单状态一致；
+// 托盘尚未创建时静默返回。
+func SyncLimitEnabled(enabled bool) {
+	trayMu.Lock()
+	it := limitItem
+	trayMu.Unlock()
+	if it != nil {
+		it.SetChecked(enabled)
+	}
 }
 
 // UpdateStatus 更新托盘工具提示与状态图标，仅在文案或状态变化时下发更新。
@@ -251,7 +267,7 @@ func UpdateStatus(st Status) {
 func Stop() {
 	trayMu.Lock()
 	t := current
-	current, cbRef = nil, Callbacks{}
+	current, limitItem, cbRef = nil, nil, Callbacks{}
 	appliedTooltip = ""
 	appliedIconState = stateIdle
 	trayMu.Unlock()

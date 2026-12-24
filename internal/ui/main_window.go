@@ -432,7 +432,7 @@ func (m *MainWindow) viewToolbar() {
 			})
 		})
 		iconButton(iconSettings, locales.MainToolbarSettings(), locales.MainToolbarSettings(), func() {
-			m.settingsPage.Set(true)
+			m.openSettings()
 		})
 	}).Label(locales.MainWindowTitle()).Style(s.Width(s.Fill))
 }
@@ -867,12 +867,33 @@ func (m *MainWindow) ShowFromTray() {
 	m.win.Focus()
 }
 
+// openSettings 打开（或重建）设置页。打开前先向业务侧拉一次最新设置，
+// 避免托盘菜单等外部入口改过的值（例如限速开关）在设置页里显示旧值，
+// 也避免随后保存时把外部修改覆盖回去。
+func (m *MainWindow) openSettings() {
+	if m.svc != nil {
+		if s, err := m.svc.GetSettings(); err != nil {
+			logging.Printf("ui: refresh settings: %v", err)
+		} else {
+			GlobalSettings = s
+		}
+	}
+	if m.settingsPage == nil {
+		return
+	}
+	if m.settingsPage.Peek() {
+		if m.settingsRevision != nil {
+			m.settingsRevision.Set(m.settingsRevision.Peek() + 1)
+		}
+		return
+	}
+	m.settingsPage.Set(true)
+}
+
 // ShowSettingsFromTray 在托盘「设置」时显示窗口并切到设置页。
 func (m *MainWindow) ShowSettingsFromTray() {
 	m.ShowFromTray()
-	if m.settingsPage != nil {
-		m.settingsPage.Set(true)
-	}
+	m.openSettings()
 }
 
 // Close 清理事件订阅与后台周期任务（进程退出路径）。

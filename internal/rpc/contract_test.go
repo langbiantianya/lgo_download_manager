@@ -337,6 +337,7 @@ func contractSettings() api.Settings {
 		ProxyURL:                  "http://127.0.0.1:7890",
 		ProxyBypass:               "localhost",
 		ProxyAutoConfigURL:        "http://example.com/pac",
+		LimitEnabled:              true,
 		DownloadLimitKiB:          1024,
 		UploadLimitKiB:            512,
 		LightMode:                 true,
