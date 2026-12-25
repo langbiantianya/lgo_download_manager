@@ -9,6 +9,8 @@
 
 Flatpak 与 Windows 打包均以 `CGO_ENABLED=0` 按目标架构构建；打包说明见
 [Flatpak 安装包](../flatpak/README.md) 与 [Windows 安装包](../installer/README.md)。
+龙芯 LoongArch 使用龙芯官方 Go 工具链交叉编译（`GOOS=linux GOARCH=loong64`），
+由 `scripts/package_loong64.sh` 直接生成旧世界/新世界的 `.deb` 与 `.rpm`。
 
 ## 本机构建
 
@@ -32,6 +34,20 @@ pwsh -File scripts\package.ps1
 ```sh
 ./scripts/build_flatpak.sh
 ```
+
+### 龙芯 LoongArch 安装包（apt / rpm）
+
+```sh
+./scripts/package_loong64.sh --world old    # 旧世界 ABI 1.0，deb 架构 loongarch64
+./scripts/package_loong64.sh --world new    # 新世界 ABI 2.0，deb 架构 loong64
+```
+
+脚本在 x86_64 宿主机上下载并缓存龙芯官方工具链到 `.tools/loong64-go/`，以
+`CGO_ENABLED=0` 交叉编译后直接生成 `dist/lgdm-<版本>-<架构>-abi<ABI>.deb` 与
+`.rpm`。新世界工具链版本较低，脚本会临时生成 vendor 并下调模块语言版本标注；
+工具链下载、架构对应关系与 CI 集成见 [持续集成](../.github/workflows/README.md)。
+本地已有工具链压缩包时可用 `--toolchain-tar` 跳过下载；打包依赖 `rpmbuild`、
+`dpkg-deb`（缺失时回退到 `ar` + `tar`）与 `readelf`。
 
 ## 版本元数据
 

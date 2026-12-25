@@ -8,10 +8,12 @@
 | `windows.yml` | `windows-arm64` | `windows-11-arm` | `scripts/package_native.ps1 -Arch arm64` | arm64 MSI/EXE |
 | `linux.yml` | `flatpak-x86_64` | `ubuntu-24.04` | `scripts/build_flatpak_native.sh --arch=x86_64` | x86_64 Flatpak |
 | `linux.yml` | `flatpak-aarch64` | `ubuntu-24.04-arm` | `scripts/build_flatpak_native.sh --arch=aarch64` | aarch64 Flatpak |
+| `linux.yml` | `loong64-packages` | `ubuntu-24.04` | `scripts/package_loong64.sh --world old\|new` | LoongArch `.deb` / `.rpm`（旧世界 ABI 1.0、新世界 ABI 2.0） |
 | `extension.yml` | `extension-chrome` | `ubuntu-latest` | `npm run package:chrome` | Chrome zip/crx |
 | `extension.yml` | `extension-firefox` | `ubuntu-latest` | `npm run package:firefox` | Firefox zip/xpi |
 
-桌面端按架构拆成独立 job，在原生架构 runner 上构建，不做交叉编译。产物作为
+Windows 与 x86_64/aarch64 Flatpak 在原生架构 runner 上构建，不做交叉编译；
+龙芯 LoongArch 没有托管 runner，在 x86_64 上用官方工具链交叉编译。产物作为
 artifact 上传并保留 30 天；只有 `v*` tag 会运行 release job，把全部 artifact 汇总
 发布到 GitHub Release。触发条件为 push 到 `master`、`v*` tag、PR 和手动
 `workflow_dispatch`。
@@ -46,11 +48,39 @@ CI 用 `sudo flatpak remote-add` / `sudo flatpak install` 把 runtime 和 SDK �
 flathub 使用 `https://dl.flathub.org/repo/flathub.flatpakrepo` 的未过滤 URL，
 因为 Fedora 等发行版自带 flathub 可能拿不到 arm64 ref。
 
+## 龙芯 LoongArch（apt / rpm）
+
+`linux.yml` 的 `loong64-packages` 矩阵在 `ubuntu-24.04` 上运行
+`scripts/package_loong64.sh`，分别用龙芯官方 Go 工具链以
+`GOOS=linux GOARCH=loong64 CGO_ENABLED=0` 交叉编译三个二进制：
+
+| world | ABI | Go 工具链 | deb 架构 | rpm 架构 | 产物后缀 |
+| --- | --- | --- | --- | --- | --- |
+| old | 1.0 | go1.27.5-abi1.0 | loongarch64 | loongarch64 | abi1.0 |
+| new | 2.0 | go1.27.1-abi2.0 | loong64 | loongarch64 | abi2.0 |
+
+工具链压缩包下载后缓存在 `.tools/loong64-go/<world>/`（CI 用 `actions/cache`）。
+工具链本身是 linux-amd64 构建，所以 job 固定使用 x86_64 runner。脚本用
+`readelf` 校验三个二进制均为 LoongArch，且 ELF Flags 分别为旧世界的 `OBJ-v0`
+或新世界的 `OBJ-v1`。
+
+新世界工具链是 Go 1.27.1，低于 `go.mod` 与 `mygo` 的版本下限。脚本会先用宿主机
+Go 在临时副本中执行 `go mod vendor`，再把 `go.mod` 与 `vendor/modules.txt` 中的
+语言版本标注下调到 1.27.1，然后用龙芯工具链以 `-mod=vendor` 编译；工作区的
+`go.mod` 不会被修改。
+
+产物上传为 `lgdm-loong64-old` / `lgdm-loong64-new`，文件名形如
+`lgdm-<版本>-<架构>-abi<ABI>.{deb,rpm}`。旧世界 deb 架构为 `loongarch64`，
+新世界 Debian 架构为 `loong64`；两种世界的 rpm 架构都为 `loongarch64`。
+`v*` tag 时四个包与其他平台产物一起发布到 Release。
+
 ## 已知限制
 
 - `ubuntu-24.04-arm` 和 `windows-11-arm` 这两个 arm64 runner 只在公开仓库可用。
   仓库转私有后需要改回 x64 runner,Windows 侧用 `scripts/package.ps1` 交叉出包。
 - Windows arm64 job 尚未在 CI 真实运行；首次运行就是验证。
 - Linux x86_64 job 与本地原生脚本路径一致，已实测。
+- 龙芯 `.deb` / `.rpm` 已在 x86_64 本地打包验证内容与 ELF ABI 标志，但尚未在龙芯
+  旧世界/新世界系统上实际安装运行。
 - 扩展包版本号取 tag 去掉 `v`。`CHROME_EXTENSION_KEY`、`AMO_API_KEY`、
   `AMO_API_SECRET` 的语义见 [扩展 README](../../lgom-extension/README.md)。

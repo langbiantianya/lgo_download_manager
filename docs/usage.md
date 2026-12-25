@@ -30,6 +30,14 @@ flatpak run org.langbiantianya.LGDM                 # 默认运行本机架构
 flatpak run --arch=aarch64 org.langbiantianya.LGDM  # 已安装 aarch64 版本时
 ```
 
+龙芯 LoongArch 系统使用 `.deb` 或 `.rpm` 安装包，需按系统 ABI 选择对应包：
+旧世界用 `abi1.0`，新世界用 `abi2.0`。
+
+```sh
+sudo apt install ./lgdm-<版本>-<架构>-abi<ABI>.deb    # Debian/Ubuntu
+sudo rpm -Uvh lgdm-<版本>-loongarch64-abi<ABI>.rpm   # RPM 系发行版
+```
+
 ## 命令行参数
 
 | 参数 | 默认值 | 说明 |

@@ -16,6 +16,8 @@ permissions:
 #   - aarch64: ubuntu-24.04-arm(原生 arm64)
 # 脚本要求 --arch 与宿主架构一致;不装 qemu-user-static,也不需要
 # C 交叉工具链 —— 二进制以 CGO_ENABLED=0 纯 Go 构建。
+# 龙芯 LoongArch 没有 GitHub 托管 runner,在 x86_64 上用龙芯官方 Go 工具链
+# 以 GOOS=linux GOARCH=loong64 交叉编译,直接生成旧世界/新世界的 .deb 与 .rpm。
 
 jobs:
   portability:
@@ -251,9 +253,76 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  loong64-packages:
+    name: loong64 ${{ matrix.world }} (${{ matrix.toolchain }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - world: old
+            abi: '1.0'
+            toolchain: go1.27.5-abi1.0
+            toolchain_url: https://ftp.loongnix.cn/toolchain/golang/go-1.27/abi1.0/go1.27.5.linux-amd64.tar.gz
+          - world: new
+            abi: '2.0'
+            toolchain: go1.27.1-abi2.0
+            toolchain_url: https://ftp.loongnix.cn/toolchain/golang/go-1.27/abi2.0/go1.27.1.linux-amd64.tar.gz
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 需要 git describe 取版本号
+
+      # 龙芯工具链只用于交叉编译。新世界工具链是 Go 1.27.1,低于 go.mod
+      # 要求的 1.27.4,脚本会用这里的宿主机 Go 在临时副本中生成 vendor,
+      # 再把模块语言版本标注下调到 1.27.1 后用龙芯工具链编译。
+      - name: setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: true
+
+      - name: install packaging tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            binutils \
+            file \
+            rpm \
+            xz-utils
+
+      # 工具链压缩包约 140MB,缓存后避免每次构建都从 loongnix 下载。
+      # 同时缓存 toolchain.url 标记,脚本据此判断缓存是否与 URL 对应。
+      - name: cache LoongArch Go toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            .tools/loong64-go/${{ matrix.world }}/toolchain.tar.gz
+            .tools/loong64-go/${{ matrix.world }}/toolchain.url
+          key: loong64-go-${{ matrix.toolchain }}-v1
+
+      - name: build .deb and .rpm
+        run: |
+          set -euo pipefail
+          ./scripts/package_loong64.sh \
+            --world "${{ matrix.world }}" \
+            --toolchain-url "${{ matrix.toolchain_url }}"
+
+      - name: upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lgdm-loong64-${{ matrix.world }}
+          path: |
+            dist/lgdm-*-abi${{ matrix.abi }}.deb
+            dist/lgdm-*-abi${{ matrix.abi }}.rpm
+          if-no-files-found: error
+          retention-days: 30
+
   release:
     name: release
-    needs: [flatpak-x86_64, flatpak-aarch64]
+    needs: [flatpak-x86_64, flatpak-aarch64, loong64-packages]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -268,5 +337,9 @@ jobs:
           files: |
             artifacts/lgdm-flatpak-x86_64/*.flatpak
             artifacts/lgdm-flatpak-aarch64/*.flatpak
+            artifacts/lgdm-loong64-old/*.deb
+            artifacts/lgdm-loong64-old/*.rpm
+            artifacts/lgdm-loong64-new/*.deb
+            artifacts/lgdm-loong64-new/*.rpm
           generate_release_notes: true
           fail_on_unmatched_files: true

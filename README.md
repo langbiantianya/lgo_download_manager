@@ -53,7 +53,8 @@ UI 与引擎都通过 RPC 与托盘通信，托盘不直接链接 store / schedu
 - 系统、手动和 PAC/WPAD 代理。
 - 远程 HTTP 服务：可选只开 API，或 API + 内嵌 Web 前端；支持 TLS 终止、
   唯一内置用户 + OIDC OAuth 登录、登录限速、反代信任。
-- Windows MSI/EXE 与 Linux Flatpak 安装包；浏览器扩展支持 Chrome / Firefox。
+- Windows MSI/EXE、Linux Flatpak 与龙芯 LoongArch（旧世界/新世界）`.deb` / `.rpm`
+  安装包；浏览器扩展支持 Chrome / Firefox。
 - 六种语言界面（zh-Hans / zh-Hant / en / ja / de / ru）、托盘常驻与托盘快捷菜单、
   开机自启、剪贴板监视、下载完成后动作。
 - 工具栏批量操作、右键菜单与快捷键、详情面板（分块热力图 / BT 节点与分片视图）。
@@ -94,7 +95,7 @@ go build -o bin/lgdm-engine ./cmd/lgdm-engine
 | --- | --- |
 | [Windows 安装包](installer/README.md) | MSI/EXE 构建、环境要求、安装与排错 |
 | [Flatpak 安装包](flatpak/README.md) | 多架构打包、沙箱行为与排错 |
-| [持续集成](.github/workflows/README.md) | Windows/Flatpak/扩展的 CI job 与发布流程 |
+| [持续集成](.github/workflows/README.md) | Windows/Flatpak/LoongArch/扩展的 CI job 与发布流程 |
 | [浏览器扩展](lgom-extension/README.md) | Chrome / Firefox MV3 扩展的构建、打包与交接协议 |
 
 ### 模块文档
