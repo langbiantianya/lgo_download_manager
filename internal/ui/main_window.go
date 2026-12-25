@@ -446,11 +446,36 @@ func (m *MainWindow) viewToolbar() {
 		}).
 			Label(locales.SettingsLabelSort()).
 			Tooltip(locales.SettingsLabelSort()).
-			Style(s.Width(160))
+			Style(s.Width(sortSelectWidth()))
 		iconButton(iconSettings, locales.MainToolbarSettings(), locales.MainToolbarSettings(), func() {
 			m.openSettings()
 		})
 	}).Label(locales.MainWindowTitle()).Style(s.Width(s.Fill))
+}
+
+// 排序下拉框宽度的计算参数：按当前语言下最长选项的实际渲染宽度自适应，
+// 避免各语言文案长短不同导致带省略号显示不全。
+const (
+	sortSelectMinWidth    = 160
+	sortSelectMaxWidth    = 240
+	sortSelectSlack       = 8  // 文字与下拉箭头之间的呼吸空间
+	sortSelectMeasureSize = 15 // 略大于 mygo 默认 14 DIP 字号，留出安全余量
+	// 左右内边距 14×2 + 边框 1×2 + 内容间距 6 + 下拉箭头 10
+	sortSelectChromeWidth = 46
+)
+
+// sortSelectWidth 返回工具栏排序下拉框的宽度，切语言时视图重建会重新取值。
+func sortSelectWidth() float32 {
+	opts, _ := taskSortLabels()
+	widest := float32(0)
+	for _, opt := range opts {
+		var w float32
+		for _, g := range ui.Shape(opt, ui.Font{Size: sortSelectMeasureSize, Lang: i18n.Locale()}) {
+			w = max(w, g.X+g.Advance)
+		}
+		widest = max(widest, w)
+	}
+	return min(max(widest+sortSelectChromeWidth+sortSelectSlack, sortSelectMinWidth), sortSelectMaxWidth)
 }
 
 // taskSortLabels 返回当前语言下的排序下拉选项标签与「标签 → 排序值」映射。

@@ -31,9 +31,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
 	"lgo_download_manager/internal/api"
+	"lgo_download_manager/locales"
 )
 
 // bulkActionService 记录「暂停全部 / 恢复全部」实际下发的任务 ID。
@@ -514,5 +516,69 @@ func TestHandleEscapeClosesSettingsAndClearsSearch(t *testing.T) {
 	if m.searchDraft.Peek() != "" || m.searchApplied.Peek() != "" || tl.searchQ.Peek() != "" {
 		t.Fatalf("Esc 未清空搜索: draft=%q applied=%q list=%q",
 			m.searchDraft.Peek(), m.searchApplied.Peek(), tl.searchQ.Peek())
+	}
+}
+
+// TestSortSelectLabelsFitWidth 校验各语言下排序下拉框的文案都能完整显示：
+// 用 mygo 的字形测量算出最长选项宽度，加上按钮固定占用不应超过控件宽度。
+func TestSortSelectLabelsFitWidth(t *testing.T) {
+	for _, lang := range locales.Catalog.Languages() {
+		t.Run(lang, func(t *testing.T) {
+			i18n.SetLocaleFunc(func() string { return lang })
+			t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+
+			opts, byLabel := taskSortLabels()
+			if want := len(api.AllTaskSorts()); len(opts) != want || len(byLabel) != want {
+				t.Fatalf("排序选项数 %d/%d, want %d", len(opts), len(byLabel), want)
+			}
+			widest := float32(0)
+			for _, opt := range opts {
+				var w float32
+				for _, g := range ui.Shape(opt, ui.Font{Size: sortSelectMeasureSize, Lang: lang}) {
+					w = max(w, g.X+g.Advance)
+				}
+				if w <= 0 {
+					t.Fatalf("无法测量排序文案 %q 的宽度", opt)
+				}
+				widest = max(widest, w)
+			}
+			width := sortSelectWidth()
+			if got := widest + sortSelectChromeWidth + sortSelectSlack; got > width {
+				t.Errorf("最长文案 %.1f + 控件占用 %d + 余量 %d = %.1f > 下拉框宽度 %.1f",
+					widest, sortSelectChromeWidth, sortSelectSlack, got, width)
+			}
+			if width < sortSelectMinWidth || width > sortSelectMaxWidth {
+				t.Errorf("下拉框宽度 %.1f 超出 [%d, %d]", width, sortSelectMinWidth, sortSelectMaxWidth)
+			}
+		})
+	}
+}
+
+// TestToolbarSortSelectWidthByLocale 校验工具栏实际渲染的排序下拉框按当前
+// 语言取到自适应宽度，并显示完整排序文案。
+func TestToolbarSortSelectWidthByLocale(t *testing.T) {
+	for _, lang := range locales.Catalog.Languages() {
+		t.Run(lang, func(t *testing.T) {
+			i18n.SetLocaleFunc(func() string { return lang })
+			t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+
+			m := newShellOnlyMainWindow(t)
+			tt := ui.NewTester(func() { m.viewToolbar() }, 1200, 200)
+			t.Cleanup(tt.Close)
+			tt.Frame()
+
+			want := sortSelectWidth()
+			rect, ok := tt.Find(locales.SettingsLabelSort())
+			if !ok {
+				t.Fatal("工具栏缺少排序下拉框")
+			}
+			if rect.W != want {
+				t.Errorf("排序下拉框渲染宽度 = %.1f, want %.1f", rect.W, want)
+			}
+			if !tt.HasExactText(sortLabel(api.SortCreatedDesc)) {
+				t.Errorf("工具栏未显示完整排序文案 %q: texts = %q",
+					sortLabel(api.SortCreatedDesc), tt.Texts())
+			}
+		})
 	}
 }

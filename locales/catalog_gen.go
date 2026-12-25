@@ -871,61 +871,61 @@ func (msgs Messages) SettingsLabelSort() string {
 	return Catalog.Format(msgs.locale, "settingsLabelSort", nil)
 }
 
-// SettingsSortCreatedDesc says "添加时间倒序（最新在前）"
+// SettingsSortCreatedDesc says "添加时间 ↓"
 // in the language the app shows.
 func SettingsSortCreatedDesc() string { return In(i18n.Locale()).SettingsSortCreatedDesc() }
 
-// SettingsSortCreatedDesc says "添加时间倒序（最新在前）"
+// SettingsSortCreatedDesc says "添加时间 ↓"
 // in the language of msgs.
 func (msgs Messages) SettingsSortCreatedDesc() string {
 	return Catalog.Format(msgs.locale, "settingsSortCreatedDesc", nil)
 }
 
-// SettingsSortCreatedAsc says "添加时间正序（最老在前）"
+// SettingsSortCreatedAsc says "添加时间 ↑"
 // in the language the app shows.
 func SettingsSortCreatedAsc() string { return In(i18n.Locale()).SettingsSortCreatedAsc() }
 
-// SettingsSortCreatedAsc says "添加时间正序（最老在前）"
+// SettingsSortCreatedAsc says "添加时间 ↑"
 // in the language of msgs.
 func (msgs Messages) SettingsSortCreatedAsc() string {
 	return Catalog.Format(msgs.locale, "settingsSortCreatedAsc", nil)
 }
 
-// SettingsSortNameAsc says "文件名正序（A-Z）"
+// SettingsSortNameAsc says "文件名 A-Z"
 // in the language the app shows.
 func SettingsSortNameAsc() string { return In(i18n.Locale()).SettingsSortNameAsc() }
 
-// SettingsSortNameAsc says "文件名正序（A-Z）"
+// SettingsSortNameAsc says "文件名 A-Z"
 // in the language of msgs.
 func (msgs Messages) SettingsSortNameAsc() string {
 	return Catalog.Format(msgs.locale, "settingsSortNameAsc", nil)
 }
 
-// SettingsSortNameDesc says "文件名倒序（Z-A）"
+// SettingsSortNameDesc says "文件名 Z-A"
 // in the language the app shows.
 func SettingsSortNameDesc() string { return In(i18n.Locale()).SettingsSortNameDesc() }
 
-// SettingsSortNameDesc says "文件名倒序（Z-A）"
+// SettingsSortNameDesc says "文件名 Z-A"
 // in the language of msgs.
 func (msgs Messages) SettingsSortNameDesc() string {
 	return Catalog.Format(msgs.locale, "settingsSortNameDesc", nil)
 }
 
-// SettingsSortCompletedDesc says "完成时间倒序（最近完成在前）"
+// SettingsSortCompletedDesc says "完成时间 ↓"
 // in the language the app shows.
 func SettingsSortCompletedDesc() string { return In(i18n.Locale()).SettingsSortCompletedDesc() }
 
-// SettingsSortCompletedDesc says "完成时间倒序（最近完成在前）"
+// SettingsSortCompletedDesc says "完成时间 ↓"
 // in the language of msgs.
 func (msgs Messages) SettingsSortCompletedDesc() string {
 	return Catalog.Format(msgs.locale, "settingsSortCompletedDesc", nil)
 }
 
-// SettingsSortCompletedAsc says "完成时间正序（最早完成在前）"
+// SettingsSortCompletedAsc says "完成时间 ↑"
 // in the language the app shows.
 func SettingsSortCompletedAsc() string { return In(i18n.Locale()).SettingsSortCompletedAsc() }
 
-// SettingsSortCompletedAsc says "完成时间正序（最早完成在前）"
+// SettingsSortCompletedAsc says "完成时间 ↑"
 // in the language of msgs.
 func (msgs Messages) SettingsSortCompletedAsc() string {
 	return Catalog.Format(msgs.locale, "settingsSortCompletedAsc", nil)
