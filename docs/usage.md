@@ -65,6 +65,7 @@ sudo pacman -U lgdm-<版本>-1-loong64.pkg.tar.zst               # Arch Linux Lo
 | `-remote-trust-proxy` | `false` | 远程 HTTP 服务采信 `X-Forwarded-For` / `X-Forwarded-Proto`；只在可信反向代理之后开启 |
 | `-autostart` | `false` | 兼容旧登录自启项的标记；初始可见性由「启动时最小化到托盘」设置控制 |
 | `-rpc-listen` | `""` | 托盘对 UI 暴露的通道监听地址，格式为 `unix:<path>` 或 `tcp:<host:port>` |
+| `-ensure-engine` | `false` | 向已在运行的主实例请求按需启动下载引擎后退出；供 TUI 自动拉起使用 |
 
 也支持通过位置参数传入 `lgom://` URL、磁力链接、HTTP `.torrent` 链接、本地
 `.torrent` 路径或 `file://` 种子地址；部分桌面环境会以这种方式转交协议 URL 或
@@ -143,10 +144,15 @@ lgdm config --config /srv/lgdm list        # 指定运行时目录
 
 除逐条命令外，还可用 `lgdm tui`（等价于 `lgdm config tui`）启动同目录的独立
 `lgdm-tui` 可执行文件打开全屏终端界面，也可以直接运行 `lgdm-tui --config DIR`。
-连接方式与 CLI 相同：引擎运行时通过发现文件 + 本地 RPC 实时订阅任务事件，引擎未
-运行时自动回退离线 SQLite（仅可编辑设置，任务功能不可用）。顶部栏显示当前页签、
-连接状态（`● 实时 RPC` / `× 连接中断` / `○ 离线 SQLite`）、实时上下行速度与运行时
-目录。
+连接方式与 CLI 相同：引擎运行时通过发现文件 + 本地 RPC 实时订阅任务事件。引擎未
+运行时会自动拉起同目录完整的 `lgdm` 主程序（独立会话启动；已有主实例时通过单实例
+请求其按需启动引擎），等待发现文件就绪后连接。完整程序不随 TUI 退出而停止，退出
+TUI 后下载任务与后台服务继续运行。若同目录找不到完整程序或启动失败，则回退离线
+SQLite（仅可编辑设置，任务功能不可用）。顶部栏显示当前页签、连接状态（`● 实时 RPC` /
+`× 连接中断` / `○ 离线 SQLite`）、实时上下行速度与运行时目录。界面文案复用 mygo UI 的 `locales` 目录，支持简体中文、繁體中文、English、
+日本語、Deutsch、Русский；优先使用设置中的 `language`，留空时按系统环境
+（`MYGO_LOCALE`、`LANGUAGE`、`LC_ALL`、`LC_MESSAGES`、`LANG`）选择，设置页切换
+语言后会立即刷新两个界面的表头、筛选、快捷键提示与字段说明。
 
 ```sh
 lgdm tui
@@ -185,8 +191,8 @@ BT 上传与分享率、限速与定时信息。文件选择器、BT 文件勾�
 用户）展示全部配置项：`Tab` / `Shift+Tab` 切换分类，`/` 过滤，`Enter` 编辑或切换，
 `Space` 切换布尔项，枚举项弹出选择器，`S` 切换敏感字段明文显示（`remote_oauth_config`
 的 `client_secret` 保存时仍会保留原值），`R` 恢复默认设置，`P` 清空源画像，
-`b` 查看/解绑 OAuth 绑定。实时模式下修改经 RPC 立即生效；离线模式下写入
-`<config>/lgdm.sqlite`，提示下次启动生效。
+`b` 查看/解绑 OAuth 绑定。实时模式下修改经 RPC 立即生效；仅当引擎无法拉起或连接
+失败进入离线模式时，修改才写入 `<config>/lgdm.sqlite` 并提示下次启动生效。
 
 ## 界面功能
 

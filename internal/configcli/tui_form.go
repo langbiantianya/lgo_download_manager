@@ -257,11 +257,11 @@ func (f *tuiForm) renderField(i int) string {
 	case tuiFormTextArea:
 		lines = append(lines, ef.area.View())
 	case tuiFormBool:
-		state := "[ ] 否"
+		state := "[ ] " + tuiBoolLabel(false)
 		if ef.boolVal {
-			state = "[x] 是"
+			state = "[x] " + tuiBoolLabel(true)
 		}
-		line := "  " + state + "  （Space/Enter 切换）"
+		line := "  " + state + "  " + tuiT("tuiFormToggleHint")
 		if focused {
 			line = tuiFocusLabelStyle.Render(line)
 		}
@@ -271,7 +271,7 @@ func (f *tuiForm) renderField(i int) string {
 		if ef.choiceIdx >= 0 && ef.choiceIdx < len(ef.choices) {
 			val = ef.choices[ef.choiceIdx]
 		}
-		line := "  ‹ " + val + " ›  （←/→ 或 Space 切换）"
+		line := "  ‹ " + val + " ›  " + tuiT("tuiFormChoiceHint")
 		if focused {
 			line = tuiFocusLabelStyle.Render(line)
 		}
@@ -419,7 +419,7 @@ func (f *tuiForm) view(width, height int) string {
 	if f.err != "" {
 		errLine = tuiErrorStyle.Render(tuiTruncate("✗ "+f.err, innerW))
 	}
-	hint := tuiDimStyle.Render(tuiTruncate("Tab/Shift+Tab 切换字段 · Ctrl+S 保存 · Esc 取消", innerW))
+	hint := tuiDimStyle.Render(tuiTruncate(tuiT("tuiFormHint"), innerW))
 	content := tuiLabelStyle.Render(tuiTruncate(f.title, innerW)) + "\n" +
 		f.viewport.View() + "\n" + errLine + "\n" + hint
 	box := tuiModalStyle(outerW, outerH)

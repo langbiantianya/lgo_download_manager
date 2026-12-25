@@ -28,6 +28,7 @@ import (
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/rpc"
 	"lgo_download_manager/internal/urlkind"
+	"lgo_download_manager/locales"
 )
 
 type taskFilterOption struct {
@@ -35,15 +36,17 @@ type taskFilterOption struct {
 	Label  string
 }
 
-var tuiTaskFilters = []taskFilterOption{
-	{Filter: api.FilterAll, Label: "全部"},
-	{Filter: api.FilterDownloading, Label: "下载中"},
-	{Filter: api.FilterPending, Label: "等待中"},
-	{Filter: api.FilterSeeding, Label: "做种中"},
-	{Filter: api.FilterPaused, Label: "已暂停"},
-	{Filter: api.FilterCompleted, Label: "已完成"},
-	{Filter: api.FilterFailed, Label: "失败"},
-	{Filter: api.FilterFileLost, Label: "文件丢失"},
+func tuiTaskFilters() []taskFilterOption {
+	return []taskFilterOption{
+		{Filter: api.FilterAll, Label: locales.MainFilterAll()},
+		{Filter: api.FilterDownloading, Label: locales.MainFilterDownloading()},
+		{Filter: api.FilterPending, Label: locales.MainFilterPending()},
+		{Filter: api.FilterSeeding, Label: locales.MainFilterSeeding()},
+		{Filter: api.FilterPaused, Label: locales.MainFilterPaused()},
+		{Filter: api.FilterCompleted, Label: locales.MainFilterCompleted()},
+		{Filter: api.FilterFailed, Label: locales.MainFilterFailed()},
+		{Filter: api.FilterFileLost, Label: locales.MainFilterFilelost()},
+	}
 }
 
 type taskSortOption struct {
@@ -51,13 +54,15 @@ type taskSortOption struct {
 	Label string
 }
 
-var tuiTaskSorts = []taskSortOption{
-	{Sort: api.SortCreatedDesc, Label: "添加时间↓"},
-	{Sort: api.SortCreatedAsc, Label: "添加时间↑"},
-	{Sort: api.SortNameAsc, Label: "名称 A-Z"},
-	{Sort: api.SortNameDesc, Label: "名称 Z-A"},
-	{Sort: api.SortCompletedDesc, Label: "完成时间↓"},
-	{Sort: api.SortCompletedAsc, Label: "完成时间↑"},
+func tuiTaskSorts() []taskSortOption {
+	return []taskSortOption{
+		{Sort: api.SortCreatedDesc, Label: locales.SettingsSortCreatedDesc()},
+		{Sort: api.SortCreatedAsc, Label: locales.SettingsSortCreatedAsc()},
+		{Sort: api.SortNameAsc, Label: locales.SettingsSortNameAsc()},
+		{Sort: api.SortNameDesc, Label: locales.SettingsSortNameDesc()},
+		{Sort: api.SortCompletedDesc, Label: locales.SettingsSortCompletedDesc()},
+		{Sort: api.SortCompletedAsc, Label: locales.SettingsSortCompletedAsc()},
+	}
 }
 
 type tasksMode int
@@ -98,26 +103,26 @@ type tasksKeyMap struct {
 
 func defaultTasksKeyMap() tasksKeyMap {
 	return tasksKeyMap{
-		Add:        key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "添加任务")),
-		Smart:      key.NewBinding(key.WithKeys("enter", " "), key.WithHelp("enter/space", "开始/暂停")),
-		Pause:      key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "暂停/停止做种")),
-		Start:      key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "开始/继续")),
-		ResumeSeed: key.NewBinding(key.WithKeys("u"), key.WithHelp("u", "恢复做种")),
-		Edit:       key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "编辑任务")),
-		Delete:     key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "删除任务")),
-		Redownload: key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "重新下载")),
-		Priority:   key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "切换优先级")),
-		Export:     key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "导出 .torrent")),
-		Filter:     key.NewBinding(key.WithKeys("f"), key.WithHelp("f", "切换状态筛选")),
-		Sort:       key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "切换排序")),
-		Search:     key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "搜索任务")),
-		Reload:     key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "刷新/重连")),
-		Help:       key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "帮助")),
-		Quit:       key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "退出")),
-		Up:         key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "上移")),
-		Down:       key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "下移")),
-		PageUp:     key.NewBinding(key.WithKeys("pgup"), key.WithHelp("pgup", "上一页")),
-		PageDown:   key.NewBinding(key.WithKeys("pgdown"), key.WithHelp("pgdown", "下一页")),
+		Add:        key.NewBinding(key.WithKeys("a"), key.WithHelp("a", tuiT("tuiKeyAddTask"))),
+		Smart:      key.NewBinding(key.WithKeys("enter", " "), key.WithHelp("enter/space", tuiT("tuiKeySmart"))),
+		Pause:      key.NewBinding(key.WithKeys("p"), key.WithHelp("p", tuiT("tuiKeyPause"))),
+		Start:      key.NewBinding(key.WithKeys("s"), key.WithHelp("s", tuiT("tuiKeyStart"))),
+		ResumeSeed: key.NewBinding(key.WithKeys("u"), key.WithHelp("u", tuiT("tuiKeyResumeSeed"))),
+		Edit:       key.NewBinding(key.WithKeys("e"), key.WithHelp("e", tuiT("tuiKeyEditTask"))),
+		Delete:     key.NewBinding(key.WithKeys("d"), key.WithHelp("d", tuiT("tuiKeyDeleteTask"))),
+		Redownload: key.NewBinding(key.WithKeys("R"), key.WithHelp("R", tuiT("tuiKeyRedownload"))),
+		Priority:   key.NewBinding(key.WithKeys("P"), key.WithHelp("P", tuiT("tuiKeyPriority"))),
+		Export:     key.NewBinding(key.WithKeys("x"), key.WithHelp("x", tuiT("tuiKeyExportTorrent"))),
+		Filter:     key.NewBinding(key.WithKeys("f"), key.WithHelp("f", tuiT("tuiKeyFilterTask"))),
+		Sort:       key.NewBinding(key.WithKeys("o"), key.WithHelp("o", tuiT("tuiKeySort"))),
+		Search:     key.NewBinding(key.WithKeys("/"), key.WithHelp("/", tuiT("tuiKeySearch"))),
+		Reload:     key.NewBinding(key.WithKeys("r"), key.WithHelp("r", tuiT("tuiKeyReload"))),
+		Help:       key.NewBinding(key.WithKeys("?"), key.WithHelp("?", tuiT("tuiKeyHelp"))),
+		Quit:       key.NewBinding(key.WithKeys("q"), key.WithHelp("q", tuiT("tuiKeyQuit"))),
+		Up:         key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", tuiT("tuiKeyUp"))),
+		Down:       key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", tuiT("tuiKeyDown"))),
+		PageUp:     key.NewBinding(key.WithKeys("pgup"), key.WithHelp("pgup", tuiT("tuiKeyPageUp"))),
+		PageDown:   key.NewBinding(key.WithKeys("pgdown"), key.WithHelp("pgdown", tuiT("tuiKeyPageDown"))),
 	}
 }
 
@@ -195,7 +200,7 @@ func newTasksScreen(e *env) *tasksScreen {
 
 	search := textinput.New()
 	search.Prompt = "› "
-	search.Placeholder = "名称 / URL / 分组"
+	search.Placeholder = tuiT("tuiSearchPlaceholder")
 	search.CharLimit = 0
 
 	m := &tasksScreen{
@@ -205,14 +210,29 @@ func newTasksScreen(e *env) *tasksScreen {
 		keys:        defaultTasksKeyMap(),
 		tasks:       make(map[string]*api.Task),
 		speeds:      make(map[string]float64),
-		filters:     append([]taskFilterOption(nil), tuiTaskFilters...),
-		sorts:       append([]taskSortOption(nil), tuiTaskSorts...),
+		filters:     tuiTaskFilters(),
+		sorts:       tuiTaskSorts(),
 		searchInput: search,
 		width:       tuiDefaultWidth,
 		height:      tuiDefaultHeight - tuiHeaderHeight,
 	}
 	m.resize(m.width, m.height)
 	return m
+}
+
+func (m *tasksScreen) applyLanguage() {
+	m.keys = defaultTasksKeyMap()
+	m.filters = tuiTaskFilters()
+	m.sorts = tuiTaskSorts()
+	m.searchInput.Placeholder = tuiT("tuiSearchPlaceholder")
+	if m.filterIdx >= len(m.filters) {
+		m.filterIdx = 0
+	}
+	if m.sortIdx >= len(m.sorts) {
+		m.sortIdx = 0
+	}
+	m.resize(m.width, m.height)
+	m.rebuildRows(true)
 }
 
 func (m *tasksScreen) setStatus(msg string, isErr bool) {
@@ -229,7 +249,7 @@ func (m *tasksScreen) onDisconnected() {
 	m.speeds = make(map[string]float64)
 	m.visibleIDs = nil
 	m.table.SetRows(nil)
-	m.setStatus("未连接引擎：任务功能不可用，请启动 lgdm 后按 r 重试", true)
+	m.setStatus(tuiT("tuiStatusNotConnectedTasks"), true)
 }
 
 func (m *tasksScreen) resize(width, height int) {
@@ -289,33 +309,33 @@ func (m *tasksScreen) buildColumns(width int) []table.Column {
 			nameW = 10
 		}
 		cols := make([]table.Column, 0, len(fixed)+1)
-		cols = append(cols, table.Column{Title: "名称", Width: nameW})
+		cols = append(cols, table.Column{Title: tuiT("tuiColumnName"), Width: nameW})
 		cols = append(cols, fixed...)
 		return cols
 	}
 	switch {
 	case width >= 110:
 		return addName([]table.Column{
-			{Title: "状态", Width: wStatus},
-			{Title: "进度", Width: wProgress},
-			{Title: "大小", Width: wSize},
-			{Title: "速度", Width: wSpeed},
-			{Title: "ETA", Width: wETA},
-			{Title: "分组", Width: wGroup},
+			{Title: locales.TaskListHeaderStatus(), Width: wStatus},
+			{Title: locales.WebTaskProgress(), Width: wProgress},
+			{Title: locales.TaskListHeaderSize(), Width: wSize},
+			{Title: locales.WebTaskSpeed(), Width: wSpeed},
+			{Title: locales.WebTaskEta(), Width: wETA},
+			{Title: locales.MainSidebarGroups(), Width: wGroup},
 		})
 	case width >= 72:
 		return addName([]table.Column{
-			{Title: "状态", Width: wStatus},
-			{Title: "进度", Width: wProgress},
-			{Title: "大小", Width: wSize},
-			{Title: "速度", Width: wSpeed},
-			{Title: "ETA", Width: wETA},
+			{Title: locales.TaskListHeaderStatus(), Width: wStatus},
+			{Title: locales.WebTaskProgress(), Width: wProgress},
+			{Title: locales.TaskListHeaderSize(), Width: wSize},
+			{Title: locales.WebTaskSpeed(), Width: wSpeed},
+			{Title: locales.WebTaskEta(), Width: wETA},
 		})
 	default:
 		return addName([]table.Column{
-			{Title: "状态", Width: wStatus},
-			{Title: "进度", Width: wProgress},
-			{Title: "大小", Width: wSize},
+			{Title: locales.TaskListHeaderStatus(), Width: wStatus},
+			{Title: locales.WebTaskProgress(), Width: wProgress},
+			{Title: locales.TaskListHeaderSize(), Width: wSize},
 		})
 	}
 }
@@ -508,7 +528,7 @@ func tuiTaskSizeText(t *api.Task) string {
 	if t.Downloaded > 0 {
 		return tuiHumanBytes(t.Downloaded) + "/?"
 	}
-	return "未知"
+	return tuiT("tuiUnknown")
 }
 
 func tuiTaskETA(t *api.Task) string {
@@ -516,16 +536,16 @@ func tuiTaskETA(t *api.Task) string {
 		return "-"
 	}
 	if t.Status == api.StatusCompleted {
-		return "完成"
+		return tuiT("tuiEtaDone")
 	}
 	if t.Status == api.StatusSeeding {
 		return "-"
 	}
 	if t.TotalSize <= 0 {
-		return "未知"
+		return tuiT("tuiUnknown")
 	}
 	if t.Downloaded >= t.TotalSize {
-		return "完成"
+		return tuiT("tuiEtaDone")
 	}
 	if t.ETASeconds > 0 {
 		return tuiDurationShort(t.ETASeconds)
@@ -538,9 +558,9 @@ func (m *tasksScreen) rowForTask(t *api.Task) table.Row {
 	name = tuiOneLine(name, 120)
 	switch t.Priority {
 	case 2:
-		name = "[急] " + name
+		name = "[" + tuiPriorityLabel(2) + "] " + name
 	case 1:
-		name = "[高] " + name
+		name = "[" + tuiPriorityLabel(1) + "] " + name
 	}
 	status := tuiStatusLabel(t.Status)
 	progress := tuiPercent(t.Downloaded, t.TotalSize, t.Status)
@@ -607,7 +627,7 @@ func (m *tasksScreen) reloadTasks(cli rpc.Client) {
 	}
 	tasks, err := cli.List(api.FilterAll, api.SortCreatedDesc)
 	if err != nil {
-		m.setStatus("刷新任务失败: "+err.Error(), true)
+		m.setStatus(tuiTF("tuiStatusRefreshTasksFailed", map[string]any{"err": err.Error()}), true)
 		return
 	}
 	m.setTasks(tasks)
@@ -616,7 +636,7 @@ func (m *tasksScreen) reloadTasks(cli rpc.Client) {
 func (m *tasksScreen) requireClient() (rpc.Client, bool) {
 	cli := m.env.engineClient()
 	if cli == nil {
-		m.setStatus("未连接引擎：请先启动 lgdm，然后按 r 重新连接", true)
+		m.setStatus(tuiT("tuiStatusNotConnectedPrompt"), true)
 		return nil, false
 	}
 	return cli, true
@@ -625,29 +645,33 @@ func (m *tasksScreen) requireClient() (rpc.Client, bool) {
 func (m *tasksScreen) toolbarView() string {
 	if m.mode == tasksModeSearch {
 		m.searchInput.Width = max(10, m.width-8)
-		return tuiLabelStyle.Render("搜索: ") + m.searchInput.View()
+		return tuiLabelStyle.Render(tuiT("tuiLabelSearch")+" ") + m.searchInput.View()
 	}
-	filterLabel := "全部"
+	filterLabel := locales.MainFilterAll()
 	if m.filterIdx >= 0 && m.filterIdx < len(m.filters) {
 		filterLabel = m.filters[m.filterIdx].Label
 	}
-	sortLabel := "添加时间↓"
+	sortLabel := locales.SettingsSortCreatedDesc()
 	if m.sortIdx >= 0 && m.sortIdx < len(m.sorts) {
 		sortLabel = m.sorts[m.sortIdx].Label
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "筛选: %s (f) · 排序: %s (o) · %d/%d 个任务", filterLabel, sortLabel, len(m.visibleIDs), len(m.tasks))
+	text := tuiTF("tuiToolbarSummary", map[string]any{
+		"filter":  filterLabel,
+		"sort":    sortLabel,
+		"visible": len(m.visibleIDs),
+		"total":   len(m.tasks),
+	})
 	if m.searchQuery != "" {
-		fmt.Fprintf(&b, " · 搜索: %s", m.searchQuery)
+		text += tuiTF("tuiToolbarSearchSuffix", map[string]any{"query": m.searchQuery})
 	}
-	return tuiTruncate(b.String(), m.width)
+	return tuiTruncate(text, m.width)
 }
 
 func (m *tasksScreen) detailLines() []string {
 	lines := make([]string, 5)
 	t := m.selectedTask()
 	if t == nil {
-		lines[0] = tuiDimStyle.Render("未选择任务（按 a 添加任务，按 / 搜索，按 f 切换筛选）")
+		lines[0] = tuiDimStyle.Render(tuiT("tuiNoTaskSelected"))
 		return lines
 	}
 	name := tuiTaskDisplayName(t)
@@ -659,11 +683,13 @@ func (m *tasksScreen) detailLines() []string {
 	if group == "" {
 		group = "-"
 	}
-	lines[0] = fmt.Sprintf("名称: %s · 协议: %s · 优先级: %s · 分组: %s", name, proto, tuiPriorityLabel(t.Priority), group)
-	lines[1] = "保存: " + t.SavePath
-	lines[2] = "来源: " + t.URL
+	lines[0] = tuiTF("tuiTaskDetailMain", map[string]any{
+		"name": name, "protocol": proto, "priority": tuiPriorityLabel(t.Priority), "group": group,
+	})
+	lines[1] = tuiTF("tuiTaskDetailSave", map[string]any{"path": t.SavePath})
+	lines[2] = tuiTF("tuiTaskDetailSource", map[string]any{"url": t.URL})
 
-	totalText := "未知"
+	totalText := tuiT("tuiUnknown")
 	if t.TotalSize > 0 {
 		totalText = tuiHumanBytes(t.TotalSize)
 	}
@@ -671,10 +697,14 @@ func (m *tasksScreen) detailLines() []string {
 	if sp := m.speeds[t.ID]; sp > 0 {
 		speed = tuiHumanRate(sp)
 	}
-	lines[3] = fmt.Sprintf("进度: %s/%s (%s) · 状态: %s · 速度: %s · ETA: %s",
-		tuiHumanBytes(t.Downloaded), totalText,
-		tuiPercent(t.Downloaded, t.TotalSize, t.Status),
-		tuiStatusLabel(t.Status), speed, tuiTaskETA(t))
+	lines[3] = tuiTF("tuiTaskDetailProgress", map[string]any{
+		"downloaded": tuiHumanBytes(t.Downloaded),
+		"total":      totalText,
+		"percent":    tuiPercent(t.Downloaded, t.TotalSize, t.Status),
+		"status":     tuiStatusLabel(t.Status),
+		"speed":      speed,
+		"eta":        tuiTaskETA(t),
+	})
 
 	var extras []string
 	if t.ErrorMessage != "" {
@@ -682,28 +712,30 @@ func (m *tasksScreen) detailLines() []string {
 		if t.ErrorKind != "" {
 			msg = t.ErrorKind + ": " + msg
 		}
-		extras = append(extras, "错误: "+msg)
+		extras = append(extras, locales.DetailsError(msg))
 	}
 	if tuiIsBTTask(t) && t.Downloaded > 0 {
 		ratio := float64(t.BTUploaded) / float64(t.Downloaded)
-		extras = append(extras, fmt.Sprintf("上传: %s · 分享率: %.2f", tuiHumanBytes(t.BTUploaded), ratio))
+		extras = append(extras, tuiTF("tuiTaskExtraBT", map[string]any{
+			"uploaded": tuiHumanBytes(t.BTUploaded), "ratio": fmt.Sprintf("%.2f", ratio),
+		}))
 	}
 	if t.DownloadLimitKiB > 0 {
-		extras = append(extras, fmt.Sprintf("下行限速: %d KiB/s", t.DownloadLimitKiB))
+		extras = append(extras, tuiTF("tuiTaskExtraDownloadLimit", map[string]any{"limit": t.DownloadLimitKiB}))
 	}
 	if t.UploadLimitKiB > 0 {
-		extras = append(extras, fmt.Sprintf("上行限速: %d KiB/s", t.UploadLimitKiB))
+		extras = append(extras, tuiTF("tuiTaskExtraUploadLimit", map[string]any{"limit": t.UploadLimitKiB}))
 	}
 	if !t.ScheduledStartAt.IsZero() {
-		extras = append(extras, "定时开始: "+t.ScheduledStartAt.Local().Format("01-02 15:04"))
+		extras = append(extras, locales.TaskRowScheduledStart(t.ScheduledStartAt.Local().Format("01-02 15:04")))
 	}
 	if !t.ScheduledStopAt.IsZero() {
-		extras = append(extras, "定时暂停: "+t.ScheduledStopAt.Local().Format("01-02 15:04"))
+		extras = append(extras, locales.TaskRowScheduledStop(t.ScheduledStopAt.Local().Format("01-02 15:04")))
 	}
 	if len(extras) == 0 {
 		extras = append(extras, "—")
 	}
-	lines[4] = "附加: " + strings.Join(extras, " · ")
+	lines[4] = tuiTF("tuiTaskDetailExtras", map[string]any{"extras": strings.Join(extras, " · ")})
 	for i := range lines {
 		lines[i] = tuiTruncate(lines[i], m.width)
 	}
@@ -718,10 +750,10 @@ func (m *tasksScreen) statusLine() string {
 	}
 	if text == "" {
 		if m.env.live {
-			text = "实时模式：任务事件通过本地 RPC 同步"
+			text = tuiT("tuiStatusLiveTasks")
 			style = tuiDimStyle
 		} else {
-			text = "离线模式：未连接引擎，任务功能不可用"
+			text = tuiT("tuiStatusOfflineTasks")
 			style = tuiStatusWarnStyle
 		}
 	}
@@ -860,14 +892,14 @@ func (m *tasksScreen) handleListKey(msg tea.KeyMsg) tea.Cmd {
 		if len(m.filters) > 0 {
 			m.filterIdx = (m.filterIdx + 1) % len(m.filters)
 			m.rebuildRows(false)
-			m.setStatus("筛选: "+m.filters[m.filterIdx].Label, false)
+			m.setStatus(tuiTF("tuiStatusFilterChanged", map[string]any{"label": m.filters[m.filterIdx].Label}), false)
 		}
 		return nil
 	case "o":
 		if len(m.sorts) > 0 {
 			m.sortIdx = (m.sortIdx + 1) % len(m.sorts)
 			m.rebuildRows(false)
-			m.setStatus("排序: "+m.sorts[m.sortIdx].Label, false)
+			m.setStatus(tuiTF("tuiStatusSortChanged", map[string]any{"label": m.sorts[m.sortIdx].Label}), false)
 		}
 		return nil
 	case "a":
@@ -875,21 +907,21 @@ func (m *tasksScreen) handleListKey(msg tea.KeyMsg) tea.Cmd {
 	case "e":
 		t := m.selectedTask()
 		if t == nil {
-			m.setStatus("没有选中的任务", true)
+			m.setStatus(tuiT("tuiStatusNoSelectedTask"), true)
 			return nil
 		}
 		return m.openEditForm(t)
 	case "x":
 		t := m.selectedTask()
 		if t == nil {
-			m.setStatus("没有选中的任务", true)
+			m.setStatus(tuiT("tuiStatusNoSelectedTask"), true)
 			return nil
 		}
 		return m.openExportForm(t)
 	case "d":
 		t := m.selectedTask()
 		if t == nil {
-			m.setStatus("没有选中的任务", true)
+			m.setStatus(tuiT("tuiStatusNoSelectedTask"), true)
 			return nil
 		}
 		m.confirmTaskID = t.ID
@@ -899,7 +931,7 @@ func (m *tasksScreen) handleListKey(msg tea.KeyMsg) tea.Cmd {
 	case "R":
 		t := m.selectedTask()
 		if t == nil {
-			m.setStatus("没有选中的任务", true)
+			m.setStatus(tuiT("tuiStatusNoSelectedTask"), true)
 			return nil
 		}
 		m.confirmTaskID = t.ID
@@ -936,7 +968,7 @@ func (m *tasksScreen) handleListKey(msg tea.KeyMsg) tea.Cmd {
 func (m *tasksScreen) smartAction() {
 	t := m.selectedTask()
 	if t == nil {
-		m.setStatus("没有选中的任务", true)
+		m.setStatus(tuiT("tuiStatusNoSelectedTask"), true)
 		return
 	}
 	cli, ok := m.requireClient()
@@ -944,41 +976,41 @@ func (m *tasksScreen) smartAction() {
 		return
 	}
 	var err error
-	var verb string
+	var state string
 	switch t.Status {
 	case api.StatusDownloading, api.StatusPending:
 		err = cli.Pause(t.ID)
-		verb = "已暂停"
+		state = locales.TaskRowStatusPaused()
 	case api.StatusPaused, api.StatusFailed, api.StatusFileLost:
 		err = cli.Start(t.ID)
-		verb = "已开始"
+		state = tuiT("tuiStateStarted")
 	case api.StatusSeeding:
 		err = cli.StopSeeding(t.ID)
-		verb = "已停止做种"
+		state = tuiT("tuiStateStoppedSeeding")
 	case api.StatusCompleted:
 		if tuiIsBTTask(t) {
 			err = cli.ResumeSeeding(t.ID)
-			verb = "已恢复做种"
+			state = tuiT("tuiStateResumedSeeding")
 		} else {
-			m.setStatus("任务已完成；按 R 可重新下载，按 e 可编辑", false)
+			m.setStatus(tuiT("tuiStatusTaskCompletedHint"), false)
 			return
 		}
 	default:
-		m.setStatus("当前状态不支持快捷操作", false)
+		m.setStatus(tuiT("tuiStatusUnsupportedAction"), false)
 		return
 	}
 	if err != nil {
-		m.setStatus(verb+"失败: "+err.Error(), true)
+		m.setStatus(tuiTF("tuiStatusActionFailed", map[string]any{"err": err.Error()}), true)
 		return
 	}
-	m.setStatus(tuiTaskDisplayName(t)+" "+verb, false)
+	m.setStatus(tuiTF("tuiStatusTaskAction", map[string]any{"name": tuiTaskDisplayName(t), "state": state}), false)
 	m.reloadTasks(cli)
 }
 
 func (m *tasksScreen) pauseAction() {
 	t := m.selectedTask()
 	if t == nil {
-		m.setStatus("没有选中的任务", true)
+		m.setStatus(tuiT("tuiStatusNoSelectedTask"), true)
 		return
 	}
 	cli, ok := m.requireClient()
@@ -992,21 +1024,23 @@ func (m *tasksScreen) pauseAction() {
 	case api.StatusSeeding:
 		err = cli.StopSeeding(t.ID)
 	default:
-		m.setStatus("只有下载中/等待中/做种中的任务可以暂停或停止做种", false)
+		m.setStatus(tuiT("tuiStatusPauseUnsupported"), false)
 		return
 	}
 	if err != nil {
-		m.setStatus("暂停失败: "+err.Error(), true)
+		m.setStatus(tuiTF("tuiErrPauseFailed", map[string]any{"err": err.Error()}), true)
 		return
 	}
-	m.setStatus(tuiTaskDisplayName(t)+" 已暂停", false)
+	m.setStatus(tuiTF("tuiStatusTaskAction", map[string]any{
+		"name": tuiTaskDisplayName(t), "state": locales.TaskRowStatusPaused(),
+	}), false)
 	m.reloadTasks(cli)
 }
 
 func (m *tasksScreen) startAction() {
 	t := m.selectedTask()
 	if t == nil {
-		m.setStatus("没有选中的任务", true)
+		m.setStatus(tuiT("tuiStatusNoSelectedTask"), true)
 		return
 	}
 	cli, ok := m.requireClient()
@@ -1016,25 +1050,27 @@ func (m *tasksScreen) startAction() {
 	switch t.Status {
 	case api.StatusPaused, api.StatusFailed, api.StatusFileLost, api.StatusPending:
 	default:
-		m.setStatus("只有已暂停/失败/文件丢失/等待中的任务可以开始", false)
+		m.setStatus(tuiT("tuiStatusStartUnsupported"), false)
 		return
 	}
 	if err := cli.Start(t.ID); err != nil {
-		m.setStatus("开始失败: "+err.Error(), true)
+		m.setStatus(tuiTF("tuiErrStartFailed", map[string]any{"err": err.Error()}), true)
 		return
 	}
-	m.setStatus(tuiTaskDisplayName(t)+" 已开始", false)
+	m.setStatus(tuiTF("tuiStatusTaskAction", map[string]any{
+		"name": tuiTaskDisplayName(t), "state": tuiT("tuiStateStarted"),
+	}), false)
 	m.reloadTasks(cli)
 }
 
 func (m *tasksScreen) resumeSeedingAction() {
 	t := m.selectedTask()
 	if t == nil {
-		m.setStatus("没有选中的任务", true)
+		m.setStatus(tuiT("tuiStatusNoSelectedTask"), true)
 		return
 	}
 	if !tuiIsBTTask(t) {
-		m.setStatus("只有 BT 任务可以恢复做种", false)
+		m.setStatus(tuiT("tuiStatusBTOnlyResume"), false)
 		return
 	}
 	cli, ok := m.requireClient()
@@ -1042,17 +1078,19 @@ func (m *tasksScreen) resumeSeedingAction() {
 		return
 	}
 	if err := cli.ResumeSeeding(t.ID); err != nil {
-		m.setStatus("恢复做种失败: "+err.Error(), true)
+		m.setStatus(tuiTF("tuiErrResumeSeedingFailed", map[string]any{"err": err.Error()}), true)
 		return
 	}
-	m.setStatus(tuiTaskDisplayName(t)+" 已恢复做种", false)
+	m.setStatus(tuiTF("tuiStatusTaskAction", map[string]any{
+		"name": tuiTaskDisplayName(t), "state": tuiT("tuiStateResumedSeeding"),
+	}), false)
 	m.reloadTasks(cli)
 }
 
 func (m *tasksScreen) cyclePriority() {
 	t := m.selectedTask()
 	if t == nil {
-		m.setStatus("没有选中的任务", true)
+		m.setStatus(tuiT("tuiStatusNoSelectedTask"), true)
 		return
 	}
 	cli, ok := m.requireClient()
@@ -1061,10 +1099,12 @@ func (m *tasksScreen) cyclePriority() {
 	}
 	next := (t.Priority + 1) % 3
 	if err := cli.SetPriority(t.ID, next); err != nil {
-		m.setStatus("设置优先级失败: "+err.Error(), true)
+		m.setStatus(tuiTF("tuiErrSetPriorityFailed", map[string]any{"err": err.Error()}), true)
 		return
 	}
-	m.setStatus(fmt.Sprintf("%s 优先级 → %s", tuiTaskDisplayName(t), tuiPriorityLabel(next)), false)
+	m.setStatus(tuiTF("tuiStatusPriorityChanged", map[string]any{
+		"name": tuiTaskDisplayName(t), "priority": tuiPriorityLabel(next),
+	}), false)
 	m.reloadTasks(cli)
 }
 
@@ -1084,15 +1124,15 @@ func (m *tasksScreen) helpView() string {
 	m.help.Width = max(10, innerW)
 	full := m.help.View(m.keys)
 	extra := []string{
-		"全局: 1 任务 · 2 设置 · r 刷新/重连 · q 退出 · Ctrl+C 任一界面退出",
-		"添加: a 新建任务，支持多行 URL、磁力链接与本地 .torrent 路径；Ctrl+S 提交",
-		"播放: Enter/Space 智能开始/暂停/停止做种；p 暂停；s 开始；u 恢复做种",
-		"管理: e 编辑；P 循环切换优先级（普通/高/紧急）；x 导出 BT 种子；R 重下；d 删除",
-		"筛选: f 循环状态筛选；o 循环排序；/ 搜索，Esc 清除搜索；Esc 清空后退出弹窗",
-		"删除弹窗: y 只移除任务保留文件；f 同时删除已下载文件；Esc 取消",
+		tuiT("tuiHelpGlobal"),
+		tuiT("tuiTasksHelpAdd"),
+		tuiT("tuiTasksHelpPlay"),
+		tuiT("tuiTasksHelpManage"),
+		tuiT("tuiTasksHelpFilter"),
+		tuiT("tuiTasksHelpDelete"),
 	}
 	lines := []string{
-		tuiLabelStyle.Render("任务界面帮助"),
+		tuiLabelStyle.Render(tuiT("tuiTasksHelpTitle")),
 		"",
 		full,
 		"",
@@ -1100,28 +1140,28 @@ func (m *tasksScreen) helpView() string {
 	for _, line := range extra {
 		lines = append(lines, tuiDimStyle.Render(tuiTruncate(line, innerW)))
 	}
-	lines = append(lines, "", tuiDimStyle.Render("按 ? 或 Esc 返回"))
+	lines = append(lines, "", tuiDimStyle.Render(tuiT("tuiHelpBack")))
 	box := tuiModalStyle(outerW, outerH)
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box.Render(strings.Join(lines, "\n")))
 }
 
 func (m *tasksScreen) confirmView() string {
 	outerW, outerH, innerW, _ := tuiModalDimensions(m.width, m.height, 18)
-	title := "删除任务"
+	title := locales.TaskRowDeleteTitle()
 	body := ""
-	hint := "y 仅移除任务（保留文件） · f 同时删除文件 · n / Esc 取消"
+	hint := tuiT("tuiDeleteConfirmHint")
 	if m.mode == tasksModeConfirmRedownload {
-		title = "重新下载任务"
-		hint = "y 确认重新下载 · n / Esc 取消"
+		title = tuiT("tuiRedownloadConfirmTitle")
+		hint = tuiT("tuiRedownloadConfirmHint")
 	}
 	name := m.confirmTaskID
 	if t := m.tasks[m.confirmTaskID]; t != nil {
 		name = tuiTaskDisplayName(t)
 	}
 	if m.mode == tasksModeConfirmDelete {
-		body = fmt.Sprintf("确认删除任务 %q？\n选择是否同时删除已下载的文件。", name)
+		body = locales.TaskRowDeleteConfirm(name)
 	} else {
-		body = fmt.Sprintf("确认重新下载任务 %q？\n进度将清零并立即重新开始下载。", name)
+		body = tuiTF("tuiRedownloadConfirmBody", map[string]any{"name": name})
 	}
 	lines := []string{
 		tuiLabelStyle.Render(tuiTruncate(title, innerW)),
@@ -1162,20 +1202,20 @@ func (m *tasksScreen) deleteConfirm(deleteFiles bool) {
 	}
 	cli, ok := m.requireClient()
 	if !ok {
-		m.confirmErr = "未连接引擎"
+		m.confirmErr = tuiT("tuiStatusNoEngine")
 		return
 	}
 	if err := cli.Delete(m.confirmTaskID, deleteFiles); err != nil {
-		m.confirmErr = "删除失败: " + err.Error()
+		m.confirmErr = tuiTF("tuiErrDeleteFailed", map[string]any{"err": err.Error()})
 		return
 	}
 	m.mode = tasksModeList
 	m.confirmErr = ""
 	m.confirmTaskID = ""
 	if deleteFiles {
-		m.setStatus("已删除任务并删除已下载文件", false)
+		m.setStatus(tuiT("tuiStatusDeletedWithFiles"), false)
 	} else {
-		m.setStatus("已移除任务（保留已下载文件）", false)
+		m.setStatus(tuiT("tuiStatusDeletedKeepFiles"), false)
 	}
 	m.reloadTasks(cli)
 }
@@ -1194,21 +1234,21 @@ func (m *tasksScreen) updateRedownloadConfirm(msg tea.KeyMsg) tea.Cmd {
 		}
 		cli, ok := m.requireClient()
 		if !ok {
-			m.confirmErr = "未连接引擎"
+			m.confirmErr = tuiT("tuiStatusNoEngine")
 			return nil
 		}
 		if err := cli.ResetTask(m.confirmTaskID); err != nil {
-			m.confirmErr = "重置失败: " + err.Error()
+			m.confirmErr = tuiTF("tuiErrResetFailed", map[string]any{"err": err.Error()})
 			return nil
 		}
 		if err := cli.Start(m.confirmTaskID); err != nil {
-			m.confirmErr = "启动失败: " + err.Error()
+			m.confirmErr = tuiTF("tuiErrStartFailedStatus", map[string]any{"err": err.Error()})
 			return nil
 		}
 		m.mode = tasksModeList
 		m.confirmErr = ""
 		m.confirmTaskID = ""
-		m.setStatus("已重置并重新开始下载", false)
+		m.setStatus(tuiT("tuiStatusRedownloaded"), false)
 		m.reloadTasks(cli)
 		return nil
 	}
@@ -1223,28 +1263,26 @@ func (m *tasksScreen) openAddForm() tea.Cmd {
 	}
 	defaults := m.env.cur
 	fields := []*tuiFormField{
-		formTextAreaField("urls", "下载地址（每行一个）",
-			"支持 HTTP/HTTPS/FTP/WebDAV、磁力链接与本地 .torrent 路径；重复链接自动去重",
+		formTextAreaField("urls", tuiT("tuiFormUrlsLabel"), tuiT("tuiFormUrlsDesc"),
 			"https://example.com/file.zip\nmagnet:?xt=...\n/path/to/file.torrent", "", 4),
-		formTextField("save_path", "保存路径",
-			"留空按默认保存目录自动生成；批量任务填目录；BT 任务为任务目录",
-			"留空自动生成：例如 /downloads/file.zip", "", false),
-		formChoiceField("priority", "优先级", "任务调度优先级", []string{"普通", "高", "紧急"}, 0),
-		formBoolField("start_now", "立即开始", "添加成功后立即开始下载", true),
-		formTextField("group", "分组", "可选的任务分组/分类名", "例如：电影 / 工作", "", false),
-		formTextField("download_limit_kib", "下行限速 (KiB/s)", "单任务下载限速，0 或留空不限速", "0 表示不限速", "", false),
-		formTextField("upload_limit_kib", "上行限速 (KiB/s)", "单任务上传限速，仅 BT 上传/做种生效；0 或留空不限速", "0 表示不限速", "", false),
-		formTextAreaField("mirrors", "镜像源", "每行或逗号分隔；仅单条非 BT 任务生效", "", "", 2),
-		formBoolField("bt_sequential", "BT 顺序下载", "仅单条 BT 任务生效；按文件顺序下载（边下边播）", false),
-		formTextField("username", "认证用户名", "HTTP Basic / FTP 用户名；也可直接写在 URL 中", "", "", false),
-		formTextField("password", "认证密码", "HTTP Basic / FTP 密码；也可直接写在 URL 中", "", "", true),
-		formTextField("user_agent", "User-Agent", "留空使用全局设置；已预填当前全局值", "User-Agent", defaults.UserAgent, false),
-		formTextAreaField("cookies", "Cookies", "请求 Cookie 头；已预填当前全局值", "", defaults.Cookies, 2),
-		formTextField("referer", "Referer", "请求 Referer", "", "", false),
-		formTextAreaField("headers", "自定义请求头", "每行一个 Name: value", "Accept-Language: zh-CN", "", 3),
-		formBoolField("insecure_skip_verify", "忽略 HTTPS 证书错误", "仅对当前任务生效，请谨慎使用", false),
+		formTextField("save_path", locales.AddTaskSavePathLabel(), tuiT("tuiFormSavePathDesc"),
+			tuiT("tuiFormSavePathPlaceholder"), "", false),
+		formChoiceField("priority", locales.AddTaskPriorityLabel(), tuiT("tuiFormPriorityDesc"), tuiPriorityLabels(), 0),
+		formBoolField("start_now", locales.AddTaskStartNowLabel(), tuiT("tuiFormStartNowDesc"), true),
+		formTextField("group", locales.AddTaskGroupLabel(), tuiT("tuiFormGroupDesc"), locales.AddTaskGroupPlaceholder(), "", false),
+		formTextField("download_limit_kib", locales.AddTaskDownloadLimitLabel(), tuiT("tuiFormDownloadLimitDesc"), locales.AddTaskLimitPlaceholder(), "", false),
+		formTextField("upload_limit_kib", locales.AddTaskUploadLimitLabel(), tuiT("tuiFormUploadLimitDesc"), locales.AddTaskLimitPlaceholder(), "", false),
+		formTextAreaField("mirrors", locales.AddTaskMirrorsLabel(), tuiT("tuiFormMirrorsDesc"), locales.AddTaskMirrorsPlaceholder(), "", 2),
+		formBoolField("bt_sequential", locales.AddTaskBtSequentialLabel(), tuiT("tuiFormBtSequentialDesc"), false),
+		formTextField("username", locales.TaskAuthUsernameLabel(), tuiT("tuiFormAuthUserDesc"), "", "", false),
+		formTextField("password", locales.TaskAuthPasswordLabel(), tuiT("tuiFormAuthPassDesc"), "", "", true),
+		formTextField("user_agent", locales.EditTaskUserAgentLabel(), tuiT("tuiFormAddUADesc"), "User-Agent", defaults.UserAgent, false),
+		formTextAreaField("cookies", locales.EditTaskCookiesLabel(), tuiT("tuiFormAddCookiesDesc"), "", defaults.Cookies, 2),
+		formTextField("referer", locales.TaskAuthRefererLabel(), tuiT("tuiFormRefererDesc"), "", "", false),
+		formTextAreaField("headers", locales.TaskAuthHeadersLabel(), tuiT("tuiFormHeadersDesc"), locales.TaskAuthHeadersPlaceholder(), "", 3),
+		formBoolField("insecure_skip_verify", locales.TaskAuthInsecureTLSLabel(), tuiT("tuiFormAddInsecureDesc"), false),
 	}
-	m.form = newTUIForm("添加下载任务", fields)
+	m.form = newTUIForm(locales.AddTaskWindowTitle(), fields)
 	m.mode = tasksModeAdd
 	m.form.fit(m.width, m.height)
 	return m.form.focusCurrent()
@@ -1307,35 +1345,35 @@ func decodeTaskAuth(blob string) api.AuthOptions {
 func (m *tasksScreen) openEditForm(t *api.Task) tea.Cmd {
 	auth := decodeTaskAuth(t.AuthData)
 	isBT := tuiIsBTTask(t)
-	pathDesc := "保存路径；BT 任务为任务目录；已有下载进度或运行中的任务可能被引擎拒绝修改"
+	pathDesc := tuiT("tuiFormEditSavePathDesc")
 	fields := []*tuiFormField{
-		formTextField("save_path", "保存路径", pathDesc, "", t.SavePath, false),
+		formTextField("save_path", locales.AddTaskSavePathLabel(), pathDesc, "", t.SavePath, false),
 	}
 	if !isBT {
-		fields = append(fields, formTextField("threads", "并发连接数", "单任务并发连接数", "4", strconv.Itoa(t.ChunkCount), false))
+		fields = append(fields, formTextField("threads", locales.EditTaskThreadsLabel(), tuiT("tuiFormThreadsDesc"), "4", strconv.Itoa(t.ChunkCount), false))
 	}
 	fields = append(fields,
-		formChoiceField("priority", "优先级", "任务调度优先级", []string{"普通", "高", "紧急"}, t.Priority),
-		formTextField("group", "分组", "可选的任务分组/分类名", "", t.Group, false),
-		formTextField("download_limit_kib", "下行限速 (KiB/s)", "0 表示不限速", "0", strconv.Itoa(t.DownloadLimitKiB), false),
-		formTextField("upload_limit_kib", "上行限速 (KiB/s)", "仅 BT 上传/做种生效；0 表示不限速", "0", strconv.Itoa(t.UploadLimitKiB), false),
+		formChoiceField("priority", locales.AddTaskPriorityLabel(), tuiT("tuiFormPriorityDesc"), tuiPriorityLabels(), t.Priority),
+		formTextField("group", locales.AddTaskGroupLabel(), tuiT("tuiFormGroupDesc"), "", t.Group, false),
+		formTextField("download_limit_kib", locales.AddTaskDownloadLimitLabel(), tuiT("tuiFormDownloadLimitDesc"), "0", strconv.Itoa(t.DownloadLimitKiB), false),
+		formTextField("upload_limit_kib", locales.AddTaskUploadLimitLabel(), tuiT("tuiFormUploadLimitDesc"), "0", strconv.Itoa(t.UploadLimitKiB), false),
 	)
 	if isBT {
-		fields = append(fields, formTextAreaField("bt_trackers", "附加 Tracker", "每行或逗号分隔；留空使用全局设置", "", strings.Join(t.BTTrackers, "\n"), 2))
+		fields = append(fields, formTextAreaField("bt_trackers", locales.EditTaskTrackersLabel(), tuiT("tuiFormEditTrackersDesc"), "", strings.Join(t.BTTrackers, "\n"), 2))
 	} else {
-		fields = append(fields, formTextAreaField("mirrors", "镜像源", "每行或逗号分隔", "", strings.Join(t.Mirrors, "\n"), 2))
+		fields = append(fields, formTextAreaField("mirrors", locales.AddTaskMirrorsLabel(), tuiT("tuiFormMirrorsSimple"), "", strings.Join(t.Mirrors, "\n"), 2))
 	}
 	fields = append(fields,
-		formTextField("username", "认证用户名", "HTTP Basic / FTP 用户名", "", auth.Username, false),
-		formTextField("password", "认证密码", "HTTP Basic / FTP 密码", "", auth.Password, true),
-		formTextField("user_agent", "User-Agent", "留空使用全局设置", "", auth.UserAgent, false),
-		formTextAreaField("cookies", "Cookies", "请求 Cookie 头", "", auth.Cookies, 2),
-		formTextField("referer", "Referer", "请求 Referer", "", auth.Referer, false),
-		formTextAreaField("headers", "自定义请求头", "每行一个 Name: value", "", auth.Headers, 3),
-		formBoolField("insecure_skip_verify", "忽略 HTTPS 证书错误", "仅对当前任务生效", auth.InsecureSkipVerify),
+		formTextField("username", locales.TaskAuthUsernameLabel(), tuiT("tuiFormAuthUserShortDesc"), "", auth.Username, false),
+		formTextField("password", locales.TaskAuthPasswordLabel(), tuiT("tuiFormAuthPassShortDesc"), "", auth.Password, true),
+		formTextField("user_agent", locales.EditTaskUserAgentLabel(), tuiT("tuiFormEditUADesc"), "", auth.UserAgent, false),
+		formTextAreaField("cookies", locales.EditTaskCookiesLabel(), tuiT("tuiFormCookiesDesc"), "", auth.Cookies, 2),
+		formTextField("referer", locales.TaskAuthRefererLabel(), tuiT("tuiFormRefererDesc"), "", auth.Referer, false),
+		formTextAreaField("headers", locales.TaskAuthHeadersLabel(), tuiT("tuiFormHeadersDesc"), locales.TaskAuthHeadersPlaceholder(), auth.Headers, 3),
+		formBoolField("insecure_skip_verify", locales.TaskAuthInsecureTLSLabel(), tuiT("tuiFormInsecureDesc"), auth.InsecureSkipVerify),
 	)
 	m.editTask = t
-	m.form = newTUIForm("编辑任务: "+tuiTaskDisplayName(t), fields)
+	m.form = newTUIForm(tuiTF("tuiEditTaskTitleName", map[string]any{"name": tuiTaskDisplayName(t)}), fields)
 	m.mode = tasksModeEdit
 	m.form.fit(m.width, m.height)
 	return m.form.focusCurrent()
@@ -1365,13 +1403,13 @@ func tuiDefaultTorrentPath(t *api.Task, defaultDir string) string {
 
 func (m *tasksScreen) openExportForm(t *api.Task) tea.Cmd {
 	if !tuiIsBTTask(t) {
-		m.setStatus("只有 BT 任务可以导出 .torrent 文件", false)
+		m.setStatus(tuiT("tuiStatusBTOnlyExport"), false)
 		return nil
 	}
 	path := tuiDefaultTorrentPath(t, m.env.cur.DefaultSaveDir)
 	m.exportTaskID = t.ID
-	m.form = newTUIForm("导出种子文件: "+tuiTaskDisplayName(t), []*tuiFormField{
-		formTextField("path", "输出路径", "导出的 .torrent 保存位置；没有扩展名会自动补全", "/path/to/file.torrent", path, false),
+	m.form = newTUIForm(tuiTF("tuiExportTitle", map[string]any{"name": tuiTaskDisplayName(t)}), []*tuiFormField{
+		formTextField("path", tuiT("tuiExportPathLabel"), tuiT("tuiExportPathDesc"), "/path/to/file.torrent", path, false),
 	})
 	m.mode = tasksModeExport
 	m.form.fit(m.width, m.height)
@@ -1435,10 +1473,10 @@ func parseTaskLimit(raw string) (int, error) {
 	}
 	n, err := strconv.Atoi(s)
 	if err != nil || n < 0 {
-		return 0, errors.New("限速必须是非负整数（KiB/s）")
+		return 0, errors.New(tuiT("tuiErrLimitNonNeg"))
 	}
 	if n > cliMaxDownloadKiB {
-		return 0, fmt.Errorf("限速不能超过 %d KiB/s", cliMaxDownloadKiB)
+		return 0, errors.New(tuiTF("tuiErrLimitTooLarge", map[string]any{"max": cliMaxDownloadKiB}))
 	}
 	return n, nil
 }
@@ -1565,22 +1603,22 @@ func (m *tasksScreen) submitAddForm() {
 	}
 	cli, ok := m.requireClient()
 	if !ok {
-		f.setError("未连接引擎，无法添加任务")
+		f.setError(tuiT("tuiErrNotConnectedAdd"))
 		return
 	}
 	urls := parseTaskURLs(f.value("urls"))
 	if len(urls) == 0 {
-		f.setError("请输入至少一个下载地址")
+		f.setError(tuiT("tuiErrNoURLs"))
 		return
 	}
 	dlim, err := parseTaskLimit(f.value("download_limit_kib"))
 	if err != nil {
-		f.setError("下行限速: " + err.Error())
+		f.setError(tuiTF("tuiErrField", map[string]any{"field": locales.AddTaskDownloadLimitLabel(), "err": err.Error()}))
 		return
 	}
 	ulim, err := parseTaskLimit(f.value("upload_limit_kib"))
 	if err != nil {
-		f.setError("上行限速: " + err.Error())
+		f.setError(tuiTF("tuiErrField", map[string]any{"field": locales.AddTaskUploadLimitLabel(), "err": err.Error()}))
 		return
 	}
 	priority := tuiClamp(f.choiceIndex("priority"), 0, 2)
@@ -1612,7 +1650,7 @@ func (m *tasksScreen) submitAddForm() {
 		urlAuth := auth
 		raw, urlAuth = extractTaskURLAuth(raw, urlAuth)
 		if dup := tuiFindDuplicate(existing, raw); dup != nil {
-			failures = append(failures, fmt.Sprintf("%s: 任务已存在（%s）", raw, tuiTaskDisplayName(dup)))
+			failures = append(failures, fmt.Sprintf("%s: %s", raw, tuiTF("tuiErrTaskExists", map[string]any{"name": tuiTaskDisplayName(dup)})))
 			failedURLs = append(failedURLs, raw)
 			continue
 		}
@@ -1658,7 +1696,7 @@ func (m *tasksScreen) submitAddForm() {
 		}
 		if startNow && tk != nil {
 			if serr := cli.Start(tk.ID); serr != nil {
-				startFailures = append(startFailures, fmt.Sprintf("%s: 已添加但启动失败: %v", raw, serr))
+				startFailures = append(startFailures, fmt.Sprintf("%s: %s", raw, tuiTF("tuiErrAddedStartFailed", map[string]any{"err": serr.Error()})))
 			}
 		}
 		added++
@@ -1676,9 +1714,11 @@ func (m *tasksScreen) submitAddForm() {
 	m.mode = tasksModeList
 	m.form = nil
 	if len(startFailures) > 0 {
-		m.setStatus(fmt.Sprintf("已添加 %d 个任务，但部分启动失败: %s", added, strings.Join(startFailures, "; ")), true)
+		m.setStatus(tuiTF("tuiStatusAddedTasksStartFailed", map[string]any{
+			"count": added, "errors": strings.Join(startFailures, "; "),
+		}), true)
 	} else {
-		m.setStatus(fmt.Sprintf("已添加 %d 个任务", added), false)
+		m.setStatus(tuiTF("tuiStatusAddedTasks", map[string]any{"count": added}), false)
 	}
 	m.reloadTasks(cli)
 }
@@ -1694,12 +1734,12 @@ func (m *tasksScreen) submitEditForm() {
 	}
 	cli, ok := m.requireClient()
 	if !ok {
-		f.setError("未连接引擎，无法保存任务修改")
+		f.setError(tuiT("tuiErrNotConnectedSave"))
 		return
 	}
 	savePath := strings.TrimSpace(f.value("save_path"))
 	if savePath == "" {
-		f.setError("保存路径不能为空")
+		f.setError(locales.EditTaskEmptyPath())
 		return
 	}
 	isBT := tuiIsBTTask(t)
@@ -1708,7 +1748,7 @@ func (m *tasksScreen) submitEditForm() {
 		v := strings.TrimSpace(f.value("threads"))
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 || n > cliMaxThreads {
-			f.setError(fmt.Sprintf("并发连接数必须是 1..%d 的整数", cliMaxThreads))
+			f.setError(tuiTF("tuiErrThreadsRange", map[string]any{"max": cliMaxThreads}))
 			return
 		}
 		chunkCount = n
@@ -1716,12 +1756,12 @@ func (m *tasksScreen) submitEditForm() {
 	priority := tuiClamp(f.choiceIndex("priority"), 0, 2)
 	dlim, err := parseTaskLimit(f.value("download_limit_kib"))
 	if err != nil {
-		f.setError("下行限速: " + err.Error())
+		f.setError(tuiTF("tuiErrField", map[string]any{"field": locales.AddTaskDownloadLimitLabel(), "err": err.Error()}))
 		return
 	}
 	ulim, err := parseTaskLimit(f.value("upload_limit_kib"))
 	if err != nil {
-		f.setError("上行限速: " + err.Error())
+		f.setError(tuiTF("tuiErrField", map[string]any{"field": locales.AddTaskUploadLimitLabel(), "err": err.Error()}))
 		return
 	}
 	auth := decodeTaskAuth(t.AuthData)
@@ -1757,7 +1797,7 @@ func (m *tasksScreen) submitEditForm() {
 	m.mode = tasksModeList
 	m.form = nil
 	m.editTask = nil
-	m.setStatus("已保存任务修改", false)
+	m.setStatus(tuiT("tuiStatusTaskEdited"), false)
 	m.reloadTasks(cli)
 }
 
@@ -1771,12 +1811,12 @@ func (m *tasksScreen) submitExportForm() {
 	}
 	cli, ok := m.requireClient()
 	if !ok {
-		f.setError("未连接引擎，无法导出种子")
+		f.setError(tuiT("tuiErrNotConnectedExport"))
 		return
 	}
 	path := strings.TrimSpace(f.value("path"))
 	if path == "" {
-		f.setError("请输入输出路径")
+		f.setError(tuiT("tuiErrEmptyOutputPath"))
 		return
 	}
 	if !strings.HasSuffix(strings.ToLower(path), ".torrent") {
@@ -1784,15 +1824,15 @@ func (m *tasksScreen) submitExportForm() {
 	}
 	data, err := cli.ExportTorrent(m.exportTaskID)
 	if err != nil {
-		f.setError("导出失败: " + err.Error())
+		f.setError(tuiTF("tuiErrExportFailed", map[string]any{"err": err.Error()}))
 		return
 	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
-		f.setError("写入文件失败: " + err.Error())
+		f.setError(tuiTF("tuiErrWriteFailed", map[string]any{"err": err.Error()}))
 		return
 	}
 	m.mode = tasksModeList
 	m.form = nil
 	m.exportTaskID = ""
-	m.setStatus("已导出种子到 "+path, false)
+	m.setStatus(tuiTF("tuiStatusExported", map[string]any{"path": path}), false)
 }

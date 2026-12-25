@@ -175,6 +175,11 @@ func AcquireLock() (isPrimary bool, release func(), err error) {
 // 多个转发同时改下载队列的额外同步。客户端连上却不发数据由
 // frameReadTimeout 兜底,不会卡住后续转发。
 func ListenAndServe(onURL func(url string)) error {
+	return ListenAndServeControl(onURL, nil)
+}
+
+// ListenAndServeControl 在 URL 回调之外额外接收「确保引擎启动」请求。
+func ListenAndServeControl(onURL func(url string), onEnsure func()) error {
 	namePtr, err := windows.UTF16PtrFromString(pipeKernelName())
 	if err != nil {
 		return fmt.Errorf("urllauncher: invalid pipe name: %w", err)
@@ -211,8 +216,8 @@ func ListenAndServe(onURL func(url string)) error {
 			return fmt.Errorf("urllauncher: ConnectNamedPipe: %w", err)
 		}
 
-		if rawURL, err := readURLFrame(conn); err == nil && rawURL != "" {
-			onURL(rawURL)
+		if frame, err := readFrame(conn); err == nil {
+			dispatchForwardFrame(frame, onURL, onEnsure)
 		}
 
 		conn.Close()
@@ -226,6 +231,15 @@ func ListenAndServe(onURL func(url string)) error {
 // SendURL connects to the primary instance's pipe and sends the URL with the
 // same length-prefixed JSON frame the Unix implementation uses.
 func SendURL(url string) error {
+	return sendForwardFrame(forwardFrame{URL: url})
+}
+
+// SendEnsureEngine asks the running primary instance to ensure its download engine.
+func SendEnsureEngine() error {
+	return sendForwardFrame(forwardFrame{EnsureEngine: true})
+}
+
+func sendForwardFrame(frame forwardFrame) error {
 	namePtr, err := windows.UTF16PtrFromString(pipeKernelName())
 	if err != nil {
 		return fmt.Errorf("urllauncher: invalid pipe name: %w", err)
@@ -239,7 +253,7 @@ func SendURL(url string) error {
 
 	// 客户端句柄不带 FILE_FLAG_OVERLAPPED,WriteFile 同步完成即可:
 	// 帧只有几百字节,远小于管道缓冲区。
-	return writeURLFrame(pipeWriter{h}, url)
+	return writeFrame(pipeWriter{h}, frame)
 }
 
 // dialPipe 打开主实例的管道实例。主实例串行 accept,两次

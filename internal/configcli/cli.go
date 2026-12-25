@@ -107,6 +107,12 @@ type env struct {
 	liveTried bool
 	live      bool
 
+	// autoStartApp 仅在 TUI 会话打开：发现文件缺失或失效时拉起同目录完整
+	// lgdm 主程序，由主程序启动并监督引擎；退出 TUI 后主程序继续运行。
+	// CLI 子命令保持纯观察/离线语义。
+	autoStartApp bool
+	appStartErr  error
+
 	remoteUsername *string
 	remotePassword *string
 	remoteDisabled *bool
@@ -271,6 +277,23 @@ func (e *env) engineClient() rpc.Client {
 		return nil
 	}
 	e.liveTried = true
+	if cli := e.connectDiscoveredEngine(); cli != nil {
+		return cli
+	}
+	if !e.autoStartApp {
+		return nil
+	}
+	if err := e.startFullApp(); err != nil {
+		e.appStartErr = err
+		return nil
+	}
+	if e.liveCli != nil {
+		return e.liveCli
+	}
+	return e.connectDiscoveredEngine()
+}
+
+func (e *env) connectDiscoveredEngine() rpc.Client {
 	info, err := engineinfo.Read(e.dir())
 	if err != nil {
 		return nil
@@ -286,6 +309,7 @@ func (e *env) engineClient() rpc.Client {
 	}
 	e.liveCli = cli
 	e.live = true
+	e.appStartErr = nil
 	return cli
 }
 

@@ -72,6 +72,11 @@ func AcquireLock() (isPrimary bool, release func(), err error) {
 // ListenAndServe starts a Unix socket server on socketPath and calls onURL
 // for each received URL.
 func ListenAndServe(onURL func(url string)) error {
+	return ListenAndServeControl(onURL, nil)
+}
+
+// ListenAndServeControl 在 URL 回调之外额外接收「确保引擎启动」请求。
+func ListenAndServeControl(onURL func(url string), onEnsure func()) error {
 	if err := os.MkdirAll(baseDir, 0o700); err != nil {
 		return fmt.Errorf("creating base dir: %w", err)
 	}
@@ -104,29 +109,36 @@ func ListenAndServe(onURL func(url string)) error {
 		go func(c *net.UnixConn) {
 			defer wg.Done()
 			defer c.Close()
-			handleConn(c, onURL)
+			handleConn(c, onURL, onEnsure)
 		}(conn)
 	}
 }
 
-func handleConn(c *net.UnixConn, onURL func(url string)) {
+func handleConn(c *net.UnixConn, onURL func(url string), onEnsure func()) {
 	// 空连接不得无限占用 goroutine/fd:整帧读取(4 字节长度 + 负载)必须
 	// 在 readTimeout 内完成。
 	if err := c.SetReadDeadline(time.Now().Add(readTimeout)); err != nil {
 		return
 	}
 
-	rawURL, err := readURLFrame(c)
+	frame, err := readFrame(c)
 	if err != nil {
 		return
 	}
-	if rawURL != "" {
-		onURL(rawURL)
-	}
+	dispatchForwardFrame(frame, onURL, onEnsure)
 }
 
 // SendURL connects to the socket and sends the URL using length-prefixed JSON.
 func SendURL(url string) error {
+	return sendForwardFrame(forwardFrame{URL: url})
+}
+
+// SendEnsureEngine asks the running primary instance to ensure its download engine.
+func SendEnsureEngine() error {
+	return sendForwardFrame(forwardFrame{EnsureEngine: true})
+}
+
+func sendForwardFrame(frame forwardFrame) error {
 	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{
 		Name: socketPath,
 		Net:  "unix",
@@ -136,5 +148,5 @@ func SendURL(url string) error {
 	}
 	defer conn.Close()
 
-	return writeURLFrame(conn, url)
+	return writeFrame(conn, frame)
 }

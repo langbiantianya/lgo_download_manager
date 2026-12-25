@@ -167,8 +167,11 @@ flowchart TB
 
 另有独立编译的 `lgdm-tui`（`cmd/lgdm-tui`）：用户执行 `lgdm tui` / `lgdm config tui`
 时托盘转发启动同目录的 `lgdm-tui`，也可直接运行。TUI 不经过托盘 UI 通道，而是与
-CLI 共用发现文件（`engine.json`）直连引擎本地 RPC，并通过事件流实时刷新任务；引擎
-未运行时回退离线 SQLite，仅允许编辑设置。
+CLI 共用发现文件（`engine.json`）直连引擎本地 RPC，并通过事件流实时刷新任务。引擎
+未运行时，TUI 会以独立会话启动同目录完整的 `lgdm` 主程序（带 `--ensure-engine`），
+等待其拉起引擎并写入发现文件；已有主实例运行时，`--ensure-engine` 经单实例转发
+通道让主实例按需启动引擎。完整程序不归 TUI 所有，退出 TUI 后继续监督引擎与后台
+服务。只有找不到完整程序或启动失败时才回退离线 SQLite（仅允许编辑设置）。
 
 远程 HTTP 服务跑在引擎进程内（`internal/remotehttp`），监听独立于内部 RPC 通道，
 默认绑 `127.0.0.1:18710`。它只有一个内置用户，鉴权通过后业务请求在**进程内**直连

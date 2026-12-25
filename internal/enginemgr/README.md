@@ -17,6 +17,8 @@ appservice，因此空闲释放引擎后托盘常驻内存只有 UI 通道与托
 | 依赖 | `internal/api`、`internal/rpc`、`internal/logging` |
 | 被依赖 | `main.go`（托盘主进程）、`internal/uimgr`（作为后端 Handler） |
 
+`internal/configcli` 不会链接本包（`cmd/lgdm-engine` 依赖它，链接会破坏引擎进程依赖边界）；TUI 缺少引擎时会拉起同目录完整 `lgdm` 主程序（已有主实例时经单实例通道请求 `ensure-engine`），由主进程通过本包管理引擎。
+
 ## `Config`
 
 | 字段 | 说明 |

@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"lgo_download_manager/internal/api"
+	"lgo_download_manager/locales"
 )
 
 // ---------------------------------------------------------------- 样式
@@ -194,30 +195,30 @@ func tuiPercent(downloaded, total int64, status api.Status) string {
 func tuiPriorityLabel(p int) string {
 	switch p {
 	case 2:
-		return "紧急"
+		return locales.AddTaskPriorityUrgent()
 	case 1:
-		return "高"
+		return locales.AddTaskPriorityHigh()
 	default:
-		return "普通"
+		return locales.AddTaskPriorityNormal()
 	}
 }
 
 func tuiStatusLabel(s api.Status) string {
 	switch s {
 	case api.StatusPending:
-		return "等待中"
+		return locales.TaskRowStatusPending()
 	case api.StatusDownloading:
-		return "下载中"
+		return locales.TaskRowStatusDownloading()
 	case api.StatusPaused:
-		return "已暂停"
+		return locales.TaskRowStatusPaused()
 	case api.StatusSeeding:
-		return "做种中"
+		return locales.TaskRowStatusSeeding()
 	case api.StatusCompleted:
-		return "已完成"
+		return locales.TaskRowStatusCompleted()
 	case api.StatusFailed:
-		return "失败"
+		return locales.TaskRowStatusFailed()
 	case api.StatusFileLost:
-		return "文件丢失"
+		return locales.TaskRowStatusFilelost()
 	default:
 		return string(s)
 	}
@@ -293,7 +294,8 @@ type engineEventsMsg struct {
 type engineClosedMsg struct{ gen int }
 
 type tuiApp struct {
-	env *env
+	env    *env
+	locale string
 
 	width  int
 	height int
@@ -321,11 +323,36 @@ func newTUIApp(e *env) *tuiApp {
 		screen:   screenTasks,
 		engineUp: false,
 	}
+	a.installInitialLocale()
 	a.tasks = newTasksScreen(e)
 	a.settings = newSettingsScreen(e)
+	a.settings.localeChanged = a.syncLocale
 	a.resize(tuiDefaultWidth, tuiDefaultHeight)
 	_ = a.initialConnect()
 	return a
+}
+
+func (a *tuiApp) installInitialLocale() {
+	tag := tuiResolveLocale(a.env.cur.Language)
+	tuiInstallLocale(tag)
+	a.locale = tag
+}
+
+// syncLocale 在设置页保存语言或重连加载到新语言后，立即刷新两个界面的
+// 缓存文案（表头、筛选、快捷键提示、设置分类与字段说明）。
+func (a *tuiApp) syncLocale() {
+	tag := tuiResolveLocale(a.env.cur.Language)
+	if tag == a.locale {
+		return
+	}
+	tuiInstallLocale(tag)
+	a.locale = tag
+	if a.tasks != nil {
+		a.tasks.applyLanguage()
+	}
+	if a.settings != nil {
+		a.settings.applyLanguage()
+	}
 }
 
 func (a *tuiApp) initialConnect() error {
@@ -333,6 +360,10 @@ func (a *tuiApp) initialConnect() error {
 	if a.env.liveCli == nil {
 		a.engineUp = false
 		a.tasks.onDisconnected()
+		if err := a.env.appStartErr; err != nil {
+			a.tasks.setStatus(tuiTF("tuiAppStartFailedTasks", map[string]any{"err": err.Error()}), true)
+			a.settings.setStatus(tuiTF("tuiAppStartFailedSettings", map[string]any{"err": err.Error()}), true)
+		}
 		return nil
 	}
 	cli := a.env.liveCli
@@ -341,7 +372,7 @@ func (a *tuiApp) initialConnect() error {
 	if err != nil {
 		a.engineUp = false
 		a.tasks.setTasks(nil)
-		a.tasks.setStatus("读取任务列表失败: "+err.Error(), true)
+		a.tasks.setStatus(tuiTF("tuiStatusLoadTasksFailed", map[string]any{"err": err.Error()}), true)
 		return err
 	}
 	a.tasks.setTasks(tasks)
@@ -458,7 +489,7 @@ func (a *tuiApp) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.subCh = nil
 		a.unsub = nil
 		a.engineUp = false
-		msg := "引擎事件流已断开，按 r 重新连接"
+		msg := tuiT("tuiEventStreamClosed")
 		a.tasks.setStatus(msg, true)
 		a.settings.setStatus(msg, true)
 		return a, nil
@@ -470,7 +501,9 @@ func (a *tuiApp) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, tuiTickCmd()
 
 	case tea.KeyMsg:
-		return a, a.handleKey(m)
+		cmd := a.handleKey(m)
+		a.syncLocale()
+		return a, cmd
 	}
 
 	// 其余消息（光标闪烁、列表过滤结果等）交给两个界面，避免切屏时丢失。
@@ -507,15 +540,20 @@ func (a *tuiApp) handleKey(msg tea.KeyMsg) tea.Cmd {
 func (a *tuiApp) handleReconnect() tea.Cmd {
 	cmd, err := a.reconnect()
 	if err != nil {
-		a.activeScreen().setStatus("刷新失败: "+err.Error(), true)
+		a.activeScreen().setStatus(tuiTF("tuiRefreshFailed", map[string]any{"err": err.Error()}), true)
 		return cmd
 	}
 	if a.env.liveCli == nil {
-		a.tasks.setStatus("未检测到运行中的引擎，任务功能不可用；设置可离线编辑", true)
-		a.settings.setStatus("未检测到运行中的引擎，已切换为离线模式（下次启动生效）", true)
+		if err := a.env.appStartErr; err != nil {
+			a.tasks.setStatus(tuiTF("tuiAppStartFailedTasks", map[string]any{"err": err.Error()}), true)
+			a.settings.setStatus(tuiTF("tuiAppStartFailedSettings", map[string]any{"err": err.Error()}), true)
+		} else {
+			a.tasks.setStatus(tuiT("tuiNoEngineTasksOffline"), true)
+			a.settings.setStatus(tuiT("tuiNoEngineSettingsOffline"), true)
+		}
 		return cmd
 	}
-	a.activeScreen().setStatus("已重新连接引擎并刷新数据", false)
+	a.activeScreen().setStatus(tuiT("tuiReconnected"), false)
 	return cmd
 }
 
@@ -533,6 +571,7 @@ func (a *tuiApp) reconnect() (tea.Cmd, error) {
 		a.tasks.onDisconnected()
 		return nil, err
 	}
+	a.syncLocale()
 	a.settings.reloadData()
 	if a.env.liveCli == nil {
 		a.tasks.setTasks(nil)
@@ -545,7 +584,7 @@ func (a *tuiApp) reconnect() (tea.Cmd, error) {
 		a.engineUp = false
 		a.tasks.setTasks(nil)
 		a.tasks.onDisconnected()
-		return nil, fmt.Errorf("读取任务列表: %w", err)
+		return nil, fmt.Errorf("%s: %w", tuiT("tuiErrReadTasksPrefix"), err)
 	}
 	a.engineUp = true
 	a.tasks.setTasks(tasks)
@@ -563,7 +602,7 @@ func (a *tuiApp) refreshTasks() {
 	}
 	tasks, err := cli.List(api.FilterAll, api.SortCreatedDesc)
 	if err != nil {
-		a.tasks.setStatus("刷新任务失败: "+err.Error(), true)
+		a.tasks.setStatus(tuiTF("tuiStatusRefreshTasksFailed", map[string]any{"err": err.Error()}), true)
 		return
 	}
 	a.tasks.setTasks(tasks)
@@ -594,12 +633,14 @@ func (a *tuiApp) headerView() string {
 	b.WriteString(tuiTitleStyle.Render("LGDM"))
 	b.WriteString(" ")
 
-	tasksTab := tuiInactiveTabStyle.Render("1 任务")
-	settingsTab := tuiInactiveTabStyle.Render("2 设置")
+	tasksTabText := "1 " + locales.TaskListHeaderName()
+	settingsTabText := "2 " + locales.MainToolbarSettings()
+	tasksTab := tuiInactiveTabStyle.Render(tasksTabText)
+	settingsTab := tuiInactiveTabStyle.Render(settingsTabText)
 	if a.screen == screenTasks {
-		tasksTab = tuiActiveTabStyle.Render("1 任务")
+		tasksTab = tuiActiveTabStyle.Render(tasksTabText)
 	} else {
-		settingsTab = tuiActiveTabStyle.Render("2 设置")
+		settingsTab = tuiActiveTabStyle.Render(settingsTabText)
 	}
 	b.WriteString(tasksTab)
 	b.WriteString(" ")
@@ -608,11 +649,11 @@ func (a *tuiApp) headerView() string {
 
 	switch {
 	case a.engineUp && a.env.liveCli != nil:
-		b.WriteString(tuiBadgeLiveStyle.Render("● 实时 RPC"))
+		b.WriteString(tuiBadgeLiveStyle.Render(tuiT("tuiBadgeLive")))
 	case a.env.liveCli != nil:
-		b.WriteString(tuiBadgeErrStyle.Render("× 连接中断"))
+		b.WriteString(tuiBadgeErrStyle.Render(tuiT("tuiBadgeDisconnected")))
 	default:
-		b.WriteString(tuiBadgeOfflineStyle.Render("○ 离线 SQLite"))
+		b.WriteString(tuiBadgeOfflineStyle.Render(tuiT("tuiBadgeOffline")))
 	}
 
 	if a.engineUp {
@@ -657,13 +698,14 @@ func (e *env) cmdTUI(rest []string) (int, error) {
 }
 
 func (e *env) runTUI() (int, error) {
+	e.autoStartApp = true
 	if err := e.loadSettings(); err != nil {
 		return 1, err
 	}
 	app := newTUIApp(e)
 	p := tea.NewProgram(app, tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
-		return 1, fmt.Errorf("启动 TUI: %w", err)
+		return 1, errors.New(tuiTF("tuiErrStart", map[string]any{"err": err.Error()}))
 	}
 	return 0, nil
 }

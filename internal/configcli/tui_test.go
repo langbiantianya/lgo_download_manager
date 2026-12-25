@@ -282,12 +282,16 @@ func tuiKey(s string) tea.KeyMsg {
 
 func newTUIEnv(t *testing.T, dir string) *env {
 	t.Helper()
+	// 固定环境语言，避免开发机/CI 的 LANG 让中文界面断言漂移；
+	// 设置里的显式语言仍优先于环境变量。
+	t.Setenv("MYGO_LOCALE", "zh-Hans")
 	e := &env{
-		opts:      options{configDir: dir},
-		configDir: dir,
-		stdin:     strings.NewReader(""),
-		stdout:    &strings.Builder{},
-		stderr:    &strings.Builder{},
+		opts:         options{configDir: dir},
+		configDir:    dir,
+		stdin:        strings.NewReader(""),
+		stdout:       &strings.Builder{},
+		stderr:       &strings.Builder{},
+		autoStartApp: true,
 	}
 	t.Cleanup(e.close)
 	if err := e.loadSettings(); err != nil {

@@ -137,6 +137,7 @@ func main() {
 	debugFlag := flag.Bool("debug", false, "log to stderr instead of rotating file (also enables pprof on 127.0.0.1:6060)")
 	remoteTrustProxy := flag.Bool("remote-trust-proxy", false, "trust X-Forwarded-For/Proto headers for the remote HTTP service (only enable behind a trusted reverse proxy)")
 	autostartSilent := flag.Bool("autostart", false, "legacy OS login autostart flag (initial visibility follows the start-minimized setting)")
+	ensureEngineFlag := flag.Bool("ensure-engine", false, "ask the running primary instance to ensure the download engine is running, then exit")
 	rpcListen := flag.String("rpc-listen", "", "UI channel listen address (unix:<path> or tcp:<host:port>)")
 	flag.Usage = func() {
 		name := filepath.Base(os.Args[0])
@@ -215,6 +216,14 @@ func main() {
 		logging.Fatalf("urllauncher: %v", err)
 	}
 	if !isPrimary {
+		if *ensureEngineFlag {
+			if err := urllauncher.SendEnsureEngine(); err != nil {
+				logging.Printf("failed to forward ensure-engine request: %v", err)
+				os.Exit(1)
+			}
+			logging.Println("forwarded ensure-engine request to primary instance")
+			os.Exit(0)
+		}
 		if len(urls) > 0 {
 			// 逐个转发并汇总:首个失败不应丢弃后续 URL。
 			var failed int
@@ -375,10 +384,16 @@ func main() {
 		}
 	}
 
-	// 启动 URL 转发 socket server：供其他实例通过 urllauncher.SendURL
-	// 投递新下载请求。
+	// 启动单实例转发服务：供其他实例投递新下载请求，或由 TUI 转发的
+	// `--ensure-engine` 请求按需拉起引擎。
 	go func() {
-		if err := urllauncher.ListenAndServe(handleDownloadURL); err != nil {
+		if err := urllauncher.ListenAndServeControl(handleDownloadURL, func() {
+			go func() {
+				if err := ensureEngine(); err != nil {
+					logging.Printf("ensure-engine request: %v", err)
+				}
+			}()
+		}); err != nil {
 			logging.Printf("urllauncher server error: %v", err)
 		}
 	}()

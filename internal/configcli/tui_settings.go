@@ -21,7 +21,10 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"lgo_download_manager/internal/settings"
+	"lgo_download_manager/locales"
 )
+
+const tuiAllCategory = "全部"
 
 type tuiCategory struct {
 	Name  string
@@ -29,18 +32,14 @@ type tuiCategory struct {
 }
 
 func tuiCategories() []tuiCategory {
-	cats := []tuiCategory{{Name: "全部", Short: "全部"}}
+	cats := []tuiCategory{{Name: tuiAllCategory, Short: tuiCategoryLabel(tuiAllCategory)}}
 	seen := make(map[string]bool)
 	for _, f := range allFields {
 		if seen[f.Category] {
 			continue
 		}
 		seen[f.Category] = true
-		short := f.Category
-		if short == catRemoteUser {
-			short = "内置用户"
-		}
-		cats = append(cats, tuiCategory{Name: f.Category, Short: short})
+		cats = append(cats, tuiCategory{Name: f.Category, Short: tuiCategoryLabel(f.Category)})
 	}
 	return cats
 }
@@ -84,22 +83,22 @@ type settingsKeyMap struct {
 
 func defaultSettingsKeyMap() settingsKeyMap {
 	return settingsKeyMap{
-		Edit:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "编辑/切换")),
-		Toggle:   key.NewBinding(key.WithKeys(" "), key.WithHelp("space", "切换")),
-		Filter:   key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "过滤")),
-		NextCat:  key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "下一分类")),
-		PrevCat:  key.NewBinding(key.WithKeys("shift+tab"), key.WithHelp("shift+tab", "上一分类")),
-		Reload:   key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "刷新/重连")),
-		Reset:    key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "恢复默认")),
-		Secrets:  key.NewBinding(key.WithKeys("S"), key.WithHelp("S", "显示/隐藏敏感值")),
-		Bindings: key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "OAuth 绑定")),
-		Profiles: key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "清空源画像")),
-		Help:     key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "帮助")),
-		Quit:     key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "退出")),
-		Up:       key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "上移")),
-		Down:     key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "下移")),
-		PageUp:   key.NewBinding(key.WithKeys("pgup"), key.WithHelp("pgup", "上一页")),
-		PageDown: key.NewBinding(key.WithKeys("pgdown"), key.WithHelp("pgdown", "下一页")),
+		Edit:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", tuiT("tuiKeyEditSwitch"))),
+		Toggle:   key.NewBinding(key.WithKeys(" "), key.WithHelp("space", tuiT("tuiKeyToggle"))),
+		Filter:   key.NewBinding(key.WithKeys("/"), key.WithHelp("/", tuiT("tuiKeyFilter"))),
+		NextCat:  key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", tuiT("tuiKeyNextCategory"))),
+		PrevCat:  key.NewBinding(key.WithKeys("shift+tab"), key.WithHelp("shift+tab", tuiT("tuiKeyPrevCategory"))),
+		Reload:   key.NewBinding(key.WithKeys("r"), key.WithHelp("r", tuiT("tuiKeyReload"))),
+		Reset:    key.NewBinding(key.WithKeys("R"), key.WithHelp("R", tuiT("tuiKeyReset"))),
+		Secrets:  key.NewBinding(key.WithKeys("S"), key.WithHelp("S", tuiT("tuiKeySecrets"))),
+		Bindings: key.NewBinding(key.WithKeys("b"), key.WithHelp("b", tuiT("tuiKeyBindings"))),
+		Profiles: key.NewBinding(key.WithKeys("P"), key.WithHelp("P", tuiT("tuiKeyProfiles"))),
+		Help:     key.NewBinding(key.WithKeys("?"), key.WithHelp("?", tuiT("tuiKeyHelp"))),
+		Quit:     key.NewBinding(key.WithKeys("q"), key.WithHelp("q", tuiT("tuiKeyQuit"))),
+		Up:       key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", tuiT("tuiKeyUp"))),
+		Down:     key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", tuiT("tuiKeyDown"))),
+		PageUp:   key.NewBinding(key.WithKeys("pgup"), key.WithHelp("pgup", tuiT("tuiKeyPageUp"))),
+		PageDown: key.NewBinding(key.WithKeys("pgdown"), key.WithHelp("pgdown", tuiT("tuiKeyPageDown"))),
 	}
 }
 
@@ -122,14 +121,21 @@ type tuiFieldItem struct {
 }
 
 func (i tuiFieldItem) FilterValue() string {
-	return i.spec.Key + " " + i.spec.Category + " " + i.spec.Desc + " " + i.value
+	return i.spec.Key + " " + i.spec.Category + " " + tuiFieldLabel(i.spec.Key) + " " + tuiFieldDesc(i.spec.Key) + " " + i.value
 }
 
 func (i tuiFieldItem) Title() string {
 	return fmt.Sprintf("%-30s = %s", i.spec.Key, i.value)
 }
 
-func (i tuiFieldItem) Description() string { return i.spec.Desc }
+func (i tuiFieldItem) Description() string {
+	label := tuiFieldLabel(i.spec.Key)
+	desc := tuiFieldDesc(i.spec.Key)
+	if desc == "" || desc == label {
+		return label
+	}
+	return label + " · " + desc
+}
 
 type settingsScreen struct {
 	env *env
@@ -166,6 +172,8 @@ type settingsScreen struct {
 
 	status    string
 	statusErr bool
+
+	localeChanged func()
 }
 
 func newSettingsScreen(e *env) *settingsScreen {
@@ -181,6 +189,7 @@ func newSettingsScreen(e *env) *settingsScreen {
 	l.SetShowPagination(true)
 	l.DisableQuitKeybindings()
 	l.SetFilteringEnabled(true)
+	l.FilterInput.Placeholder = tuiT("tuiSettingsFilterPlaceholder")
 
 	s := &settingsScreen{
 		env:        e,
@@ -199,6 +208,18 @@ func newSettingsScreen(e *env) *settingsScreen {
 	s.resize(s.width, s.height)
 	s.reloadData()
 	return s
+}
+
+func (s *settingsScreen) applyLanguage() {
+	key := s.selectedKey()
+	s.keys = defaultSettingsKeyMap()
+	s.categories = tuiCategories()
+	if s.catIdx >= len(s.categories) {
+		s.catIdx = 0
+	}
+	s.list.FilterInput.Placeholder = tuiT("tuiSettingsFilterPlaceholder")
+	s.relayout()
+	_ = s.refreshItems(key, false)
 }
 
 func (s *settingsScreen) setStatus(msg string, isErr bool) {
@@ -235,17 +256,32 @@ func (s *settingsScreen) relayout() {
 }
 
 func (s *settingsScreen) visibleSpecs() []*fieldSpec {
-	cat := "全部"
+	cat := tuiAllCategory
 	if s.catIdx >= 0 && s.catIdx < len(s.categories) {
 		cat = s.categories[s.catIdx].Name
 	}
 	out := make([]*fieldSpec, 0, len(allFields))
 	for i := range allFields {
-		if cat == "全部" || allFields[i].Category == cat {
+		if cat == tuiAllCategory || allFields[i].Category == cat {
 			out = append(out, &allFields[i])
 		}
 	}
 	return out
+}
+
+func (s *settingsScreen) displayFieldValue(spec *fieldSpec, val any) string {
+	v := s.env.displayValue(spec.Key, val)
+	switch spec.Kind {
+	case kindBool:
+		if b, ok := v.(bool); ok {
+			return tuiBoolLabel(b)
+		}
+	case kindEnum:
+		if str, ok := v.(string); ok {
+			return tuiEnumDisplay(spec.Key, str)
+		}
+	}
+	return tuiOneLine(formatValue(v), 80)
 }
 
 func (s *settingsScreen) buildItems() []list.Item {
@@ -257,8 +293,7 @@ func (s *settingsScreen) buildItems() []list.Item {
 		if err != nil {
 			text = "⚠ " + err.Error()
 		} else {
-			v := s.env.displayValue(spec.Key, val)
-			text = tuiOneLine(formatValue(v), 80)
+			text = s.displayFieldValue(spec, val)
 		}
 		items = append(items, tuiFieldItem{spec: spec, value: text})
 	}
@@ -325,10 +360,10 @@ func (s *settingsScreen) statusLine() string {
 	}
 	if text == "" {
 		if s.env.live {
-			text = "实时模式：修改通过本地 RPC 立即生效"
+			text = tuiT("tuiStatusLiveMode")
 			style = tuiDimStyle
 		} else {
-			text = "离线模式：修改写入配置数据库，将在下次启动 lgdm 时生效"
+			text = tuiT("tuiStatusOfflineMode")
 			style = tuiStatusWarnStyle
 		}
 	}
@@ -342,9 +377,9 @@ func (s *settingsScreen) helpLine() string {
 
 func (s *settingsScreen) savedNote() string {
 	if s.env.live {
-		return "实时生效"
+		return tuiT("tuiStatusSavedLive")
 	}
-	return "下次启动生效"
+	return tuiT("tuiStatusSavedNextStart")
 }
 
 func (s *settingsScreen) handleMsg(msg tea.Msg) tea.Cmd {
@@ -397,9 +432,9 @@ func (s *settingsScreen) handleKey(msg tea.KeyMsg) tea.Cmd {
 		s.env.opts.showSecrets = !s.env.opts.showSecrets
 		cmd := s.refreshItems(key, false)
 		if s.env.opts.showSecrets {
-			s.setStatus("已显示敏感字段明文", false)
+			s.setStatus(tuiT("tuiStatusSecretsShown"), false)
 		} else {
-			s.setStatus("已隐藏敏感字段", false)
+			s.setStatus(tuiT("tuiStatusSecretsHidden"), false)
 		}
 		return cmd
 	case "b":
@@ -432,38 +467,40 @@ func (s *settingsScreen) switchCategory(delta int) tea.Cmd {
 	}
 	s.list.ResetFilter()
 	s.catIdx = ((s.catIdx+delta)%n + n) % n
-	s.setStatus("分类: "+s.categories[s.catIdx].Name, false)
+	s.setStatus(tuiTF("tuiStatusCategory", map[string]any{"name": s.categories[s.catIdx].Short}), false)
 	return s.refreshItems("", true)
 }
 
 func (s *settingsScreen) activateSelected() tea.Cmd {
 	spec := s.selectedSpec()
 	if spec == nil {
-		s.setStatus("没有选中的配置项", true)
+		s.setStatus(tuiT("tuiStatusNoSettingSelected"), true)
 		return nil
 	}
 	if spec.ReadOnly {
-		s.setStatus("配置项 "+spec.Key+" 是只读的", true)
+		s.setStatus(tuiTF("tuiStatusReadOnly", map[string]any{"key": spec.Key}), true)
 		return nil
 	}
 	val, err := spec.Get(s.env)
 	if err != nil {
-		s.setStatus("读取 "+spec.Key+" 失败: "+err.Error(), true)
+		s.setStatus(tuiTF("tuiStatusReadFailed", map[string]any{"key": spec.Key, "err": err.Error()}), true)
 		return nil
 	}
 	switch spec.Kind {
 	case kindBool:
 		b, ok := val.(bool)
 		if !ok {
-			s.setStatus("配置项 "+spec.Key+" 不是布尔值", true)
+			s.setStatus(tuiTF("tuiStatusNotBool", map[string]any{"key": spec.Key}), true)
 			return nil
 		}
 		if err := s.applyFieldValue(spec, strconv.FormatBool(!b)); err != nil {
-			s.setStatus("保存 "+spec.Key+" 失败: "+err.Error(), true)
+			s.setStatus(tuiTF("tuiStatusSaveFailed", map[string]any{"key": spec.Key, "err": err.Error()}), true)
 			return nil
 		}
 		cmd := s.refreshItems(spec.Key, false)
-		s.setStatus(fmt.Sprintf("已更新 %s = %t（%s）", spec.Key, !b, s.savedNote()), false)
+		s.setStatus(tuiTF("tuiStatusUpdated", map[string]any{
+			"key": spec.Key, "value": tuiBoolLabel(!b), "note": s.savedNote(),
+		}), false)
 		return cmd
 	case kindEnum:
 		choices := append([]string(nil), spec.Choices...)
@@ -488,13 +525,6 @@ func (s *settingsScreen) activateSelected() tea.Cmd {
 	default:
 		return s.startEdit(spec)
 	}
-}
-
-func tuiChoiceDisplay(choice string) string {
-	if choice == "" {
-		return "（无 / 空）"
-	}
-	return choice
 }
 
 func editRawValue(spec *fieldSpec, v any) string {
@@ -535,7 +565,7 @@ func (s *settingsScreen) fitEdit() {
 func (s *settingsScreen) startEdit(spec *fieldSpec) tea.Cmd {
 	val, err := spec.Get(s.env)
 	if err != nil {
-		s.setStatus("读取 "+spec.Key+" 失败: "+err.Error(), true)
+		s.setStatus(tuiTF("tuiStatusReadFailed", map[string]any{"key": spec.Key, "err": err.Error()}), true)
 		return nil
 	}
 	raw := editRawValue(spec, val)
@@ -565,9 +595,9 @@ func (s *settingsScreen) startEdit(spec *fieldSpec) tea.Cmd {
 	if spec.Key == "remote_password" {
 		in.EchoMode = textinput.EchoPassword
 		in.EchoCharacter = '*'
-		in.Placeholder = "输入新密码（留空取消）"
+		in.Placeholder = tuiT("tuiPlaceholderNewPassword")
 	} else {
-		in.Placeholder = "输入新值（留空表示空串）"
+		in.Placeholder = tuiT("tuiPlaceholderNewValue")
 	}
 	in.SetValue(raw)
 	s.input = in
@@ -641,11 +671,14 @@ func (s *settingsScreen) applyFieldValue(spec *fieldSpec, raw string) error {
 		if rerr := e.loadSettings(); rerr != nil {
 			restore()
 		}
-		return fmt.Errorf("保存远程服务内置用户: %w", err)
+		return fmt.Errorf("%s: %w", tuiT("tuiErrSaveRemoteUserPrefix"), err)
 	}
 	if err := e.loadSettings(); err != nil {
 		restore()
 		return err
+	}
+	if spec.Key == "language" && s.localeChanged != nil {
+		s.localeChanged()
 	}
 	return nil
 }
@@ -703,7 +736,7 @@ func (s *settingsScreen) submitEdit() tea.Cmd {
 	s.editErr = ""
 	s.current = nil
 	cmd := s.refreshItems(spec.Key, false)
-	s.setStatus("已更新 "+spec.Key+"（"+s.savedNote()+"）", false)
+	s.setStatus(tuiTF("tuiStatusUpdatedSimple", map[string]any{"key": spec.Key, "note": s.savedNote()}), false)
 	return cmd
 }
 
@@ -747,7 +780,9 @@ func (s *settingsScreen) updatePicker(msg tea.KeyMsg) tea.Cmd {
 		s.pickerErr = ""
 		s.current = nil
 		cmd := s.refreshItems(key, false)
-		s.setStatus(fmt.Sprintf("已更新 %s = %s（%s）", key, choice, s.savedNote()), false)
+		s.setStatus(tuiTF("tuiStatusUpdated", map[string]any{
+			"key": key, "value": tuiEnumDisplay(key, choice), "note": s.savedNote(),
+		}), false)
 		return cmd
 	}
 	return nil
@@ -760,18 +795,18 @@ func (s *settingsScreen) updateConfirm(msg tea.KeyMsg) tea.Cmd {
 		s.mode = settingsModeList
 		if kind == settingsConfirmReset {
 			if err := s.resetDefaults(); err != nil {
-				s.setStatus("恢复默认设置失败: "+err.Error(), true)
+				s.setStatus(tuiTF("tuiResetFailed", map[string]any{"err": err.Error()}), true)
 				return nil
 			}
 			s.reloadData()
-			s.setStatus("已恢复默认设置（"+s.savedNote()+"）", false)
+			s.setStatus(tuiTF("tuiResetDone", map[string]any{"note": s.savedNote()}), false)
 			return nil
 		}
 		if err := s.env.clearSourceProfiles(); err != nil {
-			s.setStatus("清空源画像失败: "+err.Error(), true)
+			s.setStatus(tuiTF("tuiProfilesFailed", map[string]any{"err": err.Error()}), true)
 			return nil
 		}
-		s.setStatus("已清空源画像（"+s.savedNote()+"）", false)
+		s.setStatus(tuiTF("tuiProfilesDone", map[string]any{"note": s.savedNote()}), false)
 		return nil
 	case "n", "esc":
 		s.mode = settingsModeList
@@ -785,14 +820,14 @@ func (s *settingsScreen) resetDefaults() error {
 	if e.liveCli != nil {
 		apiSet, err := e.liveCli.ResetSettings()
 		if err != nil {
-			return fmt.Errorf("恢复默认设置: %w", err)
+			return fmt.Errorf("%s: %w", locales.SettingsLabelResetDefaults(), err)
 		}
 		e.cur = settings.FromAPISettings(apiSet)
 		e.remoteUsername, e.remotePassword, e.remoteDisabled = nil, nil, nil
 		return nil
 	}
 	if _, err := settings.ResetDefaults(e.st); err != nil {
-		return fmt.Errorf("恢复默认设置: %w", err)
+		return fmt.Errorf("%s: %w", locales.SettingsLabelResetDefaults(), err)
 	}
 	if err := e.loadSettings(); err != nil {
 		return err
@@ -813,7 +848,7 @@ func (s *settingsScreen) updateHelp(msg tea.KeyMsg) tea.Cmd {
 func (s *settingsScreen) openBindings() tea.Cmd {
 	views, err := s.env.oauthBindingViews()
 	if err != nil {
-		s.setStatus("读取 OAuth 绑定失败: "+err.Error(), true)
+		s.setStatus(tuiTF("tuiBindingsLoadFailed", map[string]any{"err": err.Error()}), true)
 		return nil
 	}
 	s.bindings = views
@@ -827,7 +862,7 @@ func (s *settingsScreen) openBindings() tea.Cmd {
 func (s *settingsScreen) refreshBindings() {
 	views, err := s.env.oauthBindingViews()
 	if err != nil {
-		s.bindingErr = "刷新失败: " + err.Error()
+		s.bindingErr = tuiTF("tuiRefreshFailed", map[string]any{"err": err.Error()})
 		return
 	}
 	s.bindings = views
@@ -859,17 +894,17 @@ func (s *settingsScreen) updateBindings(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	case "d", "delete":
 		if n == 0 {
-			s.bindingErr = "暂无绑定可解绑"
+			s.bindingErr = tuiT("tuiBindingsNoneToUnbind")
 			return nil
 		}
 		b := s.bindings[tuiClamp(s.bindingIdx, 0, n-1)]
 		if err := s.env.deleteOAuthBinding(b.Provider, b.Subject); err != nil {
-			s.bindingErr = "解绑失败: " + err.Error()
+			s.bindingErr = tuiTF("tuiBindingsUnbindFailed", map[string]any{"err": err.Error()})
 			s.bindingNote = ""
 			return nil
 		}
 		s.bindingErr = ""
-		s.bindingNote = fmt.Sprintf("已解绑 %s / %s", b.Provider, b.Subject)
+		s.bindingNote = tuiTF("tuiBindingsUnbound", map[string]any{"provider": b.Provider, "subject": b.Subject})
 		s.refreshBindings()
 		return nil
 	}
@@ -906,10 +941,10 @@ func (s *settingsScreen) editView() string {
 	}
 	outerW, outerH, innerW, _ := tuiModalDimensions(s.width, s.height, s.editModalMaxHeight())
 	lines := []string{
-		tuiLabelStyle.Render(tuiTruncate("编辑 "+spec.Key, innerW)),
-		tuiDimStyle.Render(tuiTruncate(spec.Key+"  ["+string(spec.Kind)+"]  "+spec.Category, innerW)),
+		tuiLabelStyle.Render(tuiTruncate(tuiTF("tuiEditTitle", map[string]any{"key": spec.Key}), innerW)),
+		tuiDimStyle.Render(tuiTruncate(spec.Key+"  ["+string(spec.Kind)+"]  "+tuiCategoryLabel(spec.Category), innerW)),
 		"",
-		tuiTruncate(spec.Desc, innerW),
+		tuiTruncate(tuiFieldDesc(spec.Key), innerW),
 		"",
 	}
 	if s.editMultiline {
@@ -920,12 +955,12 @@ func (s *settingsScreen) editView() string {
 	if s.editErr != "" {
 		lines = append(lines, "", tuiErrorStyle.Render(tuiTruncate("✗ "+s.editErr, innerW)))
 	}
-	hint := "Enter 保存 · Esc 取消"
+	hint := tuiT("tuiEditHintSingle")
 	if s.editMultiline {
-		hint = "Ctrl+S 保存 · Enter 换行 · Esc 取消"
+		hint = tuiT("tuiEditHintMultiline")
 	}
 	if spec.Key == "remote_oauth_config" && !s.env.opts.showSecrets {
-		hint = "client_secret 保持 *** 会保留原密钥 · " + hint
+		hint = tuiTF("tuiEditHintOAuthKeep", map[string]any{"hint": hint})
 	}
 	lines = append(lines, "", tuiDimStyle.Render(tuiTruncate(hint, innerW)))
 	box := tuiModalStyle(outerW, outerH)
@@ -935,12 +970,12 @@ func (s *settingsScreen) editView() string {
 func (s *settingsScreen) pickerView() string {
 	outerW, outerH, innerW, _ := tuiModalDimensions(s.width, s.height, 26)
 	spec := s.current
-	title := "选择枚举值"
+	title := tuiT("tuiPickerTitle")
 	desc := ""
 	key := ""
 	if spec != nil {
-		title = "选择 " + spec.Key
-		desc = spec.Desc
+		title = tuiTF("tuiPickerTitleKey", map[string]any{"key": spec.Key})
+		desc = tuiFieldDesc(spec.Key)
 		key = spec.Key
 	}
 	lines := []string{
@@ -956,7 +991,7 @@ func (s *settingsScreen) pickerView() string {
 	}
 	for i := start; i < end; i++ {
 		prefix := "  "
-		text := tuiChoiceDisplay(s.pickerChoices[i])
+		text := tuiEnumDisplay(key, s.pickerChoices[i])
 		if i == s.pickerIdx {
 			prefix = "▸ "
 			text = tuiFocusLabelStyle.Render(prefix + text)
@@ -966,31 +1001,30 @@ func (s *settingsScreen) pickerView() string {
 		lines = append(lines, text)
 	}
 	if n == 0 {
-		lines = append(lines, tuiDimStyle.Render("（没有可选值）"))
+		lines = append(lines, tuiDimStyle.Render(tuiT("tuiPickerEmpty")))
 	}
 	if s.pickerErr != "" {
 		lines = append(lines, "", tuiErrorStyle.Render(tuiTruncate("✗ "+s.pickerErr, innerW)))
 	}
-	lines = append(lines, "", tuiDimStyle.Render(tuiTruncate("↑/↓ 选择 · Enter 确认 · Esc 取消", innerW)))
-	_ = key
+	lines = append(lines, "", tuiDimStyle.Render(tuiTruncate(tuiT("tuiPickerHint"), innerW)))
 	box := tuiModalStyle(outerW, outerH)
 	return lipgloss.Place(s.width, s.height, lipgloss.Center, lipgloss.Center, box.Render(strings.Join(lines, "\n")))
 }
 
 func (s *settingsScreen) confirmView() string {
 	outerW, outerH, innerW, _ := tuiModalDimensions(s.width, s.height, 16)
-	title := "确认恢复默认设置"
-	body := "将把所有配置项恢复为默认值；远程服务内置用户与 OAuth 绑定不受影响。"
+	title := tuiT("tuiConfirmResetTitle")
+	body := tuiT("tuiConfirmResetBody")
 	if s.confirmKind == settingsConfirmProfiles {
-		title = "确认清空源画像"
-		body = "将清除自适应策略学习到的源画像与熔断冷却状态。"
+		title = tuiT("tuiConfirmProfilesTitle")
+		body = tuiT("tuiConfirmProfilesBody")
 	}
 	lines := []string{
 		tuiLabelStyle.Render(tuiTruncate(title, innerW)),
 		"",
 		tuiTruncate(body, innerW),
 		"",
-		tuiDimStyle.Render(tuiTruncate("y 确认 · n / Esc 取消", innerW)),
+		tuiDimStyle.Render(tuiTruncate(tuiT("tuiConfirmHint"), innerW)),
 	}
 	box := tuiModalStyle(outerW, outerH)
 	return lipgloss.Place(s.width, s.height, lipgloss.Center, lipgloss.Center, box.Render(strings.Join(lines, "\n")))
@@ -999,12 +1033,12 @@ func (s *settingsScreen) confirmView() string {
 func (s *settingsScreen) bindingsView() string {
 	outerW, outerH, innerW, _ := tuiModalDimensions(s.width, s.height, 24)
 	lines := []string{
-		tuiLabelStyle.Render("OAuth 身份绑定"),
-		tuiDimStyle.Render("已绑定到远程服务内置用户的 OAuth 身份"),
+		tuiLabelStyle.Render(tuiT("tuiBindingsTitle")),
+		tuiDimStyle.Render(tuiT("tuiBindingsSubtitle")),
 		"",
 	}
 	if len(s.bindings) == 0 {
-		lines = append(lines, tuiDimStyle.Render("（暂无 OAuth 绑定）"))
+		lines = append(lines, tuiDimStyle.Render(tuiT("tuiBindingsEmpty")))
 	} else {
 		n := len(s.bindings)
 		start, end := 0, n
@@ -1027,7 +1061,7 @@ func (s *settingsScreen) bindingsView() string {
 	} else if s.bindingNote != "" {
 		lines = append(lines, "", tuiStatusOKStyle.Render(tuiTruncate(s.bindingNote, innerW)))
 	}
-	lines = append(lines, "", tuiDimStyle.Render(tuiTruncate("↑/↓ 选择 · d 解绑 · r 刷新 · Esc 关闭", innerW)))
+	lines = append(lines, "", tuiDimStyle.Render(tuiTruncate(tuiT("tuiBindingsHint"), innerW)))
 	box := tuiModalStyle(outerW, outerH)
 	return lipgloss.Place(s.width, s.height, lipgloss.Center, lipgloss.Center, box.Render(strings.Join(lines, "\n")))
 }
@@ -1038,14 +1072,14 @@ func (s *settingsScreen) helpView() string {
 	s.help.Width = max(10, innerW)
 	full := s.help.View(s.keys)
 	extra := []string{
-		"全局: 1 任务 · 2 设置 · r 刷新/重连 · q 退出 · Ctrl+C 任一界面退出",
-		"列表: ↑/↓ 或 j/k 移动，/ 过滤当前分类，Enter 应用过滤，Esc 清除过滤",
-		"编辑: 布尔项直接切换；枚举项列表选择；多行字段 Enter 换行、Ctrl+S 保存",
-		"敏感值: 默认打码，S 切换显示；remote_oauth_config 保持 *** 会保留原密钥",
-		"OAuth: b 查看绑定，d 解绑；P 清空源画像；R 恢复默认设置",
+		tuiT("tuiHelpGlobal"),
+		tuiT("tuiSettingsHelpList"),
+		tuiT("tuiSettingsHelpEdit"),
+		tuiT("tuiSettingsHelpSecrets"),
+		tuiT("tuiSettingsHelpActions"),
 	}
 	lines := []string{
-		tuiLabelStyle.Render("配置界面帮助"),
+		tuiLabelStyle.Render(tuiT("tuiSettingsHelpTitle")),
 		"",
 		full,
 		"",
@@ -1053,7 +1087,7 @@ func (s *settingsScreen) helpView() string {
 	for _, line := range extra {
 		lines = append(lines, tuiDimStyle.Render(tuiTruncate(line, innerW)))
 	}
-	lines = append(lines, "", tuiDimStyle.Render("按 ? 或 Esc 返回"))
+	lines = append(lines, "", tuiDimStyle.Render(tuiT("tuiHelpBack")))
 	box := tuiModalStyle(outerW, outerH)
 	return lipgloss.Place(s.width, s.height, lipgloss.Center, lipgloss.Center, box.Render(strings.Join(lines, "\n")))
 }

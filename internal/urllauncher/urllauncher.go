@@ -8,10 +8,11 @@
 //
 //   - Cross-platform lgom:// URL parsing (HandleURL, DownloadRequest).
 //   - Cross-platform single-instance lock (AcquireLock).
-//   - URL forwarding from a secondary instance to the primary instance
-//     (ListenAndServe, SendURL). Linux/macOS 用 Unix domain socket,
-//     Windows 用 per-user 命名管道;两种传输共用同一份线上格式
-//     (4 字节大端长度前缀 + JSON 负载),见 readURLFrame/writeURLFrame。
+//   - Forwarding from a secondary instance to the primary instance
+//     (ListenAndServe / ListenAndServeControl, SendURL, SendEnsureEngine).
+//     Linux/macOS 用 Unix domain socket，Windows 用 per-user 命名管道；两种
+//     传输共用同一份线上格式（4 字节大端长度前缀 + JSON 负载），见
+//     readFrame/writeFrame。
 package urllauncher
 
 import (
@@ -77,37 +78,38 @@ func HandleURL(rawURL string) (*DownloadRequest, error) {
 	}, nil
 }
 
-// urlFrame 是转发一条 URL 的线上负载。
-type urlFrame struct {
-	URL string `json:"url"`
+// forwardFrame 是次级实例转发给主实例的线上负载。URL 用于下载交接，
+// EnsureEngine 用于请求已在运行的主实例按需拉起下载引擎。
+type forwardFrame struct {
+	URL          string `json:"url,omitempty"`
+	EnsureEngine bool   `json:"ensure_engine,omitempty"`
 }
 
-// readURLFrame 读取一帧并返回其中的 URL。长度前缀非法、负载超限或
-// JSON 无法解析都返回错误。
-func readURLFrame(r io.Reader) (string, error) {
+// readFrame 读取一帧转发负载。长度前缀非法、负载超限或 JSON 无法解析都返回错误。
+func readFrame(r io.Reader) (forwardFrame, error) {
 	var length uint32
 	if err := binary.Read(r, binary.BigEndian, &length); err != nil {
-		return "", fmt.Errorf("read frame length: %w", err)
+		return forwardFrame{}, fmt.Errorf("read frame length: %w", err)
 	}
 	if length > maxFrameLen {
-		return "", fmt.Errorf("frame too large: %d bytes", length)
+		return forwardFrame{}, fmt.Errorf("frame too large: %d bytes", length)
 	}
 
 	buf := make([]byte, length)
 	if _, err := io.ReadFull(r, buf); err != nil {
-		return "", fmt.Errorf("read frame body: %w", err)
+		return forwardFrame{}, fmt.Errorf("read frame body: %w", err)
 	}
 
-	var f urlFrame
+	var f forwardFrame
 	if err := json.Unmarshal(buf, &f); err != nil {
-		return "", fmt.Errorf("decode frame: %w", err)
+		return forwardFrame{}, fmt.Errorf("decode frame: %w", err)
 	}
-	return f.URL, nil
+	return f, nil
 }
 
-// writeURLFrame 写出一帧:4 字节大端长度前缀 + JSON 负载。
-func writeURLFrame(w io.Writer, rawURL string) error {
-	data, err := json.Marshal(urlFrame{URL: rawURL})
+// writeFrame 写出一帧:4 字节大端长度前缀 + JSON 负载。
+func writeFrame(w io.Writer, f forwardFrame) error {
+	data, err := json.Marshal(f)
 	if err != nil {
 		return fmt.Errorf("encode frame: %w", err)
 	}
@@ -118,4 +120,16 @@ func writeURLFrame(w io.Writer, rawURL string) error {
 		return fmt.Errorf("write frame body: %w", err)
 	}
 	return nil
+}
+
+func dispatchForwardFrame(f forwardFrame, onURL func(url string), onEnsure func()) {
+	if f.EnsureEngine {
+		if onEnsure != nil {
+			onEnsure()
+		}
+		return
+	}
+	if f.URL != "" && onURL != nil {
+		onURL(f.URL)
+	}
 }
