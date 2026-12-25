@@ -938,11 +938,13 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 12px; }
 
 .mosaic-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+  width: 100%;
 }
-.pieces { display: flex; flex-wrap: wrap; gap: 2px; }
-.piece { width: 9px; height: 9px; border-radius: 2px; background: var(--surface-3); }
+.mosaic-grid > div { min-width: 0; width: 100%; }
+.pieces { display: grid; width: 100%; min-width: 0; max-height: 180px; }
+.piece { width: 100%; min-width: 0; aspect-ratio: 1 / 1; border-radius: 2px; background: var(--surface-3); }
 .piece.half { background: var(--accent); opacity: .55; }
 .piece.full { background: var(--accent); }
 .pieces.verified .piece.half { background: var(--ok); }

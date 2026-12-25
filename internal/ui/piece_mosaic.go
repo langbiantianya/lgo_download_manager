@@ -18,12 +18,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// pieceMosaicCell 是热力图里一个格子的边长(逻辑像素,含缝隙)。
+// pieceMosaicCell 是热力图格子的基准边长(逻辑像素 DIP),缝隙取格子边长的四分之一。
 // 和 HTTP 面板的字节马赛克同一套视觉语言:小方块 + 一格缝。
 const pieceMosaicCell = 16
 
-// pieceMosaicHeight 是热力图区域的固定高度(逻辑像素)。
-const pieceMosaicHeight = 180
+// pieceMosaicMaxHeight 是热力图的高度上限(逻辑像素 DIP)。格子不多时容器高度
+// 随行数收缩;格子排不满高度上限时按自然高度显示,超出时缩小格子以铺满宽度。
+const pieceMosaicMaxHeight = 180
 
 // pieceMosaic 把 BT 的分片级进度画成一幅热力马赛克图。
 //
@@ -55,6 +56,8 @@ type pieceMosaic struct {
 	palette piecePalette
 	// logical 是元素最后一次绘制时的 DIP 宽度,供 scale 换算用。
 	logical float64
+	// height 是热力图容器的动态高度(DIP),跟随宽度与分片数变化且不超过上限。
+	height *ui.Signal[float32]
 	// version 每次 buckets 变化加一,位图缓存据此判断是否过期。
 	version int
 
@@ -81,14 +84,34 @@ type piecePalette struct {
 // 之后的刷新只写信号、由 Effect 触发 Repaint。
 func newPieceMosaic() *pieceMosaic {
 	m := &pieceMosaic{
-		rev: ui.NewSignal(0),
+		rev:    ui.NewSignal(0),
+		height: ui.NewSignal(float32(pieceMosaicCell)),
 	}
 	m.el = ui.Box().
-		Style(s.MinWidth(560), s.Height(pieceMosaicHeight)).
+		Style(s.Dynamic(func() s.Attr {
+			return s.Of(s.Width(s.Fill), s.Height(m.height.Get()), s.MaxHeight(pieceMosaicMaxHeight))
+		})).
 		Draw(m.paint)
 	ui.Effect(func() {
 		m.rev.Get()
 		m.el.Repaint()
+	})
+	// 容器宽度铺满父级,拿到实际布局宽度后按行数推算高度;高度只在数值变化时
+	// 才写回信号,避免 Size 同时监听高度引起的重复触发。
+	size := m.el.Size()
+	ui.Effect(func() {
+		m.rev.Get()
+		w := float64(size.Get().Width)
+		if w <= 0 {
+			return
+		}
+		m.mu.Lock()
+		n := len(m.buckets)
+		m.mu.Unlock()
+		h := float32(layoutPieceGrid(w, n, pieceMosaicCell, pieceMosaicMaxHeight).height)
+		if m.height.Peek() != h {
+			m.height.Set(h)
+		}
 	})
 	return m
 }
@@ -199,42 +222,30 @@ func (m *pieceMosaic) generate(w, h int) image.Image {
 		return img
 	}
 
-	// 格子尺寸按逻辑像素定义,拿到的却是屏幕像素,先换算比例。
-	cell := int(math.Round(pieceMosaicCell * m.scale(w)))
-	if cell < 2 {
-		cell = 2
-	}
-
-	// pieceGrid 的 cell 作为绘制边长、步长为 cell+gap，据此算出真实占用高度
-	// 并收缩格子，保证所有格子都能画进画布（不再出现尾部格子被丢弃）。
-	cols, rows, gap := pieceGrid(w, len(buckets), cell)
-	for rows*cell+(rows-1)*gap > h && cell > 1 {
-		cell--
-		cols, rows, gap = pieceGrid(w, len(buckets), cell)
-	}
-
-	step := cell + gap
-	tile := cell
+	// 格子基准尺寸按逻辑像素定义,画布是屏幕像素,先换算比例。高度上限取
+	// 画布实际高度,保证容器高度取整后所有格子仍完整落在画布内。
+	g := layoutPieceGrid(float64(w), len(buckets), pieceMosaicCell*m.scale(w), float64(h))
 	for i, b := range buckets {
-		col := i % cols
-		row := i / cols
-		x := col * step
-		y := row * step
-		if y >= h {
+		col := i % g.cols
+		row := i / g.cols
+		x := int(math.Round(float64(col) * g.pitch))
+		y := int(math.Round(float64(row) * g.pitch))
+		right := int(math.Round(float64(col)*g.pitch + g.tile))
+		bottom := int(math.Round(float64(row)*g.pitch + g.tile))
+		if x >= w || y >= h {
 			break
 		}
-		tw, th := tile, tile
-		if x+tw > w {
-			tw = w - x
+		if right > w {
+			right = w
 		}
-		if y+th > h {
-			th = h - y
+		if bottom > h {
+			bottom = h
 		}
-		if tw <= 0 || th <= 0 {
+		if right <= x || bottom <= y {
 			continue
 		}
 		fill.C = heatColor(pal, float64(b)/255)
-		draw.Draw(img, image.Rect(x, y, x+tw, y+th), fill, image.Point{}, draw.Src)
+		draw.Draw(img, image.Rect(x, y, right, bottom), fill, image.Point{}, draw.Src)
 	}
 	return img
 }
@@ -254,19 +265,76 @@ func (m *pieceMosaic) scale(deviceWidth int) float64 {
 	return s
 }
 
-// pieceGrid 按可用宽度和格子边长算出每行几块、共几行、缝隙多宽。
-// 缝隙取格子的四分之一,格子缩小后缝隙也跟着变小,方块看起来始终方正。
-func pieceGrid(w, n, cell int) (cols, rows, gap int) {
-	gap = cell / 4
-	if gap < 1 {
-		gap = 1
+// pieceGrid 描述热力马赛克的排布几何:列数、行数、步距(格子边长+缝隙)、
+// 格子边长、缝隙与整幅高度,长度单位与传入宽度一致。
+type pieceGrid struct {
+	cols, rows int
+	pitch      float64
+	tile, gap  float64
+	height     float64
+}
+
+// layoutPieceGrid 按可用宽度、格子数与高度上限计算马赛克排布。
+// 每一行从左往右均匀铺满整个宽度(最后一个完整行的右边缘恰好落在 w 上),
+// 格子始终保持正方形;自然高度不超过 maxH 时高度随行数收缩,超过时缩小
+// 格子(等比缩小缝隙)直到整幅高度落入上限内。
+func layoutPieceGrid(w float64, n int, baseCell, maxH float64) pieceGrid {
+	grid := func(cols, rows int) pieceGrid {
+		// 缝隙取步距的 1/5(即格子边长的 1/4),此时
+		// cols*tile + (cols-1)*gap = (cols-0.2)*pitch = w。
+		pitch := w / (float64(cols) - 0.2)
+		gap := pitch / 5
+		return pieceGrid{
+			cols:   cols,
+			rows:   rows,
+			pitch:  pitch,
+			tile:   pitch - gap,
+			gap:    gap,
+			height: float64(rows)*pitch - gap,
+		}
 	}
-	cols = (w + gap) / (cell + gap)
-	if cols < 1 {
-		cols = 1
+	if w <= 0 || maxH <= 0 {
+		return pieceGrid{cols: 1}
 	}
-	rows = (n + cols - 1) / cols
-	return cols, rows, gap
+	if n <= 0 {
+		g := grid(1, 1)
+		g.height = baseCell
+		return g
+	}
+
+	basePitch := baseCell * 1.25
+	cols0 := int(math.Round(w / basePitch))
+	if cols0 < 1 {
+		cols0 = 1
+	}
+	rows0 := (n + cols0 - 1) / cols0
+	if g := grid(cols0, rows0); g.height <= maxH {
+		return g
+	}
+
+	// 高度超限时二分最大的可容纳行数:行数越多列数越少、格子越大,
+	// 这样能在高度限制内把格子保留得尽量大。
+	lo, hi := 1, rows0
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		cols := (n + mid - 1) / mid
+		if grid(cols, mid).height <= maxH {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	cols := (n + lo - 1) / lo
+	g := grid(cols, lo)
+	if g.height > maxH {
+		// 兜底:仅当高度上限连一行都放不下时整体压缩间距与格子。
+		k := maxH / g.height
+		g.tile *= k
+		g.gap *= k
+		g.pitch *= k
+		g.height = maxH
+	}
+	return g
 }
 
 // heatColor 按完成度取色:没开始的用背景色,下载完的用成功色,中间的

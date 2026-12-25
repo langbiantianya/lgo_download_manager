@@ -122,17 +122,16 @@ func TestPieceMosaicColorsByCompletion(t *testing.T) {
 	const w, h = 120, 40
 	img := m.generate(w, h)
 
-	cell := pieceMosaicCell
-	cols, _, gap := pieceGrid(w, 3, cell)
-
+	g := layoutPieceGrid(w, 3, pieceMosaicCell, h)
 	wants := []color.NRGBA{
 		pal.bg,
 		heatColor(pal, 128.0/255.0),
 		pal.success,
 	}
 	for i, want := range wants {
-		x := (i%cols)*(cell+gap) + 1
-		y := (i/cols)*(cell+gap) + 1
+		col, row := i%g.cols, i/g.cols
+		x := int(float64(col)*g.pitch + g.tile/2)
+		y := int(float64(row)*g.pitch + g.tile/2)
 		if got := nrgbaAt(t, img, x, y); got != want {
 			t.Errorf("tile %d color = %+v, want %+v", i, got, want)
 		}
@@ -224,40 +223,47 @@ func TestPieceMosaicUpdateSkipsIdentical(t *testing.T) {
 	}
 }
 
-// TestPieceGrid 表驱动:按宽度算列数,行数向上取整,缝隙是格子的四分之一。
-func TestPieceGrid(t *testing.T) {
-	cases := []struct {
-		w, n, cell                  int
-		wantCols, wantRows, wantGap int
-	}{
-		{400, 3, 16, 20, 1, 4},
-		{400, 1024, 16, 20, 52, 4},
-		{10, 5, 16, 1, 5, 4},
-		{0, 5, 16, 1, 5, 4},
+// TestLayoutPieceGridDynamicHeight 校验格子少时容器高度随行数收缩,不撑满上限。
+func TestLayoutPieceGridDynamicHeight(t *testing.T) {
+	g := layoutPieceGrid(560, 3, pieceMosaicCell, pieceMosaicMaxHeight)
+	if g.rows != 1 || g.height >= pieceMosaicMaxHeight/2 {
+		t.Fatalf("few pieces: rows = %d, height = %v, want one short row", g.rows, g.height)
 	}
-	for _, c := range cases {
-		cols, rows, gap := pieceGrid(c.w, c.n, c.cell)
-		if cols != c.wantCols || rows != c.wantRows || gap != c.wantGap {
-			t.Errorf("pieceGrid(%d, %d, %d) = (%d, %d, %d), want (%d, %d, %d)",
-				c.w, c.n, c.cell, cols, rows, gap, c.wantCols, c.wantRows, c.wantGap)
-		}
+	if g.cols <= g.rows || g.cols <= 3 {
+		t.Fatalf("cols = %d, want width-derived column count so tiles stay near base size", g.cols)
+	}
+	// 多几行但仍在高度上限内时,高度等于整幅马赛克的真实高度。
+	g2 := layoutPieceGrid(200, 40, pieceMosaicCell, pieceMosaicMaxHeight)
+	if g2.height >= pieceMosaicMaxHeight {
+		t.Fatalf("40 pieces height = %v, want below max height", g2.height)
+	}
+	if g2.rows*g2.cols < 40 {
+		t.Fatalf("grid %dx%d cannot hold 40 tiles", g2.cols, g2.rows)
 	}
 }
 
-// TestPieceGridFitsHeight 校验格子会按可用高度收缩,不会画到画布外面去。
-func TestPieceGridFitsHeight(t *testing.T) {
-	const w, h, n = 400, 200, 1024
-	cell := pieceMosaicCell
-	cols, rows, gap := pieceGrid(w, n, cell)
-	for rows*cell-(rows-1)*gap > h && cell > 2 {
-		cell--
-		cols, rows, gap = pieceGrid(w, n, cell)
-	}
-	if rows*cell-(rows-1)*gap > h {
-		t.Errorf("grid needs %v px but only %d are available", rows*cell-(rows-1)*gap, h)
-	}
-	if cols < 1 || rows < 1 {
-		t.Errorf("grid = %dx%d, want a positive size", cols, rows)
+// TestLayoutPieceGridScalesToFitHeight 校验分片很多时高度不超过上限,且行内铺满宽度。
+func TestLayoutPieceGridScalesToFitHeight(t *testing.T) {
+	for _, w := range []float64{320, 560, 1000} {
+		const n = 2500
+		g := layoutPieceGrid(w, n, pieceMosaicCell, pieceMosaicMaxHeight)
+		if g.height > pieceMosaicMaxHeight {
+			t.Errorf("w=%v: height = %v, want <= %d", w, g.height, pieceMosaicMaxHeight)
+		}
+		if g.cols*g.rows < n {
+			t.Errorf("w=%v: grid %dx%d cannot hold %d tiles", w, g.cols, g.rows, n)
+		}
+		if right := (float64(g.cols) - 0.2) * g.pitch; math.Abs(right-w) > 1e-9 {
+			t.Errorf("w=%v: full row right edge = %v, want flush with width %v", w, right, w)
+		}
+		// 再多一行时高度就会超上限,说明格子已在高度限制内放到最大。
+		moreRows := g.rows + 1
+		moreCols := (n + moreRows - 1) / moreRows
+		pitch := w / (float64(moreCols) - 0.2)
+		if nextH := float64(moreRows)*pitch - pitch/5; nextH <= pieceMosaicMaxHeight {
+			t.Errorf("w=%v: %d rows need height %v, could fit larger tiles than %dx%d",
+				w, moreRows, nextH, g.cols, g.rows)
+		}
 	}
 }
 
@@ -299,19 +305,16 @@ func TestPieceMosaicExpandsToRealPieceCount(t *testing.T) {
 	m.update([]uint8{255}, 2500)
 	const w, h = 560, 180
 	img := m.generate(w, h)
-	cell := int(math.Round(float64(pieceMosaicCell) * m.scale(w)))
-	if cell < 2 {
-		cell = 2
-	}
-	cols, rows, gap := pieceGrid(w, 2500, cell)
-	for rows*cell+(rows-1)*gap > h && cell > 1 {
-		cell--
-		cols, rows, gap = pieceGrid(w, 2500, cell)
-	}
-	step := cell + gap
-	lastX := (2499 % cols) * step
-	lastY := (2499 / cols) * step
+	g := layoutPieceGrid(w, 2500, pieceMosaicCell, h)
+	lastCol, lastRow := 2499%g.cols, 2499/g.cols
+	lastX := int(float64(lastCol)*g.pitch + g.tile/2)
+	lastY := int(float64(lastRow)*g.pitch + g.tile/2)
 	if got := nrgbaAt(t, img, lastX, lastY); got != pal.success {
 		t.Errorf("最后一个格子像素 = %+v, want %v", got, pal.success)
+	}
+	// 完整行的最后一格右边缘与画布右边缘齐平,第一行底部以上都有内容。
+	rightX := int(float64(g.cols-1)*g.pitch + g.tile - 1)
+	if got := nrgbaAt(t, img, rightX, int(g.tile/2)); got != pal.success {
+		t.Errorf("首行最右侧格子像素 = %+v, want %v(宽度铺满)", got, pal.success)
 	}
 }

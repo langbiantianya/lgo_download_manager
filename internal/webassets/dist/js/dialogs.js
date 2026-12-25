@@ -836,6 +836,7 @@ const DetailDialog = (() => {
     UI.$('btn-detail-close').addEventListener('click', () => dlg.close());
     UI.$('btn-detail-refresh').addEventListener('click', () => manualRefresh());
     dlg.addEventListener('close', stopPolling);
+    dlg.addEventListener('close', clearPieceObservers);
     // 底部左侧放任务操作（状态操作互斥 + 复制/导出工具），右侧放刷新与关闭。
     const foot = dlg.querySelector('.dlg-foot');
     footActions = UI.el('div', { class: 'foot-actions' });
@@ -969,6 +970,68 @@ const DetailDialog = (() => {
     return wrap;
   }
 
+  // 与桌面端 pieceMosaic 一致：基准格子 16 DIP、缝隙取步距的 1/5、高度上限 180px。
+  const PIECE_BASE_CELL = 16;
+  const PIECE_MAX_HEIGHT = 180;
+  const pieceObservers = new Set();
+
+  function clearPieceObservers() {
+    pieceObservers.forEach((ro) => ro.disconnect());
+    pieceObservers.clear();
+  }
+
+  // pieceGridLayout 与桌面端 layoutPieceGrid 同一套几何：每行从左往右铺满宽度，
+  // 格子保持正方形；高度不够时二分最大可容纳行数来缩小格子，而不是裁掉尾部。
+  function pieceGridLayout(w, n) {
+    const maxH = PIECE_MAX_HEIGHT - 1; // 留 1px 余量给浏览器子像素行高取整
+    const makeGrid = (cols, rows) => {
+      const pitch = w / (cols - 0.2);
+      const gap = pitch / 5;
+      return { cols, rows, gap, height: rows * pitch - gap };
+    };
+    if (n <= 0 || w <= 0) return { cols: 1, rows: 0, gap: 0, height: 0 };
+    const cols0 = Math.max(1, Math.round(w / (PIECE_BASE_CELL * 1.25)));
+    const rows0 = Math.ceil(n / cols0);
+    const initial = makeGrid(cols0, rows0);
+    if (initial.height <= maxH) return initial;
+    let lo = 1;
+    let hi = rows0;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi + 1) / 2);
+      const cols = Math.ceil(n / mid);
+      if (makeGrid(cols, mid).height <= maxH) lo = mid;
+      else hi = mid - 1;
+    }
+    return makeGrid(Math.ceil(n / lo), lo);
+  }
+
+  function applyPieceGrid(wrap) {
+    const w = wrap.clientWidth;
+    if (w <= 0) return;
+    const g = pieceGridLayout(w, Number(wrap.dataset.count) || 0);
+    const gap = g.gap.toFixed(3) + 'px';
+    wrap.style.gridTemplateColumns = 'repeat(' + g.cols + ', minmax(0, 1fr))';
+    wrap.style.columnGap = gap;
+    wrap.style.rowGap = gap;
+  }
+
+  function observePieceGrid(wrap) {
+    if (typeof ResizeObserver !== 'function') {
+      applyPieceGrid(wrap);
+      return;
+    }
+    const ro = new ResizeObserver(() => {
+      if (!wrap.isConnected) {
+        ro.disconnect();
+        pieceObservers.delete(ro);
+        return;
+      }
+      applyPieceGrid(wrap);
+    });
+    ro.observe(wrap);
+    pieceObservers.add(ro);
+  }
+
   // heatMap 画 BT 分片热力图（值 0-255）。后端最多传 1024 个聚合桶，
   // 这里按真实分片总数 totalPieces 展开成「一片一格」，与桌面端格子数一致。
   // verified 模式画已校验完整分片，配色用 --ok 与进度热力图区分。
@@ -992,6 +1055,7 @@ const DetailDialog = (() => {
       }
     }
     const wrap = UI.el('div', { class: 'pieces' + (verified ? ' verified' : '') });
+    wrap.dataset.count = String(cells.length);
     cells.forEach((v) => {
       const value = Number(v) || 0;
       const cell = UI.el('i', { class: 'piece' });
@@ -1002,6 +1066,8 @@ const DetailDialog = (() => {
       }
       wrap.appendChild(cell);
     });
+    applyPieceGrid(wrap);
+    observePieceGrid(wrap);
     return wrap;
   }
 
@@ -1159,7 +1225,7 @@ const DetailDialog = (() => {
       [I18n.t('detailsBtPiecesDone'), String(detail.pieces_done || 0) + ' / ' + String(detail.pieces || 0)],
     ]));
 
-    // 进度分片与已校验完整分片并排两张热力图，窄屏自动堆叠。
+    // 进度分片与已校验完整分片上下排两张热力图，宽度铺满详情面板（与桌面端一致）。
     const progressMap = heatMap(detail.piece_buckets, false, detail.pieces);
     const completeMap = heatMap(detail.complete_piece_buckets, true, detail.pieces);
     if (progressMap || completeMap) {
@@ -1331,6 +1397,7 @@ const DetailDialog = (() => {
 
   function renderBtMessage(lines) {
     if (!btHost) return;
+    clearPieceObservers();
     UI.clear(btHost);
     lastBtDetail = null;
     lines.forEach((text) => btHost.appendChild(UI.el('div', { class: 'hint', text: text })));
@@ -1349,6 +1416,7 @@ const DetailDialog = (() => {
       const prevLists = btHost.querySelectorAll('.file-list');
       const scrolls = Array.from(prevLists).map((n) => n.scrollTop);
       lastBtDetail = detail;
+      clearPieceObservers();
       UI.clear(btHost);
       btHost.appendChild(btSection(detail, current.status));
       btHost.querySelectorAll('.file-list').forEach((n, i) => {
@@ -1433,6 +1501,7 @@ const DetailDialog = (() => {
     if (!dlg || !dlg.open || !current) return;
     renderContent();
     if (btHost && lastBtDetail) {
+      clearPieceObservers();
       UI.clear(btHost);
       btHost.appendChild(btSection(lastBtDetail, current.status));
     }

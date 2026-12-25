@@ -358,11 +358,11 @@ func (p *btDetailsPanel) contentView() {
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
 				p.infoView()
 				ui.Divider()
-				ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
+				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(4))).Children(func() {
 					btSectionLabel(locales.DetailsBtSectionPieces())
 					p.piecesView()
 				})
-				ui.Column().Style(s.Of(s.Gap(4))).Children(func() {
+				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(4))).Children(func() {
 					btSectionLabel(locales.DetailsBtSectionPiecesComplete())
 					p.completePiecesView()
 				})
