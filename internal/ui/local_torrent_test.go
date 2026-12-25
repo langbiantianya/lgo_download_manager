@@ -223,7 +223,7 @@ func TestMainWindow_AddTorrentButtonAddsSelectedTasks(t *testing.T) {
 	svc := &addTaskTestSvc{}
 	m := newShellOnlyMainWindow(t)
 	m.svc = svc
-	m.taskList = newTaskList(svc, m.filter)
+	m.taskList = newTaskList(svc, m.filter, m.groupFilter)
 	tt := ui.NewTester(func() { m.view() }, 1000, 640)
 
 	if err := tt.Click(locales.MainToolbarAddTorrent()); err != nil {
@@ -294,7 +294,7 @@ func TestMainWindow_AddTorrentButtonCancelDoesNothing(t *testing.T) {
 	svc := &addTaskTestSvc{}
 	m := newShellOnlyMainWindow(t)
 	m.svc = svc
-	m.taskList = newTaskList(svc, m.filter)
+	m.taskList = newTaskList(svc, m.filter, m.groupFilter)
 	tt := ui.NewTester(func() { m.view() }, 1000, 640)
 
 	if err := tt.Click(locales.MainToolbarAddTorrent()); err != nil {

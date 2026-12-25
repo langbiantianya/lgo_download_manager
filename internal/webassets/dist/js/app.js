@@ -1070,8 +1070,8 @@ const App = (() => {
       const li = UI.el('li');
       li.appendChild(UI.el('button', {
         type: 'button',
-        class: 'side-item' + (filter === f.id && !group ? ' active' : ''),
-        onclick: () => { filter = f.id; group = ''; renderSidebar(); renderTasks(); closeDrawerIfNarrow(); },
+        class: 'side-item' + (filter === f.id ? ' active' : ''),
+        onclick: () => { filter = f.id; renderSidebar(); renderTasks(); closeDrawerIfNarrow(); },
       }, [
         UI.el('span', { text: I18n.t(f.labelKey) }),
         count > 0 ? UI.el('span', { class: 'count', text: String(count) }) : null,
@@ -1110,7 +1110,7 @@ const App = (() => {
       UI.el('button', {
         type: 'button',
         class: 'side-item' + (group === '@none' ? ' active' : ''),
-        onclick: () => { group = '@none'; filter = 'all'; renderSidebar(); renderTasks(); closeDrawerIfNarrow(); },
+        onclick: () => { group = '@none'; renderSidebar(); renderTasks(); closeDrawerIfNarrow(); },
       }, [
         UI.el('span', { text: I18n.t('mainFilterUngrouped') }),
         ungrouped > 0 ? UI.el('span', { class: 'count', text: String(ungrouped) }) : null,
@@ -1122,7 +1122,7 @@ const App = (() => {
         UI.el('button', {
           type: 'button',
           class: 'side-item' + (group === name ? ' active' : ''),
-          onclick: () => { group = name; filter = 'all'; renderSidebar(); renderTasks(); closeDrawerIfNarrow(); },
+          onclick: () => { group = name; renderSidebar(); renderTasks(); closeDrawerIfNarrow(); },
         }, [
           UI.el('span', { text: name }),
           UI.el('span', { class: 'count', text: String(byGroup[name]) }),

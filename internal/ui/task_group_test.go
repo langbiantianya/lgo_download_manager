@@ -47,8 +47,8 @@ func TestTaskListGroupFilterAndSearch(t *testing.T) {
 		{ID: "m", URL: "https://example.com/m", SavePath: "/tmp/m", Status: api.StatusPaused, Group: "Movies"},
 		{ID: "u", URL: "https://example.com/u", SavePath: "/tmp/u", Status: api.StatusPaused},
 	}}
-	filter := ui.NewSignal("group:Work")
-	tl := newTaskList(svc, filter)
+	groupFilter := ui.NewSignal(groupFilterID("Work"))
+	tl := newTaskList(svc, ui.NewSignal("all"), groupFilter)
 	tl.post = func(fn func()) { fn() }
 	got := tl.filtered()
 	if len(got) != 1 || got[0].ID != "w" {
@@ -58,7 +58,7 @@ func TestTaskListGroupFilterAndSearch(t *testing.T) {
 		t.Fatal("group change should invalidate filter cache when group filter is active")
 	}
 
-	filter.Set("all")
+	groupFilter.Set(filterAll)
 	all := tl.filtered()
 	if len(all) != 3 {
 		t.Fatalf("all filter result len = %d, want 3", len(all))
@@ -66,7 +66,7 @@ func TestTaskListGroupFilterAndSearch(t *testing.T) {
 	if !matchesSearch(&api.Task{Group: "Work"}, "work") {
 		t.Fatal("search should match task group")
 	}
-	filter.Set("group:Missing")
+	groupFilter.Set(groupFilterID("Missing"))
 	tl.refresh()
 	if tl.emptyTextNow() != locales.TaskListEmptyFiltered() {
 		t.Fatalf("group filter empty text = %q", tl.emptyTextNow())
@@ -117,63 +117,133 @@ func TestMainWindowGroupStatsAndSidebar(t *testing.T) {
 	}
 }
 
-// TestSidebarGroupAllResetsGroupFilter 校验分组区顶部有「全部」条目，
-// 选中具体分组后点它能回到不过滤分组的全量列表。
-func TestSidebarGroupAllResetsGroupFilter(t *testing.T) {
+// TestSidebarGroupAndStatusCombineIndependently 校验状态与分组各自独立选择、
+// 同时高亮并叠加过滤：点分组不重置状态，点状态不重置分组；分组区「全部」
+// 只取消分组过滤而保留状态筛选。
+func TestSidebarGroupAndStatusCombineIndependently(t *testing.T) {
 	setTestLocale(t, "en")
+	svc := &bulkActionService{tasks: []*api.Task{
+		{ID: "w-paused", URL: "https://example.com/wp", Status: api.StatusPaused, Group: "Work"},
+		{ID: "w-dl", URL: "https://example.com/wd", Status: api.StatusDownloading, Group: "Work"},
+		{ID: "m-paused", URL: "https://example.com/mp", Status: api.StatusPaused, Group: "Movies"},
+		{ID: "u-paused", URL: "https://example.com/up", Status: api.StatusPaused},
+	}}
 	m := newShellOnlyMainWindow(t)
-	m.setTaskStats([]*api.Task{
-		{ID: "a", Status: api.StatusPaused, Group: "Work"},
-		{ID: "b", Status: api.StatusPaused, Group: "Movies"},
-		{ID: "c", Status: api.StatusPaused},
-	})
+	m.svc = svc
+	m.taskList = newTaskList(svc, m.filter, m.groupFilter)
+	m.setTaskStats(svc.tasks)
+
+	oldSync := syncListFetch
+	syncListFetch = true
+	t.Cleanup(func() { syncListFetch = oldSync })
+
 	tt := ui.NewTester(func() { m.view() }, 1100, 640)
 	t.Cleanup(tt.Close)
 	tt.Frame()
 
-	// 侧边栏条目的可访问名称带数量徽标（如 "All 3"），按前缀匹配。
-	allItems := func() []ui.AccessInfo {
-		var out []ui.AccessInfo
+	// 侧边栏条目的可访问名称带数量徽标（如 "All 4"），按名称或前缀匹配。
+	findItem := func(label string) *ui.AccessInfo {
 		for _, a := range tt.AccessAll() {
-			if a.Role == ui.RoleTreeItem && a.Selectable &&
-				(a.Name == locales.MainFilterAll() || strings.HasPrefix(a.Name, locales.MainFilterAll()+" ")) {
-				out = append(out, a)
+			if a.Role != ui.RoleTreeItem || !a.Selectable {
+				continue
+			}
+			if a.Name == label || strings.HasPrefix(a.Name, label+" ") {
+				return &a
 			}
 		}
-		return out
+		return nil
 	}
-	items := allItems()
-	if len(items) != 2 {
-		t.Fatalf("侧边栏「%s」条目数 = %d, want 2（状态区与分组区各一个）", locales.MainFilterAll(), len(items))
-	}
-	if items[0].Bounds.Y >= items[1].Bounds.Y {
-		t.Fatalf("分组区「全部」应排在状态区「全部」下方: %+v", items)
-	}
-	groupAll := items[1]
-	if !groupAll.Selected {
-		t.Error("默认未选中分组区的「全部」")
+	clickItem := func(label string, occurrence int) {
+		var matches []ui.AccessInfo
+		for _, a := range tt.AccessAll() {
+			if a.Role == ui.RoleTreeItem && a.Selectable &&
+				(a.Name == label || strings.HasPrefix(a.Name, label+" ")) {
+				matches = append(matches, a)
+			}
+		}
+		if len(matches) <= occurrence {
+			t.Fatalf("侧边栏找不到第 %d 个 %q 条目（共 %d 个）", occurrence, label, len(matches))
+		}
+		b := matches[occurrence].Bounds
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+		tt.Frame()
 	}
 
-	m.filter.Set(groupFilterID("Work"))
-	tt.Frame()
-	for _, a := range allItems() {
-		if a.Bounds.Y == groupAll.Bounds.Y && a.Selected {
-			t.Error("选中具体分组后分组区的「全部」仍为选中")
+	// 默认状态区与分组区各有一个选中的「全部」。
+	allCount := 0
+	for _, a := range tt.AccessAll() {
+		if a.Role == ui.RoleTreeItem && (a.Name == locales.MainFilterAll() || strings.HasPrefix(a.Name, locales.MainFilterAll()+" ")) && a.Selected {
+			allCount++
 		}
 	}
+	if allCount != 2 {
+		t.Fatalf("默认选中的「全部」条目数 = %d, want 2", allCount)
+	}
 
-	tt.ClickAt(ui.Point{
-		X: groupAll.Bounds.X + groupAll.Bounds.W/2,
-		Y: groupAll.Bounds.Y + groupAll.Bounds.H/2,
-	})
-	tt.Frame()
+	// 1. 点分组「Work」：只改分组，不动状态。
+	clickItem("Work", 0)
+	if got := m.groupFilter.Peek(); got != groupFilterID("Work") {
+		t.Fatalf("点 Work 后 groupFilter = %q", got)
+	}
 	if got := m.filter.Peek(); got != filterAll {
-		t.Fatalf("点击分组区「全部」后 filter = %q, want %q", got, filterAll)
+		t.Fatalf("点 Work 后状态筛选被改动: filter = %q", got)
 	}
-	for _, a := range allItems() {
-		if a.Bounds.Y == groupAll.Bounds.Y && !a.Selected {
-			t.Error("点击分组区「全部」后该项未变为选中")
-		}
+	if len(m.taskList.filtered()) != 2 {
+		t.Fatalf("group=Work 应命中 2 条任务，got %d", len(m.taskList.filtered()))
+	}
+
+	// 2. 点状态「Paused」：只改状态，不动分组，且两个条目同时高亮。
+	clickItem(locales.MainFilterPaused(), 0)
+	if got := m.filter.Peek(); got != "paused" {
+		t.Fatalf("点 Paused 后 filter = %q, want paused", got)
+	}
+	if got := m.groupFilter.Peek(); got != groupFilterID("Work") {
+		t.Fatalf("点 Paused 后分组筛选被重置: groupFilter = %q", got)
+	}
+	pausedItem := findItem(locales.MainFilterPaused())
+	workItem := findItem("Work")
+	if pausedItem == nil || !pausedItem.Selected || workItem == nil || !workItem.Selected {
+		t.Fatalf("Paused 与 Work 应同时处于选中高亮: paused=%+v work=%+v", pausedItem != nil, workItem != nil)
+	}
+	got := m.taskList.filtered()
+	if len(got) != 1 || got[0].ID != "w-paused" {
+		t.Fatalf("状态 paused + 分组 Work 组合结果 = %+v, want [w-paused]", got)
+	}
+	if svc.lastFilter != api.FilterPaused {
+		t.Fatalf("状态筛选应交给后端 List(%q)，实际传 %q", api.FilterPaused, svc.lastFilter)
+	}
+
+	// 3. 点分组区「全部」：只清分组过滤，状态仍为 paused（应命中 3 条暂停任务）。
+	clickItem(locales.MainFilterAll(), 1)
+	if got := m.groupFilter.Peek(); got != filterAll {
+		t.Fatalf("点分组区全部后 groupFilter = %q, want %q", got, filterAll)
+	}
+	if got := m.filter.Peek(); got != "paused" {
+		t.Fatalf("点分组区全部后状态筛选被重置: filter = %q, want paused", got)
+	}
+	if got := m.taskList.filtered(); len(got) != 3 {
+		t.Fatalf("status=paused + group=all 应命中 3 条任务，got %d", len(got))
+	}
+
+	// 4. 未分组 + 状态叠加：paused + 未分组只命中 u-paused。
+	m.filter.Set("paused")
+	m.groupFilter.Set(groupFilterID(""))
+	if got := m.taskList.filtered(); len(got) != 1 || got[0].ID != "u-paused" {
+		t.Fatalf("paused + 未分组 组合结果 = %+v, want [u-paused]", got)
+	}
+
+	// 5. 批量操作范围同时携带状态与分组。
+	m.groupFilter.Set(groupFilterID("Work"))
+	q := m.bulkQuery()
+	if q.filter != api.FilterPaused || !q.grouped || q.group != "Work" {
+		t.Fatalf("bulkQuery 组合快照 = %+v", q)
+	}
+	bulkTasks, err := m.loadBulkTasks(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bulkTasks) != 1 || bulkTasks[0].ID != "w-paused" {
+		t.Fatalf("批量操作组合范围结果 = %+v, want [w-paused]", bulkTasks)
 	}
 }
 
@@ -212,7 +282,7 @@ func TestAddTaskDialogGroupAndRowDisplay(t *testing.T) {
 func TestBulkQueryRespectsGroupFilter(t *testing.T) {
 	setTestLocale(t, "en")
 	m := newShellOnlyMainWindow(t)
-	m.filter.Set("group:Work")
+	m.groupFilter.Set("group:Work")
 	q := m.bulkQuery()
 	if !q.grouped || q.group != "Work" || q.filter != "" {
 		t.Fatalf("bulkQuery group = %+v", q)

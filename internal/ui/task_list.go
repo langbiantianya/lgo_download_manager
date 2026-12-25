@@ -26,9 +26,12 @@ import (
 // rowMap 里的 taskRowSignals 里（见 task_row.go）。视图函数 view() 只在
 // 窗口显示时跑一次。
 type taskList struct {
-	svc     rpc.Client
-	filter  *ui.Signal[string]
-	searchQ *ui.Signal[string]
+	svc rpc.Client
+	// filter 只保存状态筛选值（all/pending/...）；groupFilter 独立保存
+	// 分组筛选值（all 或 group:<组名>），两者可叠加生效。
+	filter      *ui.Signal[string]
+	groupFilter *ui.Signal[string]
+	searchQ     *ui.Signal[string]
 
 	// items 是 ui.List 跟随的条目信号。只在集合/顺序真的变化时才 Set：
 	// 进度事件只改对应行的信号，不碰它，避免整表重建。
@@ -91,10 +94,17 @@ type taskList struct {
 }
 
 // newTaskList 只建立状态，不创建任何元素（元素必须由视图函数创建）。
-func newTaskList(svc rpc.Client, filter *ui.Signal[string]) *taskList {
+// groupFilter 可选：传入后与状态筛选独立组合；不传时兼容把 group: 前缀
+// 放在 filter 里的旧用法。
+func newTaskList(svc rpc.Client, filter *ui.Signal[string], groupFilter ...*ui.Signal[string]) *taskList {
+	var gf *ui.Signal[string]
+	if len(groupFilter) > 0 {
+		gf = groupFilter[0]
+	}
 	return &taskList{
 		svc:             svc,
 		filter:          filter,
+		groupFilter:     gf,
 		searchQ:         ui.NewSignal(""),
 		items:           ui.NewSignalFunc([]*api.Task(nil), nil),
 		headerName:      ui.NewSignal(""),
@@ -199,9 +209,49 @@ func (tl *taskList) rowOf(taskID string) (*taskRowSignals, bool) {
 	return row, ok
 }
 
-// filterKey 返回过滤条件的组合键：状态筛选 + 排序 + 搜索文本。
+// statusFilterVal 返回当前状态筛选值；filter 里若混入分组 ID 则归一为全量状态。
+func (tl *taskList) statusFilterVal() string {
+	if tl.filter == nil {
+		return string(api.FilterAll)
+	}
+	fv := tl.filter.Peek()
+	if fv == "" || isGroupFilter(fv) {
+		return string(api.FilterAll)
+	}
+	return fv
+}
+
+// groupFilterVal 返回分组筛选的组名与是否启用分组过滤（空组名 + true 表示「未分组」）。
+func (tl *taskList) groupFilterVal() (string, bool) {
+	if tl.groupFilter != nil {
+		gv := tl.groupFilter.Peek()
+		if gv == "" || gv == filterAll {
+			return "", false
+		}
+		if g, ok := groupFilterName(gv); ok {
+			return g, true
+		}
+		return strings.TrimSpace(gv), true
+	}
+	// 兼容未传 groupFilter 信号的旧调用方（把 group: 放在 filter 里）。
+	if tl.filter != nil {
+		return groupFilterName(tl.filter.Peek())
+	}
+	return "", false
+}
+
+// groupFilterKeyPart 把分组筛选编码进 filterKey 的一段。
+func (tl *taskList) groupFilterKeyPart() string {
+	if g, ok := tl.groupFilterVal(); ok {
+		return groupFilterID(g)
+	}
+	return ""
+}
+
+// filterKey 返回过滤条件的组合键：状态筛选 + 分组筛选 + 排序 + 搜索文本。
 func (tl *taskList) filterKey() string {
-	return tl.filter.Peek() + "\x00" + string(GlobalSettings.TaskSort) + "\x00" + tl.searchQ.Peek()
+	return tl.statusFilterVal() + "\x00" + tl.groupFilterKeyPart() + "\x00" +
+		string(GlobalSettings.TaskSort) + "\x00" + tl.searchQ.Peek()
 }
 
 // syncListFetch 让 filtered() 就地取数，仅供测试使用。
@@ -314,33 +364,33 @@ func (tl *taskList) fetchLoop() {
 	}
 }
 
-// load 按过滤键取一次任务列表：状态过滤交给业务侧，搜索在本地完成。
+// load 按过滤键取一次任务列表：状态过滤交给业务侧，分组与搜索在本地叠加过滤。
 // 取数错误原样返回给调用方，由列表状态区分「空」与「失败」。
 func (tl *taskList) load(key string) ([]*api.Task, error) {
-	filterVal, sortVal, searchVal := splitFilterKey(key)
-	statusFilter := api.StatusFilter(filterVal)
-	groupName, grouped := groupFilterName(filterVal)
-	if grouped {
-		// 分组筛选不是后端状态筛选：先取全量，再在本地按分组过滤。
+	statusVal, groupVal, sortVal, searchVal := splitFilterKey(key)
+	statusFilter := api.StatusFilter(statusVal)
+	if statusFilter == "" {
 		statusFilter = api.FilterAll
 	}
 	tasks, err := tl.svc.List(statusFilter, api.TaskSort(sortVal))
 	if err != nil {
 		return nil, err
 	}
-	if grouped {
-		tasks = filterByGroup(tasks, groupName)
+	if groupVal != "" {
+		if groupName, ok := groupFilterName(groupVal); ok {
+			tasks = filterByGroup(tasks, groupName)
+		}
 	}
 	return filterBySearch(tasks, strings.ToLower(strings.TrimSpace(searchVal))), nil
 }
 
-// splitFilterKey 把 filterKey 拆回三个组成部分。
-func splitFilterKey(key string) (filter, sort, search string) {
-	parts := strings.SplitN(key, "\x00", 3)
-	for len(parts) < 3 {
+// splitFilterKey 把 filterKey 拆回四个组成部分（状态、分组、排序、搜索）。
+func splitFilterKey(key string) (status, group, sort, search string) {
+	parts := strings.SplitN(key, "\x00", 4)
+	for len(parts) < 4 {
 		parts = append(parts, "")
 	}
-	return parts[0], parts[1], parts[2]
+	return parts[0], parts[1], parts[2], parts[3]
 }
 
 // publish 把当前快照写进 items 信号，ui.List 据此重建变更的行。
@@ -438,9 +488,9 @@ func (tl *taskList) patchStatus(t *api.Task) bool {
 // 返回 true 表示缓存的归属/顺序需要后端重新确认（调用方应 invalidate）。
 func (tl *taskList) patch(t *api.Task, touchVersion bool) bool {
 	needle := strings.ToLower(strings.TrimSpace(tl.searchQ.Peek()))
-	fv := tl.filter.Peek()
-	statusFiltered := fv != "" && api.StatusFilter(fv) != api.FilterAll && !isGroupFilter(fv)
-	groupName, groupFiltered := groupFilterName(fv)
+	fv := tl.statusFilterVal()
+	statusFiltered := fv != "" && api.StatusFilter(fv) != api.FilterAll
+	groupName, groupFiltered := tl.groupFilterVal()
 
 	tl.cacheMu.Lock()
 	defer tl.cacheMu.Unlock()
@@ -571,8 +621,9 @@ func (tl *taskList) refreshEmptyState() {
 // 有筛选条件却一个任务都没有，意思不是「还没有任务」。
 func (tl *taskList) emptyTextNow() string {
 	search := strings.TrimSpace(tl.searchQ.Peek())
-	fv := tl.filter.Peek()
-	filtered := (fv != "" && api.StatusFilter(fv) != api.FilterAll) || isGroupFilter(fv)
+	fv := tl.statusFilterVal()
+	_, groupFiltered := tl.groupFilterVal()
+	filtered := (fv != "" && api.StatusFilter(fv) != api.FilterAll) || groupFiltered
 	if search != "" || filtered {
 		return locales.TaskListEmptyFiltered()
 	}

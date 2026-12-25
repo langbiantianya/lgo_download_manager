@@ -52,9 +52,12 @@ type MainWindow struct {
 	svc rpc.Client
 	win *mygo.Window
 
-	// filter 是当前状态筛选（all/downloading/seeding/paused/completed/failed/filelost），
-	// 与侧边栏的选中 ID 直接对应，不再需要「标签↔筛选值」的映射。
+	// filter 是当前状态筛选（all/pending/downloading/seeding/paused/completed/failed/filelost），
+	// 与状态侧边栏的选中 ID 直接对应。
 	filter *ui.Signal[string]
+	// groupFilter 是独立的分组筛选（filterAll 表示全部分组；group: 表示未分组；
+	// group:<名> 表示指定分组），与 filter 叠加生效而不是二选一。
+	groupFilter *ui.Signal[string]
 	// searchDraft 是搜索框正在编辑的文本；searchApplied 是去抖之后真正
 	// 生效的搜索词（列表只跟随后者）。
 	searchDraft   *ui.Signal[string]
@@ -133,6 +136,7 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 	m := &MainWindow{
 		svc:              svc,
 		filter:           ui.NewSignal("all"),
+		groupFilter:      ui.NewSignal(filterAll),
 		searchDraft:      ui.NewSignal(""),
 		searchApplied:    ui.NewSignal(""),
 		settingsPage:     ui.NewSignal(false),
@@ -152,7 +156,7 @@ func NewMainWindow(svc rpc.Client) *MainWindow {
 			delay: searchDebounceDelay,
 		},
 	}
-	m.taskList = newTaskList(svc, m.filter)
+	m.taskList = newTaskList(svc, m.filter, m.groupFilter)
 	m.taskList.onSortChange = func(sort api.TaskSort) {
 		if m.sortLabelSig != nil {
 			m.sortLabelSig.Set(sortLabel(sort))
@@ -580,53 +584,51 @@ func (m *MainWindow) pickTorrentTasks() {
 
 // viewSidebar 渲染筛选侧边栏。
 //
-// 用原生 ui.Sidebar：条目的 ID 直接就是筛选值，选中写进 m.filter 信号，
-// 不再需要 Fyne 版那套「标签 ↔ 筛选值」的双向映射。
+// 状态与分组是两个独立的 ui.Sidebar（各自绑定 m.filter 与 m.groupFilter），
+// 因此两个分区能同时高亮各自选中的项并叠加过滤，互不重置；每个分区内部
+// 仍保留原生的上下方向键选择。外层共享同一个 Surface 背景与连续内边距，
+// 视觉上仍是同一条侧边栏。
 func (m *MainWindow) viewSidebar() {
-	ui.Sidebar(m.filter, func() {
-		ui.SidebarSection(locales.MainSidebarHeader(), nil, func() {
-			for _, fv := range sidebarFilters {
-				count := m.sidebarCountSignal(fv)
-				item := ui.SidebarItem(fv, nil, m.sidebarLabel(fv))
-				item.Children(func() {
-					ui.Show(func() bool { return count.Get() != "" }, func() {
-						ui.Badge(func() string { return count.Get() })
-					})
-				})
-			}
-		})
-		ui.SidebarSection(locales.MainSidebarGroups(), nil, func() {
-			// 分组区也提供「全部」，点击后回到不过滤分组的全量列表。
-			allCount := m.sidebarCountSignal(filterAll)
-			ui.SidebarItem(filterAll, nil, locales.MainFilterAll()).Children(func() {
-				ui.Show(func() bool { return allCount.Get() != "" }, func() {
-					ui.Badge(func() string { return allCount.Get() })
-				})
-			})
-			ungrouped := groupFilterID("")
-			count := m.sidebarCountSignal(ungrouped)
-			item := ui.SidebarItem(ungrouped, nil, locales.MainFilterUngrouped())
-			item.Children(func() {
-				ui.Show(func() bool { return count.Get() != "" }, func() {
-					ui.Badge(func() string { return count.Get() })
-				})
-			})
-			ui.For(m.groupList, func(g string) string { return g }, func(g string) {
-				id := groupFilterID(g)
-				gc := m.sidebarCountSignal(id)
-				gi := ui.SidebarItem(id, nil, g)
-				gi.Children(func() {
-					ui.Show(func() bool { return gc.Get() != "" }, func() {
-						ui.Badge(func() string { return gc.Get() })
-					})
-				})
+	if m.groupFilter == nil {
+		m.groupFilter = ui.NewSignal(filterAll)
+	}
+	if m.taskList != nil && m.taskList.groupFilter == nil {
+		m.taskList.groupFilter = m.groupFilter
+	}
+	sidebarItem := func(id, label string, count *ui.Signal[string]) {
+		ui.SidebarItem(id, nil, label).Children(func() {
+			ui.Show(func() bool { return count.Get() != "" }, func() {
+				ui.Badge(func() string { return count.Get() })
 			})
 		})
-	}).Label(locales.MainSidebarHeader()).
-		Style(s.Of(s.Width(200), s.Height(s.Fill)))
-	// 筛选变化后必须重新取数：过滤条件参与 filterKey。
+	}
+
+	ui.Column().Style(s.Of(s.Width(200), s.Height(s.Fill), s.Background(s.Palette.Surface))).Children(func() {
+		ui.Sidebar(m.filter, func() {
+			ui.SidebarSection(locales.MainSidebarHeader(), nil, func() {
+				for _, fv := range sidebarFilters {
+					sidebarItem(fv, m.sidebarLabel(fv), m.sidebarCountSignal(fv))
+				}
+			})
+		}).Label(locales.MainSidebarHeader()).
+			Style(s.Of(s.Width(s.Fill), s.NoShrink(true), s.Padding(s.Pad(10, 10, 2, 10))))
+
+		ui.Sidebar(m.groupFilter, func() {
+			ui.SidebarSection(locales.MainSidebarGroups(), nil, func() {
+				// 分组区「全部」只取消分组过滤，保留当前状态筛选。
+				sidebarItem(filterAll, locales.MainFilterAll(), m.sidebarCountSignal(filterAll))
+				sidebarItem(groupFilterID(""), locales.MainFilterUngrouped(), m.sidebarCountSignal(groupFilterID("")))
+				ui.For(m.groupList, func(g string) string { return g }, func(g string) {
+					id := groupFilterID(g)
+					sidebarItem(id, g, m.sidebarCountSignal(id))
+				})
+			})
+		}).Label(locales.MainSidebarGroups()).
+			Style(s.Of(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Padding(s.Pad(2, 10, 10, 10))))
+	})
+	// 任一筛选变化后都必须重新取数：两者都参与 filterKey。
 	// 用 Watch 而不是 Effect：apply 里才允许写信号（refresh 会写 items）。
-	ui.Watch(func() string { return m.filter.Get() }, func(cur, prev string) {
+	ui.Watch(func() string { return m.filter.Get() + "\x00" + m.groupFilter.Get() }, func(cur, prev string) {
 		if cur != prev {
 			m.taskList.refresh()
 		}
@@ -770,7 +772,7 @@ func (m *MainWindow) resync() {
 }
 
 // bulkQuery 是批量操作（暂停全部 / 恢复全部 / 重试失败）的作用范围快照：
-// 当前状态筛选、搜索词与排序。必须在主线程取快照后再交给后台协程，避免
+// 当前状态筛选、分组筛选、搜索词与排序（状态与分组叠加生效）。必须在主线程取快照后再交给后台协程，避免
 // 后台读信号。
 type bulkQuery struct {
 	sort    api.TaskSort
@@ -785,13 +787,25 @@ type bulkQuery struct {
 func (m *MainWindow) bulkQuery() bulkQuery {
 	q := bulkQuery{sort: GlobalSettings.TaskSort}
 	if m.filter != nil {
-		if fv := m.filter.Peek(); fv != "" && fv != filterAll {
-			if g, ok := groupFilterName(fv); ok {
+		if fv := m.filter.Peek(); fv != "" && fv != filterAll && !isGroupFilter(fv) {
+			q.filter = api.StatusFilter(fv)
+		}
+	}
+	if m.groupFilter != nil {
+		if gv := m.groupFilter.Peek(); gv != "" && gv != filterAll {
+			if g, ok := groupFilterName(gv); ok {
 				q.group = g
 				q.grouped = true
 			} else {
-				q.filter = api.StatusFilter(fv)
+				q.group = strings.TrimSpace(gv)
+				q.grouped = true
 			}
+		}
+	} else if m.filter != nil {
+		// 兼容未初始化 groupFilter 的旧调用方。
+		if g, ok := groupFilterName(m.filter.Peek()); ok {
+			q.group = g
+			q.grouped = true
 		}
 	}
 	if m.taskList != nil && m.taskList.searchQ != nil {

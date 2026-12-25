@@ -24,6 +24,7 @@ func newShellOnlyMainWindow(t *testing.T) *MainWindow {
 	m := &MainWindow{
 		svc:              nopClient{},
 		filter:           ui.NewSignal("all"),
+		groupFilter:      ui.NewSignal(filterAll),
 		searchDraft:      ui.NewSignal(""),
 		searchApplied:    ui.NewSignal(""),
 		settingsPage:     ui.NewSignal(false),
@@ -39,7 +40,7 @@ func newShellOnlyMainWindow(t *testing.T) *MainWindow {
 		groupList:        ui.NewSignalFunc([]string(nil), slices.Equal),
 		searchDebounce:   &debouncer{delay: searchDebounceDelay},
 	}
-	m.taskList = newTaskList(m.svc, m.filter)
+	m.taskList = newTaskList(m.svc, m.filter, m.groupFilter)
 	t.Cleanup(m.searchDebounce.Stop)
 	return m
 }
