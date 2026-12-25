@@ -13,9 +13,9 @@
 ;   - 写 HKCU\Software\Classes\.torrent 与 LGDM.Torrent 注册 .torrent 文件
 ;     关联,命令行同样是 "<install>\lgdm.exe" "%1";资源管理器双击种子文件
 ;     或“打开方式”选择 lgdm 时把本地路径交给新进程并转发给主实例。
-;   - 同时安装 lgdm.exe、同目录的 lgdm-ui.exe 与 lgdm-engine.exe；托盘分别
-;     拉起独立 UI 与下载引擎子进程。
-;   - 安装/升级/卸载前都要结束正在运行的 lgdm、lgdm-ui 与 lgdm-engine
+;   - 同时安装 lgdm.exe、同目录的 lgdm-ui.exe、lgdm-engine.exe 与 lgdm-tui.exe；
+;     托盘分别拉起独立 UI 与下载引擎子进程，用户可用 lgdm tui 打开终端界面。
+;   - 安装/升级/卸载前都要结束正在运行的 lgdm、lgdm-ui、lgdm-engine 与 lgdm-tui
 ;     (托盘常驻、子进程 exe 被占用都会让文件替换失败):安装时 [Code] 的
 ;     PrepareToInstall 直接 taskkill,
 ;     配合 CloseApplications 的 Restart Manager 兜底;卸载时 UninstallRun
@@ -41,20 +41,23 @@
   #define MyAppSourceExe "lgdm-arm64.exe"
   #define MyAppSourceUIExe "lgdm-ui-arm64.exe"
   #define MyAppSourceEngineExe "lgdm-engine-arm64.exe"
+  #define MyAppSourceTUIExe "lgdm-tui-arm64.exe"
 #else
   #define MyArchAllowed "x64compatible"
   #define MyArchInstallMode "x64compatible"
   #define MyAppSourceExe "lgdm-x64.exe"
   #define MyAppSourceUIExe "lgdm-ui-x64.exe"
   #define MyAppSourceEngineExe "lgdm-engine-x64.exe"
+  #define MyAppSourceTUIExe "lgdm-tui-x64.exe"
 #endif
 
 #define MyAppName "lgo_download_manager"
-; 装到目标机器上的文件名固定是 lgdm.exe / lgdm-ui.exe / lgdm-engine.exe(协议注册表命令行与
-; uimgr、enginemgr 的同目录查找都按这些名字找),架构只体现在 bin\ 里的待打包文件名上。
+; 装到目标机器上的文件名固定是 lgdm.exe / lgdm-ui.exe / lgdm-engine.exe / lgdm-tui.exe(协议注册表命令行与
+; uimgr、enginemgr、TUI 的同目录查找都按这些名字找),架构只体现在 bin\ 里的待打包文件名上。
 #define MyAppExeName "lgdm.exe"
 #define MyAppUIExeName "lgdm-ui.exe"
 #define MyAppEngineExeName "lgdm-engine.exe"
+#define MyAppTUIExeName "lgdm-tui.exe"
 #define MyAppPublisher "langbiantianya"
 #define MyAppURL "https://github.com/langbiantianya/lgo_download_manager"
 ; AppId 是卸载/升级的身份标识;Inno 里 "{{" 转义成字面量 "{"。
@@ -126,6 +129,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Source: "{#SourcePath}\..\bin\{#MyAppSourceExe}"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
 Source: "{#SourcePath}\..\bin\{#MyAppSourceUIExe}"; DestDir: "{app}"; DestName: "{#MyAppUIExeName}"; Flags: ignoreversion
 Source: "{#SourcePath}\..\bin\{#MyAppSourceEngineExe}"; DestDir: "{app}"; DestName: "{#MyAppEngineExeName}"; Flags: ignoreversion
+Source: "{#SourcePath}\..\bin\{#MyAppSourceTUIExe}"; DestDir: "{app}"; DestName: "{#MyAppTUIExeName}"; Flags: ignoreversion
 Source: "{#SourcePath}\..\assets\lgdm.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -165,6 +169,7 @@ Filename: "{app}\{#MyAppExeName}"; Description: "运行 {#MyAppName}"; Flags: no
 Filename: "{cmd}"; Parameters: "/C taskkill /IM {#MyAppExeName} /F"; Flags: runhidden; RunOnceId: "StopLdmBeforeUninstall"
 Filename: "{cmd}"; Parameters: "/C taskkill /IM {#MyAppUIExeName} /F"; Flags: runhidden; RunOnceId: "StopLdmUIBeforeUninstall"
 Filename: "{cmd}"; Parameters: "/C taskkill /IM {#MyAppEngineExeName} /F"; Flags: runhidden; RunOnceId: "StopLdmEngineBeforeUninstall"
+Filename: "{cmd}"; Parameters: "/C taskkill /IM {#MyAppTUIExeName} /F"; Flags: runhidden; RunOnceId: "StopLdmTUIBeforeUninstall"
 
 [UninstallDelete]
 ; 用户数据目录(lgdm.sqlite 任务库 + wal/shm + UI/引擎 IPC 的 ui-*.sock、engine-*.sock)。
@@ -186,6 +191,8 @@ begin
   Exec(ExpandConstant('{cmd}'), '/C taskkill /IM {#MyAppUIExeName} /F',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{cmd}'), '/C taskkill /IM {#MyAppEngineExeName} /F',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{cmd}'), '/C taskkill /IM {#MyAppTUIExeName} /F',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := '';
 end;

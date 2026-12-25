@@ -65,6 +65,7 @@ const (
   reset-source-profiles            清空自适应学习到的源画像
   oauth-bindings                   查看远程服务的 OAuth 身份绑定
   unbind-oauth <provider> <subject>  解绑一条 OAuth 身份
+  tui                              打开交互式配置界面（也可用 lgdm tui）
 
 示例:
   lgdm config list
@@ -75,6 +76,8 @@ const (
   lgdm config set min_chunk_size=8MiB
   lgdm config --json get bt_port
   lgdm config --config /srv/lgdm list
+  lgdm config tui
+  lgdm tui
 
 如果 <config>/engine.json 发现文件指向正在运行的引擎，修改会通过 RPC
 立即生效；否则直接读写 <config>/lgdm.sqlite，并在下次启动 lgdm 时生效。
@@ -173,6 +176,8 @@ func (e *env) dispatch(cmd string, rest []string) (int, error) {
 		return e.cmdOAuthBindings(rest)
 	case "unbind-oauth":
 		return e.cmdUnbindOAuth(rest)
+	case "tui":
+		return e.cmdTUI(rest)
 	default:
 		return 2, fmt.Errorf("未知命令 %q（可用命令见 `lgdm config --help`）", cmd)
 	}
@@ -323,11 +328,19 @@ func (e *env) printRestartHint() {
 	}
 }
 
-func (e *env) close() {
+// dropLiveClient 断开当前发现的引擎连接并清除连接标记，使下一次
+// loadSettings 重新读取发现文件；引擎重启或 TUI 手动刷新时使用。
+func (e *env) dropLiveClient() {
 	if e.liveCli != nil {
 		_ = e.liveCli.Close()
 		e.liveCli = nil
 	}
+	e.liveTried = false
+	e.live = false
+}
+
+func (e *env) close() {
+	e.dropLiveClient()
 	if e.auth != nil {
 		_ = e.auth.Close()
 		e.auth = nil
@@ -634,17 +647,8 @@ func (e *env) cmdResetSourceProfiles(rest []string) (int, error) {
 	if len(rest) > 0 {
 		return 2, errors.New("reset-source-profiles 不接受参数")
 	}
-	if cli := e.engineClient(); cli != nil {
-		if err := cli.ResetSourceProfiles(); err != nil {
-			return 1, err
-		}
-	} else {
-		if err := e.openStore(); err != nil {
-			return 1, err
-		}
-		if err := e.st.ClearSourceProfiles(); err != nil {
-			return 1, err
-		}
+	if err := e.clearSourceProfiles(); err != nil {
+		return 1, err
 	}
 	if e.opts.jsonOut {
 		return 0, writeJSON(e.stdout, map[string]bool{"ok": true})
@@ -794,11 +798,44 @@ func (e *env) cmdOAuthBindings(rest []string) (int, error) {
 	if len(rest) > 0 {
 		return 2, errors.New("oauth-bindings 不接受参数")
 	}
+	views, err := e.oauthBindingViews()
+	if err != nil {
+		return 1, err
+	}
+	if e.opts.jsonOut {
+		return 0, writeJSON(e.stdout, map[string]any{"bindings": views})
+	}
+	if len(views) == 0 {
+		fmt.Fprintln(e.stdout, "（暂无 OAuth 绑定）")
+		return 0, nil
+	}
+	for _, v := range views {
+		fmt.Fprintf(e.stdout, "%s\t%s\t%s\n", v.Provider, v.Subject, v.Username)
+	}
+	return 0, nil
+}
+
+func (e *env) cmdUnbindOAuth(rest []string) (int, error) {
+	if len(rest) != 2 {
+		return 2, errors.New("unbind-oauth 需要 <provider> <subject> 两个参数")
+	}
+	if err := e.deleteOAuthBinding(rest[0], rest[1]); err != nil {
+		return 1, err
+	}
+	if e.opts.jsonOut {
+		return 0, writeJSON(e.stdout, map[string]bool{"ok": true})
+	}
+	fmt.Fprintf(e.stdout, "已解绑 %s / %s\n", rest[0], rest[1])
+	return 0, nil
+}
+
+// oauthBindingViews 读取全部 OAuth 身份绑定；实时模式走引擎 RPC，离线读 auth.sqlite。
+func (e *env) oauthBindingViews() ([]oauthBindingView, error) {
 	views := make([]oauthBindingView, 0)
 	if cli := e.engineClient(); cli != nil {
 		res, err := cli.OAuthBindingList()
 		if err != nil {
-			return 1, err
+			return nil, err
 		}
 		for _, b := range res.Bindings {
 			views = append(views, oauthBindingView{
@@ -810,12 +847,12 @@ func (e *env) cmdOAuthBindings(rest []string) (int, error) {
 	} else {
 		db, err := e.authDB(false)
 		if err != nil {
-			return 1, err
+			return nil, err
 		}
 		if db != nil {
 			ids, err := db.ListIdentities()
 			if err != nil {
-				return 1, err
+				return nil, err
 			}
 			users := make(map[string]string)
 			for _, id := range ids {
@@ -841,47 +878,36 @@ func (e *env) cmdOAuthBindings(rest []string) (int, error) {
 		}
 		return views[i].Subject < views[j].Subject
 	})
-	if e.opts.jsonOut {
-		return 0, writeJSON(e.stdout, map[string]any{"bindings": views})
-	}
-	if len(views) == 0 {
-		fmt.Fprintln(e.stdout, "（暂无 OAuth 绑定）")
-		return 0, nil
-	}
-	for _, v := range views {
-		fmt.Fprintf(e.stdout, "%s\t%s\t%s\n", v.Provider, v.Subject, v.Username)
-	}
-	return 0, nil
+	return views, nil
 }
 
-func (e *env) cmdUnbindOAuth(rest []string) (int, error) {
-	if len(rest) != 2 {
-		return 2, errors.New("unbind-oauth 需要 <provider> <subject> 两个参数")
-	}
+// deleteOAuthBinding 解绑一条 OAuth 身份。
+func (e *env) deleteOAuthBinding(provider, subject string) error {
 	if cli := e.engineClient(); cli != nil {
-		if err := cli.OAuthBindingDelete(api.OAuthBindingDelete{
-			Provider: rest[0],
-			Subject:  rest[1],
-		}); err != nil {
-			return 1, err
-		}
-	} else {
-		db, err := e.authDB(false)
-		if err != nil {
-			return 1, err
-		}
-		if db == nil {
-			return 1, errors.New("认证库不存在（远程服务尚未配置）")
-		}
-		if err := db.DeleteIdentity(rest[0], rest[1]); err != nil {
-			return 1, err
-		}
+		return cli.OAuthBindingDelete(api.OAuthBindingDelete{
+			Provider: provider,
+			Subject:  subject,
+		})
 	}
-	if e.opts.jsonOut {
-		return 0, writeJSON(e.stdout, map[string]bool{"ok": true})
+	db, err := e.authDB(false)
+	if err != nil {
+		return err
 	}
-	fmt.Fprintf(e.stdout, "已解绑 %s / %s\n", rest[0], rest[1])
-	return 0, nil
+	if db == nil {
+		return errors.New("认证库不存在（远程服务尚未配置）")
+	}
+	return db.DeleteIdentity(provider, subject)
+}
+
+// clearSourceProfiles 清空自适应学习到的源画像。
+func (e *env) clearSourceProfiles() error {
+	if cli := e.engineClient(); cli != nil {
+		return cli.ResetSourceProfiles()
+	}
+	if err := e.openStore(); err != nil {
+		return err
+	}
+	return e.st.ClearSourceProfiles()
 }
 
 func unknownKeyError(key string) error {

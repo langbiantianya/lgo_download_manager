@@ -43,9 +43,11 @@ C/C++ 工具链。UI 用 [mygo](https://github.com/egoist/mygo) 原生控件，B
 | `lgdm` | 托盘、单实例锁、`lgom://` 转发、浏览器接力、UI 与引擎的进程管理 | 常驻 |
 | `lgdm-ui` | mygo 原生窗口、设置、任务详情 | 有界面时 |
 | `lgdm-engine` | SQLite、调度器、下载引擎、协议、BitTorrent | 有任务或远程服务时 |
+| `lgdm-tui` | 终端界面（任务管理与设置），独立编译 | 手动运行 `lgdm tui` 或直接启动时 |
 
 UI 与引擎都通过 RPC 与托盘通信，托盘不直接链接 store / scheduler / 协议 / BitTorrent，
-因此释放引擎后常驻内存里只剩托盘本身。
+因此释放引擎后常驻内存里只剩托盘本身。`lgdm-tui` 是独立的终端界面二进制，由
+`lgdm tui` 按同目录查找启动，直接通过发现文件连接引擎 RPC（引擎未运行时回退离线 SQLite）。
 
 **契约先行。** 所有跨进程调用都走 `internal/api` 定义的方法契约，`internal/rpc`
 提供 gRPC 与 net/http 两种传输；契约新增方法时，桌面端、远程 API 与 Web 前端
@@ -72,7 +74,9 @@ UI 与引擎都通过 RPC 与托盘通信，托盘不直接链接 store / schedu
 - 浏览器扩展本地端口接力，以及 `lgom://` URL 协议（含冷启动与单实例转发）。
 - 命令行配置：`lgdm config list/get/set/keys/reset/export/import` 覆盖设置页全部配置项，
   无需 GUI 即可查看和修改；引擎运行时通过发现文件 + RPC 实时生效，未运行时离线写入
-  SQLite（见[使用指南](docs/usage.md)）。
+  SQLite。独立编译的 `lgdm-tui`（`lgdm tui`）提供基于 Bubble Tea 的全屏终端界面，
+  可实时管理任务（添加、编辑、暂停/继续、优先级、删除、重新下载、导出种子）并编辑
+  全部设置（见[使用指南](docs/usage.md)）。
 - 系统、手动和 PAC/WPAD 代理。
 - 远程 HTTP 服务：可选只开 API，或 API + 内嵌 Web 前端；支持 TLS 终止、
   唯一内置用户 + OIDC OAuth 登录、登录限速、反代信任。
@@ -91,11 +95,12 @@ UI 与引擎都通过 RPC 与托盘通信，托盘不直接链接 store / schedu
 go build -o bin/lgdm .
 go build -o bin/lgdm-ui ./cmd/lgdm-ui
 go build -o bin/lgdm-engine ./cmd/lgdm-engine
+go build -o bin/lgdm-tui ./cmd/lgdm-tui
 ./bin/lgdm
 ```
 
-`lgdm` 是托盘主进程，会按需拉起同目录的 `lgdm-ui` 与 `lgdm-engine`；三个二进制
-都需要构建，对应程序缺失时托盘会明确报错。
+`lgdm` 是托盘主进程，会按需拉起同目录的 `lgdm-ui` 与 `lgdm-engine`，`lgdm tui`
+会启动同目录的 `lgdm-tui`；四个二进制都需构建，对应程序缺失时会明确报错。
 
 无界面运行（托盘与下载引擎后台运行，不启动 UI 窗口）：
 

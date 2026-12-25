@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -67,6 +68,8 @@ func TestConfigSubcommandRouting(t *testing.T) {
 		{name: "settings 别名", args: []string{"settings", "--json", "list"}, wantOK: true, wantRest: []string{"settings", "--json", "list"}},
 		{name: "前置 -config", args: []string{"-config", "/tmp/x", "config", "get", "bt_port"}, wantOK: true, wantDir: "/tmp/x", wantRest: []string{"config", "get", "bt_port"}},
 		{name: "前置 --config=", args: []string{"--config=/tmp/y", "config", "list"}, wantOK: true, wantDir: "/tmp/y", wantRest: []string{"config", "list"}},
+		{name: "tui 子命令", args: []string{"tui", "--config", "/tmp/z"}, wantOK: true, wantRest: []string{"tui", "--config", "/tmp/z"}},
+		{name: "前置 -config 加 tui", args: []string{"-config", "/tmp/t", "tui"}, wantOK: true, wantDir: "/tmp/t", wantRest: []string{"tui"}},
 		{name: "普通启动", args: []string{"-no-gui"}, wantOK: false},
 		{name: "缺参数值", args: []string{"-config"}, wantOK: false},
 		{name: "URL 参数", args: []string{"https://example.com/a.zip"}, wantOK: false},
@@ -87,6 +90,69 @@ func TestConfigSubcommandRouting(t *testing.T) {
 				t.Errorf("rest = %v, want %v", rest, c.wantRest)
 			}
 		})
+	}
+}
+
+func TestTUISubcommandArgs(t *testing.T) {
+	cases := []struct {
+		name      string
+		rest      []string
+		configDir string
+		wantOK    bool
+		wantArgs  []string
+	}{
+		{name: "直接 tui", rest: []string{"tui"}, wantOK: true, wantArgs: []string{}},
+		{name: "直接 tui 带配置", rest: []string{"tui", "--config", "/tmp/z"}, wantOK: true, wantArgs: []string{"--config", "/tmp/z"}},
+		{name: "前置 -config 加 tui", rest: []string{"tui", "--show-secrets"}, configDir: "/tmp/t", wantOK: true, wantArgs: []string{"--config", "/tmp/t", "--show-secrets"}},
+		{name: "config tui", rest: []string{"config", "tui"}, wantOK: true, wantArgs: []string{"tui"}},
+		{name: "config 带前置选项", rest: []string{"config", "--config", "/tmp/z", "tui", "--show-secrets"}, wantOK: true, wantArgs: []string{"--config", "/tmp/z", "tui", "--show-secrets"}},
+		{name: "settings tui", rest: []string{"settings", "--config=/x", "tui"}, wantOK: true, wantArgs: []string{"--config=/x", "tui"}},
+		{name: "config list 不是 tui", rest: []string{"config", "--json", "list"}, wantOK: false},
+		{name: "config help 不是 tui", rest: []string{"config", "--help"}, wantOK: false},
+		{name: "settings 无子命令", rest: []string{"settings"}, wantOK: false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, ok := tuiSubcommandArgs(c.rest, c.configDir)
+			if ok != c.wantOK {
+				t.Fatalf("ok = %v, want %v (args=%v)", ok, c.wantOK, got)
+			}
+			if !ok {
+				return
+			}
+			if !reflect.DeepEqual(got, c.wantArgs) {
+				t.Errorf("args = %v, want %v", got, c.wantArgs)
+			}
+		})
+	}
+}
+
+func TestResolveTUIExecutable(t *testing.T) {
+	dir := t.TempDir()
+	name := "lgdm-tui"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	exe := filepath.Join(dir, name)
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := resolveTUIExecutableIn(dir)
+	if err != nil {
+		t.Fatalf("resolveTUIExecutableIn() 意外报错: %v", err)
+	}
+	if got != exe {
+		t.Fatalf("resolveTUIExecutableIn() = %q, want %q", got, exe)
+	}
+	if _, err := resolveTUIExecutableIn(t.TempDir()); err == nil || !strings.Contains(err.Error(), "lgdm-tui") {
+		t.Fatalf("缺失 lgdm-tui 时应点名报错, got %v", err)
+	}
+	badDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(badDir, name), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveTUIExecutableIn(badDir); err == nil || !strings.Contains(err.Error(), "不是普通文件") {
+		t.Fatalf("同名目录应被拒绝, got %v", err)
 	}
 }
 

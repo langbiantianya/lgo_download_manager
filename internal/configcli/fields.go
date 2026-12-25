@@ -72,6 +72,7 @@ type fieldSpec struct {
 	FromSettings bool // 是否属于 lgdm.sqlite 的 settings 表（备份导入导出只包含这类）
 	ReadOnly     bool
 	Sensitive    bool
+	Choices      []string // 仅 kindEnum：可选值，供 TUI 列表选择
 	Get          func(*env) (any, error)
 	Set          func(*env, string) error
 }
@@ -142,7 +143,8 @@ func enumField(
 	}
 	return fieldSpec{
 		Key: key, Kind: kindEnum, Category: category, Desc: desc, FromSettings: true,
-		Get: func(e *env) (any, error) { return get(&e.cur), nil },
+		Choices: append([]string(nil), allowed...),
+		Get:     func(e *env) (any, error) { return get(&e.cur), nil },
 		Set: func(e *env, raw string) error {
 			v := strings.ToLower(strings.TrimSpace(raw))
 			for _, a := range allowed {
@@ -223,8 +225,9 @@ func languageField() fieldSpec {
 	supported := strings.Join(langs, " / ")
 	return fieldSpec{
 		Key: "language", Kind: kindEnum, Category: catGeneral, FromSettings: true,
-		Desc: "界面语言；留空表示跟随系统（" + supported + "）",
-		Get:  func(e *env) (any, error) { return e.cur.Language, nil },
+		Desc:    "界面语言；留空表示跟随系统（" + supported + "）",
+		Choices: append([]string{""}, langs...),
+		Get:     func(e *env) (any, error) { return e.cur.Language, nil },
 		Set: func(e *env, raw string) error {
 			raw = strings.TrimSpace(raw)
 			if raw == "" {
@@ -244,8 +247,9 @@ func languageField() fieldSpec {
 func logLevelField() fieldSpec {
 	return fieldSpec{
 		Key: "log_level", Kind: kindEnum, Category: catGeneral, FromSettings: true,
-		Desc: "运行期日志级别（可选：debug / info / warn / error）",
-		Get:  func(e *env) (any, error) { return e.cur.LogLevel, nil },
+		Desc:    "运行期日志级别（可选：debug / info / warn / error）",
+		Choices: []string{"debug", "info", "warn", "error"},
+		Get:     func(e *env) (any, error) { return e.cur.LogLevel, nil },
 		Set: func(e *env, raw string) error {
 			v := strings.ToLower(strings.TrimSpace(raw))
 			if v == "warning" {
@@ -266,8 +270,9 @@ func postDownloadActionField() fieldSpec {
 	allowed := api.AllPostDownloadActions()
 	return fieldSpec{
 		Key: "post_download_action", Kind: kindEnum, Category: catGeneral, FromSettings: true,
-		Desc: "任务完成后动作（空串或 none 表示无动作；可选：open_file / open_folder / run_script / play_sound / exit_app / shutdown）",
-		Get:  func(e *env) (any, error) { return e.cur.PostDownloadAction, nil },
+		Desc:    "任务完成后动作（空串或 none 表示无动作；可选：open_file / open_folder / run_script / play_sound / exit_app / shutdown）",
+		Choices: append([]string{""}, allowed...),
+		Get:     func(e *env) (any, error) { return e.cur.PostDownloadAction, nil },
 		Set: func(e *env, raw string) error {
 			v := strings.ToLower(strings.TrimSpace(raw))
 			if v == "none" {

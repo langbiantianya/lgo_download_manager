@@ -50,6 +50,7 @@ jobs:
             ./internal/uimgr/
             ./internal/urlkind/
             ./internal/urllauncher/
+            ./cmd/lgdm-tui/
           "
           for os in linux darwin windows; do
             for arch in amd64 arm64; do

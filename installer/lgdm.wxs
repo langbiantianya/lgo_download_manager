@@ -17,10 +17,10 @@
     - 注册 .torrent 文件关联(.torrent → LGDM.Torrent),命令行同样是
       "<install>\lgdm.exe" "%1";资源管理器双击种子文件或“打开方式”选择
       lgdm 时把本地路径交给新进程并转发给主实例。
-    - 同时安装 lgdm.exe、同目录的 lgdm-ui.exe 与 lgdm-engine.exe；托盘分别
-      拉起独立 UI 与下载引擎子进程。
-    - 安装/升级/卸载前先用 taskkill 结束正在运行的 lgdm、lgdm-ui 与
-      lgdm-engine,避免 exe 被占用。
+    - 同时安装 lgdm.exe、同目录的 lgdm-ui.exe、lgdm-engine.exe 与 lgdm-tui.exe；
+      托盘分别拉起独立 UI 与下载引擎子进程，用户可用 lgdm tui 打开终端界面。
+    - 安装/升级/卸载前先用 taskkill 结束正在运行的 lgdm、lgdm-ui、lgdm-engine
+      与 lgdm-tui,避免 exe 被占用。
     - ProductVersion 由 -d 传入,必须是 X.Y.Z.W 数字形式(MSI 只比较前三段)。
 
   架构:MSI 一个包只能装一种架构,所以 -arch 与 -d Arch 必须成对出现
@@ -101,6 +101,11 @@
                   ExeCommand="taskkill.exe /IM lgdm-engine.exe /F"
                   Execute="immediate"
                   Return="ignore" />
+    <CustomAction Id="StopRunningLgdmTUI"
+                  Directory="System64Folder"
+                  ExeCommand="taskkill.exe /IM lgdm-tui.exe /F"
+                  Execute="immediate"
+                  Return="ignore" />
 
     <!--
       卸载时删掉用户数据目录 %LOCALAPPDATA%\lgo_download_manager
@@ -122,6 +127,7 @@
                   Return="ignore" />
 
     <InstallExecuteSequence>
+      <Custom Action="StopRunningLgdmTUI" Before="StopRunningLgdmEngine" />
       <Custom Action="StopRunningLgdmEngine" Before="StopRunningLgdmUI" />
       <Custom Action="StopRunningLgdmUI" Before="StopRunningLgdm" />
       <Custom Action="StopRunningLgdm" Before="InstallValidate" />
@@ -170,6 +176,13 @@
         <File Id="LdmEngineExe"
               Source="$(sys.SOURCEFILEDIR)\..\bin\lgdm-engine-$(var.Arch).exe"
               Name="lgdm-engine.exe"
+              KeyPath="yes" />
+      </Component>
+
+      <Component Id="TUIExecutable" Guid="E5A3C7B1-8D2F-4E6A-9B4C-2D7E9F1A3B6C">
+        <File Id="LdmTUIExe"
+              Source="$(sys.SOURCEFILEDIR)\..\bin\lgdm-tui-$(var.Arch).exe"
+              Name="lgdm-tui.exe"
               KeyPath="yes" />
       </Component>
 

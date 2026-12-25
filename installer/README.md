@@ -85,7 +85,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 | `-Version` | `git describe --tags --always --dirty` | 写入二进制与包文件名 |
 | `-WinVersion` | 从 `-Version` 推导 | MSI `ProductVersion` / `VersionInfoVersion` 的 `X.Y.Z.W` |
 | `-OutputDir` | `<repo>\dist` | 产物目录 |
-| `-SkipBuild` | 关 | 复用 `bin\lgdm-<arch>.exe`、`bin\lgdm-ui-<arch>.exe` 与 `bin\lgdm-engine-<arch>.exe`，仍校验 PE 架构 |
+| `-SkipBuild` | 关 | 复用 `bin\lgdm-<arch>.exe`、`bin\lgdm-ui-<arch>.exe`、`bin\lgdm-engine-<arch>.exe` 与 `bin\lgdm-tui-<arch>.exe`，仍校验 PE 架构 |
 | `-SkipToolInstall` | 关 | 工具缺失时直接报错 |
 | `-WixPath` / `-IsccPath` | 自动查找 | 指定 `wix.exe` / `ISCC.exe` |
 
@@ -106,12 +106,14 @@ dist\lgdm-setup-<版本>-x64.exe       dist\lgdm-setup-<版本>-arm64.exe
 bin\lgdm-x64.exe                     bin\lgdm-arm64.exe
 bin\lgdm-ui-x64.exe                  bin\lgdm-ui-arm64.exe
 bin\lgdm-engine-x64.exe              bin\lgdm-engine-arm64.exe
+bin\lgdm-tui-x64.exe                 bin\lgdm-tui-arm64.exe
 ```
 
 MSI 一个包只能承载一种架构，因此每个架构单独出包；同一架构的 MSI 与 EXE 功能对等，
-任选一个即可。安装后分别命名为 `lgdm.exe`、同目录的 `lgdm-ui.exe` 与
-`lgdm-engine.exe`：托盘主进程负责托盘与监督，UI 子进程只承载界面，下载引擎子进程
-承载调度、存储与下载协议，并在空闲时由托盘释放。`dist/`、`bin/` 和中间产物
+任选一个即可。安装后分别命名为 `lgdm.exe`、同目录的 `lgdm-ui.exe`、
+`lgdm-engine.exe` 与 `lgdm-tui.exe`：托盘主进程负责托盘与监督，UI 子进程只承载界面，
+下载引擎子进程承载调度、存储与下载协议并在空闲时由托盘释放，`lgdm-tui.exe` 提供
+`lgdm tui` 终端界面。`dist/`、`bin/` 和中间产物
 `*.wixpdb` 已被 Git 忽略。
 
 ## 纯 Go 构建
@@ -125,7 +127,10 @@ $env:CGO_ENABLED='0'
 go build -trimpath -ldflags '-H windowsgui' -o bin\lgdm-arm64.exe .
 go build -trimpath -ldflags '-H windowsgui' -o bin\lgdm-ui-arm64.exe ./cmd/lgdm-ui
 go build -trimpath -ldflags '-H windowsgui' -o bin\lgdm-engine-arm64.exe ./cmd/lgdm-engine
+go build -trimpath -ldflags '-s -w' -o bin\lgdm-tui-arm64.exe ./cmd/lgdm-tui
 ```
+
+`lgdm-tui.exe` 是控制台程序，不要加 `-H windowsgui`，否则没有可用的终端窗口。
 
 出包前脚本读取 PE 头 `Machine` 字段校验架构：x64 为 `0x8664`，arm64 为 `0xAA64`，
 防止 `-SkipBuild` 复用错误架构的二进制。
@@ -139,10 +144,10 @@ go build -trimpath -ldflags '-H windowsgui' -o bin\lgdm-engine-arm64.exe ./cmd/l
 - 注册 `.torrent` 文件关联：`HKCU\Software\Classes\.torrent` 默认值指向
   `LGDM.Torrent`，并写入 `OpenWithProgids`、`DefaultIcon` 与
   `"<install>\lgdm.exe" "%1"` 打开命令；卸载时清理这些自建键。
-- 同时安装同目录的 `lgdm-ui.exe` 与 `lgdm-engine.exe`；托盘按需启动二者，缺失时
-  会明确报错。
+- 同时安装同目录的 `lgdm-ui.exe`、`lgdm-engine.exe` 与 `lgdm-tui.exe`；托盘按需
+  启动 UI/引擎，`lgdm tui` 启动 TUI，缺失时会明确报错。
 - 创建开始菜单快捷方式；EXE 安装包还提供桌面快捷方式选项，MSI 直接创建。
-- 安装、升级、卸载前结束正在运行的 `lgdm.exe`、`lgdm-ui.exe` 与 `lgdm-engine.exe`。
+- 安装、升级、卸载前结束正在运行的 `lgdm.exe`、`lgdm-ui.exe`、`lgdm-engine.exe` 与 `lgdm-tui.exe`。
 - 升级保留 `%LOCALAPPDATA%\lgo_download_manager` 中的数据库、日志和 socket；
   卸载会删除安装目录、协议键、快捷方式以及该用户数据目录。
 
@@ -187,7 +192,7 @@ msiexec /x {ProductCode} /qn
 | `msiexec 解包 WiX CLI 失败,退出码 1603` | 官方 MSI 管理安装失败；使用 `dotnet tool` |
 | `缺少 Win...且系统里没有 winget` | 使用 `package_native.ps1`，它不依赖 winget；也可手工指定工具路径 |
 | `找不到 wix.exe,也没有 dotnet` | 安装 .NET SDK，或用 `-WixPath` |
-| `WIX0103: Cannot find ... bin\lgdm{,-ui,-engine}-<arch>.exe` | 对应架构的托盘、UI 或引擎程序未构建；去掉 `-SkipBuild` 或先构建 |
+| `WIX0103: Cannot find ... bin\lgdm{,-ui,-engine,-tui}-<arch>.exe` | 对应架构的托盘、UI、引擎或 TUI 程序未构建；去掉 `-SkipBuild` 或先构建 |
 | 安装报 1633 | 架构不匹配；改用对应架构产物 |
 | winget 返回 `-1978335189` | 已有其它版本；脚本会继续查找已安装工具 |
 | 编辑 `package.ps1` 后 PowerShell 5.1 语法错误 | 文件含中文，保存为 UTF-8 with BOM |

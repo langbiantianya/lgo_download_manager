@@ -41,7 +41,7 @@ GitHub Release。`ci.yml` 与 `linux.yml` 的触发条件相同：push 到 `mast
 | Linux 额外依赖 | 跨架构时需要 qemu | 无 |
 | 架构校验 | 有 | 有，预检即拒绝不匹配 |
 
-桌面端三个二进制均为纯 Go（`CGO_ENABLED=0`）。Flatpak 构建需要目标架构的 SDK
+桌面端四个二进制均为纯 Go（`CGO_ENABLED=0`）。Flatpak 构建需要目标架构的 SDK
 作为 `flatpak-builder` 构建环境，但不再用它生成 sysroot，也不需要 C/C++ 编译器。
 Linux 的 `.deb` / `.rpm` / Arch 包由 `scripts/package_linux.sh` 按 `--arch`
 交叉编译并封装，不依赖目标架构的构建环境。
@@ -68,7 +68,7 @@ flathub 使用 `https://dl.flathub.org/repo/flathub.flatpakrepo` 的未过滤 UR
 ## Linux 安装包（x86_64 / aarch64 / armv7：deb / rpm / Arch）
 
 `linux.yml` 的 `linux-packages` 矩阵在 `ubuntu-24.04` 上运行
-`scripts/package_linux.sh`，以 `CGO_ENABLED=0` 交叉编译三个二进制并一次生成
+`scripts/package_linux.sh`，以 `CGO_ENABLED=0` 交叉编译四个二进制并一次生成
 三种安装包：
 
 | arch | Go | deb 架构 | rpm 架构 | Arch 架构 | 产物 |
@@ -87,7 +87,7 @@ deb 缺失 `dpkg-deb` 时脚本回退到 `ar` + `tar` + `xz`；rpm 使用 `rpmbu
 `linux.yml` 的 `loong64-packages` 矩阵在 `ubuntu-24.04` 上运行
 `scripts/package_loong64.sh`（转发到 `scripts/package_linux.sh --arch loong64`），
 分别用龙芯官方 Go 工具链以 `GOOS=linux GOARCH=loong64 CGO_ENABLED=0` 交叉编译
-三个二进制：
+四个二进制：
 
 | world | ABI | Go 工具链 | deb 架构 | rpm 架构 | Arch 架构 | 产物后缀 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -96,7 +96,7 @@ deb 缺失 `dpkg-deb` 时脚本回退到 `ar` + `tar` + `xz`；rpm 使用 `rpmbu
 
 工具链压缩包下载后缓存在 `.tools/loong64-go/<world>/`（CI 用 `actions/cache`）。
 工具链本身是 linux-amd64 构建，所以 job 固定使用 x86_64 runner。脚本用
-`readelf` 校验三个二进制均为 LoongArch，且 ELF Flags 分别为旧世界的 `OBJ-v0`
+`readelf` 校验四个二进制均为 LoongArch，且 ELF Flags 分别为旧世界的 `OBJ-v0`
 或新世界的 `OBJ-v1`。
 
 新世界工具链是 Go 1.27.1，低于 `go.mod` 与 `mygo` 的版本下限。脚本会先用宿主机

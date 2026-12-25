@@ -17,8 +17,9 @@
 // LDM_ENGINE_TRANSPORT 启动；直接运行会立刻退出，避免误起第二个引擎
 // 实例并发操作同一份 SQLite 数据库。
 //
-// 例外是 `lgdm-engine config ...`：它只作为 `lgdm config` 子命令的内部
-// 实现直接读写设置库，不启动调度器/引擎，也不要求上述子进程环境变量。
+// 例外是 `lgdm-engine config ...`（含 `lgdm tui` 转发的 `config tui`）：它只作为
+// 配置 CLI/TUI 的内部实现直接读写设置库或连接运行中引擎，不启动调度器/引擎，
+// 也不要求上述子进程环境变量。
 package main
 
 import (

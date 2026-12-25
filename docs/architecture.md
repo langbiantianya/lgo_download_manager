@@ -165,6 +165,11 @@ flowchart TB
 下载任务，托盘可再次拉起 UI。`lgdm-ui` 或 `lgdm-engine` 缺失时托盘会明确报错
 （没有自我复刻回退）。
 
+另有独立编译的 `lgdm-tui`（`cmd/lgdm-tui`）：用户执行 `lgdm tui` / `lgdm config tui`
+时托盘转发启动同目录的 `lgdm-tui`，也可直接运行。TUI 不经过托盘 UI 通道，而是与
+CLI 共用发现文件（`engine.json`）直连引擎本地 RPC，并通过事件流实时刷新任务；引擎
+未运行时回退离线 SQLite，仅允许编辑设置。
+
 远程 HTTP 服务跑在引擎进程内（`internal/remotehttp`），监听独立于内部 RPC 通道，
 默认绑 `127.0.0.1:18710`。它只有一个内置用户，鉴权通过后业务请求在**进程内**直连
 主引擎 appservice，因此远程用户与本地桌面用户看到同一份任务数据。启用远程服务
@@ -225,6 +230,8 @@ cmd/lgdm-engine                独立下载引擎进程入口
 
 cmd/lgdm-ui                    独立 mygo UI 进程入口
 internal/ui                    mygo 原生窗口与交互
+cmd/lgdm-tui                   独立终端界面（TUI）入口
+internal/configcli             CLI/TUI 配置、发现文件连接与任务管理
 
 installer/                      Windows MSI / EXE
 flatpak/                        AppStream 元数据

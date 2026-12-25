@@ -19,12 +19,14 @@ Linux 的 `.deb` / `.rpm` / Arch `.pkg.tar.zst` 由 `scripts/package_linux.sh`
 go build -o bin/lgdm.exe .                         # Windows 托盘主进程
 go build -o bin/lgdm-ui.exe ./cmd/lgdm-ui          # Windows 独立 UI
 go build -o bin/lgdm-engine.exe ./cmd/lgdm-engine  # Windows 下载引擎
+go build -o bin/lgdm-tui.exe ./cmd/lgdm-tui        # Windows 独立终端界面
 go build -o bin/lgdm .                             # Linux / macOS 托盘主进程
 go build -o bin/lgdm-ui ./cmd/lgdm-ui              # Linux / macOS 独立 UI
 go build -o bin/lgdm-engine ./cmd/lgdm-engine      # Linux / macOS 下载引擎
+go build -o bin/lgdm-tui ./cmd/lgdm-tui            # Linux / macOS 独立终端界面
 ```
 
-托盘主进程按需拉起同目录的 `lgdm-ui` 与 `lgdm-engine`；缺少任一程序时会明确报错，所以三个二进制都要构建。正式打包始终同时发布这三个程序。
+托盘主进程按需拉起同目录的 `lgdm-ui` 与 `lgdm-engine`，`lgdm tui` 启动同目录的 `lgdm-tui`；缺少任一程序时会明确报错，所以四个二进制都要构建。正式打包始终同时发布这四个程序。
 
 正式安装包由各平台脚本生成，统一写入版本信息并校验目标架构：
 
@@ -112,7 +114,7 @@ go test -race \
 | `internal/appservice` | 契约 Handler、设置归一与同步、BT 详情映射、远程内置用户与 OAuth 绑定管理 |
 | `internal/rpc` | 契约/OpenAPI 一致性、gRPC 与 HTTP 传输、单协议恢复与重连 |
 | `internal/uimgr` / `internal/enginemgr` | UI 会话与引擎子进程生命周期、转发、空闲释放、EOF 退出与重启 |
-| `cmd/lgdm-engine` / `cmd/lgdm-ui` | 进程依赖边界（引擎/UI/托盘各自不链接不该链接的包） |
+| `cmd/lgdm-engine` / `cmd/lgdm-ui` / `cmd/lgdm-tui` | 进程入口、依赖边界与同目录可执行文件解析 |
 | `internal/ui` | mygo 无头 Tester 的交互与渲染；`chunk_details_e2e_test.go` 覆盖无 Range 回退 |
 | `internal/handoff` | 扩展来源策略、候选端口顺延、回环绑定、请求校验与发现文件 |
 | `internal/bittorrent` | 种子解析、元数据缓存、本机做种端到端下载、每任务限速器 |

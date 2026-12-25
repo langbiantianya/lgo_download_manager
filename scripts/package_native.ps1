@@ -183,6 +183,7 @@ if ($slug -eq 'arm64') {
     $exePath = Join-Path $BinDir 'lgdm-arm64.exe'
     $uiExePath = Join-Path $BinDir 'lgdm-ui-arm64.exe'
     $engineExePath = Join-Path $BinDir 'lgdm-engine-arm64.exe'
+    $tuiExePath = Join-Path $BinDir 'lgdm-tui-arm64.exe'
 } else {
     $goarch = 'amd64'
     $wixArch = 'x64'
@@ -190,6 +191,7 @@ if ($slug -eq 'arm64') {
     $exePath = Join-Path $BinDir 'lgdm-x64.exe'
     $uiExePath = Join-Path $BinDir 'lgdm-ui-x64.exe'
     $engineExePath = Join-Path $BinDir 'lgdm-engine-x64.exe'
+    $tuiExePath = Join-Path $BinDir 'lgdm-tui-x64.exe'
 }
 
 # 读 PE 头的 Machine 字段。防的是「-SkipBuild 复用了另一个架构的 bin 文件」——
@@ -209,7 +211,7 @@ function Get-PEMachine([string]$Path) {
 }
 
 function Assert-PEMachine {
-    foreach ($path in @($exePath, $uiExePath, $engineExePath)) {
+    foreach ($path in @($exePath, $uiExePath, $engineExePath, $tuiExePath)) {
         $machine = Get-PEMachine $path
         if ($machine -eq $peMachine) { continue }
         throw ("{0} 的 PE 架构是 0x{1:X4},期望 0x{2:X4}({3});请去掉 -SkipBuild 重新编译。" -f `
@@ -333,15 +335,16 @@ function Invoke-Build {
     # 把日志挂回终端,行为不变。
     #
     # 纯 Go 构建(CGO_ENABLED=0):不链接任何 C 运行时,产物只依赖系统 DLL。
-    $ldflags = @(
-        '-s', '-w',
-        '-H', 'windowsgui',
+    $versionLdflags = @(
         '-X', "lgo_download_manager/internal/version.Version=$v",
         '-X', "lgo_download_manager/internal/version.Commit=$commit",
         '-X', "lgo_download_manager/internal/version.Date=$date"
-    ) -join ' '
+    )
+    $ldflags = (@('-s', '-w', '-H', 'windowsgui') + $versionLdflags) -join ' '
     # 独立 UI 的「关于」页直接读 internal/version，需注入与主程序一致的版本信息。
     $uiLdflags = $ldflags
+    # TUI 是控制台程序，不能挂 -H windowsgui，否则窗口/终端不可用。
+    $tuiLdflags = (@('-s', '-w') + $versionLdflags) -join ' '
 
     # GOARCH 显式给出并与宿主一致;纯 Go 构建,显式关掉 cgo。
     $env:GOOS = 'windows'
@@ -351,6 +354,7 @@ function Invoke-Build {
         Invoke-Native 'go' @('build', '-trimpath', '-ldflags', $ldflags, '-o', $exePath, '.') $RepoRoot
         Invoke-Native 'go' @('build', '-trimpath', '-ldflags', $uiLdflags, '-o', $uiExePath, './cmd/lgdm-ui') $RepoRoot
         Invoke-Native 'go' @('build', '-trimpath', '-ldflags', $ldflags, '-o', $engineExePath, './cmd/lgdm-engine') $RepoRoot
+        Invoke-Native 'go' @('build', '-trimpath', '-ldflags', $tuiLdflags, '-o', $tuiExePath, './cmd/lgdm-tui') $RepoRoot
     } finally {
         Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue
     }
@@ -362,6 +366,8 @@ function Invoke-Build {
     Write-Note ("built {0} ({1} MB, standalone UI)" -f $uiExePath, $uiSize)
     $engineSize = [math]::Round((Get-Item -LiteralPath $engineExePath).Length / 1MB, 1)
     Write-Note ("built {0} ({1} MB, download engine)" -f $engineExePath, $engineSize)
+    $tuiSize = [math]::Round((Get-Item -LiteralPath $tuiExePath).Length / 1MB, 1)
+    Write-Note ("built {0} ({1} MB, standalone TUI)" -f $tuiExePath, $tuiSize)
 }
 
 # ---------------------------------------------------------------------------
@@ -533,7 +539,7 @@ if (-not $SkipBuild) {
     Write-Step "go build ($slug)"
     Invoke-Build
 } else {
-    foreach ($path in @($exePath, $uiExePath, $engineExePath)) {
+    foreach ($path in @($exePath, $uiExePath, $engineExePath, $tuiExePath)) {
         if (-not (Test-Path -LiteralPath $path)) {
             throw ("-SkipBuild 指定为跳过编译,但 {0} 不存在" -f $path)
         }

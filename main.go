@@ -17,6 +17,9 @@
 //     scheduler、协议/BitTorrent、设置与 appservice；由托盘按需拉起，
 //     在没有 UI 会话且没有活动任务时释放。
 //
+// 另有同目录独立 lgdm-tui：仅在用户执行 `lgdm tui` / `lgdm config tui`
+// 时由本程序转交启动，提供不依赖图形界面的终端任务与设置管理。
+//
 // 托盘进程刻意不链接 internal/ui、store、scheduler、engine、protocol、
 // bittorrent 或 appservice：这些都在对应子进程里。托盘只保留 mygo 托盘
 // 运行时、UI 进程管理与引擎 RPC 客户端，空闲释放引擎后常驻内存很小。
@@ -114,6 +117,9 @@ func (m startupMode) addURLDirectly() bool {
 
 func main() {
 	if rest, configDir, ok := configSubcommand(os.Args[1:]); ok {
+		if args, isTUI := tuiSubcommandArgs(rest, configDir); isTUI {
+			os.Exit(runTUICommand(args))
+		}
 		os.Exit(runConfigSubcommand(rest, configDir))
 	}
 	configureOpenAtLogin()
@@ -134,7 +140,7 @@ func main() {
 	rpcListen := flag.String("rpc-listen", "", "UI channel listen address (unix:<path> or tcp:<host:port>)")
 	flag.Usage = func() {
 		name := filepath.Base(os.Args[0])
-		fmt.Fprintf(flag.CommandLine.Output(), "用法: %s [选项] [URL...]\n       %s config <命令> [参数...]  管理设置（无需 GUI）\n\n选项:\n", name, name)
+		fmt.Fprintf(flag.CommandLine.Output(), "用法: %s [选项] [URL...]\n       %s config <命令> [参数...]  管理设置（无需 GUI）\n       %s tui                      终端界面管理任务与设置（无需 GUI）\n\n选项:\n", name, name, name)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -550,8 +556,9 @@ func main() {
 	<-done
 }
 
-// configSubcommand 识别 `lgdm config ...`（以及 `lgdm -config DIR config ...`），
-// 返回传给配置 CLI 的参数与可选的运行时目录。未命中时 ok=false，按托盘主进程启动。
+// configSubcommand 识别 `lgdm config ...`、`lgdm settings ...`、`lgdm tui ...`
+// （以及前置 `-config DIR` 的写法），返回传给配置 CLI 的参数与可选的运行时目录。
+// 未命中时 ok=false，按托盘主进程启动。
 func configSubcommand(args []string) (rest []string, configDir string, ok bool) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -566,7 +573,7 @@ func configSubcommand(args []string) (rest []string, configDir string, ok bool) 
 			configDir = strings.TrimPrefix(a, "-config=")
 		case strings.HasPrefix(a, "--config="):
 			configDir = strings.TrimPrefix(a, "--config=")
-		case a == "config" || a == "settings":
+		case a == "config" || a == "settings" || a == "tui":
 			return args[i:], configDir, true
 		default:
 			return nil, "", false
@@ -589,8 +596,14 @@ func runConfigSubcommand(rest []string, configDir string) int {
 	if configDir != "" {
 		args = append(args, "--config", configDir)
 	}
-	if len(rest) > 1 {
-		args = append(args, rest[1:]...)
+	if len(rest) > 0 {
+		switch rest[0] {
+		case "config", "settings":
+			args = append(args, rest[1:]...)
+		default:
+			// tui 已在上游转交 lgdm-tui，这里仅为兼容保留透传。
+			args = append(args, rest...)
+		}
 	}
 	cmd := exec.Command(exe, args...)
 	cmd.Stdin = os.Stdin
@@ -605,6 +618,100 @@ func runConfigSubcommand(rest []string, configDir string) int {
 		return 1
 	}
 	return 0
+}
+
+// tuiSubcommandArgs 从 `lgdm tui ...` 或 `lgdm config tui ...` 中提取传给
+// 独立 lgdm-tui 的参数；不是 TUI 调用时返回 false。
+func tuiSubcommandArgs(rest []string, configDir string) ([]string, bool) {
+	if len(rest) == 0 {
+		return nil, false
+	}
+	var tail []string
+	switch rest[0] {
+	case "tui":
+		tail = rest[1:]
+	case "config", "settings":
+		if configFirstPositional(rest[1:]) != "tui" {
+			return nil, false
+		}
+		tail = rest[1:]
+	default:
+		return nil, false
+	}
+	args := make([]string, 0, len(tail)+2)
+	if configDir != "" {
+		args = append(args, "--config", configDir)
+	}
+	args = append(args, tail...)
+	return args, true
+}
+
+// configFirstPositional 找出配置子命令的第一个位置参数（跳过 -config 的值）。
+func configFirstPositional(args []string) string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
+			if i+1 < len(args) {
+				return args[i+1]
+			}
+			return ""
+		case a == "-config" || a == "--config":
+			i++
+		case strings.HasPrefix(a, "-config=") || strings.HasPrefix(a, "--config="):
+		case strings.HasPrefix(a, "-"):
+		default:
+			return a
+		}
+	}
+	return ""
+}
+
+// runTUICommand 把 TUI 会话转交给同目录的独立 lgdm-tui 可执行文件。
+func runTUICommand(args []string) int {
+	_ = logging.AttachParentConsole()
+	exe, err := resolveTUIExecutable()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "lgdm tui: %v\n", err)
+		return 1
+	}
+	cmd := exec.Command(exe, args...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return exitErr.ExitCode()
+		}
+		fmt.Fprintf(os.Stderr, "lgdm tui: 启动 %s 失败: %v\n", exe, err)
+		return 1
+	}
+	return 0
+}
+
+func resolveTUIExecutable() (string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("resolve self executable: %w", err)
+	}
+	return resolveTUIExecutableIn(filepath.Dir(self))
+}
+
+func resolveTUIExecutableIn(dir string) (string, error) {
+	name := "lgdm-tui"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	candidate := filepath.Join(dir, name)
+	info, err := os.Stat(candidate)
+	if err != nil {
+		return "", fmt.Errorf("找不到独立 TUI 程序 %s: %w", candidate, err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%s 不是普通文件", candidate)
+	}
+	return candidate, nil
 }
 
 // syncTrayStatus 用全量任务列表刷新托盘状态（初始启动、删除事件或引擎重启后）。
