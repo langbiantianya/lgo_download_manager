@@ -11,17 +11,17 @@
 | `windows.yml` | `windows-arm64` | `windows-11-arm` | `scripts/package_native.ps1 -Arch arm64` | arm64 MSI/EXE |
 | `linux.yml` | `flatpak-x86_64` | `ubuntu-24.04` | `scripts/build_flatpak_native.sh --arch=x86_64` | x86_64 Flatpak |
 | `linux.yml` | `flatpak-aarch64` | `ubuntu-24.04-arm` | `scripts/build_flatpak_native.sh --arch=aarch64` | aarch64 Flatpak |
-| `linux.yml` | `linux-packages` | `ubuntu-24.04` | `scripts/package_linux.sh --arch x86_64\|aarch64` | x86_64 / aarch64 `.deb` / `.rpm` / Arch 包 |
+| `linux.yml` | `linux-packages` | `ubuntu-24.04` | `scripts/package_linux.sh --arch x86_64\|aarch64\|armv7` | x86_64 / aarch64 / armv7 `.deb` / `.rpm` / Arch 包 |
 | `linux.yml` | `loong64-packages` | `ubuntu-24.04` | `scripts/package_loong64.sh --world old\|new` | LoongArch `.deb` / `.rpm`（旧世界 ABI 1.0、新世界 ABI 2.0），新世界额外提供 Arch 包 |
 | `extension.yml` | `extension-chrome` | `ubuntu-latest` | `npm run package:chrome` | Chrome zip/crx |
 | `extension.yml` | `extension-firefox` | `ubuntu-latest` | `npm run package:firefox` | Firefox zip/xpi |
 
 Windows 与 x86_64/aarch64 Flatpak 在原生架构 runner 上构建，不做交叉编译；
 Linux 安装包（`.deb` / `.rpm` / Arch）与龙芯 LoongArch 包在 x86_64 runner 上
-以纯 Go 交叉编译。打包产物作为 artifact 上传并保留 30 天；只有 `v*` tag 会
-运行 release job，把全部 artifact 汇总发布到 GitHub Release。`ci.yml` 与
-`linux.yml` 的触发条件相同：push 到 `master`、`v*` tag、PR 和手动
-`workflow_dispatch`。
+以纯 Go 交叉编译（支持 x86_64、aarch64、armv7）。打包产物作为 artifact 上传
+并保留 30 天；只有 `v*` tag 会运行 release job，把全部 artifact 汇总发布到
+GitHub Release。`ci.yml` 与 `linux.yml` 的触发条件相同：push 到 `master`、
+`v*` tag、PR 和手动 `workflow_dispatch`。
 
 ## 代码检查（ci.yml）
 
@@ -65,7 +65,7 @@ CI 用 `sudo flatpak remote-add` / `sudo flatpak install` 把 runtime 和 SDK �
 flathub 使用 `https://dl.flathub.org/repo/flathub.flatpakrepo` 的未过滤 URL，
 因为 Fedora 等发行版自带 flathub 可能拿不到 arm64 ref。
 
-## Linux 安装包（x86_64 / aarch64：deb / rpm / Arch）
+## Linux 安装包（x86_64 / aarch64 / armv7：deb / rpm / Arch）
 
 `linux.yml` 的 `linux-packages` 矩阵在 `ubuntu-24.04` 上运行
 `scripts/package_linux.sh`，以 `CGO_ENABLED=0` 交叉编译三个二进制并一次生成
@@ -75,10 +75,12 @@ flathub 使用 `https://dl.flathub.org/repo/flathub.flatpakrepo` 的未过滤 UR
 | --- | --- | --- | --- | --- | --- |
 | x86_64 | amd64 | amd64 | x86_64 | x86_64 | `lgdm-<版本>-amd64.deb`、`lgdm-<版本>-x86_64.rpm`、`lgdm-<版本>-1-x86_64.pkg.tar.zst` |
 | aarch64 | arm64 | arm64 | aarch64 | aarch64 | `lgdm-<版本>-arm64.deb`、`lgdm-<版本>-aarch64.rpm`、`lgdm-<版本>-1-aarch64.pkg.tar.zst` |
+| armv7 | arm（`GOARM=7`） | armhf | armv7hl | armv7h | `lgdm-<版本>-armhf.deb`、`lgdm-<版本>-armv7hl.rpm`、`lgdm-<版本>-1-armv7h.pkg.tar.zst` |
 
 deb 缺失 `dpkg-deb` 时脚本回退到 `ar` + `tar` + `xz`；rpm 使用 `rpmbuild
 --target`；Arch 包使用 `tar --zstd` 手工封装，内部生成标准 `.PKGINFO`、
-`.MTREE` 与 `.INSTALL`。产物上传为 `lgdm-linux-x86_64` / `lgdm-linux-aarch64`。
+`.MTREE` 与 `.INSTALL`。产物上传为 `lgdm-linux-x86_64` /
+`lgdm-linux-aarch64` / `lgdm-linux-armv7`。
 
 ## 龙芯 LoongArch（deb / rpm / Arch）
 
@@ -114,6 +116,6 @@ Go 在临时副本中执行 `go mod vendor`，再把 `go.mod` 与 `vendor/module
 - Windows arm64 job 尚未在 CI 真实运行；首次运行就是验证。
 - Linux x86_64 Flatpak job 与本地原生脚本路径一致，已实测。
 - Linux `.deb` / `.rpm` / Arch 包与龙芯包已在 x86_64 本地验证包结构、元数据和
-  ELF 架构/ABI，但尚未在对应发行版或龙芯系统上实际安装运行。
+  ELF 架构/ABI，但尚未在对应目标架构的发行版或龙芯系统上实际安装运行。
 - 扩展包版本号取 tag 去掉 `v`。`CHROME_EXTENSION_KEY`、`AMO_API_KEY`、
   `AMO_API_SECRET` 的语义见 [扩展 README](../../lgom-extension/README.md)。

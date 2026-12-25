@@ -7,16 +7,17 @@
 # 用法:
 #   ./scripts/package_linux.sh --arch x86_64
 #   ./scripts/package_linux.sh --arch aarch64
+#   ./scripts/package_linux.sh --arch armv7
 #   ./scripts/package_linux.sh --arch loong64 --world old   # 旧世界 ABI 1.0
 #   ./scripts/package_linux.sh --arch loong64 --world new   # 新世界 ABI 2.0
 #   ./scripts/package_linux.sh --arch x86_64 --formats deb,rpm
 #   ./scripts/package_linux.sh --arch loong64 --world new --version v1.2.3
 #
 # 选项:
-#   --arch x86_64|aarch64|loong64   目标架构（必填）
+#   --arch x86_64|aarch64|armv7|loong64   目标架构（必填）
 #   --world old|new                 仅 loong64：旧世界 ABI 1.0 / 新世界 ABI 2.0
-#   --formats deb,rpm,arch          产物格式，默认 x86_64/aarch64/新世界为全部三种，
-#                                   旧世界为 deb,rpm（Arch Linux 只有新世界）
+#   --formats deb,rpm,arch          产物格式，默认 x86_64/aarch64/armv7/新世界为
+#                                   全部三种，旧世界为 deb,rpm（Arch Linux 只有新世界）
 #   --version <版本>                 覆盖 git describe 得到的版本
 #   --output-dir <目录>              默认 dist/
 #   --deb-arch / --rpm-arch / --archlinux-arch   覆盖安装包架构字段
@@ -31,6 +32,7 @@
 # 架构与 ABI:
 #   x86_64:  Go amd64，deb amd64，rpm x86_64，Arch x86_64
 #   aarch64: Go arm64，deb arm64，rpm aarch64，Arch aarch64
+#   armv7:   Go arm（GOARM=7），deb armhf，rpm armv7hl，Arch armv7h
 #   loong64 old: Go loong64，deb/rpm loongarch64，ELF OBJ-v0，仅 deb/rpm
 #   loong64 new: Go loong64，deb loong64，rpm loongarch64，Arch loong64，
 #                ELF OBJ-v1
@@ -44,7 +46,7 @@
 #   .tools/loong64-go/<world>/。
 #
 # 注意:
-#   - 三个二进制均以 CGO_ENABLED=0 构建；x86_64/aarch64 可用宿主机 Go 交叉编译。
+#   - 三个二进制均以 CGO_ENABLED=0 构建；x86_64/aarch64/armv7 可用宿主机 Go 交叉编译。
 #   - 新世界工具链 Go 1.27.1 低于 go.mod / mygo 的版本下限，脚本会在临时副本
 #     中用宿主机 Go 生成 vendor、下调模块语言版本标注后再用龙芯工具链编译，
 #     不改动工作区的 go.mod 与依赖缓存。
@@ -88,14 +90,15 @@ usage() {
 用法:
   ./scripts/package_linux.sh --arch x86_64
   ./scripts/package_linux.sh --arch aarch64
+  ./scripts/package_linux.sh --arch armv7
   ./scripts/package_linux.sh --arch loong64 --world old
   ./scripts/package_linux.sh --arch loong64 --world new
   ./scripts/package_linux.sh --arch x86_64 --formats deb,rpm
 
 选项:
-  --arch x86_64|aarch64|loong64   目标架构（必填）
+  --arch x86_64|aarch64|armv7|loong64   目标架构（必填）
   --world old|new                 仅 loong64：旧世界 ABI 1.0 / 新世界 ABI 2.0
-  --formats deb,rpm,arch          产物格式；默认 x86_64/aarch64/新世界为全部三种，
+  --formats deb,rpm,arch          产物格式；默认 x86_64/aarch64/armv7/新世界为全部三种，
                                   旧世界为 deb,rpm（Arch Linux 只有新世界）
   --version <版本>                 覆盖 git describe 得到的版本
   --output-dir <目录>              默认 dist/
@@ -168,13 +171,14 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[[ -n "$ARCH_ARG" ]] || die "必须指定 --arch x86_64|aarch64|loong64（用 --help 看用法）"
+[[ -n "$ARCH_ARG" ]] || die "必须指定 --arch x86_64|aarch64|armv7|loong64（用 --help 看用法）"
 
 ARCH_ARG="$(printf '%s' "$ARCH_ARG" | tr '[:upper:]' '[:lower:]')"
 WORLD="$(printf '%s' "$WORLD" | tr '[:upper:]' '[:lower:]')"
 
 LOONG=false
 GOARCH=""
+GOARM=""
 DEB_ARCH=""
 RPM_ARCH=""
 ARCH_PKG_ARCH=""
@@ -197,6 +201,15 @@ case "$ARCH_ARG" in
         RPM_ARCH="aarch64"
         ARCH_PKG_ARCH="aarch64"
         TARGET_LABEL="aarch64"
+        ;;
+    armv7|armv7l|armhf|armv7hl|armv7h|arm)
+        TARGET_ARCH="armv7"
+        GOARCH="arm"
+        GOARM="7"
+        DEB_ARCH="armhf"
+        RPM_ARCH="armv7hl"
+        ARCH_PKG_ARCH="armv7h"
+        TARGET_LABEL="ARMv7"
         ;;
     loong64|loongarch64)
         TARGET_ARCH="loong64"
@@ -230,7 +243,7 @@ case "$ARCH_ARG" in
         esac
         ;;
     *)
-        die "不支持的 --arch: $ARCH_ARG（可选 x86_64 / aarch64 / loong64）"
+        die "不支持的 --arch: $ARCH_ARG（可选 x86_64 / aarch64 / armv7 / loong64）"
         ;;
 esac
 
@@ -463,15 +476,17 @@ mkdir -p "$STAGE/usr/bin" \
 log_step "构建 GOOS=linux GOARCH=${GOARCH}（CGO_ENABLED=0，${TARGET_LABEL}）"
 build_go() {
     local out="$1" pkg="$2"
+    local -a goarm_env=()
+    [[ -n "$GOARM" ]] && goarm_env=(GOARM="$GOARM")
     (
         cd "$BUILD_SRC"
         if $LOONG; then
             env GOENV=off GOTOOLCHAIN=local GOROOT="$GO_ROOT" \
-                GOOS=linux GOARCH="$GOARCH" CGO_ENABLED=0 \
+                GOOS=linux GOARCH="$GOARCH" CGO_ENABLED=0 "${goarm_env[@]}" \
                 "$GO_BIN" build "${MOD_FLAGS[@]}" -buildvcs=false -trimpath -ldflags "$LDFLAGS" -o "$out" "$pkg"
         else
             env GOENV=off GOTOOLCHAIN=local \
-                GOOS=linux GOARCH="$GOARCH" CGO_ENABLED=0 \
+                GOOS=linux GOARCH="$GOARCH" CGO_ENABLED=0 "${goarm_env[@]}" \
                 "$GO_BIN" build "${MOD_FLAGS[@]}" -buildvcs=false -trimpath -ldflags "$LDFLAGS" -o "$out" "$pkg"
         fi
     )
@@ -492,6 +507,14 @@ for bin in lgdm lgdm-ui lgdm-engine; do
         aarch64)
             grep -q 'AArch64' <<<"$header" ||
                 die "$bin 不是 aarch64 ELF: $(grep 'Machine:' <<<"$header")"
+            ;;
+        armv7)
+            grep -q 'ELF32' <<<"$header" ||
+                die "$bin 不是 ELF32: $(grep 'Class:' <<<"$header")"
+            grep -Eq 'Machine:[[:space:]]*ARM$' <<<"$header" ||
+                die "$bin 不是 ARM ELF: $(grep 'Machine:' <<<"$header")"
+            grep -q 'Version5 EABI' <<<"$header" ||
+                die "$bin 不是 ARM EABI5 ELF: $(grep 'Flags:' <<<"$header")"
             ;;
         loong64)
             grep -q 'LoongArch' <<<"$header" || die "$bin 不是 LoongArch ELF"

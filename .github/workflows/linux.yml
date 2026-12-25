@@ -21,7 +21,7 @@ permissions:
 # 龙芯 LoongArch 没有 GitHub 托管 runner,在 x86_64 上用龙芯官方 Go 工具链
 # 以 GOOS=linux GOARCH=loong64 交叉编译,直接生成旧世界/新世界的 .deb 与 .rpm,
 # 新世界额外生成 Arch Linux .pkg.tar.zst。
-# x86_64 / aarch64 在 x86_64 runner 上以纯 Go 交叉编译,产出 .deb / .rpm /
+# x86_64 / aarch64 / armv7 在 x86_64 runner 上以纯 Go 交叉编译,产出 .deb / .rpm /
 # Arch .pkg.tar.zst。
 
 jobs:
@@ -126,7 +126,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, aarch64]
+        arch: [x86_64, aarch64, armv7]
     steps:
       - name: checkout
         uses: actions/checkout@v4
@@ -259,6 +259,9 @@ jobs:
             artifacts/lgdm-linux-aarch64/*.deb
             artifacts/lgdm-linux-aarch64/*.rpm
             artifacts/lgdm-linux-aarch64/*.pkg.tar.zst
+            artifacts/lgdm-linux-armv7/*.deb
+            artifacts/lgdm-linux-armv7/*.rpm
+            artifacts/lgdm-linux-armv7/*.pkg.tar.zst
             artifacts/lgdm-loong64-old/*.deb
             artifacts/lgdm-loong64-old/*.rpm
             artifacts/lgdm-loong64-new/*.deb

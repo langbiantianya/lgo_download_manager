@@ -35,10 +35,13 @@ flatpak run --arch=aarch64 org.langbiantianya.LGDM  # 已安装 aarch64 版本�
 ```sh
 sudo apt install ./lgdm-<版本>-amd64.deb           # Debian/Ubuntu x86_64
 sudo apt install ./lgdm-<版本>-arm64.deb           # Debian/Ubuntu arm64
+sudo apt install ./lgdm-<版本>-armhf.deb           # Debian/Ubuntu 32 位 ARM
 sudo dnf install ./lgdm-<版本>-x86_64.rpm          # Fedora/RHEL x86_64
 sudo dnf install ./lgdm-<版本>-aarch64.rpm         # Fedora/RHEL arm64
+sudo dnf install ./lgdm-<版本>-armv7hl.rpm         # Fedora/RHEL 32 位 ARM
 sudo pacman -U lgdm-<版本>-1-x86_64.pkg.tar.zst    # Arch Linux x86_64
 sudo pacman -U lgdm-<版本>-1-aarch64.pkg.tar.zst   # Arch Linux ARM 64 位
+sudo pacman -U lgdm-<版本>-1-armv7h.pkg.tar.zst    # Arch Linux ARM 32 位
 ```
 
 龙芯 LoongArch 系统需按系统 ABI 选择对应包：旧世界用 `abi1.0`，新世界用

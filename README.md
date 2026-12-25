@@ -22,6 +22,7 @@ C/C++ 工具链。UI 用 [mygo](https://github.com/egoist/mygo) 原生控件，B
 | Windows | ARM64 | MSI / EXE 安装包 |
 | Linux | x86_64（amd64） | Flatpak、`.deb`、`.rpm`、Arch `.pkg.tar.zst` |
 | Linux | ARM64（aarch64） | Flatpak、`.deb`、`.rpm`、Arch `.pkg.tar.zst` |
+| Linux | ARMv7（32 位，`armhf` / `armv7hl` / `armv7h`） | `.deb`、`.rpm`、Arch `.pkg.tar.zst` |
 | Linux | LoongArch 旧世界（ABI 1.0，`loong64`） | `.deb`、`.rpm` |
 | Linux | LoongArch 新世界（ABI 2.0，`loong64`） | `.deb`、`.rpm`、Arch `.pkg.tar.zst` |
 
@@ -72,7 +73,7 @@ UI 与引擎都通过 RPC 与托盘通信，托盘不直接链接 store / schedu
 - 系统、手动和 PAC/WPAD 代理。
 - 远程 HTTP 服务：可选只开 API，或 API + 内嵌 Web 前端；支持 TLS 终止、
   唯一内置用户 + OIDC OAuth 登录、登录限速、反代信任。
-- Windows MSI/EXE、Linux Flatpak；x86_64/aarch64 的 `.deb` / `.rpm` / Arch 包，
+- Windows MSI/EXE、Linux Flatpak；x86_64/aarch64/armv7 的 `.deb` / `.rpm` / Arch 包，
   以及龙芯 LoongArch（旧世界/新世界）的 `.deb` / `.rpm` / Arch 包；浏览器扩展
   支持 Chrome / Firefox。
 - 六种语言界面（zh-Hans / zh-Hant / en / ja / de / ru）、托盘常驻与托盘快捷菜单、
