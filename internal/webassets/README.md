@@ -15,6 +15,8 @@
 ```text
 internal/webassets/
 ├── webassets.go        go:embed 入口
+├── tests/              前端浏览器测试（不进 dist/，不随二进制内嵌）
+│   └── picker.browser.test.mjs
 └── dist/               前端产物：构建期内嵌进二进制
     ├── index.html      单页外壳：登录页 + 主界面 + 设置页 + 对话框
     ├── app.css         全部样式（CSS 自定义属性做深浅色主题）
@@ -23,6 +25,7 @@ internal/webassets/
     │   ├── icons.js    Lucide 图标集（与桌面端同一套矢量）
     │   ├── api.js      远程服务 API 客户端（含 NDJSON 消息流）
     │   ├── ui.js       DOM 与格式化小工具
+    │   ├── picker.js   纯手写日期时间选择器（日历弹窗、时间列表弹窗、整点选择）
     │   ├── dialogs.js  新建/编辑任务对话框、任务详情面板
     │   ├── settings.js 设置页（字段表驱动）
     │   └── app.js      主界面装配
@@ -80,6 +83,32 @@ Web 独有的表单分区标题）才写进 `locales/<lang>.json` 并以 `web` �
 `locales/*.json` 里 `@` 前缀的是 mygo 占位符元数据（对象值），Web 端只读取其中
 字符串取值，不认识的键不会被引用。自建静态目录的前端仍可在自己的
 `locales/<lang>.json` 提供替代文案（优先于内嵌共享语言包）。
+
+## 时间/日期选择器
+
+Web 端的时间/日期输入统一使用 `dist/js/picker.js`（自绘原生组件，无原生 `<input type="time">`
+或 `datetime-local`，与桌面端 mygo 的 `DateInput` / `TimeInput` 对齐）：
+
+- **任务的定时开始/暂停**：字段表用 `type: 'datetime'`（`UI.buildField` 已支持），渲染为
+  「启用」勾选 + 日期按钮（月历弹窗）+ 时间按钮（时/分列表弹窗）。组件返回一个隐藏
+  `<input type="hidden">` 作为字段 `input`：`value` 是 `"YYYY-MM-DD HH:MM"`（未启用为空串），
+  每次变更派发 `input`/`change` 事件，因此 `readValues` 与主按钮文案联动无需特判。
+  未启用提交时不带对应字段（后端 `time.Time` 零值表示清空定时，显式传 `""` 反而无法解析）。
+  定时暂停字段可用 `defaultValue: fn` 指定勾选启用时的默认时间（默认开始后 1 小时）。
+- **设置页时段限速**：起止小时用 `Picker.createHour({ value, label, onChange })`（整点列表
+  `00:00`~`23:00`），选择即触发 `save_settings`；后端整点小时粒度不变，原 `end_hour: 24`
+  归一显示为 `00:00`（与 `0` 在引擎匹配语义中等价）。限速 KiB/s 仍为数字输入。
+- 弹层挂在最近的 `<dialog>` 内部（处于 top layer 不被遮罩盖住，`position: fixed` 不被
+  `.dlg-body` 滚动裁剪）或 `document.body`；`Escape` 在捕获阶段拦截，只关弹层不误关对话框。
+- 文案：「启用」复用 `addTaskScheduleEnable`，「确定」复用 `commonOk`；月历标题与星期名用
+  `Intl.DateTimeFormat` 按当前语言生成；选择器专属键用 `web` 前缀（`webPickerToday`、
+  `webPickerPrevMonth`、`webPickerNextMonth`、`webPickerHours`、`webPickerMinutes`）。
+
+浏览器测试（需本机 `google-chrome` 与 Node 22+，无 npm 依赖）：
+
+```sh
+node --test internal/webassets/tests/picker.browser.test.mjs
+```
 
 ## 主题
 

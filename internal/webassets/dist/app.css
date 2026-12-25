@@ -1058,8 +1058,9 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 12px; }
 /* 时段限速逐行编辑器。 */
 .sched-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .sched-row { display: flex; gap: 6px; align-items: center; }
-.sched-row > input { width: 92px; }
-.sched-row > input:nth-child(3) { flex: 1 1 auto; min-width: 100px; }
+.sched-row > .picker-hour { flex: 0 0 auto; }
+.sched-row > .sched-sep { color: var(--text-dim); flex: 0 0 auto; }
+.sched-row > .sched-limit { flex: 1 1 auto; min-width: 100px; }
 .sched-row > .btn { flex: 0 0 auto; }
 
 /* 关于页的日志查看框。 */
@@ -1262,3 +1263,154 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 12px; }
   .row > label { padding-top: 0; }
   .dlg .row { grid-template-columns: 1fr; }
 }
+
+/* --------------------------------------------------------- 时间日期选择器
+   纯手写组件（dist/js/picker.js），配色全部取自上方主题变量，深浅色自动跟随。 */
+
+.picker-dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.picker-enable {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.picker-enable .picker-check { margin: 0; }
+.picker-hour { display: inline-flex; align-items: center; }
+
+.picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .12s ease, border-color .12s ease;
+}
+.picker-btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border-strong); }
+.picker-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus); }
+.picker-btn:disabled { opacity: .5; cursor: not-allowed; }
+.picker-btn svg { color: var(--text-dim); flex: 0 0 auto; }
+.picker-btn .picker-text { font-variant-numeric: tabular-nums; }
+
+.picker-pop {
+  position: fixed;
+  z-index: 1000;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 10px;
+  user-select: none;
+}
+.picker-cal-pop { width: 246px; }
+.picker-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.picker-cal-title { font-size: 13.5px; font-weight: 600; }
+.picker-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.picker-nav:hover { background: var(--surface-2); }
+.picker-week,
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 32px);
+  gap: 0;
+}
+.picker-week span {
+  height: 22px;
+  line-height: 22px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+.picker-grid:focus-visible { outline: 1px solid var(--accent); border-radius: var(--radius); }
+.picker-day {
+  height: 28px;
+  margin: 1px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.picker-day:hover { background: var(--surface-2); }
+.picker-day.muted { color: var(--text-faint); }
+.picker-day.today { border-color: var(--accent); color: var(--accent); }
+.picker-day.selected { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.picker-day.cursor:not(.selected) { outline: 1px dashed var(--accent); outline-offset: -3px; }
+
+.picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.picker-time-pop .picker-foot { justify-content: flex-end; border-top: none; padding-top: 4px; margin-top: 6px; }
+.picker-foot-btn { padding: 3px 10px; font-size: 12.5px; min-height: 26px; }
+
+.picker-time-cols { display: flex; gap: 8px; }
+.picker-col { width: 68px; }
+.picker-col-title {
+  margin-bottom: 4px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.picker-list {
+  max-height: 192px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.picker-time-pop > .picker-list { width: 88px; }
+.picker-opt {
+  display: block;
+  width: 100%;
+  padding: 5px 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.picker-opt:hover { background: var(--surface-2); }
+.picker-opt.selected { background: var(--accent); color: var(--accent-fg); font-weight: 600; }

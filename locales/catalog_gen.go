@@ -5507,6 +5507,56 @@ func (msgs Messages) SettingsRemoteTLSHint() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteTLSHint", nil)
 }
 
+// WebPickerToday says "今天"
+// in the language the app shows.
+func WebPickerToday() string { return In(i18n.Locale()).WebPickerToday() }
+
+// WebPickerToday says "今天"
+// in the language of msgs.
+func (msgs Messages) WebPickerToday() string {
+	return Catalog.Format(msgs.locale, "webPickerToday", nil)
+}
+
+// WebPickerPrevMonth says "上个月"
+// in the language the app shows.
+func WebPickerPrevMonth() string { return In(i18n.Locale()).WebPickerPrevMonth() }
+
+// WebPickerPrevMonth says "上个月"
+// in the language of msgs.
+func (msgs Messages) WebPickerPrevMonth() string {
+	return Catalog.Format(msgs.locale, "webPickerPrevMonth", nil)
+}
+
+// WebPickerNextMonth says "下个月"
+// in the language the app shows.
+func WebPickerNextMonth() string { return In(i18n.Locale()).WebPickerNextMonth() }
+
+// WebPickerNextMonth says "下个月"
+// in the language of msgs.
+func (msgs Messages) WebPickerNextMonth() string {
+	return Catalog.Format(msgs.locale, "webPickerNextMonth", nil)
+}
+
+// WebPickerHours says "小时"
+// in the language the app shows.
+func WebPickerHours() string { return In(i18n.Locale()).WebPickerHours() }
+
+// WebPickerHours says "小时"
+// in the language of msgs.
+func (msgs Messages) WebPickerHours() string {
+	return Catalog.Format(msgs.locale, "webPickerHours", nil)
+}
+
+// WebPickerMinutes says "分钟"
+// in the language the app shows.
+func WebPickerMinutes() string { return In(i18n.Locale()).WebPickerMinutes() }
+
+// WebPickerMinutes says "分钟"
+// in the language of msgs.
+func (msgs Messages) WebPickerMinutes() string {
+	return Catalog.Format(msgs.locale, "webPickerMinutes", nil)
+}
+
 // WebLoginTitle says "登录"
 // in the language the app shows.
 func WebLoginTitle() string { return In(i18n.Locale()).WebLoginTitle() }

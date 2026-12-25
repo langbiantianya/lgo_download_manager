@@ -683,25 +683,25 @@ const SettingsPage = (() => {
           type: 'button', class: 'btn', text: I18n.t('settingsBandwidthScheduleRemove'),
           onclick: () => { rows.splice(idx, 1); persist(); render(); },
         });
-        const bind = (slot, max) => (ev) => {
-          slot.value = ev.target.value;
-          persist();
-        };
+        // 起止小时改用自绘整点选择器（与桌面端 TimeInput 对齐）；选择即保存。
+        const startPick = Picker.createHour({
+          value: r.start.value,
+          label: I18n.t('settingsBandwidthScheduleStart'),
+          onChange: (h) => { r.start.value = h; persist(); },
+        });
+        const endPick = Picker.createHour({
+          value: r.end.value,
+          label: I18n.t('settingsBandwidthScheduleEnd'),
+          onChange: (h) => { r.end.value = h; persist(); },
+        });
         list.appendChild(UI.el('div', { class: 'sched-row' }, [
+          startPick.el,
+          UI.el('span', { class: 'sched-sep', text: '~' }),
+          endPick.el,
           UI.el('input', {
-            type: 'number', min: 0, max: 23, value: String(r.start.value),
-            placeholder: I18n.t('settingsBandwidthScheduleStart'),
-            onchange: bind(r.start, 23),
-          }),
-          UI.el('input', {
-            type: 'number', min: 0, max: 24, value: String(r.end.value),
-            placeholder: I18n.t('settingsBandwidthScheduleEnd'),
-            onchange: bind(r.end, 24),
-          }),
-          UI.el('input', {
-            type: 'number', min: 0, value: String(r.limit.value),
+            type: 'number', class: 'sched-limit', min: 0, value: String(r.limit.value),
             placeholder: I18n.t('settingsBandwidthScheduleLimit'),
-            onchange: bind(r.limit, null),
+            onchange: (ev) => { r.limit.value = ev.target.value; persist(); },
           }),
           remove,
         ]));
@@ -720,9 +720,12 @@ const SettingsPage = (() => {
       entries = [];
     }
     entries.forEach((e) => {
+      // end_hour=24 表示午夜结束，与 end_hour=0 在引擎匹配语义上等价；
+      // TimeInput 的小时只到 23，故归一为 0（00:00）。
+      const endHour = e.end_hour === undefined || e.end_hour === 24 ? 0 : e.end_hour;
       rows.push({
         start: { value: e.start_hour === undefined ? 0 : e.start_hour },
-        end: { value: e.end_hour === undefined ? 0 : e.end_hour },
+        end: { value: endHour },
         limit: { value: e.limit_kib === undefined ? 0 : e.limit_kib },
       });
     });

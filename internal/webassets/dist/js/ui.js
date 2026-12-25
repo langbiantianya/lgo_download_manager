@@ -103,10 +103,26 @@ const UI = (() => {
   // buildField 按规格造一行表单控件：标签 + 控件（+ 单位 + 说明）。
   // 任务对话框与设置页共用它，两边的字段写法因此完全一致。
   //
-  // 规格字段：key / type(text|number|password|select|checkbox|textarea) /
-  //           label / placeholder / unit / hint / options / min / max / step
+  // 规格字段：key / type(text|number|password|select|checkbox|textarea|datetime) /
+  //           label / placeholder / unit / hint / options / min / max / step / defaultValue
   function buildField(spec, value) {
     let input;
+
+    // 日期+时间选择器（picker.js）：返回隐藏 input 承接 .value（"YYYY-MM-DD HH:MM"
+    // 或空串）与 input/change 事件，因此 readValues 与主按钮文案联动无需特判。
+    if (spec.type === 'datetime') {
+      const picker = Picker.createDateTime({
+        value: value || '',
+        defaultValue: spec.defaultValue,
+        label: I18n.t(spec.label),
+      });
+      input = picker.input;
+      input.dataset.key = spec.key;
+      const dtControl = el('div', { class: 'control' }, [picker.el]);
+      const dtRow = el('div', { class: 'row' }, [el('label', { text: I18n.t(spec.label) }), dtControl]);
+      if (spec.hint) dtRow.appendChild(el('div', { class: 'desc', text: I18n.t(spec.hint) }));
+      return { row: dtRow, input: input };
+    }
     if (spec.type === 'checkbox') {
       input = el('input', { type: 'checkbox' });
       input.checked = !!value;

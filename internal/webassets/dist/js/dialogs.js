@@ -41,8 +41,8 @@ const TaskDialog = (() => {
     { key: 'url', type: 'textarea', label: 'addTaskUrlLabel', placeholder: 'addTaskUrlPlaceholder', rows: 3 },
     { key: 'priority', type: 'select', label: 'addTaskPriorityLabel', options: PRIORITIES },
     { key: 'start_now', type: 'checkbox', label: 'addTaskStartNowCheck', hint: 'addTaskStartNowLabel' },
-    { key: 'scheduled_start_at', type: 'text', label: 'addTaskScheduleStartLabel', placeholder: 'addTaskSchedulePlaceholder', hint: 'addTaskScheduleHint' },
-    { key: 'scheduled_stop_at', type: 'text', label: 'addTaskScheduleStopLabel', placeholder: 'addTaskSchedulePlaceholder' },
+    { key: 'scheduled_start_at', type: 'datetime', label: 'addTaskScheduleStartLabel', hint: 'addTaskSchedulePickerHint' },
+    { key: 'scheduled_stop_at', type: 'datetime', label: 'addTaskScheduleStopLabel', defaultValue: defaultScheduleStop },
     { key: 'group', type: 'text', label: 'addTaskGroupLabel', placeholder: 'addTaskGroupPlaceholder' },
     { key: 'download_limit_kib', type: 'number', label: 'addTaskDownloadLimitLabel', placeholder: 'addTaskLimitPlaceholder', unit: 'settingsDownloadLimitUnit' },
     { key: 'upload_limit_kib', type: 'number', label: 'addTaskUploadLimitLabel', placeholder: 'addTaskLimitPlaceholder', unit: 'settingsDownloadLimitUnit', hint: 'addTaskLimitHint' },
@@ -67,8 +67,8 @@ const TaskDialog = (() => {
     { key: 'save_path', type: 'text', label: 'addTaskSavePathLabel' },
     { key: 'chunk_count', type: 'number', label: 'editTaskThreadsLabel', min: 1 },
     { key: 'priority', type: 'select', label: 'addTaskPriorityLabel', options: PRIORITIES },
-    { key: 'scheduled_start_at', type: 'text', label: 'addTaskScheduleStartLabel', placeholder: 'addTaskSchedulePlaceholder', hint: 'addTaskScheduleHint' },
-    { key: 'scheduled_stop_at', type: 'text', label: 'addTaskScheduleStopLabel', placeholder: 'addTaskSchedulePlaceholder' },
+    { key: 'scheduled_start_at', type: 'datetime', label: 'addTaskScheduleStartLabel', hint: 'addTaskSchedulePickerHint' },
+    { key: 'scheduled_stop_at', type: 'datetime', label: 'addTaskScheduleStopLabel', defaultValue: defaultScheduleStop },
     { key: 'group', type: 'text', label: 'addTaskGroupLabel', placeholder: 'addTaskGroupPlaceholder' },
     { key: 'download_limit_kib', type: 'number', label: 'addTaskDownloadLimitLabel', placeholder: 'addTaskLimitPlaceholder', unit: 'settingsDownloadLimitUnit' },
     { key: 'upload_limit_kib', type: 'number', label: 'addTaskUploadLimitLabel', placeholder: 'addTaskLimitPlaceholder', unit: 'settingsDownloadLimitUnit', hint: 'addTaskLimitHint' },
@@ -221,6 +221,15 @@ const TaskDialog = (() => {
       proxy_bypass: prev.proxy_bypass || '',
       proxy_auto_config_url: prev.proxy_auto_config_url || '',
     };
+  }
+
+  // defaultScheduleStop 返回定时暂停勾选「启用」时的默认本地时间：已设定时
+  // 开始时取开始后 1 小时，否则取当前时间后 2 小时（对齐桌面端 fallback）。
+  function defaultScheduleStop() {
+    const startRaw = inputs.scheduled_start_at && inputs.scheduled_start_at.value;
+    const startIso = startRaw ? UI.parseLocalInput(startRaw) : null;
+    const baseMs = startIso ? new Date(startIso).getTime() + 3600000 : Date.now() + 2 * 3600000;
+    return UI.fmtLocalInput(new Date(baseMs).toISOString());
   }
 
   // buildSchedule 解析定时字段并做与桌面端 parseTaskScheduleFields 相同
