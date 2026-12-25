@@ -214,10 +214,9 @@ type addTaskForm struct {
 	// startNow 控制提交后是否立即 Start；关闭时仅 AddTask 进入等待队列。
 	startNow *ui.Signal[bool]
 
-	// scheduleStart / scheduleStop 是单次定时开始/暂停输入（本地时间
-	// YYYY-MM-DD HH:MM，留空表示不启用）。
-	scheduleStart *ui.Signal[string]
-	scheduleStop  *ui.Signal[string]
+	// scheduleStart / scheduleStop 是单次定时开始/暂停选择器（未勾选启用表示不设置）。
+	scheduleStart *taskScheduleInput
+	scheduleStop  *taskScheduleInput
 
 	// group 是可选的任务分组/分类名。
 	group *ui.Signal[string]
@@ -309,6 +308,7 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 		cookies = hdrCookies
 	}
 
+	now := time.Now()
 	f := &addTaskForm{
 		parent:        parent,
 		svc:           svc,
@@ -325,8 +325,8 @@ func newAddTaskForm(parent *mygo.Window, svc rpc.Client, preset addTaskPreset) *
 		probe:         &debouncer{delay: probeDebounce},
 		priority:      ui.NewSignal(locales.AddTaskPriorityNormal()),
 		startNow:      ui.NewSignal(true),
-		scheduleStart: ui.NewSignal(""),
-		scheduleStop:  ui.NewSignal(""),
+		scheduleStart: newTaskScheduleInput(time.Time{}, now.Add(time.Hour)),
+		scheduleStop:  newTaskScheduleInput(time.Time{}, now.Add(2*time.Hour)),
 		group:         ui.NewSignal(""),
 		downloadLimit: ui.NewSignal(""),
 		uploadLimit:   ui.NewSignal(""),
@@ -462,12 +462,10 @@ func (f *addTaskForm) view() {
 					})
 
 					ui.Field(locales.AddTaskScheduleStartLabel(), func() {
-						ui.TextInput(f.scheduleStart).
-							Placeholder(locales.AddTaskSchedulePlaceholder())
-					}).Description(func() string { return locales.AddTaskScheduleHint() })
+						f.scheduleStart.view()
+					}).Description(func() string { return locales.AddTaskSchedulePickerHint() })
 					ui.Field(locales.AddTaskScheduleStopLabel(), func() {
-						ui.TextInput(f.scheduleStop).
-							Placeholder(locales.AddTaskSchedulePlaceholder())
+						f.scheduleStop.view()
 					})
 
 					ui.Field(locales.AddTaskGroupLabel(), func() {
@@ -568,7 +566,7 @@ func (f *addTaskForm) view() {
 					OnClick(f.close).
 					Disabled(func() bool { return f.submitting.Get() })
 				ui.PrimaryButton(func() string {
-					if f.startNow.Get() && strings.TrimSpace(f.scheduleStart.Get()) == "" {
+					if f.startNow.Get() && !f.scheduleStart.enabled.Get() {
 						return locales.AddTaskStart()
 					}
 					return locales.AddTaskAddOnly()
@@ -1019,7 +1017,7 @@ func (f *addTaskForm) startDownload() {
 		return
 	}
 	scheduledStart, scheduledStop, err := parseTaskScheduleFields(
-		f.scheduleStart.Peek(), f.scheduleStop.Peek(), time.Now())
+		f.scheduleStart.raw(), f.scheduleStop.raw(), time.Now())
 	if err != nil {
 		release()
 		showError(f.parent, err)

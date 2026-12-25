@@ -434,6 +434,8 @@
   "addTaskScheduleStopLabel": "Scheduled pause",
   "addTaskSchedulePlaceholder": "YYYY-MM-DD HH:MM (leave empty to disable)",
   "addTaskScheduleHint": "Local time, format YYYY-MM-DD HH:MM. When set, the task starts automatically at that time instead of now.",
+  "addTaskScheduleEnable": "Enable",
+  "addTaskSchedulePickerHint": "Local time; when enabled, the task starts automatically at the chosen date and time instead of now.",
   "taskScheduleInvalidFormat": "Invalid schedule time, use YYYY-MM-DD HH:MM",
   "taskScheduleStartPast": "Scheduled start time must be in the future",
   "taskScheduleStopPast": "Scheduled pause time must be in the future",

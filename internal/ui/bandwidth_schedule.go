@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -24,17 +25,23 @@ type bandwidthScheduleEntry struct {
 	LimitKiB  int `json:"limit_kib"`
 }
 
-// bandwidthScheduleRow 是设置页里的一条可编辑时段。
+// bandwidthScheduleRow 是设置页里的一条可编辑时段。开始/结束用 mygo
+// TimeInput 编辑整点小时（limit 仍是 KiB/s 数值文本）。
 type bandwidthScheduleRow struct {
-	start *ui.Signal[string]
-	end   *ui.Signal[string]
+	start *ui.Signal[time.Time]
+	end   *ui.Signal[time.Time]
 	limit *ui.Signal[string]
+}
+
+func bandwidthHourTime(h int) time.Time {
+	now := time.Now()
+	return time.Date(now.Year(), now.Month(), now.Day(), h, 0, 0, 0, time.Local)
 }
 
 func newBandwidthScheduleRow(start, end, limit int) *bandwidthScheduleRow {
 	return &bandwidthScheduleRow{
-		start: ui.NewSignal(strconv.Itoa(start)),
-		end:   ui.NewSignal(strconv.Itoa(end)),
+		start: ui.NewSignal(bandwidthHourTime(start)),
+		end:   ui.NewSignal(bandwidthHourTime(end)),
 		limit: ui.NewSignal(strconv.Itoa(limit)),
 	}
 }
@@ -86,14 +93,10 @@ func (e *bandwidthScheduleEditor) currentJSON() (string, bool) {
 	rows := e.entries.Peek()
 	entries := make([]bandwidthScheduleEntry, 0, len(rows))
 	for _, r := range rows {
-		start, err := strconv.Atoi(strings.TrimSpace(r.start.Peek()))
-		if err != nil || start < 0 || start > 23 {
-			return "", false
-		}
-		end, err := strconv.Atoi(strings.TrimSpace(r.end.Peek()))
-		if err != nil || end < 0 || end > 24 {
-			return "", false
-		}
+		// 后端按整点小时匹配 [start_hour, end_hour)；TimeInput 只产生 0~23 的小时，
+		// 其中 end 的 0 与原 24（午夜）在匹配语义上完全等价。
+		start := r.start.Peek().Hour()
+		end := r.end.Peek().Hour()
 		limit, err := strconv.Atoi(strings.TrimSpace(r.limit.Peek()))
 		if err != nil || limit < 0 {
 			return "", false
@@ -165,15 +168,22 @@ func (e *bandwidthScheduleEditor) view() {
 }
 
 func (e *bandwidthScheduleEditor) rowView(r *bandwidthScheduleRow) {
+	hourInput := func(sig *ui.Signal[time.Time], tip string) ui.Element {
+		return ui.TimeInput(sig).
+			Tooltip(tip).
+			Label(tip).
+			Style(s.Width(96), s.NoShrink(true)).
+			OnChange(func() {
+				// 时段限速按整点小时生效：用户若拨动分钟段则归回整点，所见即所得。
+				v := sig.Peek()
+				sig.Set(time.Date(v.Year(), v.Month(), v.Day(), v.Hour(), 0, 0, 0, v.Location()))
+				e.onChanged()
+			})
+	}
 	ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Padding(s.Pad(2, 0)))).Children(func() {
-		ui.TextInput(r.start).
-			Placeholder(locales.SettingsBandwidthScheduleStart()).
-			Style(s.Width(76)).
-			OnChange(func() { e.onChanged() })
-		ui.TextInput(r.end).
-			Placeholder(locales.SettingsBandwidthScheduleEnd()).
-			Style(s.Width(76)).
-			OnChange(func() { e.onChanged() })
+		hourInput(r.start, locales.SettingsBandwidthScheduleStart())
+		ui.Text("~").Style(s.Of(s.TextColor(s.Palette.TextMuted), s.NoShrink(true)))
+		hourInput(r.end, locales.SettingsBandwidthScheduleEnd())
 		ui.TextInput(r.limit).
 			Placeholder(locales.SettingsBandwidthScheduleLimit()).
 			Style(s.Grow(1)).

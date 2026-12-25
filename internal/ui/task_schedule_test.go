@@ -7,6 +7,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,8 +76,10 @@ func TestAddTaskDialogScheduledStartDoesNotStartImmediately(t *testing.T) {
 
 	start := time.Now().Add(2 * time.Hour).Truncate(time.Minute)
 	stop := start.Add(time.Hour)
-	f.scheduleStart.Set(start.Format(taskScheduleLayout))
-	f.scheduleStop.Set(stop.Format(taskScheduleLayout))
+	f.scheduleStart.enabled.Set(true)
+	f.scheduleStart.value.Set(start)
+	f.scheduleStop.enabled.Set(true)
+	f.scheduleStop.value.Set(stop)
 	tt.Frame()
 	if !tt.HasText(locales.AddTaskAddOnly()) {
 		t.Fatal("设置定时开始后主按钮应显示仅添加")
@@ -97,7 +100,7 @@ func TestAddTaskDialogScheduledStartDoesNotStartImmediately(t *testing.T) {
 	}
 }
 
-func TestAddTaskDialogRejectsInvalidSchedule(t *testing.T) {
+func TestAddTaskDialogRejectsPastSchedule(t *testing.T) {
 	withAddTaskTestSettings(t, api.Settings{
 		DefaultSaveDir: t.TempDir(),
 		DefaultThreads: 2,
@@ -107,14 +110,87 @@ func TestAddTaskDialogRejectsInvalidSchedule(t *testing.T) {
 	f := newAddTaskTestForm(t, svc, addTaskPreset{URL: "https://example.com/bad.bin"})
 	tt := ui.NewTester(f.view, 640, 760)
 	tt.Frame()
-	f.scheduleStop.Set("bad-time")
+	// 选择器本身不会产生非法格式字符串，但用户仍可能选出已过去的时间。
+	past := time.Now().Add(-2 * time.Hour).Truncate(time.Minute)
+	f.scheduleStart.enabled.Set(true)
+	f.scheduleStart.value.Set(past)
 	tt.Frame()
-	if err := tt.Click(locales.AddTaskStart()); err != nil {
-		t.Fatalf("click start: %v", err)
+	if err := tt.Click(locales.AddTaskAddOnly()); err != nil {
+		t.Fatalf("click add: %v", err)
 	}
 	adds, starts := svc.recorded()
 	if len(adds) != 0 || len(starts) != 0 {
-		t.Fatalf("invalid schedule should not submit: adds=%d starts=%d", len(adds), len(starts))
+		t.Fatalf("past schedule should not submit: adds=%d starts=%d", len(adds), len(starts))
+	}
+}
+
+// TestTaskScheduleInputPickerControls 验证定时输入由 mygo DateInput + TimeInput
+// 组成，勾选「启用」后才可选择日期与时刻，且选择结果进入提交字符串。
+func TestTaskScheduleInputPickerControls(t *testing.T) {
+	setTestLocale(t, "en")
+	fallback := time.Now().Add(3 * time.Hour).Truncate(time.Minute)
+	in := newTaskScheduleInput(time.Time{}, fallback)
+	if in.enabled.Peek() || in.raw() != "" {
+		t.Fatalf("未启用时应等价于留空: enabled=%v raw=%q", in.enabled.Peek(), in.raw())
+	}
+
+	tt := ui.NewTester(func() { in.view() }, 640, 120)
+	tt.Frame()
+
+	hourStepper := func() *ui.AccessInfo {
+		var out []ui.AccessInfo
+		for _, a := range tt.AccessAll() {
+			// 排除 AM/PM 段（其 Value 为 AM/PM 或本地化半日标记），剩余按 X 排序首段即小时。
+			if a.Role == ui.RoleStepper && a.Value != "AM" && a.Value != "PM" && a.Name != "上午/下午" {
+				out = append(out, a)
+			}
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		slices.SortFunc(out, func(a, b ui.AccessInfo) int { return int(a.Bounds.X - b.Bounds.X) })
+		return &out[0]
+	}
+	var dateBtn *ui.AccessInfo
+	for _, a := range tt.AccessAll() {
+		if a.Role == ui.RolePopUpButton {
+			ac := a
+			dateBtn = &ac
+			break
+		}
+	}
+	if dateBtn == nil || hourStepper() == nil {
+		t.Fatalf("未渲染出 DateInput(%v) 或 TimeInput 小时段", dateBtn != nil)
+	}
+	if !dateBtn.Disabled {
+		t.Error("未启用时 DateInput 应禁用")
+	}
+
+	if err := tt.Click(locales.AddTaskScheduleEnable()); err != nil {
+		t.Fatalf("点击启用复选框: %v", err)
+	}
+	tt.Frame()
+	if !in.enabled.Peek() || in.raw() == "" {
+		t.Fatalf("勾选启用后 raw 应非空: enabled=%v raw=%q", in.enabled.Peek(), in.raw())
+	}
+	for _, a := range tt.AccessAll() {
+		if a.Role == ui.RolePopUpButton && a.Disabled {
+			t.Error("启用后 DateInput 仍禁用")
+		}
+	}
+
+	// 在小时段按 Up 步进一小时，TimeInput 的改动应写回信号。
+	hs := hourStepper()
+	before := in.value.Peek()
+	tt.ClickAt(ui.Point{X: hs.Bounds.X + hs.Bounds.W/2, Y: hs.Bounds.Y + hs.Bounds.H/2})
+	tt.Key(0, ui.KeyUp)
+	got := in.value.Peek()
+	if got.Hour() != (before.Hour()+1)%24 {
+		t.Fatalf("小时步进后 Hour=%d, want %d", got.Hour(), (before.Hour()+1)%24)
+	}
+	wantRaw := got.Local().Format(taskScheduleLayout)
+	if in.raw() != wantRaw {
+		t.Fatalf("raw=%q, want %q", in.raw(), wantRaw)
 	}
 }
 

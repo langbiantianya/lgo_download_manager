@@ -434,6 +434,8 @@
   "addTaskScheduleStopLabel": "定時暫停",
   "addTaskSchedulePlaceholder": "YYYY-MM-DD HH:MM（留空不啟用）",
   "addTaskScheduleHint": "本地時間，格式 YYYY-MM-DD HH:MM；設定後將在指定時間自動開始，不立即下載",
+  "addTaskScheduleEnable": "啟用",
+  "addTaskSchedulePickerHint": "本地時間；勾選啟用後，將在所選日期和時間自動開始，不立即下載",
   "taskScheduleInvalidFormat": "定時時間格式無效，請使用 YYYY-MM-DD HH:MM",
   "taskScheduleStartPast": "定時開始時間需晚於目前時間",
   "taskScheduleStopPast": "定時暫停時間需晚於目前時間",

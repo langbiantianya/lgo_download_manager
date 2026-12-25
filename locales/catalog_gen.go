@@ -4521,6 +4521,26 @@ func (msgs Messages) AddTaskScheduleHint() string {
 	return Catalog.Format(msgs.locale, "addTaskScheduleHint", nil)
 }
 
+// AddTaskScheduleEnable says "启用"
+// in the language the app shows.
+func AddTaskScheduleEnable() string { return In(i18n.Locale()).AddTaskScheduleEnable() }
+
+// AddTaskScheduleEnable says "启用"
+// in the language of msgs.
+func (msgs Messages) AddTaskScheduleEnable() string {
+	return Catalog.Format(msgs.locale, "addTaskScheduleEnable", nil)
+}
+
+// AddTaskSchedulePickerHint says "本地时间；勾选启用后，将在所选日期和时间自动开始，不立即下载"
+// in the language the app shows.
+func AddTaskSchedulePickerHint() string { return In(i18n.Locale()).AddTaskSchedulePickerHint() }
+
+// AddTaskSchedulePickerHint says "本地时间；勾选启用后，将在所选日期和时间自动开始，不立即下载"
+// in the language of msgs.
+func (msgs Messages) AddTaskSchedulePickerHint() string {
+	return Catalog.Format(msgs.locale, "addTaskSchedulePickerHint", nil)
+}
+
 // TaskScheduleInvalidFormat says "定时时间格式无效，请使用 YYYY-MM-DD HH:MM"
 // in the language the app shows.
 func TaskScheduleInvalidFormat() string { return In(i18n.Locale()).TaskScheduleInvalidFormat() }

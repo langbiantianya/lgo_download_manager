@@ -37,8 +37,8 @@ type editTaskForm struct {
 	savePath      *ui.Signal[string]
 	threads       *ui.Signal[string]
 	priority      *ui.Signal[string]
-	scheduleStart *ui.Signal[string]
-	scheduleStop  *ui.Signal[string]
+	scheduleStart *taskScheduleInput
+	scheduleStop  *taskScheduleInput
 	group         *ui.Signal[string]
 	downloadLimit *ui.Signal[string]
 	uploadLimit   *ui.Signal[string]
@@ -217,6 +217,11 @@ func parseTrackerURLs(raw string) []string {
 func newEditTaskForm(parent *mygo.Window, t *api.Task, svc rpc.Client) *editTaskForm {
 	isBT := isBittorrentTask(t)
 	auth := decodeTaskAuth(t.AuthData)
+	now := time.Now()
+	stopFallback := now.Add(2 * time.Hour)
+	if !t.ScheduledStartAt.IsZero() {
+		stopFallback = t.ScheduledStartAt.Local().Add(time.Hour)
+	}
 	return &editTaskForm{
 		parent:        parent,
 		svc:           svc,
@@ -226,8 +231,8 @@ func newEditTaskForm(parent *mygo.Window, t *api.Task, svc rpc.Client) *editTask
 		savePath:      ui.NewSignal(t.SavePath),
 		threads:       ui.NewSignal(strconv.Itoa(t.ChunkCount)),
 		priority:      ui.NewSignal(taskPriorityLabel(t.Priority)),
-		scheduleStart: ui.NewSignal(formatTaskSchedule(t.ScheduledStartAt)),
-		scheduleStop:  ui.NewSignal(formatTaskSchedule(t.ScheduledStopAt)),
+		scheduleStart: newTaskScheduleInput(t.ScheduledStartAt, now.Add(time.Hour)),
+		scheduleStop:  newTaskScheduleInput(t.ScheduledStopAt, stopFallback),
 		group:         ui.NewSignal(t.Group),
 		downloadLimit: ui.NewSignal(strconv.Itoa(t.DownloadLimitKiB)),
 		uploadLimit:   ui.NewSignal(strconv.Itoa(t.UploadLimitKiB)),
@@ -293,12 +298,10 @@ func (f *editTaskForm) view() {
 					})
 
 					ui.Field(locales.AddTaskScheduleStartLabel(), func() {
-						ui.TextInput(f.scheduleStart).
-							Placeholder(locales.AddTaskSchedulePlaceholder())
-					}).Description(func() string { return locales.AddTaskScheduleHint() })
+						f.scheduleStart.view()
+					}).Description(func() string { return locales.AddTaskSchedulePickerHint() })
 					ui.Field(locales.AddTaskScheduleStopLabel(), func() {
-						ui.TextInput(f.scheduleStop).
-							Placeholder(locales.AddTaskSchedulePlaceholder())
+						f.scheduleStop.view()
 					})
 					ui.Field(locales.AddTaskGroupLabel(), func() {
 						ui.TextInput(f.group).
@@ -425,8 +428,8 @@ func (f *editTaskForm) submit() {
 		f.password.Peek(),
 		strings.TrimSpace(f.referer.Peek()),
 		f.headers.Peek(),
-		f.scheduleStart.Peek(),
-		f.scheduleStop.Peek(),
+		f.scheduleStart.raw(),
+		f.scheduleStop.raw(),
 		f.group.Peek(),
 		f.downloadLimit.Peek(),
 		f.uploadLimit.Peek(),

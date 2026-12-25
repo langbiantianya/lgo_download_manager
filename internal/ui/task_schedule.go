@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
 	"lgo_download_manager/locales"
 )
 
@@ -45,6 +48,47 @@ func parseTaskSchedule(raw string) (time.Time, error) {
 		return t.UTC(), nil
 	}
 	return time.Time{}, errors.New(locales.TaskScheduleInvalidFormat())
+}
+
+// taskScheduleInput 是定时开始/暂停的选择器状态：enabled 表示是否启用定时，
+// value 保存本地时间（精确到分钟）。用勾选开关表达原输入框的「留空不启用」，
+// 由 mygo 的 DateInput + TimeInput 替代手输 YYYY-MM-DD HH:MM 文本。
+type taskScheduleInput struct {
+	enabled *ui.Signal[bool]
+	value   *ui.Signal[time.Time]
+}
+
+// newTaskScheduleInput 构造定时选择器；t 为零值时表示未启用，显示时间取 fallback。
+func newTaskScheduleInput(t, fallback time.Time) *taskScheduleInput {
+	enabled := !t.IsZero()
+	if t.IsZero() {
+		t = fallback
+	}
+	return &taskScheduleInput{
+		enabled: ui.NewSignal(enabled),
+		value:   ui.NewSignal(t.Local().Truncate(time.Minute)),
+	}
+}
+
+// raw 返回供 parseTaskScheduleFields 解析的字符串；未启用时返回空串。
+func (in *taskScheduleInput) raw() string {
+	if !in.enabled.Peek() {
+		return ""
+	}
+	return formatTaskSchedule(in.value.Peek())
+}
+
+// view 渲染启用开关、日期选择器与时刻选择器；未启用时两个选择器置灰。
+func (in *taskScheduleInput) view() {
+	ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.Width(s.Fill))).Children(func() {
+		ui.Checkbox(in.enabled, locales.AddTaskScheduleEnable()).Style(s.NoShrink(true))
+		ui.DateInput(in.value).
+			Disabled(func() bool { return !in.enabled.Get() }).
+			Style(s.Grow(1))
+		ui.TimeInput(in.value).
+			Disabled(func() bool { return !in.enabled.Get() }).
+			Style(s.NoShrink(true))
+	})
 }
 
 // parseTaskScheduleFields 解析并校验定时开始/暂停输入：非空时间必须晚于

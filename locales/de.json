@@ -434,6 +434,8 @@
   "addTaskScheduleStopLabel": "Geplante Pause",
   "addTaskSchedulePlaceholder": "YYYY-MM-DD HH:MM (leer lassen zum Deaktivieren)",
   "addTaskScheduleHint": "Lokale Zeit, Format YYYY-MM-DD HH:MM. Wenn gesetzt, startet der Task automatisch zu dieser Zeit statt sofort.",
+  "addTaskScheduleEnable": "Aktivieren",
+  "addTaskSchedulePickerHint": "Lokale Zeit; wenn aktiviert, startet der Task automatisch am gewählten Datum und zur gewählten Uhrzeit statt sofort.",
   "taskScheduleInvalidFormat": "Ungültige Zeitangabe, bitte YYYY-MM-DD HH:MM verwenden",
   "taskScheduleStartPast": "Geplante Startzeit muss in der Zukunft liegen",
   "taskScheduleStopPast": "Geplante Pausenzeit muss in der Zukunft liegen",

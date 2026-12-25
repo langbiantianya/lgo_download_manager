@@ -434,6 +434,8 @@
   "addTaskScheduleStopLabel": "Запланированная пауза",
   "addTaskSchedulePlaceholder": "YYYY-MM-DD HH:MM (пусто — не задано)",
   "addTaskScheduleHint": "Локальное время, формат YYYY-MM-DD HH:MM. Если задано, задача запустится автоматически в указанное время, а не сразу.",
+  "addTaskScheduleEnable": "Включить",
+  "addTaskSchedulePickerHint": "Местное время; если включено, задача запустится автоматически в выбранные дату и время, а не сразу.",
   "taskScheduleInvalidFormat": "Неверный формат времени, используйте YYYY-MM-DD HH:MM",
   "taskScheduleStartPast": "Время запланированного запуска должно быть в будущем",
   "taskScheduleStopPast": "Время запланированной паузы должно быть в будущем",

@@ -434,6 +434,8 @@
   "addTaskScheduleStopLabel": "一時停止予定",
   "addTaskSchedulePlaceholder": "YYYY-MM-DD HH:MM（空欄で無効）",
   "addTaskScheduleHint": "ローカル時刻、形式 YYYY-MM-DD HH:MM。設定すると指定時刻に自動で開始し、すぐには開始しません。",
+  "addTaskScheduleEnable": "有効化",
+  "addTaskSchedulePickerHint": "ローカル時刻。有効にすると選択した日時に自動で開始し、すぐには開始しません。",
   "taskScheduleInvalidFormat": "予定時刻の形式が無効です。YYYY-MM-DD HH:MM で入力してください",
   "taskScheduleStartPast": "開始予定時刻は現在より後にしてください",
   "taskScheduleStopPast": "一時停止予定時刻は現在より後にしてください",
