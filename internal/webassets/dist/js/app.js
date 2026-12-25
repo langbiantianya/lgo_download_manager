@@ -1057,8 +1057,8 @@ const App = (() => {
 
   // renderSidebar 画侧边栏：状态筛选 + 分组。
   //
-  // 与桌面端一致：分组区固定先列「未分组」，再按名称排序列各分组；计数
-  // 为 0 时不显示徽标（桌面端此时把计数信号置空，Badge 随之隐藏）。
+  // 与桌面端一致：分组区固定先列「全部」，再列「未分组」，最后按名称排序
+  // 列各分组；计数为 0 时不显示徽标（桌面端此时把计数信号置空，Badge 随之隐藏）。
   function renderSidebar() {
     const host = UI.$('filter-list');
     UI.clear(host);
@@ -1092,6 +1092,18 @@ const App = (() => {
       byGroup[name] = (byGroup[name] || 0) + 1;
     });
     const names = Object.keys(byGroup).sort();
+
+    // 「全部」是分组区的固定条目：点击后清除分组过滤，查看全部分组。
+    groups.appendChild(UI.el('li', {}, [
+      UI.el('button', {
+        type: 'button',
+        class: 'side-item' + (!group ? ' active' : ''),
+        onclick: () => { group = ''; renderSidebar(); renderTasks(); closeDrawerIfNarrow(); },
+      }, [
+        UI.el('span', { text: I18n.t('mainFilterAll') }),
+        tasks.length > 0 ? UI.el('span', { class: 'count', text: String(tasks.length) }) : null,
+      ]),
+    ]));
 
     // 「未分组」是固定条目：桌面端即使没有未分组任务也列出它。
     groups.appendChild(UI.el('li', {}, [

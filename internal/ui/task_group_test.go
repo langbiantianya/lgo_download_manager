@@ -108,10 +108,71 @@ func TestMainWindowGroupStatsAndSidebar(t *testing.T) {
 	}
 
 	tt := ui.NewTester(func() { m.view() }, 1100, 640)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	for _, text := range []string{locales.MainSidebarGroups(), locales.MainFilterUngrouped(), "Movies", "Work"} {
 		if !tt.HasText(text) {
 			t.Errorf("侧边栏缺少分组文案 %q", text)
+		}
+	}
+}
+
+// TestSidebarGroupAllResetsGroupFilter 校验分组区顶部有「全部」条目，
+// 选中具体分组后点它能回到不过滤分组的全量列表。
+func TestSidebarGroupAllResetsGroupFilter(t *testing.T) {
+	setTestLocale(t, "en")
+	m := newShellOnlyMainWindow(t)
+	m.setTaskStats([]*api.Task{
+		{ID: "a", Status: api.StatusPaused, Group: "Work"},
+		{ID: "b", Status: api.StatusPaused, Group: "Movies"},
+		{ID: "c", Status: api.StatusPaused},
+	})
+	tt := ui.NewTester(func() { m.view() }, 1100, 640)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+
+	// 侧边栏条目的可访问名称带数量徽标（如 "All 3"），按前缀匹配。
+	allItems := func() []ui.AccessInfo {
+		var out []ui.AccessInfo
+		for _, a := range tt.AccessAll() {
+			if a.Role == ui.RoleTreeItem && a.Selectable &&
+				(a.Name == locales.MainFilterAll() || strings.HasPrefix(a.Name, locales.MainFilterAll()+" ")) {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	items := allItems()
+	if len(items) != 2 {
+		t.Fatalf("侧边栏「%s」条目数 = %d, want 2（状态区与分组区各一个）", locales.MainFilterAll(), len(items))
+	}
+	if items[0].Bounds.Y >= items[1].Bounds.Y {
+		t.Fatalf("分组区「全部」应排在状态区「全部」下方: %+v", items)
+	}
+	groupAll := items[1]
+	if !groupAll.Selected {
+		t.Error("默认未选中分组区的「全部」")
+	}
+
+	m.filter.Set(groupFilterID("Work"))
+	tt.Frame()
+	for _, a := range allItems() {
+		if a.Bounds.Y == groupAll.Bounds.Y && a.Selected {
+			t.Error("选中具体分组后分组区的「全部」仍为选中")
+		}
+	}
+
+	tt.ClickAt(ui.Point{
+		X: groupAll.Bounds.X + groupAll.Bounds.W/2,
+		Y: groupAll.Bounds.Y + groupAll.Bounds.H/2,
+	})
+	tt.Frame()
+	if got := m.filter.Peek(); got != filterAll {
+		t.Fatalf("点击分组区「全部」后 filter = %q, want %q", got, filterAll)
+	}
+	for _, a := range allItems() {
+		if a.Bounds.Y == groupAll.Bounds.Y && !a.Selected {
+			t.Error("点击分组区「全部」后该项未变为选中")
 		}
 	}
 }

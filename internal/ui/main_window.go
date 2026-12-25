@@ -596,6 +596,13 @@ func (m *MainWindow) viewSidebar() {
 			}
 		})
 		ui.SidebarSection(locales.MainSidebarGroups(), nil, func() {
+			// 分组区也提供「全部」，点击后回到不过滤分组的全量列表。
+			allCount := m.sidebarCountSignal(filterAll)
+			ui.SidebarItem(filterAll, nil, locales.MainFilterAll()).Children(func() {
+				ui.Show(func() bool { return allCount.Get() != "" }, func() {
+					ui.Badge(func() string { return allCount.Get() })
+				})
+			})
 			ungrouped := groupFilterID("")
 			count := m.sidebarCountSignal(ungrouped)
 			item := ui.SidebarItem(ungrouped, nil, locales.MainFilterUngrouped())
@@ -655,13 +662,16 @@ func (m *MainWindow) viewSettings() {
 	})
 }
 
+// filterAll 是「全部」筛选值：既不过滤状态，也不过滤分组。
+const filterAll = "all"
+
 // sidebarFilters 是侧边栏的固定顺序。
-var sidebarFilters = []string{"all", "pending", "downloading", "seeding", "paused", "completed", "failed", "filelost"}
+var sidebarFilters = []string{filterAll, "pending", "downloading", "seeding", "paused", "completed", "failed", "filelost"}
 
 // sidebarLabel 把筛选值翻译成当前语言的显示标签。
 func (m *MainWindow) sidebarLabel(filterVal string) string {
 	switch filterVal {
-	case "all":
+	case filterAll:
 		return locales.MainFilterAll()
 	case "pending":
 		return locales.MainFilterPending()
@@ -775,7 +785,7 @@ type bulkQuery struct {
 func (m *MainWindow) bulkQuery() bulkQuery {
 	q := bulkQuery{sort: GlobalSettings.TaskSort}
 	if m.filter != nil {
-		if fv := m.filter.Peek(); fv != "" && fv != "all" {
+		if fv := m.filter.Peek(); fv != "" && fv != filterAll {
 			if g, ok := groupFilterName(fv); ok {
 				q.group = g
 				q.grouped = true
