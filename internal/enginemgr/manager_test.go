@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"lgo_download_manager/internal/api"
+	"lgo_download_manager/internal/engineinfo"
 	"lgo_download_manager/internal/rpc"
 )
 
@@ -527,5 +528,44 @@ func TestDispatcherCoversEveryContractMethod(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), "未知方法") {
 			t.Errorf("托盘分派不认识契约方法 %s: %v", method, err)
 		}
+	}
+}
+
+// TestDiscoveryFileLifecycle 验证运行期间写入通道发现文件、退出后清理，
+// 这是 `lgdm config` 实时连引擎的基础。
+func TestDiscoveryFileLifecycle(t *testing.T) {
+	t.Setenv(helperEnv, "1")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	m := New(Config{
+		ConfigDir:   dir,
+		Executable:  exe,
+		IdleTimeout: 10 * time.Second,
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := m.Ensure(ctx); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+
+	info, err := engineinfo.Read(dir)
+	if err != nil {
+		t.Fatalf("读取发现文件: %v", err)
+	}
+	if info.Version != engineinfo.Version || info.Addr == "" || info.Token == "" ||
+		info.Transport == "" || info.PID <= 0 || info.ConfigDir != dir {
+		t.Fatalf("发现文件内容异常: %+v", info)
+	}
+
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stopCancel()
+	if err := m.Stop(stopCtx); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if _, err := engineinfo.Read(dir); !os.IsNotExist(err) {
+		t.Fatalf("引擎退出后应删除发现文件: %v", err)
 	}
 }

@@ -70,6 +70,9 @@ UI 与引擎都通过 RPC 与托盘通信，托盘不直接链接 store / schedu
 ### 集成与系统
 
 - 浏览器扩展本地端口接力，以及 `lgom://` URL 协议（含冷启动与单实例转发）。
+- 命令行配置：`lgdm config list/get/set/keys/reset/export/import` 覆盖设置页全部配置项，
+  无需 GUI 即可查看和修改；引擎运行时通过发现文件 + RPC 实时生效，未运行时离线写入
+  SQLite（见[使用指南](docs/usage.md)）。
 - 系统、手动和 PAC/WPAD 代理。
 - 远程 HTTP 服务：可选只开 API，或 API + 内嵌 Web 前端；支持 TLS 终止、
   唯一内置用户 + OIDC OAuth 登录、登录限速、反代信任。

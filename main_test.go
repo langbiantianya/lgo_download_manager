@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -52,6 +53,41 @@ func TestBusinessProcessStillLinksTray(t *testing.T) {
 		}
 	}
 	t.Fatalf("业务进程必须保留托盘依赖 %s", trayPkg)
+}
+
+func TestConfigSubcommandRouting(t *testing.T) {
+	cases := []struct {
+		name     string
+		args     []string
+		wantOK   bool
+		wantDir  string
+		wantRest []string
+	}{
+		{name: "config 子命令", args: []string{"config", "list"}, wantOK: true, wantRest: []string{"config", "list"}},
+		{name: "settings 别名", args: []string{"settings", "--json", "list"}, wantOK: true, wantRest: []string{"settings", "--json", "list"}},
+		{name: "前置 -config", args: []string{"-config", "/tmp/x", "config", "get", "bt_port"}, wantOK: true, wantDir: "/tmp/x", wantRest: []string{"config", "get", "bt_port"}},
+		{name: "前置 --config=", args: []string{"--config=/tmp/y", "config", "list"}, wantOK: true, wantDir: "/tmp/y", wantRest: []string{"config", "list"}},
+		{name: "普通启动", args: []string{"-no-gui"}, wantOK: false},
+		{name: "缺参数值", args: []string{"-config"}, wantOK: false},
+		{name: "URL 参数", args: []string{"https://example.com/a.zip"}, wantOK: false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rest, dir, ok := configSubcommand(c.args)
+			if ok != c.wantOK {
+				t.Fatalf("ok = %v, want %v", ok, c.wantOK)
+			}
+			if !ok {
+				return
+			}
+			if dir != c.wantDir {
+				t.Errorf("configDir = %q, want %q", dir, c.wantDir)
+			}
+			if !reflect.DeepEqual(rest, c.wantRest) {
+				t.Errorf("rest = %v, want %v", rest, c.wantRest)
+			}
+		})
+	}
 }
 
 func TestStartupModeMinimizedIsIndependentFromAutostart(t *testing.T) {

@@ -32,6 +32,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -39,6 +40,7 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -111,6 +113,9 @@ func (m startupMode) addURLDirectly() bool {
 }
 
 func main() {
+	if rest, configDir, ok := configSubcommand(os.Args[1:]); ok {
+		os.Exit(runConfigSubcommand(rest, configDir))
+	}
 	configureOpenAtLogin()
 
 	// GC 约束必须在任何大块分配之前设好，越早生效越稳。软上限 + 更低
@@ -127,6 +132,11 @@ func main() {
 	remoteTrustProxy := flag.Bool("remote-trust-proxy", false, "trust X-Forwarded-For/Proto headers for the remote HTTP service (only enable behind a trusted reverse proxy)")
 	autostartSilent := flag.Bool("autostart", false, "legacy OS login autostart flag (initial visibility follows the start-minimized setting)")
 	rpcListen := flag.String("rpc-listen", "", "UI channel listen address (unix:<path> or tcp:<host:port>)")
+	flag.Usage = func() {
+		name := filepath.Base(os.Args[0])
+		fmt.Fprintf(flag.CommandLine.Output(), "用法: %s [选项] [URL...]\n       %s config <命令> [参数...]  管理设置（无需 GUI）\n\n选项:\n", name, name)
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 	startup := startupMode{noGUI: *noGUI, autostart: *autostartSilent}
 
@@ -538,6 +548,63 @@ func main() {
 	// 事件循环已经结束：等收尾真正跑完再返回。
 	requestQuit()
 	<-done
+}
+
+// configSubcommand 识别 `lgdm config ...`（以及 `lgdm -config DIR config ...`），
+// 返回传给配置 CLI 的参数与可选的运行时目录。未命中时 ok=false，按托盘主进程启动。
+func configSubcommand(args []string) (rest []string, configDir string, ok bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "-config" || a == "--config":
+			if i+1 >= len(args) {
+				return nil, "", false
+			}
+			configDir = args[i+1]
+			i++
+		case strings.HasPrefix(a, "-config="):
+			configDir = strings.TrimPrefix(a, "-config=")
+		case strings.HasPrefix(a, "--config="):
+			configDir = strings.TrimPrefix(a, "--config=")
+		case a == "config" || a == "settings":
+			return args[i:], configDir, true
+		default:
+			return nil, "", false
+		}
+	}
+	return nil, "", false
+}
+
+// runConfigSubcommand 把配置子命令转交给同目录的 lgdm-engine 执行：托盘主进程
+// 按架构边界不链接 store/settings，而引擎程序已经承载设置读写逻辑。
+func runConfigSubcommand(rest []string, configDir string) int {
+	// Windows 的 GUI 子系统程序从终端启动时先挂到父控制台，让子进程输出可见。
+	_ = logging.AttachParentConsole()
+	exe, err := enginemgr.ResolveExecutable()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "lgdm config: %v\n", err)
+		return 1
+	}
+	args := []string{"config"}
+	if configDir != "" {
+		args = append(args, "--config", configDir)
+	}
+	if len(rest) > 1 {
+		args = append(args, rest[1:]...)
+	}
+	cmd := exec.Command(exe, args...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return exitErr.ExitCode()
+		}
+		fmt.Fprintf(os.Stderr, "lgdm config: 启动 %s 失败: %v\n", exe, err)
+		return 1
+	}
+	return 0
 }
 
 // syncTrayStatus 用全量任务列表刷新托盘状态（初始启动、删除事件或引擎重启后）。

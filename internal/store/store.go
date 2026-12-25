@@ -2304,6 +2304,8 @@ func (s *Store) LoadSettingsEx() (Settings, bool, error) {
 		Prealloc:           prealloc != 0,
 		TaskSort:           TaskSort(taskSort),
 		ProxyMode:          mode,
+		ProxyURL:           proxyURL,
+		ProxyBypass:        proxyBypass,
 		ProxyAutoConfigURL: proxyPACURL,
 		LimitEnabled:       limitEnabled != 0,
 		DownloadLimitKiB:   downloadLimit,

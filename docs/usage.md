@@ -87,6 +87,57 @@ GUI 主工具栏的「添加 Torrent 任务」按钮可直接多选本地 `.torr
 `lgdm` 是托盘主进程；`lgdm-ui` 与 `lgdm-engine` 是它按需拉起的子进程，通常不需要
 手动启动。
 
+## 命令行配置（无 GUI）
+
+没有图形界面时，可用 `lgdm config` 子命令查看和修改设置页里的全部配置项。CLI 会
+读取 `<config>/engine.json` 发现文件：
+
+- `lgdm` / `lgdm-engine` 正在运行时，CLI 通过本地 RPC 读取并保存设置，修改直接
+  发送到运行中的引擎并立即生效（各配置项自身的生效时机见 `lgdm config keys`，
+  例如 `rpc_transport` 仍在下次打开 UI 时生效）。
+- 引擎未运行、发现文件过期或连接失败时，回退为离线模式，直接读写
+  `<config>/lgdm.sqlite` 的 `settings` 表（以及远程内置用户所在的
+  `auth.sqlite`），此时会在输出提示，修改在下次启动 `lgdm` 时生效。
+
+```sh
+lgdm config --help                         # 查看全部命令
+lgdm config keys                           # 列出全部配置项、类型与说明
+lgdm config list                           # 查看全部当前配置
+lgdm config get default_save_dir max_concurrent bt_port
+lgdm config set default_save_dir=/data/downloads max_concurrent=6
+lgdm config set download_limit_kib 1024 limit_enabled true
+lgdm config set min_chunk_size=8MiB        # 支持 KiB / MiB / GiB 后缀
+lgdm config set proxy_mode=manual proxy_url=http://127.0.0.1:7890
+lgdm config set bt_upnp=false bt_ipv6_mode=ipv4
+lgdm config --json get bt_port             # JSON 输出，便于脚本处理
+lgdm config --config /srv/lgdm list        # 指定运行时目录
+```
+
+常用命令：
+
+| 命令 | 说明 |
+| --- | --- |
+| `list` | 查看全部配置项当前值（`--json` 输出对象） |
+| `get <key>...` | 查看指定配置项；key 支持 snake_case 与 kebab-case |
+| `set <key>=<value>...` | 修改配置项，可一次修改多个；也支持 `set <key> <value>` |
+| `keys` | 列出所有可用配置项、类型、分类与说明 |
+| `reset -y` | 恢复默认设置（内置用户与日志等不受影响） |
+| `export [file]` | 导出配置备份 JSON（与设置页「导出配置」同格式，缺省输出到 stdout） |
+| `import <file>` | 从配置备份 JSON 导入（`-` 表示从 stdin 读取） |
+| `reset-source-profiles` | 清空自适应学习到的源画像 |
+| `oauth-bindings` | 查看远程服务的 OAuth 身份绑定 |
+| `unbind-oauth <provider> <subject>` | 解绑一条 OAuth 身份 |
+
+配置项覆盖设置页的通用、下载、限速、网络、BitTorrent、自适应、远程服务各页签，
+以及远程服务的内置用户（`remote_username` / `remote_password` /
+`remote_user_disabled`，保存在 `auth.sqlite`）。布尔值接受
+`true/false`、`yes/no`、`on/off`、`1/0`；枚举项（代理模式、排序、加密策略等）的
+可选值见 `lgdm config keys`。
+
+`remote_oauth_config` 的 `client_secret` 在查看时默认打码为 `***`，需要查看明文时
+加 `--show-secrets`；`remote_password` 为只写项，读取只显示 `***` 或空串。导出文件
+可能包含敏感凭据，写入时权限固定为 `0600`。
+
 ## 界面功能
 
 ### 新建与编辑任务
@@ -193,6 +244,7 @@ Windows 使用绝对路径，确保从任意工作目录启动的托盘实例和
 | --- | --- |
 | `auth.sqlite` | 远程认证库（内置用户、会话、OAuth 绑定），与任务库分离 |
 | `remote-secret.key` | OAuth `client_secret` 的主密钥（0600）；备份配置目录时需一并带走 |
+| `engine.json` | 运行中引擎的本地 RPC 发现文件（地址、传输协议与本次会话 token，权限 0600）；引擎退出时删除，供 `lgdm config` 实时修改配置 |
 
 环境变量 `LDM_RPC_LISTEN` 可提供与 `-rpc-listen` 相同的 UI 通道设置，命令行参数
 优先。详细协议与调试方式见 [进程间 RPC](../internal/rpc/README.md)。

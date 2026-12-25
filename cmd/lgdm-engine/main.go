@@ -16,6 +16,9 @@
 // LDM_ENGINE_CHILD=1 / LDM_ENGINE_LISTEN / LDM_ENGINE_TOKEN /
 // LDM_ENGINE_TRANSPORT 启动；直接运行会立刻退出，避免误起第二个引擎
 // 实例并发操作同一份 SQLite 数据库。
+//
+// 例外是 `lgdm-engine config ...`：它只作为 `lgdm config` 子命令的内部
+// 实现直接读写设置库，不启动调度器/引擎，也不要求上述子进程环境变量。
 package main
 
 import (
@@ -36,6 +39,7 @@ import (
 
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/appservice"
+	"lgo_download_manager/internal/configcli"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/remoteauth"
 	"lgo_download_manager/internal/remotehttp"
@@ -55,6 +59,10 @@ const (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "config" {
+		os.Exit(configcli.Main(os.Args[2:]))
+	}
+
 	debug.SetMemoryLimit(memoryLimitBytes)
 	debug.SetGCPercent(gcPercent)
 

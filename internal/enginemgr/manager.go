@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"lgo_download_manager/internal/api"
+	"lgo_download_manager/internal/engineinfo"
 	"lgo_download_manager/internal/logging"
 	"lgo_download_manager/internal/rpc"
 	addrpkg "lgo_download_manager/internal/rpc/addr"
@@ -123,6 +124,11 @@ type session struct {
 	done       chan struct{} // 清理结束后关闭
 	finishOnce sync.Once
 	exitErr    error // 仅在 exited 关闭后读取
+
+	// discoveryDir/discoveryToken 用于本次会话的通道发现文件；清理时只在
+	// 文件仍属于本会话 token 的情况下删除，避免误删新会话的文件。
+	discoveryDir   string
+	discoveryToken string
 }
 
 // New 创建引擎管理器。引擎子进程此时尚未拉起，由 Ensure 按需启动。
@@ -807,10 +813,12 @@ func (m *Manager) startLocked(ctx context.Context) error {
 	logging.Printf("enginemgr: started engine pid=%d addr=%s transport=%s", cmd.Process.Pid, addr, m.transport)
 
 	s := &session{
-		cmd:    cmd,
-		stdin:  stdin,
-		exited: make(chan struct{}),
-		done:   make(chan struct{}),
+		cmd:            cmd,
+		stdin:          stdin,
+		exited:         make(chan struct{}),
+		done:           make(chan struct{}),
+		discoveryDir:   m.configDir,
+		discoveryToken: token,
 	}
 	go func() {
 		s.exitErr = cmd.Wait()
@@ -851,6 +859,23 @@ func (m *Manager) startLocked(ctx context.Context) error {
 	m.mu.Lock()
 	m.session = s
 	m.mu.Unlock()
+
+	// 写通道发现文件，供 `lgdm config` 连接运行中的引擎实时读写设置。
+	// 必须在启动 exit 监视线程之前写：若引擎此刻已退出，随后启动的
+	// handleExit → finish 会立即按 token 把它删掉，不会留下过期文件。
+	if m.configDir != "" {
+		info := engineinfo.Info{
+			Version:   engineinfo.Version,
+			Addr:      addr,
+			Token:     token,
+			Transport: m.transport,
+			PID:       cmd.Process.Pid,
+			ConfigDir: m.configDir,
+		}
+		if err := engineinfo.Write(m.configDir, info); err != nil {
+			logging.Printf("enginemgr: write engine discovery file: %v", err)
+		}
+	}
 
 	go m.pumpEvents(pumpCtx, evCh)
 	go func() {
@@ -897,6 +922,9 @@ func (m *Manager) handleExit(s *session) {
 func (s *session) finish(m *Manager) {
 	s.finishOnce.Do(func() {
 		s.closeStdin()
+		if err := engineinfo.RemoveIfToken(s.discoveryDir, s.discoveryToken); err != nil {
+			logging.Printf("enginemgr: remove engine discovery file: %v", err)
+		}
 		if s.cancelPump != nil {
 			s.cancelPump()
 		}
@@ -940,6 +968,12 @@ func (m *Manager) updateSettings(s api.Settings) {
 	if cb != nil {
 		cb(s)
 	}
+}
+
+// ResolveExecutable 返回与托盘程序同目录的独立引擎可执行文件路径。
+// 导出给 `lgdm config` 子命令转交配置 CLI 使用。
+func ResolveExecutable() (string, error) {
+	return resolveEngineExecutable()
 }
 
 // resolveEngineExecutable 返回与托盘程序同目录的独立引擎可执行文件路径。

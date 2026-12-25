@@ -17,6 +17,7 @@ import (
 	"lgo_download_manager/internal/api"
 	"lgo_download_manager/internal/downloaddir"
 	"lgo_download_manager/internal/logging"
+	"lgo_download_manager/internal/protocol"
 	"lgo_download_manager/internal/store"
 )
 
@@ -730,5 +731,36 @@ func TestNormalizeBTNetworkOptions(t *testing.T) {
 	if def.BTEncryption != store.DefaultBTEncryption || !def.BTHTTPTracker || !def.BTUDPTracker ||
 		def.BTIPv6Mode != store.DefaultBTIPv6Mode || !def.BTLocalDiscovery || !def.BTUTP || !def.BTUPnP {
 		t.Fatalf("first-run defaults = %+v", def)
+	}
+}
+
+// TestSaveLoadProxyFields 守住代理地址/绕过列表的持久化往返：曾经
+// LoadSettingsEx 读取了这两列却漏在返回结构里，导致保存后重启即丢失。
+func TestSaveLoadProxyFields(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "state.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer st.Close()
+
+	cur, err := Load(st, false)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cur.ProxyMode = protocol.ProxyModeManual
+	cur.ProxyURL = "http://127.0.0.1:7890"
+	cur.ProxyBypass = "localhost,127.0.0.1"
+	cur.ProxyAutoConfigURL = "http://127.0.0.1/pac"
+	if err := Save(st, cur); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := Load(st, false)
+	if err != nil {
+		t.Fatalf("Load (after save): %v", err)
+	}
+	if got.ProxyMode != protocol.ProxyModeManual || got.ProxyURL != cur.ProxyURL ||
+		got.ProxyBypass != cur.ProxyBypass || got.ProxyAutoConfigURL != cur.ProxyAutoConfigURL {
+		t.Fatalf("proxy round-trip = %v %q %q %q", got.ProxyMode, got.ProxyURL, got.ProxyBypass, got.ProxyAutoConfigURL)
 	}
 }
