@@ -811,6 +811,9 @@ td.col-size, td.col-speed, td.col-eta { font-variant-numeric: tabular-nums; }
 .row > label { color: var(--text-dim); font-size: 13px; padding-top: 6px; }
 .row .desc { margin-top: 4px; color: var(--text-faint); font-size: 12px; }
 .row .control { display: flex; align-items: center; gap: 8px; }
+input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-allowed; }
+.picker-dt.disabled { opacity: .7; }
+.picker-enable:has(.picker-check:disabled) { cursor: not-allowed; }
 .row .control > input[type="text"],
 .row .control > input[type="number"],
 .row .control > input[type="password"],

@@ -167,8 +167,8 @@ type seedEntry struct {
 	// skips 是连续轮空(未入选上传名额)的次数，用于防饿死加权。
 	lastSelected time.Time
 	skips        int
-	// 单任务限速（KiB/s，0=不限速），登记做种时从任务表带入，供带宽
-	// 重算时对该种子单独限速；编辑任务要求先暂停，做种中不会被修改。
+	// 单任务限速（KiB/s，0=不限速），登记做种时从任务表带入；编辑任务
+	// 会同步刷新这里并触发带宽重算，做种过程中修改限速可立即生效。
 	downloadLimitKiB int
 	uploadLimitKiB   int
 }
@@ -1076,6 +1076,10 @@ func (s *Scheduler) startAsync(taskID string, tk *store.Task) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 
+	// 准备阶段可能已有编辑保存（此时 rj.task 尚未赋值），启动前用库里的
+	// 最新可编辑字段刷新快照，避免后续进度事件带出旧值。
+	s.refreshEditableSnapshot(tk)
+
 	// 复用 Start 预留的那个 runningJob（而不是新建一个替换掉它）：
 	// 这样 sess 与 job/cancel 都挂在同一个对象上，Cancel/Delete 无论
 	// 抓到的是哪个阶段的对象都能等到引擎真正退出。
@@ -1528,18 +1532,17 @@ func (s *Scheduler) SetPriority(taskID string, priority int) error {
 	return nil
 }
 
-// EditTask 修改非运行中任务的可编辑参数并发布 updated 事件。
+// EditTask 修改任务的可编辑参数并发布 updated 事件。
 //
-// 运行中/做种中的任务必须先暂停；保存路径与线程数只允许在没有下载
-// 进度时修改，否则已有分片与 .part 文件会失去关联。BT 任务的线程数
-// 保持原值（不走分片调度），镜像源仍按 Add 的规则校验。
+// 运行中与做种中的任务也可以保存编辑，但不会改变当前任务状态，也不会中
+// 断正在进行的传输：保存路径与线程数在任务运行/做种或已有下载进度时锁定，
+// 否则已有分片与 .part 文件会失去关联。BT 任务的线程数保持原值（不走分片
+// 调度），镜像源仍按 Add 的规则校验。运行中任务的优先级与单任务限速会同步
+// 到内存快照，下一次带宽重算即生效。
 func (s *Scheduler) EditTask(taskID string, in EditTaskInput) error {
 	tk, err := s.st.GetTask(taskID)
 	if err != nil {
 		return err
-	}
-	if s.running(taskID) || tk.Status == store.TaskStatus.Seeding {
-		return errors.New("scheduler: pause the task before editing it")
 	}
 	savePath := strings.TrimSpace(in.SavePath)
 	if savePath == "" {
@@ -1552,9 +1555,12 @@ func (s *Scheduler) EditTask(taskID string, in EditTaskInput) error {
 	if IsBittorrentTask(tk) {
 		chunkCount = tk.ChunkCount
 	}
-	if (savePath != tk.SavePath || chunkCount != tk.ChunkCount) &&
-		(tk.Downloaded > 0 || sumInts(tk.ChunkProgress) > 0) {
-		return errors.New("scheduler: cannot change save path or thread count after download has started")
+	structureLocked := s.running(taskID) ||
+		tk.Status == store.TaskStatus.Downloading ||
+		tk.Status == store.TaskStatus.Seeding ||
+		tk.Downloaded > 0 || sumInts(tk.ChunkProgress) > 0
+	if (savePath != tk.SavePath || chunkCount != tk.ChunkCount) && structureLocked {
+		return errors.New("scheduler: cannot change save path or thread count after download has started or while running")
 	}
 	priority := in.Priority
 	if priority < 0 {
@@ -1578,7 +1584,9 @@ func (s *Scheduler) EditTask(taskID string, in EditTaskInput) error {
 	if err != nil {
 		return fmt.Errorf("scheduler: encode auth: %w", err)
 	}
-	if err := s.st.UpdateTaskEditable(taskID, store.TaskEditable{
+	downloadLimit := normalizeTaskLimitKiB(in.DownloadLimitKiB)
+	uploadLimit := normalizeTaskLimitKiB(in.UploadLimitKiB)
+	editable := store.TaskEditable{
 		SavePath:         savePath,
 		ChunkCount:       chunkCount,
 		Priority:         priority,
@@ -1588,15 +1596,73 @@ func (s *Scheduler) EditTask(taskID string, in EditTaskInput) error {
 		ScheduledStartAt: in.ScheduledStartAt,
 		ScheduledStopAt:  in.ScheduledStopAt,
 		Group:            strings.TrimSpace(in.Group),
-		DownloadLimitKiB: normalizeTaskLimitKiB(in.DownloadLimitKiB),
-		UploadLimitKiB:   normalizeTaskLimitKiB(in.UploadLimitKiB),
-	}); err != nil {
+		DownloadLimitKiB: downloadLimit,
+		UploadLimitKiB:   uploadLimit,
+	}
+	if err := s.st.UpdateTaskEditable(taskID, editable); err != nil {
 		return err
 	}
+	s.applyTaskLiveEdits(taskID, editable)
 	if tk2, gerr := s.st.GetTask(taskID); gerr == nil && tk2 != nil {
 		s.publish(Event{Why: "updated", Task: tk2})
 	}
 	return nil
+}
+
+// applyTaskLiveEdits 把编辑后的可编辑字段同步到正在运行的任务快照及做种
+// 句柄，避免后续进度事件又带出旧值，并让优先级与单任务限速无需重启即可
+// 生效；当前任务状态保持不变，路径/线程数在运行中本就被锁定。
+func (s *Scheduler) applyTaskLiveEdits(taskID string, e store.TaskEditable) {
+	s.mu.Lock()
+	rj := s.jobs[taskID]
+	s.mu.Unlock()
+	if rj != nil && rj.task != nil {
+		rj.dirtyMu.Lock()
+		rj.task.Priority = e.Priority
+		rj.task.Mirrors = append([]string(nil), e.Mirrors...)
+		rj.task.BTTrackers = append([]string(nil), e.BTTrackers...)
+		rj.task.AuthData = e.AuthData
+		rj.task.ScheduledStartAt = e.ScheduledStartAt
+		rj.task.ScheduledStopAt = e.ScheduledStopAt
+		rj.task.Group = e.Group
+		rj.task.DownloadLimitKiB = e.DownloadLimitKiB
+		rj.task.UploadLimitKiB = e.UploadLimitKiB
+		rj.dirtyMu.Unlock()
+	}
+	seedChanged := false
+	s.seedsMu.Lock()
+	if entry := s.btSeeds[taskID]; entry != nil {
+		if entry.downloadLimitKiB != e.DownloadLimitKiB || entry.uploadLimitKiB != e.UploadLimitKiB {
+			entry.downloadLimitKiB = e.DownloadLimitKiB
+			entry.uploadLimitKiB = e.UploadLimitKiB
+			seedChanged = true
+		}
+	}
+	s.seedsMu.Unlock()
+	if rj != nil || seedChanged {
+		s.rebalanceBandwidth()
+	}
+}
+
+// refreshEditableSnapshot 用存储中的最新记录刷新准备阶段捕获的任务快照
+// 中的可编辑字段；路径/线程数在运行中被锁定，不改写以匹配引擎已打开的句柄。
+func (s *Scheduler) refreshEditableSnapshot(tk *store.Task) {
+	if s == nil || s.st == nil || tk == nil {
+		return
+	}
+	latest, err := s.st.GetTask(tk.ID)
+	if err != nil || latest == nil {
+		return
+	}
+	tk.Priority = latest.Priority
+	tk.Mirrors = latest.Mirrors
+	tk.BTTrackers = latest.BTTrackers
+	tk.AuthData = latest.AuthData
+	tk.ScheduledStartAt = latest.ScheduledStartAt
+	tk.ScheduledStopAt = latest.ScheduledStopAt
+	tk.Group = latest.Group
+	tk.DownloadLimitKiB = latest.DownloadLimitKiB
+	tk.UploadLimitKiB = latest.UploadLimitKiB
 }
 
 // PauseAll 优雅取消所有正在运行的 job, 并阻塞至每个 job 都已落盘 Paused

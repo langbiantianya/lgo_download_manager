@@ -1519,6 +1519,7 @@ func (s *Scheduler) startBittorrent(taskID string, tk *store.Task, rj *runningJo
 	ctx, cancel := context.WithCancel(context.Background())
 	// 准备阶段的取消(用户点了暂停)必须能立刻中断尚未建好的 BT 客户端。
 	stopPrepare := context.AfterFunc(prepareCtx, cancel)
+	s.refreshEditableSnapshot(tk)
 
 	s.mu.Lock()
 	if _, alive := s.jobs[taskID]; !alive {

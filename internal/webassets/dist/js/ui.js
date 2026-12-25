@@ -115,13 +115,14 @@ const UI = (() => {
         value: value || '',
         defaultValue: spec.defaultValue,
         label: I18n.t(spec.label),
+        disabled: !!spec.disabled,
       });
       input = picker.input;
       input.dataset.key = spec.key;
       const dtControl = el('div', { class: 'control' }, [picker.el]);
       const dtRow = el('div', { class: 'row' }, [el('label', { text: I18n.t(spec.label) }), dtControl]);
       if (spec.hint) dtRow.appendChild(el('div', { class: 'desc', text: I18n.t(spec.hint) }));
-      return { row: dtRow, input: input };
+      return { row: dtRow, input: input, setDisabled: (d) => picker.setDisabled(!!d) };
     }
     if (spec.type === 'checkbox') {
       input = el('input', { type: 'checkbox' });
@@ -130,7 +131,7 @@ const UI = (() => {
       const line = el('label', { class: 'checkline' }, [input, el('span', { text: I18n.t(spec.label) })]);
       const row = el('div', { class: 'row' }, [el('div'), line]);
       if (spec.hint) row.appendChild(el('div', { class: 'desc', text: I18n.t(spec.hint) }));
-      return { row: row, input: input };
+      return { row: row, input: input, setDisabled: (d) => { input.disabled = !!d; } };
     }
 
     if (spec.type === 'select') {
@@ -160,7 +161,7 @@ const UI = (() => {
 
     const row = el('div', { class: 'row' }, [el('label', { text: I18n.t(spec.label) }), control]);
     if (spec.hint) row.appendChild(el('div', { class: 'desc', text: I18n.t(spec.hint) }));
-    return { row: row, input: input };
+    return { row: row, input: input, setDisabled: (d) => { input.disabled = !!d; } };
   }
 
   // ------------------------------------------------------------ 格式化

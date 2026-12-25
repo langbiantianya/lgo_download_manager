@@ -4339,14 +4339,38 @@ func (msgs Messages) TaskAuthInsecureTLSLabel() string {
 	return Catalog.Format(msgs.locale, "taskAuthInsecureTLSLabel", nil)
 }
 
-// EditTaskLockedHint says "已有下载进度，保存路径与线程数不可修改"
+// EditTaskLockedHint says "任务运行中或已有下载进度，保存路径与线程数不可修改"
 // in the language the app shows.
 func EditTaskLockedHint() string { return In(i18n.Locale()).EditTaskLockedHint() }
 
-// EditTaskLockedHint says "已有下载进度，保存路径与线程数不可修改"
+// EditTaskLockedHint says "任务运行中或已有下载进度，保存路径与线程数不可修改"
 // in the language of msgs.
 func (msgs Messages) EditTaskLockedHint() string {
 	return Catalog.Format(msgs.locale, "editTaskLockedHint", nil)
+}
+
+// EditTaskScheduleStartLockedHint says "当前状态下不支持定时开始（仅等待中或暂停的任务可用）"
+// in the language the app shows.
+func EditTaskScheduleStartLockedHint() string {
+	return In(i18n.Locale()).EditTaskScheduleStartLockedHint()
+}
+
+// EditTaskScheduleStartLockedHint says "当前状态下不支持定时开始（仅等待中或暂停的任务可用）"
+// in the language of msgs.
+func (msgs Messages) EditTaskScheduleStartLockedHint() string {
+	return Catalog.Format(msgs.locale, "editTaskScheduleStartLockedHint", nil)
+}
+
+// EditTaskScheduleStopLockedHint says "当前状态下不支持定时暂停（仅等待中、下载中、暂停中或做种中的任务可用）"
+// in the language the app shows.
+func EditTaskScheduleStopLockedHint() string {
+	return In(i18n.Locale()).EditTaskScheduleStopLockedHint()
+}
+
+// EditTaskScheduleStopLockedHint says "当前状态下不支持定时暂停（仅等待中、下载中、暂停中或做种中的任务可用）"
+// in the language of msgs.
+func (msgs Messages) EditTaskScheduleStopLockedHint() string {
+	return Catalog.Format(msgs.locale, "editTaskScheduleStopLockedHint", nil)
 }
 
 // EditTaskEmptyPath says "保存路径不能为空"
@@ -4357,16 +4381,6 @@ func EditTaskEmptyPath() string { return In(i18n.Locale()).EditTaskEmptyPath() }
 // in the language of msgs.
 func (msgs Messages) EditTaskEmptyPath() string {
 	return Catalog.Format(msgs.locale, "editTaskEmptyPath", nil)
-}
-
-// EditTaskRunningError says "请先暂停任务再编辑"
-// in the language the app shows.
-func EditTaskRunningError() string { return In(i18n.Locale()).EditTaskRunningError() }
-
-// EditTaskRunningError says "请先暂停任务再编辑"
-// in the language of msgs.
-func (msgs Messages) EditTaskRunningError() string {
-	return Catalog.Format(msgs.locale, "editTaskRunningError", nil)
 }
 
 // MainToolbarClearSearch says "清除搜索"

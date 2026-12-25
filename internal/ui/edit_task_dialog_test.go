@@ -225,7 +225,7 @@ func TestEditTaskFormSubmit(t *testing.T) {
 	}
 }
 
-func TestEditTaskFormRejectsRunningTask(t *testing.T) {
+func TestEditTaskFormSubmitRunningTaskKeepsStatus(t *testing.T) {
 	setTestLocale(t, "en")
 	oldWin := globalWin
 	t.Cleanup(func() { globalWin = oldWin })
@@ -237,12 +237,116 @@ func TestEditTaskFormRejectsRunningTask(t *testing.T) {
 		Status: api.StatusDownloading, Protocol: "https", ChunkCount: 2,
 	}
 	f := newEditTaskForm(nil, task, svc)
+	if !f.lockedPath {
+		t.Fatal("下载中的任务应锁定保存路径/线程数")
+	}
+	if f.scheduleStartEnabled || !f.scheduleStopEnabled {
+		t.Fatalf("下载中任务定时能力 = start:%v stop:%v, want false/true",
+			f.scheduleStartEnabled, f.scheduleStopEnabled)
+	}
+	f.group.Set("Running")
+	f.downloadLimit.Set("64")
+	done := make(chan struct{})
+	f.post = func(fn func()) {
+		fn()
+		close(done)
+	}
 	f.submit()
-	if len(svc.params) != 0 {
-		t.Fatalf("运行中的任务不应发起 EditTask: %+v", svc.params)
+	var got api.EditTaskParams
+	select {
+	case got = <-svc.gotCall:
+	case <-time.After(2 * time.Second):
+		t.Fatal("运行中的任务也应允许保存编辑")
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("提交回调没有完成")
+	}
+	if got.ID != "t1" || got.SavePath != "/tmp/a.bin" || got.ChunkCount != 2 || got.Group != "Running" || got.DownloadLimitKiB != 64 {
+		t.Fatalf("运行中任务提交参数 = %+v", got)
 	}
 	if f.submitLatch.Load() || f.submitting.Peek() {
-		t.Fatal("拒绝提交后应释放提交状态")
+		t.Fatal("提交完成后应释放提交状态")
+	}
+}
+
+func TestEditTaskCapabilitiesByStatus(t *testing.T) {
+	cases := []struct {
+		name         string
+		task         *api.Task
+		locked       bool
+		startEnabled bool
+		stopEnabled  bool
+	}{
+		{
+			name:   "pending",
+			task:   &api.Task{Status: api.StatusPending, ChunkCount: 2},
+			locked: false, startEnabled: true, stopEnabled: true,
+		},
+		{
+			name:   "downloading",
+			task:   &api.Task{Status: api.StatusDownloading, ChunkCount: 2},
+			locked: true, startEnabled: false, stopEnabled: true,
+		},
+		{
+			name:   "paused",
+			task:   &api.Task{Status: api.StatusPaused, ChunkCount: 2},
+			locked: false, startEnabled: true, stopEnabled: true,
+		},
+		{
+			name:   "seeding",
+			task:   &api.Task{Status: api.StatusSeeding, ChunkCount: 2},
+			locked: true, startEnabled: false, stopEnabled: true,
+		},
+		{
+			name:   "completed",
+			task:   &api.Task{Status: api.StatusCompleted, ChunkCount: 2, Downloaded: 10},
+			locked: true, startEnabled: false, stopEnabled: false,
+		},
+		{
+			name:   "failed",
+			task:   &api.Task{Status: api.StatusFailed, ChunkCount: 2},
+			locked: false, startEnabled: false, stopEnabled: false,
+		},
+		{
+			name:   "filelost",
+			task:   &api.Task{Status: api.StatusFileLost, ChunkCount: 2, Downloaded: 10},
+			locked: true, startEnabled: false, stopEnabled: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newEditTaskForm(nil, tc.task, nopClient{})
+			if f.lockedPath != tc.locked {
+				t.Fatalf("lockedPath = %v, want %v", f.lockedPath, tc.locked)
+			}
+			if f.scheduleStartEnabled != tc.startEnabled || f.scheduleStopEnabled != tc.stopEnabled {
+				t.Fatalf("schedule = start:%v stop:%v, want %v/%v",
+					f.scheduleStartEnabled, f.scheduleStopEnabled, tc.startEnabled, tc.stopEnabled)
+			}
+			tt := ui.NewTester(func() { ui.View(f.view) }, 640, 620)
+			tt.Frame()
+		})
+	}
+}
+
+func TestParseEditTaskSchedulePreservesUnchangedOriginal(t *testing.T) {
+	now := time.Now().Truncate(time.Minute)
+	pastStart := now.Add(-2 * time.Hour)
+	pastStop := now.Add(-time.Hour)
+	task := &api.Task{ScheduledStartAt: pastStart, ScheduledStopAt: pastStop}
+	start, stop, err := parseEditTaskSchedule(task,
+		formatTaskSchedule(pastStart), formatTaskSchedule(pastStop), now)
+	if err != nil {
+		t.Fatalf("未改动的存量定时不应阻断保存: %v", err)
+	}
+	if !start.Equal(pastStart) || !stop.Equal(pastStop) {
+		t.Fatalf("原定时未保留: %v / %v", start, stop)
+	}
+	if _, _, err := parseEditTaskSchedule(task,
+		formatTaskSchedule(now.Add(-3*time.Hour)), formatTaskSchedule(pastStop), now); err == nil {
+		t.Fatal("改动后的过期定时开始应报错")
 	}
 }
 

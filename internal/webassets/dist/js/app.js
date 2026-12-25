@@ -1312,7 +1312,11 @@ const App = (() => {
   // getSettings 返回当前缓存的设置快照，供任务对话框读默认保存目录等项。
   function getSettings() { return settings; }
 
-  return { boot, setLanguage, onTaskChanged, onSettingsChanged, getSettings, loadTasks, getTask };
+  // isPreparing 供任务编辑对话框判断 Pending 任务是否处于准备阶段（需要锁定
+  // 保存路径与线程数，与桌面端 IsPreparing 判定一致）。
+  function isPreparing(id) { return preparing[id] === true; }
+
+  return { boot, setLanguage, onTaskChanged, onSettingsChanged, getSettings, loadTasks, getTask, isPreparing };
 })();
 
 document.addEventListener('DOMContentLoaded', () => {

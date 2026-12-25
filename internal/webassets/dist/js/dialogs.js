@@ -10,8 +10,9 @@
      - URL 变化后延迟 400ms 自动探测大小；批量（多链接）时不探测；
      - BT 源解析出文件清单供勾选；
      - 重复任务与同名文件冲突时给出「跳过 / 续传 / 覆盖」等选择；
-     - 已有下载进度时锁定保存路径与线程数；
-     - 定时时间必须晚于当前时间，暂停时间必须晚于开始时间；
+     - 运行中、做种中或已有下载进度时锁定保存路径与线程数；
+     - 按任务状态启用/禁用定时开始与定时暂停；运行中保存编辑不改任务状态；
+     - 改动后的定时时间必须晚于当前时间，暂停时间必须晚于开始时间；
    ===================================================================== */
 
 const TaskDialog = (() => {
@@ -110,6 +111,7 @@ const TaskDialog = (() => {
   let mode = 'add';
   let current = null;
   const inputs = {};
+  const controls = {};
 
   // probeTimer 是 URL 变化后等待多久才真正发起探测的定时器；probeSeq 给
   // 每次探测编号，只有最后一次探测的结果会被采纳（慢响应不能覆盖新值）。
@@ -233,28 +235,34 @@ const TaskDialog = (() => {
   }
 
   // buildSchedule 解析定时字段并做与桌面端 parseTaskScheduleFields 相同
-  // 的校验：非空时间必须晚于当前时间，暂停时间必须晚于开始时间。
-  function buildSchedule(v) {
+  // 的校验：改动后的非空时间必须晚于当前时间，暂停时间必须晚于开始时间。
+  // 编辑任务时，未改动的原计划直接沿用原值（窗口打开后原计划刚好过期也
+  // 不会阻断其它字段保存；被状态禁用而原样提交的计划同样不受影响）。
+  function buildSchedule(v, task) {
     const out = {};
     const now = Date.now();
     const start = String(v.scheduled_start_at || '').trim();
     const stop = String(v.scheduled_stop_at || '').trim();
+    const origStart = task ? UI.fmtLocalInput(task.scheduled_start_at) : '';
+    const origStop = task ? UI.fmtLocalInput(task.scheduled_stop_at) : '';
+    const startChanged = start !== origStart;
+    const stopChanged = stop !== origStop;
     let startAt = null;
     let stopAt = null;
     if (start) {
-      startAt = UI.parseLocalInput(start);
+      startAt = startChanged ? UI.parseLocalInput(start) : (task && task.scheduled_start_at);
       if (!startAt) throw new Error(I18n.t('taskScheduleInvalidFormat'));
-      if (new Date(startAt).getTime() <= now) throw new Error(I18n.t('taskScheduleStartPast'));
-      out.scheduled_start_at = startAt;
+      if (startChanged && new Date(startAt).getTime() <= now) throw new Error(I18n.t('taskScheduleStartPast'));
+      out.scheduled_start_at = startChanged ? startAt : task.scheduled_start_at;
     }
     if (stop) {
-      stopAt = UI.parseLocalInput(stop);
+      stopAt = stopChanged ? UI.parseLocalInput(stop) : (task && task.scheduled_stop_at);
       if (!stopAt) throw new Error(I18n.t('taskScheduleInvalidFormat'));
-      if (new Date(stopAt).getTime() <= now) throw new Error(I18n.t('taskScheduleStopPast'));
+      if (stopChanged && new Date(stopAt).getTime() <= now) throw new Error(I18n.t('taskScheduleStopPast'));
       if (startAt && new Date(stopAt).getTime() <= new Date(startAt).getTime()) {
         throw new Error(I18n.t('taskScheduleStopBeforeStart'));
       }
-      out.scheduled_stop_at = stopAt;
+      out.scheduled_stop_at = stopChanged ? stopAt : task.scheduled_stop_at;
     }
     return out;
   }
@@ -273,6 +281,7 @@ const TaskDialog = (() => {
     UI.clear(fieldsHost);
     UI.clear(footHost);
     Object.keys(inputs).forEach((k) => delete inputs[k]);
+    Object.keys(controls).forEach((k) => delete controls[k]);
     Object.keys(rows).forEach((k) => delete rows[k]);
     btPreview = null;
     sizeText = null;
@@ -288,6 +297,7 @@ const TaskDialog = (() => {
     basic.forEach((spec) => {
       const built = buildField(spec, readTaskValue(task, spec.key));
       inputs[spec.key] = built.input;
+      controls[spec.key] = built.setDisabled;
       rows[spec.key] = built.row;
       basicBox.appendChild(built.row);
     });
@@ -305,6 +315,7 @@ const TaskDialog = (() => {
     auth.forEach((spec) => {
       const built = buildField(spec, readTaskValue(task, spec.key));
       inputs[spec.key] = built.input;
+      controls[spec.key] = built.setDisabled;
       rows[spec.key] = built.row;
       authBox.appendChild(built.row);
     });
@@ -627,10 +638,17 @@ const TaskDialog = (() => {
     return chosen;
   }
 
-  // taskEditLocked 报告任务是否已有下载进度：有了就不能改保存路径与线程数
-  // （与桌面端 taskEditLocked 同一套判定）。
+  // taskEditLocked 报告保存路径/线程数是否锁定：任务运行、准备中、做种中
+  // 或已有下载进度时不可修改（与桌面端 taskEditLocked 同一套判定）。
+  function taskIsPreparing(task) {
+    if (!task || task.status !== 'Pending') return false;
+    return typeof App !== 'undefined' && App && typeof App.isPreparing === 'function' && !!App.isPreparing(task.id);
+  }
+
   function taskEditLocked(task) {
     if (!task) return false;
+    if (task.status === 'Downloading' || task.status === 'Seeding') return true;
+    if (taskIsPreparing(task)) return true;
     if (task.downloaded > 0) return true;
     const chunks = task.chunk_progress || [];
     for (let i = 0; i < chunks.length; i++) {
@@ -639,12 +657,55 @@ const TaskDialog = (() => {
     return false;
   }
 
+  // scheduleStartAllowed / scheduleStopAllowed 与桌面端同一套状态判定：
+  // 定时开始只对等待中/暂停任务生效；定时暂停对等待中、下载中、暂停中与
+  // 做种中任务有实际语义。
+  function scheduleStartAllowed(task) {
+    const st = task && task.status;
+    return st === 'Pending' || st === 'Paused';
+  }
+
+  function scheduleStopAllowed(task) {
+    const st = task && task.status;
+    return st === 'Pending' || st === 'Downloading' || st === 'Paused' || st === 'Seeding';
+  }
+
+  // setFieldDisabled 切换字段控件可用状态，并按需显示状态说明。
+  function setFieldDisabled(key, disabled, hintKey) {
+    if (controls[key]) controls[key](disabled);
+    const row = rows[key];
+    if (!row) return;
+    let hint = row.querySelector('.edit-disabled-hint');
+    if (disabled && hintKey) {
+      if (!hint) {
+        hint = UI.el('div', { class: 'desc edit-disabled-hint' });
+        row.appendChild(hint);
+      }
+      hint.textContent = I18n.t(hintKey);
+    } else if (hint) {
+      hint.parentNode.removeChild(hint);
+    }
+  }
+
+  // applyEditCapabilities 按任务状态动态启用/禁用编辑项；禁用项保持原值，
+  // 保存时不会改动对应字段，也不会影响任务当前状态。
+  function applyEditCapabilities(task) {
+    const locked = taskEditLocked(task);
+    setFieldDisabled('save_path', locked);
+    setFieldDisabled('chunk_count', locked);
+    setFieldDisabled('scheduled_start_at', !scheduleStartAllowed(task), 'editTaskScheduleStartLockedHint');
+    setFieldDisabled('scheduled_stop_at', !scheduleStopAllowed(task), 'editTaskScheduleStopLockedHint');
+    if (locked) {
+      fieldsHost.appendChild(UI.el('div', { class: 'desc', text: I18n.t('editTaskLockedHint') }));
+    }
+  }
+
   // submit 提交表单。
   //
   // 新建：支持一次填多个链接（批量添加），逐条建任务；「立即开始下载」勾
   // 选且没有定时开始时才创建后立刻开始下载（桌面端同一套规则）。
-  // 编辑：运行中的任务不允许保存；已有进度时保存路径与线程数被锁定，
-  // 提交时按原值带回。
+  // 编辑：运行中的任务也能保存可编辑字段，但不会改变任务当前状态；不可
+  // 编辑项已按状态禁用并按原值带回。
   async function submit(action) {
     const v = readValues();
 
@@ -724,10 +785,6 @@ const TaskDialog = (() => {
 
     // ---- 编辑 ----
     const task = current || {};
-    if (task.status === 'Downloading' || task.status === 'Seeding') {
-      UI.toast(I18n.t('editTaskRunningError'), 'bad');
-      return;
-    }
     const savePath = String(v.save_path || '').trim();
     if (!savePath) {
       UI.toast(I18n.t('editTaskEmptyPath'), 'bad');
@@ -744,7 +801,7 @@ const TaskDialog = (() => {
     }
     let schedule;
     try {
-      schedule = buildSchedule(v);
+      schedule = buildSchedule(v, task);
     } catch (e) {
       UI.toast(e.message, 'bad');
       return;
@@ -785,14 +842,7 @@ const TaskDialog = (() => {
       ? I18n.t('addTaskWindowTitle')
       : I18n.t('editTaskTitle');
     renderFields();
-
-    // 已有下载进度时锁定保存路径与线程数（桌面端 lockedPath 的同一套
-    // 判定），并给出提示。
-    if (mode === 'edit' && taskEditLocked(task)) {
-      if (inputs.save_path) inputs.save_path.disabled = true;
-      if (inputs.chunk_count) inputs.chunk_count.disabled = true;
-      fieldsHost.appendChild(UI.el('div', { class: 'desc', text: I18n.t('editTaskLockedHint') }));
-    }
+    if (mode === 'edit') applyEditCapabilities(current || {});
 
     if (prefill && prefill.url && inputs.url) {
       inputs.url.value = prefill.url;

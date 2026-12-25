@@ -450,6 +450,91 @@ test('TaskDialog 编辑：已有定时回填选择器，取消启用后提交不
   assert.equal(r.hasStartKey, false);
 });
 
+test('TaskDialog 编辑：按任务状态动态禁用字段，运行中/做种中也能保存且不改状态', async () => {
+  await resetPage();
+  const inspect = (status, extra) => cdp.eval(`(async () => {
+    const task = Object.assign({
+      id: 't-${status}', url: 'https://example.com/a.bin', save_path: '/tmp/a.bin',
+      status: ${JSON.stringify(status)}, protocol: 'https', chunk_count: 2, priority: 0,
+    }, ${JSON.stringify(extra || {})});
+    const openPromise = TaskDialog.open('edit', task, null);
+    const pathEl = document.querySelector('input[data-key="save_path"]');
+    const threadsEl = document.querySelector('input[data-key="chunk_count"]');
+    const startCheck = document.querySelector('input[data-key="scheduled_start_at"]')
+      .closest('.picker-dt').querySelector('.picker-check');
+    const stopCheck = document.querySelector('input[data-key="scheduled_stop_at"]')
+      .closest('.picker-dt').querySelector('.picker-check');
+    const startRow = startCheck.closest('.row');
+    const stopRow = stopCheck.closest('.row');
+    const hint = (row) => {
+      const el = row.querySelector('.edit-disabled-hint');
+      return el ? el.textContent : '';
+    };
+    const result = {
+      pathDisabled: pathEl.disabled,
+      threadsDisabled: threadsEl.disabled,
+      startDisabled: startCheck.disabled,
+      stopDisabled: stopCheck.disabled,
+      startHint: hint(startRow),
+      stopHint: hint(stopRow),
+      lockedHint: !!document.querySelector('#task-fields > .desc'),
+    };
+    if (${JSON.stringify(status)} === 'Downloading') {
+      document.querySelector('input[data-key="group"]').value = 'Running';
+      document.querySelector('input[data-key="upload_limit_kib"]').value = '64';
+      window.__apiCalls.length = 0;
+      document.querySelector('#dlg-task button[value="edit"]').click();
+      await openPromise;
+      const call = window.__apiCalls.find((c) => c.method === 'edit_task');
+      result.payload = call ? call.payload : null;
+      result.closed = !document.getElementById('dlg-task').open;
+    } else {
+      document.getElementById('dlg-task').close();
+      await openPromise;
+    }
+    return result;
+  })()`);
+
+  const downloading = await inspect('Downloading', {});
+  assert.equal(downloading.pathDisabled, true);
+  assert.equal(downloading.threadsDisabled, true);
+  assert.equal(downloading.startDisabled, true);
+  assert.equal(downloading.stopDisabled, false);
+  assert.ok(downloading.startHint.length > 0);
+  assert.equal(downloading.lockedHint, true);
+  assert.ok(downloading.payload);
+  assert.equal(downloading.payload.id, 't-Downloading');
+  assert.equal(downloading.payload.save_path, '/tmp/a.bin');
+  assert.equal(downloading.payload.chunk_count, 2);
+  assert.equal(downloading.payload.group, 'Running');
+  assert.equal(downloading.payload.upload_limit_kib, 64);
+  assert.equal(Object.prototype.hasOwnProperty.call(downloading.payload, 'status'), false);
+  assert.equal(downloading.closed, true);
+
+  const seeding = await inspect('Seeding', { downloaded: 100, chunk_progress: [100, 0] });
+  assert.equal(seeding.pathDisabled, true);
+  assert.equal(seeding.startDisabled, true);
+  assert.equal(seeding.stopDisabled, false);
+
+  const paused = await inspect('Paused', {});
+  assert.equal(paused.pathDisabled, false);
+  assert.equal(paused.startDisabled, false);
+  assert.equal(paused.stopDisabled, false);
+  assert.equal(paused.lockedHint, false);
+
+  const pausedProgress = await inspect('Paused', { downloaded: 10, chunk_progress: [10, 0] });
+  assert.equal(pausedProgress.pathDisabled, true);
+  assert.equal(pausedProgress.threadsDisabled, true);
+
+  const completed = await inspect('Completed', { downloaded: 100, chunk_progress: [100, 100] });
+  assert.equal(completed.pathDisabled, true);
+  assert.equal(completed.startDisabled, true);
+  assert.equal(completed.stopDisabled, true);
+  assert.ok(completed.stopHint.length > 0);
+
+  await resetPage();
+});
+
 test('createHour：整点小时弹层选择即回调，end_hour=24 归一为 00:00', async () => {
   await resetPage();
   const r = await cdp.eval(`(() => {

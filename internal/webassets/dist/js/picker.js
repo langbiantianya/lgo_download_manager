@@ -403,17 +403,19 @@ const Picker = (() => {
   // --------------------------------------------------------- 公开组件
 
   // createDateTime 创建日期+时间选择器。
-  // opts: { value: "YYYY-MM-DD HH:MM"|"", defaultValue?: () => string, label?: string }
-  // 返回 { el, input, getValue, setValue, refresh }：input 为隐藏 input。
+  // opts: { value: "YYYY-MM-DD HH:MM"|"", defaultValue?: () => string, label?: string, disabled?: boolean }
+  // 返回 { el, input, getValue, setValue, refresh, setDisabled }：input 为隐藏 input。
   function createDateTime(opts) {
     const options = opts || {};
     let value = parseLocalDateTime(options.value) || defaultLocal();
     let enabled = !!parseLocalDateTime(options.value);
+    let disabled = !!options.disabled;
 
     const hidden = UI.el('input', { type: 'hidden', class: 'picker-hidden' });
     const check = UI.el('input', { type: 'checkbox', class: 'picker-check' });
     check.checked = enabled;
     check.addEventListener('change', () => {
+      if (disabled) return;
       enabled = check.checked;
       if (enabled && value.getTime() <= Date.now()) {
         value = parseLocalDateTime(resolveDefault()) || defaultLocal();
@@ -429,7 +431,7 @@ const Picker = (() => {
     const dateBtn = UI.el('button', {
       type: 'button', class: 'picker-btn picker-date-btn',
       onclick: () => {
-        if (!enabled) return;
+        if (disabled || !enabled) return;
         const cal = showPop(dateBtn, (panel) => {
           const api = buildCalendar(panel, {
             getDate: () => value,
@@ -445,7 +447,7 @@ const Picker = (() => {
     const timeBtn = UI.el('button', {
       type: 'button', class: 'picker-btn picker-time-btn',
       onclick: () => {
-        if (!enabled) return;
+        if (disabled || !enabled) return;
         showPop(timeBtn, (panel) => {
           buildTimePanel(panel, {
             hourOnly: false,
@@ -470,9 +472,10 @@ const Picker = (() => {
 
     function refresh() {
       check.checked = enabled;
-      dateBtn.disabled = !enabled;
-      timeBtn.disabled = !enabled;
-      root.classList.toggle('disabled', !enabled);
+      check.disabled = disabled;
+      dateBtn.disabled = disabled || !enabled;
+      timeBtn.disabled = disabled || !enabled;
+      root.classList.toggle('disabled', disabled || !enabled);
       dateText.textContent = formatDate(value);
       timeText.textContent = formatTime(value);
       hidden.value = enabled ? formatLocalDateTime(value) : '';
@@ -495,6 +498,10 @@ const Picker = (() => {
         const parsed = parseLocalDateTime(raw);
         if (parsed) value = parsed;
         enabled = !!parsed;
+        refresh();
+      },
+      setDisabled(d) {
+        disabled = !!d;
         refresh();
       },
       refresh,

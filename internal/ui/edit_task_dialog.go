@@ -34,6 +34,9 @@ type editTaskForm struct {
 	isBT       bool
 	lockedPath bool
 
+	scheduleStartEnabled bool
+	scheduleStopEnabled  bool
+
 	savePath      *ui.Signal[string]
 	threads       *ui.Signal[string]
 	priority      *ui.Signal[string]
@@ -61,10 +64,14 @@ type editTaskForm struct {
 	post func(func())
 }
 
-// taskEditLocked 报告是否已有下载进度，从而不能再修改保存路径/线程数。
+// taskEditLocked 报告保存路径/线程数是否锁定：任务正在运行、做种中或已有
+// 下载进度时不允许修改，否则已有分片与 .part 文件会失去关联。
 func taskEditLocked(t *api.Task) bool {
 	if t == nil {
 		return false
+	}
+	if t.Status == api.StatusDownloading || t.Status == api.StatusSeeding {
+		return true
 	}
 	if t.Downloaded > 0 {
 		return true
@@ -75,6 +82,23 @@ func taskEditLocked(t *api.Task) bool {
 		}
 	}
 	return false
+}
+
+// taskEditScheduleStartAllowed 报告该状态下是否支持设置定时开始：与调度器
+// 一致，只有等待中与暂停任务会响应定时开始。
+func taskEditScheduleStartAllowed(status api.Status) bool {
+	return status == api.StatusPending || status == api.StatusPaused
+}
+
+// taskEditScheduleStopAllowed 报告该状态下是否支持设置定时暂停：激活中或
+// 等待/暂停（可被定时开始拉起）的任务有实际语义。
+func taskEditScheduleStopAllowed(status api.Status) bool {
+	switch status {
+	case api.StatusPending, api.StatusDownloading, api.StatusPaused, api.StatusSeeding:
+		return true
+	default:
+		return false
+	}
 }
 
 // taskPriorityLabel 把 0/1/2 映射为当前语言的优先级标签。
@@ -146,7 +170,8 @@ func decodeTaskAuth(blob string) api.AuthOptions {
 }
 
 // buildEditTaskParams 把表单输入组装成 EditTask 参数。保留任务原有认证
-// 中的其它字段，覆盖界面上可改的 UA/Cookies/认证头/TLS 选项。
+// 中的其它字段，覆盖界面上可改的 UA/Cookies/认证头/TLS 选项；未改动的
+// 原定时计划直接沿用，避免存量计划导致无法保存其它修改。
 func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors, trackers, ua, cookies, username, password, referer, headers, scheduleStart, scheduleStop, group, downloadLimit, uploadLimit string, insecure bool) (api.EditTaskParams, error) {
 	if t == nil {
 		return api.EditTaskParams{}, errors.New("ui: nil task")
@@ -172,7 +197,7 @@ func buildEditTaskParams(t *api.Task, savePath, threads, priorityLabel, mirrors,
 	if isBT {
 		trackerList = parseTrackerURLs(trackers)
 	}
-	startAt, stopAt, err := parseTaskScheduleFields(scheduleStart, scheduleStop, time.Now())
+	startAt, stopAt, err := parseEditTaskSchedule(t, scheduleStart, scheduleStop, time.Now())
 	if err != nil {
 		return api.EditTaskParams{}, err
 	}
@@ -222,34 +247,46 @@ func newEditTaskForm(parent *mygo.Window, t *api.Task, svc rpc.Client) *editTask
 	if !t.ScheduledStartAt.IsZero() {
 		stopFallback = t.ScheduledStartAt.Local().Add(time.Hour)
 	}
+	scheduleStart := newTaskScheduleInput(t.ScheduledStartAt, now.Add(time.Hour))
+	scheduleStop := newTaskScheduleInput(t.ScheduledStopAt, stopFallback)
+	startEnabled := taskEditScheduleStartAllowed(t.Status)
+	stopEnabled := taskEditScheduleStopAllowed(t.Status)
+	scheduleStart.setDisabled(!startEnabled)
+	scheduleStop.setDisabled(!stopEnabled)
+	lockedPath := taskEditLocked(t)
+	if !lockedPath && t.Status == api.StatusPending && svc != nil && svc.IsPreparing(t.ID) {
+		lockedPath = true
+	}
 	return &editTaskForm{
-		parent:        parent,
-		svc:           svc,
-		task:          t,
-		isBT:          isBT,
-		lockedPath:    taskEditLocked(t),
-		savePath:      ui.NewSignal(t.SavePath),
-		threads:       ui.NewSignal(strconv.Itoa(t.ChunkCount)),
-		priority:      ui.NewSignal(taskPriorityLabel(t.Priority)),
-		scheduleStart: newTaskScheduleInput(t.ScheduledStartAt, now.Add(time.Hour)),
-		scheduleStop:  newTaskScheduleInput(t.ScheduledStopAt, stopFallback),
-		group:         ui.NewSignal(t.Group),
-		downloadLimit: ui.NewSignal(strconv.Itoa(t.DownloadLimitKiB)),
-		uploadLimit:   ui.NewSignal(strconv.Itoa(t.UploadLimitKiB)),
-		mirrors:       ui.NewSignal(strings.Join(t.Mirrors, "\n")),
-		trackers:      ui.NewSignal(strings.Join(t.BTTrackers, "\n")),
-		userAgent:     ui.NewSignal(auth.UserAgent),
-		cookies:       ui.NewSignal(auth.Cookies),
-		username:      ui.NewSignal(auth.Username),
-		password:      ui.NewSignal(auth.Password),
-		referer:       ui.NewSignal(auth.Referer),
-		headers:       ui.NewSignal(auth.Headers),
-		insecure:      ui.NewSignal(auth.InsecureSkipVerify),
-		showThreads:   ui.NewSignal(!isBT),
-		showMirrors:   ui.NewSignal(!isBT),
-		showTrackers:  ui.NewSignal(isBT),
-		submitting:    ui.NewSignal(false),
-		post:          postMain,
+		parent:               parent,
+		svc:                  svc,
+		task:                 t,
+		isBT:                 isBT,
+		lockedPath:           lockedPath,
+		scheduleStartEnabled: startEnabled,
+		scheduleStopEnabled:  stopEnabled,
+		savePath:             ui.NewSignal(t.SavePath),
+		threads:              ui.NewSignal(strconv.Itoa(t.ChunkCount)),
+		priority:             ui.NewSignal(taskPriorityLabel(t.Priority)),
+		scheduleStart:        scheduleStart,
+		scheduleStop:         scheduleStop,
+		group:                ui.NewSignal(t.Group),
+		downloadLimit:        ui.NewSignal(strconv.Itoa(t.DownloadLimitKiB)),
+		uploadLimit:          ui.NewSignal(strconv.Itoa(t.UploadLimitKiB)),
+		mirrors:              ui.NewSignal(strings.Join(t.Mirrors, "\n")),
+		trackers:             ui.NewSignal(strings.Join(t.BTTrackers, "\n")),
+		userAgent:            ui.NewSignal(auth.UserAgent),
+		cookies:              ui.NewSignal(auth.Cookies),
+		username:             ui.NewSignal(auth.Username),
+		password:             ui.NewSignal(auth.Password),
+		referer:              ui.NewSignal(auth.Referer),
+		headers:              ui.NewSignal(auth.Headers),
+		insecure:             ui.NewSignal(auth.InsecureSkipVerify),
+		showThreads:          ui.NewSignal(!isBT),
+		showMirrors:          ui.NewSignal(!isBT),
+		showTrackers:         ui.NewSignal(isBT),
+		submitting:           ui.NewSignal(false),
+		post:                 postMain,
 	}
 }
 
@@ -299,9 +336,19 @@ func (f *editTaskForm) view() {
 
 					ui.Field(locales.AddTaskScheduleStartLabel(), func() {
 						f.scheduleStart.view()
-					}).Description(func() string { return locales.AddTaskSchedulePickerHint() })
+					}).Description(func() string {
+						if !f.scheduleStartEnabled {
+							return locales.EditTaskScheduleStartLockedHint()
+						}
+						return locales.AddTaskSchedulePickerHint()
+					})
 					ui.Field(locales.AddTaskScheduleStopLabel(), func() {
 						f.scheduleStop.view()
+					}).Description(func() string {
+						if !f.scheduleStopEnabled {
+							return locales.EditTaskScheduleStopLockedHint()
+						}
+						return ""
 					})
 					ui.Field(locales.AddTaskGroupLabel(), func() {
 						ui.TextInput(f.group).
@@ -408,11 +455,6 @@ func (f *editTaskForm) browse() {
 
 func (f *editTaskForm) submit() {
 	if !f.submitLatch.CompareAndSwap(false, true) {
-		return
-	}
-	if f.task.Status == api.StatusDownloading || f.task.Status == api.StatusSeeding {
-		f.submitLatch.Store(false)
-		showError(f.parent, errors.New(locales.EditTaskRunningError()))
 		return
 	}
 	params, err := buildEditTaskParams(

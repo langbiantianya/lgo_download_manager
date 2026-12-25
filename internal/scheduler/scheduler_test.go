@@ -2163,21 +2163,101 @@ func TestEditTask(t *testing.T) {
 		t.Fatalf("BT BTTrackers = %v", gotBT.BTTrackers)
 	}
 
-	// 运行中与做种中的任务必须先暂停。
+	// 运行中与做种中的任务可保存可编辑字段，但不能改保存路径/线程数，
+	// 且编辑不会改变当前状态。
 	sc.mu.Lock()
-	sc.jobs["bt"] = &runningJob{task: gotBT}
+	rj := &runningJob{task: gotBT}
+	sc.jobs["bt"] = rj
 	sc.mu.Unlock()
 	if err := sc.EditTask("bt", EditTaskInput{SavePath: filepath.Join(dir, "x"), ChunkCount: 1}); err == nil {
-		t.Fatal("运行中的任务编辑应失败")
+		t.Fatal("运行中的任务修改保存路径应失败")
 	}
+	if err := sc.EditTask("bt", EditTaskInput{
+		SavePath: gotBT.SavePath, ChunkCount: 7,
+		Priority: 2, Group: "Running", DownloadLimitKiB: 128,
+		BTTrackers: append([]string(nil), gotBT.BTTrackers...),
+	}); err != nil {
+		t.Fatalf("运行中的任务保存编辑应成功: %v", err)
+	}
+	gotRunning, err := st.GetTask("bt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotRunning.Status != gotBT.Status || gotRunning.Priority != 2 ||
+		gotRunning.Group != "Running" || gotRunning.DownloadLimitKiB != 128 {
+		t.Fatalf("运行中编辑结果 = %+v", gotRunning)
+	}
+	rj.dirtyMu.Lock()
+	if rj.task.Priority != 2 || rj.task.DownloadLimitKiB != 128 || rj.task.Group != "Running" {
+		t.Fatalf("运行中内存快照未同步: priority=%d limit=%d group=%q",
+			rj.task.Priority, rj.task.DownloadLimitKiB, rj.task.Group)
+	}
+	rj.dirtyMu.Unlock()
 	sc.mu.Lock()
 	delete(sc.jobs, "bt")
 	sc.mu.Unlock()
+
+	seed := &seedEntry{}
+	sc.seedsMu.Lock()
+	sc.btSeeds["bt"] = seed
+	sc.seedsMu.Unlock()
 	if err := st.UpdateTaskProgress("bt", 0, []int64{0}, store.TaskStatus.Seeding, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := sc.EditTask("bt", EditTaskInput{SavePath: filepath.Join(dir, "y"), ChunkCount: 7}); err == nil {
-		t.Fatal("做种中的任务编辑应失败")
+		t.Fatal("做种中的任务修改保存路径应失败")
+	}
+	if err := sc.EditTask("bt", EditTaskInput{
+		SavePath: gotBT.SavePath, ChunkCount: 7,
+		Priority: 1, Group: "Seeding", UploadLimitKiB: 64,
+		BTTrackers: append([]string(nil), gotBT.BTTrackers...),
+	}); err != nil {
+		t.Fatalf("做种中的任务保存编辑应成功: %v", err)
+	}
+	gotSeeding, err := st.GetTask("bt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSeeding.Status != store.TaskStatus.Seeding || gotSeeding.Group != "Seeding" || gotSeeding.UploadLimitKiB != 64 {
+		t.Fatalf("做种中编辑结果 = %+v", gotSeeding)
+	}
+	sc.seedsMu.Lock()
+	seedUpload := seed.uploadLimitKiB
+	sc.seedsMu.Unlock()
+	if seedUpload != 64 {
+		t.Fatalf("做种句柄限速未同步: %d, want 64", seedUpload)
+	}
+	sc.seedsMu.Lock()
+	delete(sc.btSeeds, "bt")
+	sc.seedsMu.Unlock()
+	// 清理做种状态，避免影响后续校验用例。
+	if err := st.UpdateTaskProgress("bt", 0, []int64{0}, store.TaskStatus.Pending, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// 其它状态编辑后保持原状态不变。
+	for _, status := range []store.Status{
+		store.TaskStatus.Pending, store.TaskStatus.Paused, store.TaskStatus.Completed,
+		store.TaskStatus.Failed, store.TaskStatus.FileLost,
+	} {
+		id := "keep-" + string(status)
+		mk(id, string(protocol.ProtoHTTPS), 2)
+		if err := st.UpdateTaskProgress(id, 0, []int64{0, 0}, status, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := sc.EditTask(id, EditTaskInput{
+			SavePath: filepath.Join(dir, id+".bin"), ChunkCount: 2, Group: "G-" + string(status),
+		}); err != nil {
+			t.Fatalf("%s EditTask: %v", status, err)
+		}
+		got, err := st.GetTask(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != status || got.Group != "G-"+string(status) {
+			t.Fatalf("%s 编辑后状态/分组 = %s/%q, want %s/G-%s",
+				status, got.Status, got.Group, status, status)
+		}
 	}
 
 	// 参数校验。
