@@ -9,8 +9,9 @@
 
 Flatpak 与 Windows 打包均以 `CGO_ENABLED=0` 按目标架构构建；打包说明见
 [Flatpak 安装包](../flatpak/README.md) 与 [Windows 安装包](../installer/README.md)。
-龙芯 LoongArch 使用龙芯官方 Go 工具链交叉编译（`GOOS=linux GOARCH=loong64`），
-由 `scripts/package_loong64.sh` 直接生成旧世界/新世界的 `.deb` 与 `.rpm`。
+Linux 的 `.deb` / `.rpm` / Arch `.pkg.tar.zst` 由 `scripts/package_linux.sh`
+生成：x86_64 与 aarch64 使用 Go 交叉编译，龙芯 LoongArch 使用官方 Go 工具链；
+`scripts/package_loong64.sh` 是龙芯的兼容入口。
 
 ## 本机构建
 
@@ -35,19 +36,35 @@ pwsh -File scripts\package.ps1
 ./scripts/build_flatpak.sh
 ```
 
-### 龙芯 LoongArch 安装包（apt / rpm）
+### Linux 安装包（deb / rpm / Arch）
 
 ```sh
-./scripts/package_loong64.sh --world old    # 旧世界 ABI 1.0，deb 架构 loongarch64
-./scripts/package_loong64.sh --world new    # 新世界 ABI 2.0，deb 架构 loong64
+./scripts/package_linux.sh --arch x86_64              # amd64 deb + x86_64 rpm + x86_64 Arch
+./scripts/package_linux.sh --arch aarch64             # arm64 deb + aarch64 rpm + aarch64 Arch
+./scripts/package_linux.sh --arch loong64 --world old # 旧世界 ABI 1.0，仅 deb + rpm
+./scripts/package_linux.sh --arch loong64 --world new # 新世界 ABI 2.0，deb + rpm + loong64 Arch
 ```
 
-脚本在 x86_64 宿主机上下载并缓存龙芯官方工具链到 `.tools/loong64-go/`，以
-`CGO_ENABLED=0` 交叉编译后直接生成 `dist/lgdm-<版本>-<架构>-abi<ABI>.deb` 与
-`.rpm`。新世界工具链版本较低，脚本会临时生成 vendor 并下调模块语言版本标注；
-工具链下载、架构对应关系与 CI 集成见 [持续集成](../.github/workflows/README.md)。
-本地已有工具链压缩包时可用 `--toolchain-tar` 跳过下载；打包依赖 `rpmbuild`、
-`dpkg-deb`（缺失时回退到 `ar` + `tar`）与 `readelf`。
+也可继续使用龙芯兼容入口：
+
+```sh
+./scripts/package_loong64.sh --world old
+./scripts/package_loong64.sh --world new
+```
+
+产物写到 `dist/`：
+
+- `.deb`：`lgdm-<版本>-<deb架构>.deb`，龙芯额外带 `-abi1.0` / `-abi2.0`
+- `.rpm`：`lgdm-<版本>-<rpm架构>.rpm`，龙芯额外带 `-abi1.0` / `-abi2.0`
+- Arch：`lgdm-<版本>-1-<Arch架构>.pkg.tar.zst`（旧世界不支持 Arch 包）
+
+`--formats deb,rpm` 可以只生成指定格式。deb 在缺少 `dpkg-deb` 时回退到
+`ar` + `tar` + `xz`；rpm 使用 `rpmbuild`；Arch 包内生成标准 `.PKGINFO`、
+`.MTREE` 与 `.INSTALL`。龙芯工具链下载并缓存在 `.tools/loong64-go/`，新世界
+工具链版本较低，脚本会临时生成 vendor 并下调模块语言版本标注；工具链与
+架构对应关系见 [持续集成](../.github/workflows/README.md)。本地已有工具链压缩包
+时可用 `--toolchain-tar` 跳过下载；打包依赖 `rpmbuild`、`zstd`、`python3`、
+`readelf` 与 `dpkg-deb`（或 `ar`/`tar`/`xz`）。
 
 ## 版本元数据
 

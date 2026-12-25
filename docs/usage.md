@@ -30,12 +30,24 @@ flatpak run org.langbiantianya.LGDM                 # 默认运行本机架构
 flatpak run --arch=aarch64 org.langbiantianya.LGDM  # 已安装 aarch64 版本时
 ```
 
-龙芯 LoongArch 系统使用 `.deb` 或 `.rpm` 安装包，需按系统 ABI 选择对应包：
-旧世界用 `abi1.0`，新世界用 `abi2.0`。
+主流 Linux 发行版提供 `.deb` / `.rpm` / Arch `.pkg.tar.zst` 安装包：
 
 ```sh
-sudo apt install ./lgdm-<版本>-<架构>-abi<ABI>.deb    # Debian/Ubuntu
-sudo rpm -Uvh lgdm-<版本>-loongarch64-abi<ABI>.rpm   # RPM 系发行版
+sudo apt install ./lgdm-<版本>-amd64.deb           # Debian/Ubuntu x86_64
+sudo apt install ./lgdm-<版本>-arm64.deb           # Debian/Ubuntu arm64
+sudo dnf install ./lgdm-<版本>-x86_64.rpm          # Fedora/RHEL x86_64
+sudo dnf install ./lgdm-<版本>-aarch64.rpm         # Fedora/RHEL arm64
+sudo pacman -U lgdm-<版本>-1-x86_64.pkg.tar.zst    # Arch Linux x86_64
+sudo pacman -U lgdm-<版本>-1-aarch64.pkg.tar.zst   # Arch Linux ARM 64 位
+```
+
+龙芯 LoongArch 系统需按系统 ABI 选择对应包：旧世界用 `abi1.0`，新世界用
+`abi2.0`。旧世界只提供 `.deb` / `.rpm`；新世界还提供 Arch Linux 安装包。
+
+```sh
+sudo apt install ./lgdm-<版本>-loong64-abi2.0.deb              # Debian/Ubuntu 新世界
+sudo rpm -Uvh lgdm-<版本>-loongarch64-abi2.0.rpm               # RPM 系发行版新世界
+sudo pacman -U lgdm-<版本>-1-loong64.pkg.tar.zst               # Arch Linux LoongArch
 ```
 
 ## 命令行参数

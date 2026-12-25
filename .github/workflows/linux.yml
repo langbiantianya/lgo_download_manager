@@ -11,153 +11,20 @@ on:
 permissions:
   contents: write   # 上传 release 资产
 
+# 代码检查（portability / test / proto-sync）在 ci.yml。
+# Linux 打包与发布：
 # 两个独立 job,各自在原生架构 runner 上跑 scripts/build_flatpak_native.sh:
 #   - x86_64:  ubuntu-24.04(原生 amd64)
 #   - aarch64: ubuntu-24.04-arm(原生 arm64)
 # 脚本要求 --arch 与宿主架构一致;不装 qemu-user-static,也不需要
 # C 交叉工具链 —— 二进制以 CGO_ENABLED=0 纯 Go 构建。
 # 龙芯 LoongArch 没有 GitHub 托管 runner,在 x86_64 上用龙芯官方 Go 工具链
-# 以 GOOS=linux GOARCH=loong64 交叉编译,直接生成旧世界/新世界的 .deb 与 .rpm。
+# 以 GOOS=linux GOARCH=loong64 交叉编译,直接生成旧世界/新世界的 .deb 与 .rpm,
+# 新世界额外生成 Arch Linux .pkg.tar.zst。
+# x86_64 / aarch64 在 x86_64 runner 上以纯 Go 交叉编译,产出 .deb / .rpm /
+# Arch .pkg.tar.zst。
 
 jobs:
-  portability:
-    name: portability (cgo-free cross compile)
-    runs-on: ubuntu-24.04
-    steps:
-      - name: checkout
-        uses: actions/checkout@v4
-
-      - name: setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.4'
-          cache: true
-
-      # 跨平台编译检查:整棵树都是纯 Go,含 internal/ui 在内都可以在
-      # CGO_ENABLED=0 下为 linux / darwin / windows × amd64 / arm64 编译。
-      - name: cross-compile the cgo-free packages
-        run: |
-          set -euo pipefail
-          packages="
-            ./internal/api/
-            ./internal/appservice/
-            ./internal/bittorrent/
-            ./internal/diskstat/
-            ./internal/engine/
-            ./internal/enginemgr/
-            ./internal/logging/
-            ./internal/protocol/
-            ./internal/rpc/
-            ./internal/rpc/addr/
-            ./internal/rpc/grpcx/
-            ./internal/rpc/httpx/
-            ./internal/scheduler/
-            ./internal/settings/
-            ./internal/store/
-            ./internal/ui/
-            ./internal/ui/nativefolder/
-            ./internal/uimgr/
-            ./internal/urlkind/
-            ./internal/urllauncher/
-          "
-          for os in linux darwin windows; do
-            for arch in amd64 arm64; do
-              echo "::group::build $os/$arch"
-              GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build $packages
-              echo "::endgroup::"
-            done
-          done
-
-  test:
-    name: unit + contract tests
-    runs-on: ubuntu-24.04
-    steps:
-      - name: checkout
-        uses: actions/checkout@v4
-
-      - name: setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.4'
-          cache: true
-
-      # 测试与 -race 默认开启 cgo:gcc/g++ 用于编译 go-utp 的 C++ 源码并支持
-      # race detector;图形界面不依赖这些工具链。
-      - name: install C toolchain (cgo-enabled deps + race detector)
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y \
-            gcc \
-            g++
-
-      # 全量测试。这个 job 之前不存在——本分支加了契约测试、边界测试、
-      # OpenAPI 一致性测试等一大把护栏，但三个 workflow 里一个 go test
-      # 都没有，护栏在流水线里等于不存在：下一个提交就能悄悄打破分层
-      # 约束、改歪 api.Spec 的字段映射、把 OpenAPI 与 DTO 改歪，CI 照样
-      # 全绿。
-      #
-      # internal/ui 的测试不需要显示：它们用 mygo 的无头 `ui.NewTester`，
-      # 不初始化 GTK，清掉 DISPLAY/WAYLAND_DISPLAY 也能跑。
-      - name: go test
-        run: go test ./...
-
-      # race 只对本分支新增/改造的包强制。
-      #
-      # internal/ui、RPC、uimgr 与 enginemgr 都在竞态门禁内，改动信号、
-      # 事件流或子进程状态时先跑这一步。
-      - name: go test -race (contract + boundary packages)
-        run: |
-          set -euo pipefail
-          go test -race -count=3 \
-            ./internal/rpc/... \
-            ./internal/appservice/ \
-            ./internal/uimgr/... \
-            ./internal/enginemgr/... \
-            ./internal/api/ \
-            ./internal/urlkind/ \
-            ./internal/ui/...
-
-  proto-sync:
-    name: protobuf generated code is up to date
-    runs-on: ubuntu-24.04
-    steps:
-      - name: checkout
-        uses: actions/checkout@v4
-
-      - name: setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.4'
-          cache: true
-
-      # 工具链**钉版本**，不用 @latest。
-      #
-      # 生成物入库（internal/rpc/grpcx/pb），所以工具链版本一变，生成物就
-      # 会跟着变——用 @latest 的话，这个 job 会自己变成 flaky 源：上游发个
-      # 新版本，重新生成就有差异，CI 红了，但代码一行没改。
-      #
-      # 钉的版本要与 go.mod 里的 google.golang.org/protobuf 对齐
-      # （v1.36.12），否则生成物与运行时库的版本可能不匹配。
-      - name: install protobuf toolchain
-        run: |
-          set -euo pipefail
-          go install github.com/bufbuild/buf/cmd/buf@v1.75.0
-          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
-          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
-
-      # 重新生成并比对：proto/lgdm/v1/lgdm.proto 是 gRPC 契约的唯一权威源，
-      # 生成物必须与它保持同步。改了 proto 却忘了重新生成（或手工改了
-      # 生成物），这里会红。
-      - name: regenerate and diff
-        run: |
-          set -euo pipefail
-          PATH="$(go env GOPATH)/bin:$PATH" ./scripts/gen_proto.sh
-          if ! git diff --exit-code --stat internal/rpc/grpcx/pb; then
-            echo "::error::生成物与 proto/lgdm/v1/lgdm.proto 不同步，请运行 scripts/gen_proto.sh 后提交生成物"
-            exit 1
-          fi
-
   flatpak-x86_64:
     name: flatpak x86_64
     runs-on: ubuntu-24.04
@@ -253,6 +120,53 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  linux-packages:
+    name: linux packages ${{ matrix.arch }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 需要 git describe 取版本号
+
+      - name: setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: true
+
+      # 纯 Go 交叉编译,不需要 C/C++ 工具链;rpmbuild 生成 rpm,zstd 用于 Arch 包。
+      - name: install packaging tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            binutils \
+            rpm \
+            xz-utils \
+            zstd \
+            python3
+
+      - name: build .deb, .rpm and Arch packages
+        run: |
+          set -euo pipefail
+          ./scripts/package_linux.sh --arch "${{ matrix.arch }}"
+
+      - name: upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lgdm-linux-${{ matrix.arch }}
+          path: |
+            dist/lgdm-*.deb
+            dist/lgdm-*.rpm
+            dist/lgdm-*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 30
+
   loong64-packages:
     name: loong64 ${{ matrix.world }} (${{ matrix.toolchain }})
     runs-on: ubuntu-24.04
@@ -289,9 +203,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             binutils \
-            file \
             rpm \
-            xz-utils
+            xz-utils \
+            zstd \
+            python3
 
       # 工具链压缩包约 140MB,缓存后避免每次构建都从 loongnix 下载。
       # 同时缓存 toolchain.url 标记,脚本据此判断缓存是否与 URL 对应。
@@ -303,7 +218,7 @@ jobs:
             .tools/loong64-go/${{ matrix.world }}/toolchain.url
           key: loong64-go-${{ matrix.toolchain }}-v1
 
-      - name: build .deb and .rpm
+      - name: build .deb, .rpm and Arch packages
         run: |
           set -euo pipefail
           ./scripts/package_loong64.sh \
@@ -317,12 +232,13 @@ jobs:
           path: |
             dist/lgdm-*-abi${{ matrix.abi }}.deb
             dist/lgdm-*-abi${{ matrix.abi }}.rpm
+            dist/lgdm-*.pkg.tar.zst
           if-no-files-found: error
           retention-days: 30
 
   release:
     name: release
-    needs: [flatpak-x86_64, flatpak-aarch64, loong64-packages]
+    needs: [flatpak-x86_64, flatpak-aarch64, linux-packages, loong64-packages]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -337,9 +253,16 @@ jobs:
           files: |
             artifacts/lgdm-flatpak-x86_64/*.flatpak
             artifacts/lgdm-flatpak-aarch64/*.flatpak
+            artifacts/lgdm-linux-x86_64/*.deb
+            artifacts/lgdm-linux-x86_64/*.rpm
+            artifacts/lgdm-linux-x86_64/*.pkg.tar.zst
+            artifacts/lgdm-linux-aarch64/*.deb
+            artifacts/lgdm-linux-aarch64/*.rpm
+            artifacts/lgdm-linux-aarch64/*.pkg.tar.zst
             artifacts/lgdm-loong64-old/*.deb
             artifacts/lgdm-loong64-old/*.rpm
             artifacts/lgdm-loong64-new/*.deb
             artifacts/lgdm-loong64-new/*.rpm
+            artifacts/lgdm-loong64-new/*.pkg.tar.zst
           generate_release_notes: true
           fail_on_unmatched_files: true
