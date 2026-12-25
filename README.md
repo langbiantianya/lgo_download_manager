@@ -1,5 +1,9 @@
 # lgo_download_manager（lgdm）
 
+欢迎使用 lgo_download_manager！如果遇到问题、有功能建议，或者发现文档与打包遗漏，
+欢迎到 [GitHub Issues](https://github.com/langbiantianya/lgo_download_manager/issues)
+提交 issue。
+
 用 Go 从零实现的跨平台下载管理器：原生 mygo 桌面界面、SQLite 状态持久化、并发分片
 下载、BitTorrent、浏览器接力，以及一个可选的远程 HTTP 服务（自带 Web 前端，可在
 手机或另一台电脑上管理任务）。
@@ -9,6 +13,21 @@ C/C++ 工具链。UI 用 [mygo](https://github.com/egoist/mygo) 原生控件，B
 纯 Go 的 [anacrolix/torrent](https://github.com/anacrolix/torrent)。
 
 ![Windows 10 22H2 虚拟机](docs/截图/420a5609b4dc4a3fd695629986a62e7e.png)
+
+## 系统与 CPU 架构支持
+
+| 系统 | CPU 架构 | 支持情况 |
+| --- | --- | --- |
+| Windows | x86_64（amd64） | MSI / EXE 安装包 |
+| Windows | ARM64 | MSI / EXE 安装包 |
+| Linux | x86_64（amd64） | Flatpak、`.deb`、`.rpm`、Arch `.pkg.tar.zst` |
+| Linux | ARM64（aarch64） | Flatpak、`.deb`、`.rpm`、Arch `.pkg.tar.zst` |
+| Linux | LoongArch 旧世界（ABI 1.0，`loong64`） | `.deb`、`.rpm` |
+| Linux | LoongArch 新世界（ABI 2.0，`loong64`） | `.deb`、`.rpm`、Arch `.pkg.tar.zst` |
+
+- Arch Linux LoongArch 属于新世界 ABI 2.0，因此旧世界不提供 Arch 包。
+- macOS 目前保持 `darwin/amd64`、`darwin/arm64` 的纯 Go 编译兼容，暂未提供
+  安装包。
 
 ## 为什么这么设计
 
